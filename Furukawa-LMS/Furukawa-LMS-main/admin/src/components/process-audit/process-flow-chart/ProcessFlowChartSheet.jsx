@@ -237,7 +237,7 @@ const ProcessFlowChartRow = memo(function ProcessFlowChartRow({
   );
 });
 
-export default function ProcessFlowChartSheet({ doc, onBack, showToast }) {
+export default function ProcessFlowChartSheet({ doc, onBack, showToast, readOnly = false }) {
   const sheetId = doc?.id || 'pfc_default';
 
   // Instant initial load: try synchronous state first, fallback to initial data
@@ -634,51 +634,59 @@ export default function ProcessFlowChartSheet({ doc, onBack, showToast }) {
             <span>Back</span>
           </button>
 
-          {/* 2. Save */}
-          <button
-            type="button"
-            onClick={handleSave}
-            className="pfc-btn-save"
-            title="Save changes in frontend state"
-          >
-            <Save className="h-3.5 w-3.5" />
-            <span>Save</span>
-          </button>
+          {readOnly ? (
+            <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
+              View Only
+            </span>
+          ) : (
+            <>
+              {/* 2. Save */}
+              <button
+                type="button"
+                onClick={handleSave}
+                className="pfc-btn-save"
+                title="Save changes in frontend state"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>Save</span>
+              </button>
 
-          {/* 3. Undo (icon only, without text) */}
-          <button
-            type="button"
-            onClick={handleUndo}
-            disabled={undoStack.length === 0}
-            className="pfc-btn-icon-only"
-            title="Undo"
-            aria-label="Undo"
-          >
-            <Undo2 className="h-4 w-4" />
-          </button>
+              {/* 3. Undo (icon only, without text) */}
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={undoStack.length === 0}
+                className="pfc-btn-icon-only"
+                title="Undo"
+                aria-label="Undo"
+              >
+                <Undo2 className="h-4 w-4" />
+              </button>
 
-          {/* 4. Redo (icon only, without text) */}
-          <button
-            type="button"
-            onClick={handleRedo}
-            disabled={redoStack.length === 0}
-            className="pfc-btn-icon-only"
-            title="Redo"
-            aria-label="Redo"
-          >
-            <Redo2 className="h-4 w-4" />
-          </button>
+              {/* 4. Redo (icon only, without text) */}
+              <button
+                type="button"
+                onClick={handleRedo}
+                disabled={redoStack.length === 0}
+                className="pfc-btn-icon-only"
+                title="Redo"
+                aria-label="Redo"
+              >
+                <Redo2 className="h-4 w-4" />
+              </button>
 
-          {/* 5. + Add row */}
-          <button
-            type="button"
-            onClick={handleAddRow}
-            className="pfc-btn-add-row"
-            title="Add a new row to the table"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>+ Add row</span>
-          </button>
+              {/* 5. + Add row */}
+              <button
+                type="button"
+                onClick={handleAddRow}
+                className="pfc-btn-add-row"
+                title="Add a new row to the table"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>+ Add row</span>
+              </button>
+            </>
+          )}
         </div>
 
         {/* Right side metadata info & zoom */}
@@ -734,6 +742,7 @@ export default function ProcessFlowChartSheet({ doc, onBack, showToast }) {
           style={{
             zoom: zoomScale,
             minWidth: '2200px',
+            pointerEvents: readOnly ? 'none' : undefined,
           }}
         >
           {/* ── 1. HEADER TITLE BAR (Company Logo & Title) ── */}

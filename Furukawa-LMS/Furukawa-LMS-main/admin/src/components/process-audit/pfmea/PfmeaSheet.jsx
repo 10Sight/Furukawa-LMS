@@ -53,7 +53,7 @@ function CellTextarea({ value, onChange, onBlur, className = '', placeholder = '
   );
 }
 
-export default function PfmeaSheet({ doc, onBack, showToast }) {
+export default function PfmeaSheet({ doc, onBack, showToast, readOnly = false }) {
   const sheetId = doc?.id || 'pfmea_default';
 
   // Load initial state from doc or localStorage
@@ -296,7 +296,10 @@ export default function PfmeaSheet({ doc, onBack, showToast }) {
             <span>Back</span>
           </button>
 
-          {/* 2. Save */}
+          {readOnly ? (
+            <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">View Only</span>
+          ) : (<>
+{/* 2. Save */}
           <button
             type="button"
             onClick={handleSave}
@@ -340,7 +343,8 @@ export default function PfmeaSheet({ doc, onBack, showToast }) {
           >
             <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
             <span>+ Add row</span>
-          </button>
+          </button>
+          </>)}
         </div>
 
         {/* Right Info & Status */}
@@ -400,7 +404,7 @@ export default function PfmeaSheet({ doc, onBack, showToast }) {
       {/* ─────────────────────────────────────────────────────────────
           2. SCROLLABLE SPREADSHEET AREA (32 COLUMNS)
       ────────────────────────────────────────────────────────────── */}
-      <div className="pfmea-scroll-area">
+      <div className="pfmea-scroll-area" style={{ pointerEvents: readOnly ? 'none' : undefined }}>
         <div
           className="pfmea-table-wrapper"
           style={{ transform: `scale(${zoomScale})`, transformOrigin: 'top left' }}

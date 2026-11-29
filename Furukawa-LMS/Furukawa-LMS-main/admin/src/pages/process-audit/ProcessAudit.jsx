@@ -45,7 +45,43 @@ import CreateProcessFlowChartModal from '../../components/process-audit/process-
 import { DEFAULT_PFC_DOCUMENTS } from '../../components/process-audit/process-flow-chart/processFlowChartInitialData';
 import { saveProcessFlowChartSheet, loadProcessFlowChartSheet } from '../../components/process-audit/process-flow-chart/processFlowChartStorage';
 
-const FORM_NAMES = ['Procedure', 'Auditer List', 'Auditer Plan'];
+const FORM_NAMES = ['Procedure', 'Auditer List', 'Auditer Plan'];
+
+function loadPeDocumentSheets(pageId) {
+  try {
+    const raw = localStorage.getItem('pe_documents_structure_v1');
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    const models = parsed?.[pageId]?.models || [];
+    const collected = [];
+    models.forEach((model) => {
+      (model.lines || []).forEach((line) => {
+        (line.checkSheets || []).forEach((sheet) => {
+          collected.push({
+            ...sheet,
+            model: sheet.model || model.name,
+            line: sheet.line || line.name,
+            title: sheet.title || sheet.partName || `${model.name} - ${line.name}`,
+          });
+        });
+      });
+    });
+    return collected;
+  } catch {
+    return [];
+  }
+}
+
+function mergeDocsWithPe(baseDocs, peDocs) {
+  const byId = new Map();
+  (peDocs || []).forEach((d) => {
+    if (d?.id) byId.set(d.id, d);
+  });
+  (baseDocs || []).forEach((d) => {
+    if (d?.id && !byId.has(d.id)) byId.set(d.id, d);
+  });
+  return Array.from(byId.values());
+}
 const FORM_ASSETS = {
   'procedure-logo.jpeg': procedureLogo,
   'auditer-list-logo.jpeg': auditerListLogo,
@@ -1120,46 +1156,73 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [createFolderId, setCreateFolderId] = useState('auditer-plan');
-  const [pfmeaDocs, setPfmeaDocs] = useState(() => {
-    try {
-      const saved = localStorage.getItem('pfmea_custom_sheets');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch (e) {}
-    return DEFAULT_PFMEA_DOCUMENTS;
+  const [pfmeaDocs, setPfmeaDocs] = useState(() => {
+    const peDocs = loadPeDocumentSheets('pfmea');
+    try {
+      const saved = localStorage.getItem('pfmea_custom_sheets');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return mergeDocsWithPe(parsed, peDocs);
+      }
+    } catch (e) {}
+    return mergeDocsWithPe(DEFAULT_PFMEA_DOCUMENTS, peDocs);
   });
   const [activePfmeaDoc, setActivePfmeaDoc] = useState(null);
   const [isCreatePfmeaModalOpen, setIsCreatePfmeaModalOpen] = useState(false);
-  const [controlPlanDocs, setControlPlanDocs] = useState(() => {
-    try {
-      const saved = localStorage.getItem('control_plan_custom_sheets');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map(({ rows, ...meta }) => meta);
-        }
-      }
-    } catch (e) {}
-    return DEFAULT_CONTROL_PLAN_DOCUMENTS;
+  const [controlPlanDocs, setControlPlanDocs] = useState(() => {
+    const peDocs = loadPeDocumentSheets('control-plan');
+    try {
+      const saved = localStorage.getItem('control_plan_custom_sheets');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return mergeDocsWithPe(parsed.map(({ rows, ...meta }) => meta), peDocs);
+        }
+      }
+    } catch (e) {}
+    return mergeDocsWithPe(DEFAULT_CONTROL_PLAN_DOCUMENTS, peDocs);
   });
   const [activeControlPlanDoc, setActiveControlPlanDoc] = useState(null);
   const [isCreateControlPlanModalOpen, setIsCreateControlPlanModalOpen] = useState(false);
   const [processFlowChartDocs, setProcessFlowChartDocs] = useState(() => {
+    const peDocs = loadPeDocumentSheets('pfc');
     try {
       const saved = localStorage.getItem('process_flow_chart_custom_sheets');
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map(({ rows, ...meta }) => meta);
+          return mergeDocsWithPe(parsed.map(({ rows, ...meta }) => meta), peDocs);
         }
       }
     } catch (e) {}
-    return DEFAULT_PFC_DOCUMENTS;
+    return mergeDocsWithPe(DEFAULT_PFC_DOCUMENTS, peDocs);
   });
   const [activeProcessFlowChartDoc, setActiveProcessFlowChartDoc] = useState(null);
   const [isCreateProcessFlowChartModalOpen, setIsCreateProcessFlowChartModalOpen] = useState(false);
+
+  useEffect(() => {
+    const syncFromPeDocuments = () => {
+      const pePfmea = loadPeDocumentSheets('pfmea');
+      const peCp = loadPeDocumentSheets('control-plan');
+      const pePfc = loadPeDocumentSheets('pfc');
+      if (pePfmea.length > 0) {
+        setPfmeaDocs((prev) => mergeDocsWithPe(prev, pePfmea));
+      }
+      if (peCp.length > 0) {
+        setControlPlanDocs((prev) => mergeDocsWithPe(prev, peCp));
+      }
+      if (pePfc.length > 0) {
+        setProcessFlowChartDocs((prev) => mergeDocsWithPe(prev, pePfc));
+      }
+    };
+    syncFromPeDocuments();
+    window.addEventListener('focus', syncFromPeDocuments);
+    window.addEventListener('storage', syncFromPeDocuments);
+    return () => {
+      window.removeEventListener('focus', syncFromPeDocuments);
+      window.removeEventListener('storage', syncFromPeDocuments);
+    };
+  }, [activeTab]);
 
   useEffect(() => {
     try {
@@ -1575,6 +1638,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       <ProcessFlowChartSheet
         key={activeProcessFlowChartDoc.id}
         doc={activeProcessFlowChartDoc}
+        readOnly={true}
         onBack={() => setActiveProcessFlowChartDoc(null)}
         showToast={showToast}
       />
@@ -1759,7 +1823,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
             <span>Export Excel</span>
           </button>
 
-          {activeTab !== 'nc-list' && (
+          {activeTab !== 'nc-list' && activeTab !== 'pfmea' && activeTab !== 'control-plan' && activeTab !== 'process-flow-chart' && (
             <button
               onClick={() => {
                 if (isUnitDefault) {
@@ -1915,9 +1979,10 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                           onClick={() => (activeTab === 'pfmea' ? setActivePfmeaDoc(doc) : activeTab === 'control-plan' ? setActiveControlPlanDoc(doc) : activeTab === 'process-flow-chart' ? setActiveProcessFlowChartDoc(doc) : setActiveDoc(doc))}
                           className="px-3 py-1.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition active:scale-95 cursor-pointer"
                         >
-                          {(activeTab === 'pfmea' || activeTab === 'control-plan' || activeTab === 'process-flow-chart') ? 'Open Sheet' : 'Open Form'}
+                          {(activeTab === 'pfmea' || activeTab === 'control-plan' || activeTab === 'process-flow-chart') ? 'View Sheet' : 'Open Form'}
                         </button>
-                        <button
+                        {!(activeTab === 'pfmea' || activeTab === 'control-plan' || activeTab === 'process-flow-chart') && (<>
+<button
                           type="button"
                           onClick={() => (activeTab === 'pfmea' ? handleDuplicatePfmea(doc) : activeTab === 'control-plan' ? handleDuplicateControlPlan(doc) : activeTab === 'process-flow-chart' ? handleDuplicateProcessFlowChart(doc) : handleDuplicateDocument(doc))}
                           className="p-1.5 rounded-xl border border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer"
@@ -1934,7 +1999,8 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
-                        )}
+                        )}
+                        </>)}
                       </div>
                     </td>
                   </tr>

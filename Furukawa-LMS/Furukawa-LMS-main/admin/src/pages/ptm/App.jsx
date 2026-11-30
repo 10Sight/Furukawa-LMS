@@ -373,16 +373,19 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
     }
   }, [listItems]);
 
-  // Sync PTM items from SQLite backend API on mount
+  // Sync PTM items from SQLite backend API on mount and when user context updates
   useEffect(() => {
-    if (!currentUser) return;
+    let cancelled = false;
     ptmApi.getAll().then((res) => {
-      if (res && res.success && Array.isArray(res.data)) {
+      if (!cancelled && res && res.success && Array.isArray(res.data)) {
         setListItems(res.data);
       }
     }).catch((err) => {
       console.warn('Could not load PTM items from backend API, using cached data', err);
     });
+    return () => {
+      cancelled = true;
+    };
   }, [currentUser]);
 
   const [activeTab, setActiveTab] = useState('Company'); // 'Company' (Plant) | 'Department' | 'Self PTM' | 'Template'
@@ -405,7 +408,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
 
   /* ── 3. PTM Matrix Form Data State ── */
   const [headerInfo, setHeaderInfo] = useState(() => {
-    return initialHeaderInfo;
+    return createBlankHeaderInfo(null, null);
   });
 
   const [dbEmployees, setDbEmployees] = useState([]);
@@ -441,7 +444,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
   }, [dbEmployees, headerInfo.projectLeader, headerInfo.apqpLeader]);
 
   const [ptmRows, setPtmRows] = useState(() => {
-    return initialPTMRows;
+    return createDefaultBlankRows(10, 'Both');
   });
 
   const hasFullSheetAccess = useMemo(
@@ -995,36 +998,24 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
     const localHeader = hasTopicId ? getStoredJson(`ptm_header_info_item_${item.id}`, null) : null;
     const localSavedAt = Number(localHeader?.savedAt || 0);
     const apiSavedAt = Number(apiHeaderInfo?.savedAt || 0);
-    const localHasLeaders = Boolean(
-      (Array.isArray(localHeader?.projectLeaders) && localHeader.projectLeaders.length > 0) ||
-      String(localHeader?.projectLeader || '').trim()
-    );
-    const apiHasLeaders = Boolean(
-      (Array.isArray(apiHeaderInfo?.projectLeaders) && apiHeaderInfo.projectLeaders.length > 0) ||
-      String(apiHeaderInfo?.projectLeader || '').trim()
-    );
 
+    const hasApiRows = Array.isArray(apiRows) && apiRows.length > 0;
+    const hasLocalRows = Array.isArray(localRows) && localRows.length > 0;
+
+    // Prefer backend DB data by default; only prefer localStorage if backend has no data or localStorage is strictly newer
     const preferLocal = Boolean(
-      localHeader && (
-        !apiHeaderInfo ||
-        localSavedAt > apiSavedAt ||
-        (localHasLeaders && !apiHasLeaders)
-      )
+      localHeader &&
+      hasLocalRows &&
+      (!hasApiRows || !apiHeaderInfo || (localSavedAt > 0 && localSavedAt > apiSavedAt))
     );
 
-    let nextRows = preferLocal && Array.isArray(localRows) && localRows.length > 0 ? localRows : apiRows;
-    let nextHeaderInfo = preferLocal ? localHeader : apiHeaderInfo;
+    let nextRows = preferLocal ? localRows : (hasApiRows ? apiRows : localRows);
+    let nextHeaderInfo = preferLocal ? localHeader : (apiHeaderInfo || localHeader);
 
     if (!nextRows || !nextHeaderInfo) {
-      const hasCustomItemSheet = item?.isBlankPTM || Boolean(localRows) || Boolean(localHeader);
-      if (hasCustomItemSheet) {
-        nextRows = nextRows || localRows || createDefaultBlankRows(10, item.plant);
-        nextHeaderInfo = nextHeaderInfo || localHeader || createBlankHeaderInfo(item, currentUser);
-      } else {
-        const targetUnit = selectedUnit === 'All Units' ? (item?.plant || 'All Units') : selectedUnit;
-        nextRows = nextRows || loadUnitRows(targetUnit);
-        nextHeaderInfo = nextHeaderInfo || loadUnitHeaderInfo(targetUnit);
-      }
+      const targetUnit = selectedUnit === 'All Units' ? (item?.plant || 'All Units') : selectedUnit;
+      nextRows = nextRows || createDefaultBlankRows(10, item?.plant || targetUnit);
+      nextHeaderInfo = nextHeaderInfo || createBlankHeaderInfo(item, currentUser);
     }
 
     if (currentUser && !String(nextHeaderInfo?.apqpLeader || '').trim()) {

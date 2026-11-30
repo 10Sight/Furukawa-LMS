@@ -171,7 +171,7 @@ export default function PTMTemplateManager({
       if (!res?.success || !res?.data) {
         showToast(res?.message || '❌ Failed to create phase');
         return;
-      }
+      } 
       setIsAddPhaseModalOpen(false);
       await loadPhases();
       setSelectedPhaseKey(res.data.key);

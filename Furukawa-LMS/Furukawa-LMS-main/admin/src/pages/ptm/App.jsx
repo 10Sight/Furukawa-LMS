@@ -325,7 +325,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
             if (!item || !item.id) return false;
             if (/^PTM-(?:GJ|BW)-(?:101|102|103|104|105|106|107|108|109|110|111|112|246|962)$/i.test(item.id)) return false;
             const topic = (item.topic || '').trim().toLowerCase();
-            if (topic === 'testing' || topic === 'jhbi;.kjblhjb' || topic.includes('die-casting cycle time') || topic.includes('stamping tool changeover') || topic.includes('reduction of solder bridge')) return false;
+            if (topic === 'jhbi;.kjblhjb' || topic.includes('die-casting cycle time') || topic.includes('stamping tool changeover') || topic.includes('reduction of solder bridge')) return false;
             return true;
           });
           return cleaned;
@@ -356,7 +356,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
             if (!item || !item.id) return false;
             if (/^PTM-(?:GJ|BW)-(?:101|102|103|104|105|106|107|108|109|110|111|112|246|962)$/i.test(item.id)) return false;
             const topic = (item.topic || '').trim().toLowerCase();
-            if (topic === 'testing' || topic === 'jhbi;.kjblhjb' || topic.includes('die-casting cycle time') || topic.includes('stamping tool changeover') || topic.includes('reduction of solder bridge')) return false;
+            if (topic === 'jhbi;.kjblhjb' || topic.includes('die-casting cycle time') || topic.includes('stamping tool changeover') || topic.includes('reduction of solder bridge')) return false;
             return true;
           });
           localStorage.setItem('ptm_dashboard_items', JSON.stringify(cleaned));

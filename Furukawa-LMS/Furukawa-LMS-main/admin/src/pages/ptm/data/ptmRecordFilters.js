@@ -582,7 +582,19 @@ export function getPTMVisibleSheets(items, plant, scope, options = {}) {
         hasAssignedPoints = rows.some(r => isActivePtmRow(r) && doesPtmRowBelongToUser(r, currentUser));
       }
 
-      if ((isSelfFlag && isCreator) || hasAssignedPoints || isCreator) {
+      let isProjectLeader = false;
+      if (currentUser) {
+        let headerForLeader = item;
+        if ((!item.projectLeaders || item.projectLeaders.length === 0) && !item.projectLeader && item.id) {
+          try {
+            const rawHeader = localStorage.getItem(`ptm_header_info_item_${item.id}`);
+            if (rawHeader) headerForLeader = JSON.parse(rawHeader);
+          } catch { }
+        }
+        isProjectLeader = isUserPtmProjectLeader(headerForLeader, currentUser);
+      }
+
+      if ((isSelfFlag && isCreator) || hasAssignedPoints || isCreator || isProjectLeader) {
         if (!seenIds.has(item.id)) {
           seenIds.add(item.id);
           results.push(item);

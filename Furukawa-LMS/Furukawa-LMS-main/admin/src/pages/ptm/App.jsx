@@ -805,12 +805,27 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
     ];
     const updatedHeaderInfo = {
       ...currentHeader,
+      savedAt: Date.now(),
       savedColumnSuggestions: {
         reqName: collectSavedCol('reqName'),
         customerEvent: collectSavedCol('customerEvent'),
         activity: collectSavedCol('activity'),
       },
     };
+
+    if (selectedTopicItem?.id) {
+      setListItems((prev) =>
+        prev.map((it) =>
+          it.id === selectedTopicItem.id
+            ? {
+                ...it,
+                projectLeaders: updatedHeaderInfo.projectLeaders || [],
+                projectLeader: updatedHeaderInfo.projectLeader || '',
+              }
+            : it
+        )
+      );
+    }
 
     try {
       const hasTopicId = Boolean(selectedTopicItem?.id);
@@ -899,20 +914,21 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
   const [toastMessage, setToastMessage] = useState(null);
 
   useEffect(() => {
-    if (!selectedUnit) return;
+    if (!selectedUnit || currentView !== 'form') return;
     try {
+      const stampedHeader = { ...headerInfo, savedAt: Date.now() };
       if (selectedTopicItem?.id) {
-        localStorage.setItem(`ptm_header_info_item_${selectedTopicItem.id}`, JSON.stringify(headerInfo));
+        localStorage.setItem(`ptm_header_info_item_${selectedTopicItem.id}`, JSON.stringify(stampedHeader));
       } else {
-        localStorage.setItem(`ptm_header_info_${selectedUnit}`, JSON.stringify(headerInfo));
+        localStorage.setItem(`ptm_header_info_${selectedUnit}`, JSON.stringify(stampedHeader));
       }
     } catch (e) {
       console.warn('Could not save headerInfo to localStorage', e);
     }
-  }, [headerInfo, selectedUnit, selectedTopicItem]);
+  }, [headerInfo, selectedUnit, selectedTopicItem, currentView]);
 
   useEffect(() => {
-    if (!selectedUnit) return;
+    if (!selectedUnit || currentView !== 'form') return;
     try {
       if (selectedTopicItem?.id) {
         localStorage.setItem(`ptm_rows_item_${selectedTopicItem.id}`, JSON.stringify(ptmRows));
@@ -922,7 +938,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
     } catch (e) {
       console.warn('Could not save ptmRows to localStorage', e);
     }
-  }, [ptmRows, selectedUnit, selectedTopicItem]);
+  }, [ptmRows, selectedUnit, selectedTopicItem, currentView]);
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -962,24 +978,48 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
     const hasTopicId = Boolean(item?.id);
     const sheetKey = hasTopicId ? `item_${item.id}` : `unit_${selectedUnit === 'All Units' ? (item?.plant || 'All Units') : selectedUnit}`;
 
-    let nextRows = null;
-    let nextHeaderInfo = null;
+    let apiRows = null;
+    let apiHeaderInfo = null;
 
     try {
       const res = await sheetApi.get(sheetKey);
       if (res && res.success && res.data) {
-        if (Array.isArray(res.data.rows) && res.data.rows.length > 0) nextRows = res.data.rows;
-        if (res.data.headerInfo) nextHeaderInfo = res.data.headerInfo;
+        if (Array.isArray(res.data.rows) && res.data.rows.length > 0) apiRows = res.data.rows;
+        if (res.data.headerInfo) apiHeaderInfo = res.data.headerInfo;
       }
     } catch (e) {
       console.warn('Could not load sheet from backend API', e);
     }
 
+    const localRows = hasTopicId ? getStoredJson(`ptm_rows_item_${item.id}`, null) : null;
+    const localHeader = hasTopicId ? getStoredJson(`ptm_header_info_item_${item.id}`, null) : null;
+    const localSavedAt = Number(localHeader?.savedAt || 0);
+    const apiSavedAt = Number(apiHeaderInfo?.savedAt || 0);
+    const localHasLeaders = Boolean(
+      (Array.isArray(localHeader?.projectLeaders) && localHeader.projectLeaders.length > 0) ||
+      String(localHeader?.projectLeader || '').trim()
+    );
+    const apiHasLeaders = Boolean(
+      (Array.isArray(apiHeaderInfo?.projectLeaders) && apiHeaderInfo.projectLeaders.length > 0) ||
+      String(apiHeaderInfo?.projectLeader || '').trim()
+    );
+
+    const preferLocal = Boolean(
+      localHeader && (
+        !apiHeaderInfo ||
+        localSavedAt > apiSavedAt ||
+        (localHasLeaders && !apiHasLeaders)
+      )
+    );
+
+    let nextRows = preferLocal && Array.isArray(localRows) && localRows.length > 0 ? localRows : apiRows;
+    let nextHeaderInfo = preferLocal ? localHeader : apiHeaderInfo;
+
     if (!nextRows || !nextHeaderInfo) {
-      const hasCustomItemSheet = item?.isBlankPTM || Boolean(item?.id && getStoredJson(`ptm_rows_item_${item.id}`, null)) || Boolean(item?.id && getStoredJson(`ptm_header_info_item_${item.id}`, null));
+      const hasCustomItemSheet = item?.isBlankPTM || Boolean(localRows) || Boolean(localHeader);
       if (hasCustomItemSheet) {
-        nextRows = nextRows || getStoredJson(`ptm_rows_item_${item.id}`, createDefaultBlankRows(10, item.plant));
-        nextHeaderInfo = nextHeaderInfo || getStoredJson(`ptm_header_info_item_${item.id}`, createBlankHeaderInfo(item, currentUser));
+        nextRows = nextRows || localRows || createDefaultBlankRows(10, item.plant);
+        nextHeaderInfo = nextHeaderInfo || localHeader || createBlankHeaderInfo(item, currentUser);
       } else {
         const targetUnit = selectedUnit === 'All Units' ? (item?.plant || 'All Units') : selectedUnit;
         nextRows = nextRows || loadUnitRows(targetUnit);

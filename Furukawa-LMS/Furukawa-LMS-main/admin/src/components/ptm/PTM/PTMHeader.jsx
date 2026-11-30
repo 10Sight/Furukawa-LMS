@@ -73,11 +73,11 @@ const mergePickerDateWithText = (isoDate, currentValue) => {
   const current = String(currentValue || '').trim();
   if (!current) return formattedDate;
 
-  // If current value is purely a date, replace it with the newly selected date
-  if (
+  // If current value is purely a date, replace it with the newly caselected date
+  if (  
     /^\d{4}-\d{2}-\d{2}$/.test(current) ||
     /^\d{1,2}[-./]\d{1,2}[-./](\d{2}|\d{4})$/.test(current) ||
-    /^\d{1,2}-[A-Za-z]{3}-\d{2,4}$/.test(current)
+    /^\d{1,2}-[A-Za-z]{3}-\d{2,4}$/.test(current) 
   ) {
     return formattedDate;
   }

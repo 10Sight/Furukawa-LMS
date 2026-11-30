@@ -813,10 +813,10 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
     };
 
     try {
-      const isCustomItem = selectedTopicItem?.isBlankPTM || (selectedTopicItem?.id && localStorage.getItem(`ptm_rows_item_${selectedTopicItem.id}`));
-      const sheetKey = isCustomItem ? `item_${selectedTopicItem.id}` : `unit_${selectedUnit}`;
+      const hasTopicId = Boolean(selectedTopicItem?.id);
+      const sheetKey = hasTopicId ? `item_${selectedTopicItem.id}` : `unit_${selectedUnit}`;
 
-      if (isCustomItem) {
+      if (hasTopicId) {
         localStorage.setItem(`ptm_header_info_item_${selectedTopicItem.id}`, JSON.stringify(updatedHeaderInfo));
         localStorage.setItem(`ptm_rows_item_${selectedTopicItem.id}`, JSON.stringify(currentRows));
       } else {
@@ -901,7 +901,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
   useEffect(() => {
     if (!selectedUnit) return;
     try {
-      if (selectedTopicItem?.isBlankPTM || (selectedTopicItem?.id && localStorage.getItem(`ptm_rows_item_${selectedTopicItem.id}`))) {
+      if (selectedTopicItem?.id) {
         localStorage.setItem(`ptm_header_info_item_${selectedTopicItem.id}`, JSON.stringify(headerInfo));
       } else {
         localStorage.setItem(`ptm_header_info_${selectedUnit}`, JSON.stringify(headerInfo));
@@ -914,7 +914,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
   useEffect(() => {
     if (!selectedUnit) return;
     try {
-      if (selectedTopicItem?.isBlankPTM || (selectedTopicItem?.id && localStorage.getItem(`ptm_rows_item_${selectedTopicItem.id}`))) {
+      if (selectedTopicItem?.id) {
         localStorage.setItem(`ptm_rows_item_${selectedTopicItem.id}`, JSON.stringify(ptmRows));
       } else {
         localStorage.setItem(`ptm_rows_data_${selectedUnit}`, JSON.stringify(ptmRows));
@@ -959,8 +959,8 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
   const handleOpenForm = async (item) => {
     if (!selectedUnit) return;
     setSelectedTopicItem(item);
-    const hasCustomItemSheet = item?.isBlankPTM || Boolean(item?.id && getStoredJson(`ptm_rows_item_${item.id}`, null));
-    const sheetKey = hasCustomItemSheet ? `item_${item.id}` : `unit_${selectedUnit === 'All Units' ? (item?.plant || 'All Units') : selectedUnit}`;
+    const hasTopicId = Boolean(item?.id);
+    const sheetKey = hasTopicId ? `item_${item.id}` : `unit_${selectedUnit === 'All Units' ? (item?.plant || 'All Units') : selectedUnit}`;
 
     let nextRows = null;
     let nextHeaderInfo = null;
@@ -976,6 +976,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
     }
 
     if (!nextRows || !nextHeaderInfo) {
+      const hasCustomItemSheet = item?.isBlankPTM || Boolean(item?.id && getStoredJson(`ptm_rows_item_${item.id}`, null)) || Boolean(item?.id && getStoredJson(`ptm_header_info_item_${item.id}`, null));
       if (hasCustomItemSheet) {
         nextRows = nextRows || getStoredJson(`ptm_rows_item_${item.id}`, createDefaultBlankRows(10, item.plant));
         nextHeaderInfo = nextHeaderInfo || getStoredJson(`ptm_header_info_item_${item.id}`, createBlankHeaderInfo(item, currentUser));
@@ -1608,6 +1609,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
                       isAdmin={isAdmin}
                       canDeleteRows={canDeleteOrMarkDone}
                       canMarkDone={canDeleteOrMarkDone}
+                      canChangeStatus={canDeleteOrMarkDone}
                       dbEmployees={dbEmployees}
                       currentUser={currentUser}
                       hasFullSheetAccess={hasFullSheetAccess}

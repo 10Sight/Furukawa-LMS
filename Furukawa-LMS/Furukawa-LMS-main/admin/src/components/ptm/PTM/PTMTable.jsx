@@ -601,6 +601,7 @@ export default function PTMTable({
   isAdmin = false,
   canDeleteRows = isAdmin,
   canMarkDone = isAdmin,
+  canChangeStatus = canMarkDone,
   dbEmployees: externalDbEmployees = [],
   currentUser = null,
   hasFullSheetAccess = true,
@@ -4031,11 +4032,13 @@ export default function PTMTable({
                           <div className="relative flex items-center justify-center">
                             {(() => {
                               const currentStatus = normalizePtmStatus(row.status || 'Not-Started');
+                              const isStatusEditable = Boolean(hasFullSheetAccess && canChangeStatus);
                               return (
                                 <select
-                                  disabled={!hasFullSheetAccess}
+                                  disabled={!isStatusEditable}
                                   value={currentStatus}
                                   onChange={(e) => {
+                                    if (!isStatusEditable) return;
                                     const nextStatus = e.target.value;
                                     if (nextStatus === 'Done' && !canMarkDone) {
                                       if (showToast) showToast('❌ Only Sheet Creator or Admin can mark status as Done');
@@ -4043,7 +4046,7 @@ export default function PTMTable({
                                     }
                                     handleCellChange(originalIndex, 'status', nextStatus);
                                   }}
-                                  className={`appearance-none w-full whitespace-nowrap py-1 pr-5 pl-2 rounded text-center text-xs sm:text-sm font-semibold outline-none border transition-colors ${!hasFullSheetAccess ? 'pointer-events-none cursor-default select-none' : 'cursor-pointer hover:opacity-90'
+                                  className={`appearance-none w-full whitespace-nowrap py-1 pr-5 pl-2 rounded text-center text-xs sm:text-sm font-semibold outline-none border transition-colors ${!isStatusEditable ? 'pointer-events-none cursor-default select-none opacity-85' : 'cursor-pointer hover:opacity-90'
                                     } ${currentStatus === 'Done'
                                       ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
                                       : currentStatus === 'In-Progress'
@@ -4053,9 +4056,9 @@ export default function PTMTable({
                                           : 'bg-blue-50 text-blue-800 border-blue-300'
                                     }`}
                                   title={
-                                    hasFullSheetAccess
-                                      ? 'Change Status (Done can be marked manually by sheet creator/admin)'
-                                      : 'Status can only be marked as Done by the sheet creator or admin'
+                                    isStatusEditable
+                                      ? 'Change Status'
+                                      : 'Only Sheet Creator or Admin can change Status'
                                   }
                                 >
                                   {PTM_STATUS_OPTIONS.map((opt) => (
@@ -4071,7 +4074,7 @@ export default function PTMTable({
                                 </select>
                               );
                             })()}
-                            {hasFullSheetAccess && (
+                            {hasFullSheetAccess && canChangeStatus && (
                               <ChevronDown className="w-2.5 h-2.5 text-slate-400 absolute right-0.5 pointer-events-none" />
                             )}
                           </div>

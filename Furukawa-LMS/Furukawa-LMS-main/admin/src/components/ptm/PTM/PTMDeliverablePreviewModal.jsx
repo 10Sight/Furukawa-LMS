@@ -6,6 +6,7 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  Presentation,
   Image as ImageIcon,
   ZoomIn,
   ZoomOut,
@@ -57,6 +58,7 @@ export default function PTMDeliverablePreviewModal({
     const name = String(file.name || '').toLowerCase();
     if (/\.pdf$/i.test(name)) return 'pdf';
     if (/\.(xlsx?|csv)$/i.test(name)) return 'excel';
+    if (/\.pptx?$/i.test(name)) return 'ppt';
     return 'image';
   }, [file]);
 
@@ -252,6 +254,8 @@ export default function PTMDeliverablePreviewModal({
                 <FileSpreadsheet className="w-4 h-4 text-white" />
               ) : fileType === 'pdf' ? (
                 <FileText className="w-4 h-4 text-rose-600" />
+              ) : fileType === 'ppt' ? (
+                <Presentation className="w-4 h-4 text-amber-600" />
               ) : (
                 <ImageIcon className="w-4 h-4 text-blue-600" />
               )}
@@ -397,6 +401,28 @@ export default function PTMDeliverablePreviewModal({
               title={file.name || 'PDF Preview'}
               className="w-full h-[72vh] rounded-lg border border-slate-200 bg-white"
             />
+          )}
+
+          {fileType === 'ppt' && (
+            <div className="w-full min-h-[340px] flex flex-col items-center justify-center rounded-xl border border-amber-200 bg-white p-8 text-center shadow-xs">
+              <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600 mb-4">
+                <Presentation className="w-8 h-8" />
+              </div>
+              <h4 className="text-base font-bold text-slate-800 max-w-md truncate">
+                {file.name || 'PowerPoint Presentation'}
+              </h4>
+              <p className="mt-1.5 text-xs text-slate-500 max-w-md">
+                PowerPoint presentations (.ppt / .pptx) cannot be rendered inline in the browser. Download the file to view it in PowerPoint.
+              </p>
+              <button
+                type="button"
+                onClick={handleDownload}
+                className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer shadow-xs"
+              >
+                <Download className="w-4 h-4" />
+                <span>Download PPT</span>
+              </button>
+            </div>
           )}
 
           {isExcel && (

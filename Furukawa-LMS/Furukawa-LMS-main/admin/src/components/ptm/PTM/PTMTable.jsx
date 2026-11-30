@@ -68,6 +68,7 @@ import {
   Upload,
   FileText,
   FileSpreadsheet,
+  Presentation,
   Image as ImageIcon,
   Filter
 } from 'lucide-react';
@@ -3212,6 +3213,8 @@ export default function PTMTable({
                                               <FileText className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                                             ) : fileItem.type === 'excel' ? (
                                               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                            ) : (fileItem.type === 'ppt' || /\.pptx?$/i.test(fileItem.name || '')) ? (
+                                              <Presentation className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                                             ) : (
                                               <ImageIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                                             )}
@@ -3233,7 +3236,7 @@ export default function PTMTable({
                                         type="button"
                                         onClick={() => setDeliverableModal({ isOpen: true, rowIndex: originalIndex })}
                                         className="flex items-center gap-1 px-1.5 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-semibold cursor-pointer transition-colors shadow-2xs shrink-0"
-                                        title="Upload Deliverable (Image, PDF, Excel)"
+                                        title="Upload Deliverable (Image, PDF, Excel, PPT)"
                                       >
                                         <Upload className="w-3 h-3" />
                                         <span>{attachedFiles.length > 0 ? 'Add' : 'Upload'}</span>

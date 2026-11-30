@@ -188,6 +188,92 @@ function loadUnitHeaderInfo(unit) {
     : initialHeaderInfo;
 }
 
+function isDummyPtmItem(item) {
+  if (!item || !item.id) return true;
+  if (/^PTM-(?:GJ|BW)-(?:101|102|103|104|105|106|107|108|109|110|111|112|246|962)$/i.test(item.id)) return true;
+  const topic = (item.topic || '').trim().toLowerCase();
+  return (
+    topic === 'jhbi;.kjblhjb' ||
+    topic.includes('die-casting cycle time') ||
+    topic.includes('stamping tool changeover') ||
+    topic.includes('reduction of solder bridge')
+  );
+}
+
+function recoverLocalStoragePtmItems(existingItems = []) {
+  const byId = new Map();
+  for (const item of existingItems) {
+    if (item && item.id && !isDummyPtmItem(item)) {
+      byId.set(item.id, item);
+    }
+  }
+
+  try {
+    const candidateIds = new Set();
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i) || '';
+      if (key.startsWith('ptm_rows_item_')) {
+        candidateIds.add(key.slice('ptm_rows_item_'.length));
+      } else if (key.startsWith('ptm_header_info_item_')) {
+        candidateIds.add(key.slice('ptm_header_info_item_'.length));
+      }
+    }
+
+    for (const id of candidateIds) {
+      if (!id || byId.has(id)) continue;
+      if (/^PTM-(?:GJ|BW)-(?:101|102|103|104|105|106|107|108|109|110|111|112|246|962)$/i.test(id)) continue;
+
+      const header = getStoredJson(`ptm_header_info_item_${id}`, null);
+      const rows = getStoredJson(`ptm_rows_item_${id}`, null);
+      if (!header && !Array.isArray(rows)) continue;
+
+      const inferredPlant = id.startsWith('PTM-GJ-')
+        ? 'Gujrat'
+        : id.startsWith('PTM-BW-')
+          ? 'Bawal'
+          : (Array.isArray(rows) && (rows[0]?.unit === 'Gujrat' || rows[0]?.unit === 'Bawal') ? rows[0].unit : 'Bawal');
+
+      const ownerName = String(header?.apqpLeader || '').trim() || 'Recovered User';
+      const initials = ownerName
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((p) => p[0]?.toUpperCase() || '')
+        .join('') || 'RU';
+
+      const savedDate = header?.savedAt
+        ? new Date(Number(header.savedAt)).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+        : (header?.reviewDate || '');
+
+      const recoveredItem = {
+        id,
+        topic: String(header?.model || '').trim() || id,
+        description: String(header?.phase || '').trim() || 'Recovered from local storage',
+        plant: inferredPlant,
+        scope: 'Company',
+        department: 'Assembly',
+        date: savedDate,
+        time: '09:00 AM',
+        createdBy: {
+          name: ownerName,
+          code: '',
+          avatarBg: 'bg-blue-100 text-blue-700',
+          initials,
+        },
+        isBlankPTM: true,
+        isSelf: false,
+        _recoveredFromLocal: true,
+      };
+
+      if (!isDummyPtmItem(recoveredItem)) {
+        byId.set(id, recoveredItem);
+      }
+    }
+  } catch { }
+
+  return Array.from(byId.values());
+}
+
 function getPortalUser() {
   try {
     const raw = localStorage.getItem('user') || sessionStorage.getItem('user');
@@ -318,22 +404,12 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
   const [listItems, setListItems] = useState(() => {
     try {
       const saved = localStorage.getItem('ptm_dashboard_items');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          const cleaned = parsed.filter(item => {
-            if (!item || !item.id) return false;
-            if (/^PTM-(?:GJ|BW)-(?:101|102|103|104|105|106|107|108|109|110|111|112|246|962)$/i.test(item.id)) return false;
-            const topic = (item.topic || '').trim().toLowerCase();
-            if (topic === 'jhbi;.kjblhjb' || topic.includes('die-casting cycle time') || topic.includes('stamping tool changeover') || topic.includes('reduction of solder bridge')) return false;
-            return true;
-          });
-          return cleaned;
-        }
-      }
-      return initialPTMData;
+      const parsed = saved ? JSON.parse(saved) : [];
+      const baseList = Array.isArray(parsed) ? parsed.filter(item => !isDummyPtmItem(item)) : [];
+      const merged = recoverLocalStoragePtmItems(baseList);
+      return merged.length > 0 ? merged : initialPTMData;
     } catch {
-      return initialPTMData;
+      return recoverLocalStoragePtmItems(initialPTMData);
     }
   });
 
@@ -373,12 +449,43 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
     }
   }, [listItems]);
 
-  // Sync PTM items from SQLite backend API on mount and when user context updates
+  // Sync PTM items from SQLite backend API on mount and when user context updates,
+  // preserving and syncing any sheets that exist only in localStorage
   useEffect(() => {
     let cancelled = false;
-    ptmApi.getAll().then((res) => {
-      if (!cancelled && res && res.success && Array.isArray(res.data)) {
-        setListItems(res.data);
+    ptmApi.getAll().then(async (res) => {
+      if (cancelled || !res || !res.success || !Array.isArray(res.data)) return;
+
+      const dbItems = res.data;
+      const dbIds = new Set(dbItems.map((item) => item.id));
+
+      // Preserve any non-dummy local items and recover orphaned ptm_rows_item_* / ptm_header_info_item_* keys
+      const localStored = getStoredJson('ptm_dashboard_items', []);
+      const localRecovered = recoverLocalStoragePtmItems(Array.isArray(localStored) ? localStored : []);
+      const localOnlyItems = localRecovered.filter((item) => item?.id && !dbIds.has(item.id));
+
+      const merged = [...dbItems, ...localOnlyItems];
+      if (!cancelled) {
+        setListItems(merged);
+      }
+
+      // Persist local-only sheets to backend DB so they are not lost
+      for (const localItem of localOnlyItems) {
+        if (cancelled) break;
+        try {
+          const { _recoveredFromLocal, ...cleanItem } = localItem;
+          await ptmApi.create(cleanItem);
+          const localRows = getStoredJson(`ptm_rows_item_${localItem.id}`, null);
+          const localHeader = getStoredJson(`ptm_header_info_item_${localItem.id}`, null);
+          if (localRows || localHeader) {
+            await sheetApi.save(`item_${localItem.id}`, {
+              headerInfo: localHeader || createBlankHeaderInfo(cleanItem, currentUser),
+              rows: Array.isArray(localRows) ? localRows : [],
+            });
+          }
+        } catch (syncErr) {
+          console.warn(`Could not sync local PTM sheet ${localItem.id} to backend:`, syncErr);
+        }
       }
     }).catch((err) => {
       console.warn('Could not load PTM items from backend API, using cached data', err);

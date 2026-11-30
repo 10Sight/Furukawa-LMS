@@ -1,5 +1,5 @@
 import express from 'express';
-import { getSheet, saveSheet } from '../controllers/sheetController.js';
+import { getSheet, saveSheet } from '../../controllers/ptm/sheetController.js';
 
 const router = express.Router();
 

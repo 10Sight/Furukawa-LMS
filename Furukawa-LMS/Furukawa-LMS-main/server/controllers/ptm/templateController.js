@@ -1,5 +1,5 @@
-import db from '../db/database.js';
-import { isUserAdmin } from '../utils/authCheck.js';
+import db from '../../db/ptm/database.js';
+import { isUserAdmin } from '../../utils/ptm/authCheck.js';
 
 const resolveActorName = (req, fallback = 'Admin') =>
   String(

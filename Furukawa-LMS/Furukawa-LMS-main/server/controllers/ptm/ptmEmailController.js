@@ -1,8 +1,8 @@
-import db from '../db/database.js';
+import db from '../../db/ptm/database.js';
 import sendMail from '../../utils/mail.util.js';
 import ENV from '../../configs/env.config.js';
 import logger from '../../logger/winston.logger.js';
-import { decodeTokenPayload } from '../utils/authCheck.js';
+import { decodeTokenPayload } from '../../utils/ptm/authCheck.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const attempts = new Map();

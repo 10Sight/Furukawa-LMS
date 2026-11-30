@@ -11,7 +11,7 @@ import {
   deletePhase,
   getTemplateHistory,
   recordTemplateHistory,
-} from '../controllers/templateController.js';
+} from '../../controllers/ptm/templateController.js';
 
 const router = express.Router();
 

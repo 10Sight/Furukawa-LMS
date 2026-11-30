@@ -1,6 +1,6 @@
 import express from 'express';
-import { getAllPTM, createPTM, updatePTM, deletePTM } from '../controllers/ptmController.js';
-import { sendPtmEmail, getPtmDefaultMails, savePtmDefaultMails } from '../controllers/ptmEmailController.js';
+import { getAllPTM, createPTM, updatePTM, deletePTM } from '../../controllers/ptm/ptmController.js';
+import { sendPtmEmail, getPtmDefaultMails, savePtmDefaultMails } from '../../controllers/ptm/ptmEmailController.js';
 import templateRoutes from './templateRoutes.js';
 
 const router = express.Router();

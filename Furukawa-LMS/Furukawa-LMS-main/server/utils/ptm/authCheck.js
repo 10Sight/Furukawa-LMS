@@ -1,4 +1,4 @@
-import db from '../db/database.js';
+import db from '../../db/ptm/database.js';
 
 export function decodeTokenPayload(token) {
   if (!token || typeof token !== 'string') return null;

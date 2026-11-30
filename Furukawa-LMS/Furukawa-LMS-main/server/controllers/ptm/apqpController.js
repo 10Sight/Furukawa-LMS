@@ -1,4 +1,4 @@
-import db from '../db/database.js';
+import db from '../../db/ptm/database.js';
 
 export function getSuggestions(req, res) {
   try {

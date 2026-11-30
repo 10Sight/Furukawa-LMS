@@ -1,5 +1,5 @@
 import express from 'express';
-import { getSuggestions, addSuggestion } from '../controllers/apqpController.js';
+import { getSuggestions, addSuggestion } from '../../controllers/ptm/apqpController.js';
 
 const router = express.Router();
 

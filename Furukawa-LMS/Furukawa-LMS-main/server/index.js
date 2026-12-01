@@ -52,6 +52,7 @@ import dashboardRoutes from "./routes/dashboard.routes.js";
 import privilegeRoutes from "./routes/privilegeroutes.js";
 import reportRoutes from "./routes/report.routes.js";
 import sectionHeadRoutes from "./routes/sectionHead.routes.js";
+import manMachineInterlinkRoutes from "./man-manchine-interlocking-system/index.js";
 
 import sectionRoutes from "./routes/section.routes.js";
 import subSectionRoutes from "./routes/subSection.routes.js";
@@ -196,8 +197,15 @@ const corsOptions = {
 };
 app.use(cors(corsOptions));
 
-// Performance optimizations
-app.use(compression()); // Enable gzip/deflate compression
+// Performance optimizations (skip SSE streams so events flush immediately)
+app.use(compression({
+    filter: (req, res) => {
+        if (req.headers.accept?.includes("text/event-stream") || req.path.endsWith("/stream")) {
+            return false;
+        }
+        return compression.filter(req, res);
+    },
+})); // Enable gzip/deflate compression
 
 // Body parsing middleware. Cookies first: the size a JSON body may have depends on
 // whether the request carries a valid access token (see bodyLimits.middleware.js).
@@ -349,6 +357,7 @@ app.use("/api/languages", languageRoutes);
 app.use("/api/on-job-training", onJobTrainingRoutes);
 
 app.use("/api/machines", machineRoutes);
+app.use("/api/man-machine-interlink", manMachineInterlinkRoutes);
 app.use("/api/lines", lineRoutes);
 app.use("/api/skill-matrix", skillMatrixRoutes);
 app.use("/api/multi-skilling-plan", multiSkillingPlanRoutes);

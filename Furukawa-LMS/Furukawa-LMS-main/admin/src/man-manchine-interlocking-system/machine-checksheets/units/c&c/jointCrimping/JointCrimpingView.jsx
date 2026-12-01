@@ -1,24 +1,27 @@
 import React from 'react';
 import { Cpu } from 'lucide-react';
 
+const SHUT_DOWN_THEME = {
+  label: 'Shut Down',
+  cardBg: 'bg-white hover:bg-slate-50 border-slate-200',
+  iconBg: 'bg-slate-100 text-slate-700',
+  pill: 'bg-slate-100 text-slate-800 border border-slate-300',
+  dot: 'bg-slate-500',
+  divider: 'border-slate-200/80',
+};
+
 export default function JointCrimpingView({
   selectedUnitLocation = 'Bawal',
-  onSelectMachine
+  onSelectMachine,
 }) {
   const machines = [
     {
       num: 1,
       name: 'JCR 01',
       model: 'JCR-01',
-      output: 155,
-      isMaintenance: false,
-      isIdleOrStopped: false
-    }
+      output: 0,
+    },
   ];
-
-  const runningCount = machines.filter((m) => !m.isMaintenance && !m.isIdleOrStopped).length;
-  const idleCount = machines.filter((m) => m.isIdleOrStopped).length;
-  const maintCount = machines.filter((m) => m.isMaintenance).length;
 
   return (
     <div className="flex flex-col gap-4 w-full">
@@ -33,15 +36,15 @@ export default function JointCrimpingView({
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 py-1 px-3 rounded-full flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            {runningCount} Running
+            0 Running
           </span>
           <span className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 py-1 px-3 rounded-full flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-rose-500"></span>
-            {idleCount} Idle / Stopped
+            0 Stop
           </span>
-          <span className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 py-1 px-3 rounded-full flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-amber-500"></span>
-            {maintCount} Maint.
+          <span className="text-xs font-bold text-slate-700 bg-slate-100 border border-slate-300 py-1 px-3 rounded-full flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-slate-500"></span>
+            {machines.length} Shut Down
           </span>
         </div>
       </div>
@@ -49,39 +52,8 @@ export default function JointCrimpingView({
       {/* Grid of Joint Crimping Machine Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-5 w-full">
         {machines.map((machine) => {
-          const { num: machineNum, name: machineName, model: modelName, output, isMaintenance, isIdleOrStopped } = machine;
-          const statusText = isMaintenance
-            ? 'Maintenance'
-            : isIdleOrStopped
-              ? 'Idle / Stopped'
-              : 'Running';
-
-          const theme = isMaintenance
-            ? {
-                cardBg: 'bg-amber-50 hover:bg-amber-100/70 border-amber-300',
-                badge: 'bg-amber-200/80 text-amber-900 border border-amber-400',
-                iconBg: 'bg-amber-200/80 text-amber-900',
-                pill: 'bg-amber-200 text-amber-950 border border-amber-400',
-                dot: 'bg-amber-600',
-                divider: 'border-amber-200/80'
-              }
-            : isIdleOrStopped
-              ? {
-                  cardBg: 'bg-rose-50 hover:bg-rose-100/70 border-rose-300',
-                  badge: 'bg-rose-200/80 text-rose-900 border border-rose-400',
-                  iconBg: 'bg-rose-200/80 text-rose-900',
-                  pill: 'bg-rose-200 text-rose-950 border border-rose-400',
-                  dot: 'bg-rose-600',
-                  divider: 'border-rose-200/80'
-                }
-              : {
-                  cardBg: 'bg-emerald-50 hover:bg-emerald-100/70 border-emerald-300',
-                  badge: 'bg-emerald-200/80 text-emerald-900 border border-emerald-400',
-                  iconBg: 'bg-emerald-200/80 text-emerald-900',
-                  pill: 'bg-emerald-200 text-emerald-950 border border-emerald-400',
-                  dot: 'bg-emerald-600',
-                  divider: 'border-emerald-200/80'
-                };
+          const { num: machineNum, name: machineName, model: modelName, output } = machine;
+          const theme = SHUT_DOWN_THEME;
 
           return (
             <div
@@ -93,7 +65,7 @@ export default function JointCrimpingView({
                   id: machineNum,
                   name: machineName,
                   model: modelName,
-                  process: 'Joint Crimping'
+                  process: 'Joint Crimping',
                 })
               }
               title={`Click to open checksheets for ${machineName}`}
@@ -120,13 +92,16 @@ export default function JointCrimpingView({
               </div>
 
               <div
-                className={`flex items-center justify-end text-xs pt-3 border-t ${theme.divider}`}
+                className={`flex items-center justify-between gap-2 text-xs pt-3 border-t ${theme.divider}`}
               >
+                <span className="text-[11px] font-mono text-slate-500 truncate">
+                  Not Connected
+                </span>
                 <span
-                  className={`text-[11px] font-bold py-1 px-3 rounded-full flex items-center gap-1.5 ${theme.pill}`}
+                  className={`text-[11px] font-bold py-1 px-3 rounded-full flex items-center gap-1.5 shrink-0 ${theme.pill}`}
                 >
                   <span className={`w-2 h-2 rounded-full ${theme.dot}`}></span>
-                  {statusText}
+                  {theme.label}
                 </span>
               </div>
             </div>

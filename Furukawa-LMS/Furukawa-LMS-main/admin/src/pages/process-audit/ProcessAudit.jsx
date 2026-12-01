@@ -1045,113 +1045,12 @@ function EditableSheet({ name, form, values, onCellChange, documentId, readOnly 
                     );
                   }
 
-                  if (name === 'Procedure' && address === 'G9') {
-                    const rawG9 = String(value ?? '');
-                    if (rawG9.startsWith('Approved | ')) {
-                      const [, personName = '', actionDate = ''] = rawG9.split(' | ');
-                      return (
-                        <td
-                          key={address}
-                          rowSpan={merge?.rows || 1}
-                          colSpan={merge?.columns || 1}
-                          style={{ ...cellStyle, verticalAlign: 'middle' }}
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1 text-[11px] font-semibold bg-emerald-50/70 w-full h-full">
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white">Approved</span>
-                            <span className="text-slate-900">{personName}</span>
-                            <span className="text-slate-600">{actionDate}</span>
-                          </div>
-                        </td>
-                      );
-                    }
-                    if (rawG9.startsWith('Rejected | ')) {
-                      const [firstLine = '', ...restLines] = rawG9.split('\n');
-                      const [, personName = '', actionDate = ''] = firstLine.split(' | ');
-                      const reason = restLines.join(' ').replace(/^reason of rejection\s*:\s*/i, '');
-                      return (
-                        <td
-                          key={address}
-                          rowSpan={merge?.rows || 1}
-                          colSpan={merge?.columns || 1}
-                          style={{ ...cellStyle, verticalAlign: 'middle' }}
-                        >
-                          <div className="flex flex-col justify-center gap-0.5 px-2 py-1 text-[11px] bg-rose-50/70 w-full h-full">
-                            <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
-                              <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white">Rejected</span>
-                              <span className="text-slate-900">{personName}</span>
-                              <span className="text-slate-600">{actionDate}</span>
-                            </div>
-                            <div className="text-[10.5px] text-rose-800 whitespace-pre-wrap break-words">
-                              <span className="font-semibold">reason of rejection :</span> {reason}
-                            </div>
-                          </div>
-                        </td>
-                      );
-                    }
-                    if (!readOnly && canApproveProcedure) {
-                      return (
-                        <td
-                          key={address}
-                          rowSpan={merge?.rows || 1}
-                          colSpan={merge?.columns || 1}
-                          style={{ ...cellStyle, verticalAlign: 'middle' }}
-                        >
-                          {isInlineRejecting ? (
-                            <div className="flex items-center gap-1.5 px-2 py-1 w-full h-full bg-rose-50/50">
-                              <input
-                                type="text"
-                                value={inlineRejectReason}
-                                onChange={(e) => setInlineRejectReason(e.target.value)}
-                                placeholder="Reason of rejection..."
-                                autoFocus
-                                className="flex-1 min-w-0 px-2 py-1 text-[11px] border border-rose-300 rounded bg-white text-slate-800 focus:outline-none focus:border-rose-500"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const trimmed = inlineRejectReason.trim();
-                                  if (!trimmed) return;
-                                  onRejectProcedure?.(trimmed);
-                                  setIsInlineRejecting(false);
-                                  setInlineRejectReason('');
-                                }}
-                                className="px-2 py-1 rounded text-[11px] font-semibold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer shrink-0"
-                              >
-                                Submit
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setIsInlineRejecting(false);
-                                  setInlineRejectReason('');
-                                }}
-                                className="px-2 py-1 rounded text-[11px] font-semibold bg-slate-200 text-slate-700 hover:bg-slate-300 cursor-pointer shrink-0"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="flex items-center justify-center gap-2 px-2 py-1 w-full h-full">
-                              <button
-                                type="button"
-                                onClick={() => onApproveProcedure?.()}
-                                className="px-3 py-1 rounded text-[11px] font-semibold bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
-                              >
-                                Approved
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setIsInlineRejecting(true)}
-                                className="px-3 py-1 rounded text-[11px] font-semibold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
-                              >
-                                Reject
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                      );
-                    }
-                  }
+                  const cellDisplayValue =
+                    name === 'Procedure' &&
+                    address === 'G9' &&
+                    (String(value ?? '').startsWith('Approved | ') || String(value ?? '').startsWith('Rejected | '))
+                      ? ''
+                      : value;
 
                   return (
                     <td
@@ -1163,7 +1062,7 @@ function EditableSheet({ name, form, values, onCellChange, documentId, readOnly 
                       {name === 'Auditer List' ? (
                         <AuditorListCell
                           aria-label={`${name} ${address}`}
-                          value={value}
+                          value={cellDisplayValue}
                           onChange={(event) => onCellChange(address, event.target.value)}
                           style={textStyle}
                           spellCheck="false"
@@ -1171,7 +1070,7 @@ function EditableSheet({ name, form, values, onCellChange, documentId, readOnly 
                       ) : name === 'Procedure' && !isSuppressedProcedureLink ? (
                         <ProcedureRichTextCell
                           aria-label={`${name} ${address}`}
-                          value={value}
+                          value={cellDisplayValue}
                           readOnly={readOnly}
                           onChange={(html) => onCellChange(address, html)}
                           style={textStyle}
@@ -1179,7 +1078,7 @@ function EditableSheet({ name, form, values, onCellChange, documentId, readOnly 
                       ) : (
                       <textarea
                         aria-label={`${name} ${address}`}
-                        value={value}
+                        value={cellDisplayValue}
                         readOnly={isSuppressedProcedureLink}
                         onChange={(event) => onCellChange(address, event.target.value)}
                         className="process-audit-excel-cell"

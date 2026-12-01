@@ -400,57 +400,11 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
     else if (activeSection === 'ptm' && currentView === 'process-audit') setCurrentView('list');
   }, [activeSection]);
 
-  /* ── 2. PTM Dashboard List State ── */
-  const [listItems, setListItems] = useState(() => {
-    try {
-      const saved = localStorage.getItem('ptm_dashboard_items');
-      const parsed = saved ? JSON.parse(saved) : [];
-      const baseList = Array.isArray(parsed) ? parsed.filter(item => !isDummyPtmItem(item)) : [];
-      const merged = recoverLocalStoragePtmItems(baseList);
-      return merged.length > 0 ? merged : initialPTMData;
-    } catch {
-      return recoverLocalStoragePtmItems(initialPTMData);
-    }
-  });
+  /* ── 2. PTM Dashboard List State (Database-backed) ── */
+  const [listItems, setListItems] = useState([]);
 
-  useEffect(() => {
-    try {
-      const dummyIds = [
-        'PTM-GJ-101', 'PTM-BW-102', 'PTM-GJ-103', 'PTM-BW-104', 'PTM-GJ-105', 'PTM-BW-106',
-        'PTM-GJ-107', 'PTM-BW-108', 'PTM-GJ-109', 'PTM-BW-110', 'PTM-GJ-111', 'PTM-BW-112',
-        'PTM-BW-246', 'PTM-BW-962'
-      ];
-      dummyIds.forEach(id => {
-        localStorage.removeItem(`ptm_rows_item_${id}`);
-        localStorage.removeItem(`ptm_header_info_item_${id}`);
-      });
-      const raw = localStorage.getItem('ptm_dashboard_items');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          const cleaned = parsed.filter(item => {
-            if (!item || !item.id) return false;
-            if (/^PTM-(?:GJ|BW)-(?:101|102|103|104|105|106|107|108|109|110|111|112|246|962)$/i.test(item.id)) return false;
-            const topic = (item.topic || '').trim().toLowerCase();
-            if (topic === 'jhbi;.kjblhjb' || topic.includes('die-casting cycle time') || topic.includes('stamping tool changeover') || topic.includes('reduction of solder bridge')) return false;
-            return true;
-          });
-          localStorage.setItem('ptm_dashboard_items', JSON.stringify(cleaned));
-        }
-      }
-    } catch { }
-  }, []);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('ptm_dashboard_items', JSON.stringify(listItems));
-    } catch (e) {
-      console.warn('Could not save list items to localStorage', e);
-    }
-  }, [listItems]);
-
-  // Sync PTM items from SQLite backend API on mount and when user context updates,
-  // preserving and syncing any sheets that exist only in localStorage
+  // Sync PTM items from SQLite backend API on mount and when user context updates.
+  // Any remaining legacy localStorage-only sheets are migrated to the database once and then cleared from localStorage.
   useEffect(() => {
     let cancelled = false;
     ptmApi.getAll().then(async (res) => {
@@ -459,36 +413,64 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       const dbItems = res.data;
       const dbIds = new Set(dbItems.map((item) => item.id));
 
-      // Preserve any non-dummy local items and recover orphaned ptm_rows_item_* / ptm_header_info_item_* keys
       const localStored = getStoredJson('ptm_dashboard_items', []);
       const localRecovered = recoverLocalStoragePtmItems(Array.isArray(localStored) ? localStored : []);
       const localOnlyItems = localRecovered.filter((item) => item?.id && !dbIds.has(item.id));
 
-      const merged = [...dbItems, ...localOnlyItems];
-      if (!cancelled) {
-        setListItems(merged);
+      if (localOnlyItems.length > 0) {
+        for (const localItem of localOnlyItems) {
+          if (cancelled) break;
+          try {
+            const { _recoveredFromLocal, ...cleanItem } = localItem;
+            await ptmApi.create(cleanItem);
+            const localRows = getStoredJson(`ptm_rows_item_${localItem.id}`, null);
+            const localHeader = getStoredJson(`ptm_header_info_item_${localItem.id}`, null);
+            if (localRows || localHeader) {
+              await sheetApi.save(`item_${localItem.id}`, {
+                headerInfo: localHeader || createBlankHeaderInfo(cleanItem, currentUser),
+                rows: Array.isArray(localRows) ? localRows : [],
+              });
+            }
+          } catch (syncErr) {
+            console.warn(`Could not migrate local PTM sheet ${localItem.id} to database:`, syncErr);
+          }
+        }
+        try {
+          const refreshed = await ptmApi.getAll();
+          if (!cancelled && refreshed?.success && Array.isArray(refreshed.data)) {
+            setListItems(refreshed.data);
+          } else if (!cancelled) {
+            setListItems([...dbItems, ...localOnlyItems]);
+          }
+        } catch {
+          if (!cancelled) setListItems([...dbItems, ...localOnlyItems]);
+        }
+      } else if (!cancelled) {
+        setListItems(dbItems);
       }
 
-      // Persist local-only sheets to backend DB so they are not lost
-      for (const localItem of localOnlyItems) {
-        if (cancelled) break;
-        try {
-          const { _recoveredFromLocal, ...cleanItem } = localItem;
-          await ptmApi.create(cleanItem);
-          const localRows = getStoredJson(`ptm_rows_item_${localItem.id}`, null);
-          const localHeader = getStoredJson(`ptm_header_info_item_${localItem.id}`, null);
-          if (localRows || localHeader) {
-            await sheetApi.save(`item_${localItem.id}`, {
-              headerInfo: localHeader || createBlankHeaderInfo(cleanItem, currentUser),
-              rows: Array.isArray(localRows) ? localRows : [],
-            });
+      // Clear PTM sheet data from localStorage so database is the single source of truth
+      try {
+        const keysToRemove = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (
+            k === 'ptm_dashboard_items' ||
+            k === 'ptm_legacy_data_owner' ||
+            k === 'ptm_rows_data' ||
+            k === 'ptm_header_info' ||
+            k?.startsWith('ptm_rows_item_') ||
+            k?.startsWith('ptm_header_info_item_') ||
+            k?.startsWith('ptm_rows_data_') ||
+            k?.startsWith('ptm_header_info_')
+          ) {
+            keysToRemove.push(k);
           }
-        } catch (syncErr) {
-          console.warn(`Could not sync local PTM sheet ${localItem.id} to backend:`, syncErr);
         }
-      }
+        keysToRemove.forEach((k) => localStorage.removeItem(k));
+      } catch { }
     }).catch((err) => {
-      console.warn('Could not load PTM items from backend API, using cached data', err);
+      console.warn('Could not load PTM items from backend API', err);
     });
     return () => {
       cancelled = true;
@@ -707,7 +689,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
         deliverableRequired: tplRow.deliverableRequired || 'Yes',
         deliverable: tplRow.deliverable || '',
       };
-    });
+  });
     return renumberParentSerials(mapped);
   };
 
@@ -941,25 +923,16 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       const hasTopicId = Boolean(selectedTopicItem?.id);
       const sheetKey = hasTopicId ? `item_${selectedTopicItem.id}` : `unit_${selectedUnit}`;
 
-      if (hasTopicId) {
-        localStorage.setItem(`ptm_header_info_item_${selectedTopicItem.id}`, JSON.stringify(updatedHeaderInfo));
-        localStorage.setItem(`ptm_rows_item_${selectedTopicItem.id}`, JSON.stringify(currentRows));
-      } else {
-        localStorage.setItem(`ptm_header_info_${selectedUnit}`, JSON.stringify(updatedHeaderInfo));
-        localStorage.setItem(`ptm_rows_data_${selectedUnit}`, JSON.stringify(currentRows));
-      }
-
       await sheetApi.save(sheetKey, {
         headerInfo: updatedHeaderInfo,
         rows: currentRows,
       });
 
       savedSnapshotRef.current = JSON.stringify(formStateRef.current);
-      if (!silent) showToast('Changes saved successfully.');
+      if (!silent) showToast('Changes saved to database.');
     } catch (error) {
-      console.warn('Could not save PTM form changes', error);
-      savedSnapshotRef.current = JSON.stringify(formStateRef.current);
-      if (!silent) showToast('Changes saved locally.');
+      console.warn('Could not save PTM form changes to database', error);
+      if (!silent) showToast('❌ Failed to save changes to database.');
     }
   };
 
@@ -1006,8 +979,8 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       sessionStorage.setItem('ptm_selected_unit', nextUnit);
     } catch { }
     const targetUnit = isAll ? 'All Units' : nextUnit;
-    const nextRows = loadUnitRows(targetUnit);
-    const nextHeaderInfo = loadUnitHeaderInfo(targetUnit);
+    const nextRows = createDefaultBlankRows(10, targetUnit);
+    const nextHeaderInfo = createBlankHeaderInfo(null, currentUser);
     setPtmRows(nextRows);
     setHeaderInfo(nextHeaderInfo);
     formStateRef.current = { ptmRows: nextRows, headerInfo: nextHeaderInfo };
@@ -1022,33 +995,6 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
   const [ptmPhaseFilter, setPtmPhaseFilter] = useState('all');
   const [deptFilter, setDeptFilter] = useState('all');
   const [toastMessage, setToastMessage] = useState(null);
-
-  useEffect(() => {
-    if (!selectedUnit || currentView !== 'form') return;
-    try {
-      const stampedHeader = { ...headerInfo, savedAt: Date.now() };
-      if (selectedTopicItem?.id) {
-        localStorage.setItem(`ptm_header_info_item_${selectedTopicItem.id}`, JSON.stringify(stampedHeader));
-      } else {
-        localStorage.setItem(`ptm_header_info_${selectedUnit}`, JSON.stringify(stampedHeader));
-      }
-    } catch (e) {
-      console.warn('Could not save headerInfo to localStorage', e);
-    }
-  }, [headerInfo, selectedUnit, selectedTopicItem, currentView]);
-
-  useEffect(() => {
-    if (!selectedUnit || currentView !== 'form') return;
-    try {
-      if (selectedTopicItem?.id) {
-        localStorage.setItem(`ptm_rows_item_${selectedTopicItem.id}`, JSON.stringify(ptmRows));
-      } else {
-        localStorage.setItem(`ptm_rows_data_${selectedUnit}`, JSON.stringify(ptmRows));
-      }
-    } catch (e) {
-      console.warn('Could not save ptmRows to localStorage', e);
-    }
-  }, [ptmRows, selectedUnit, selectedTopicItem, currentView]);
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -1101,23 +1047,8 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       console.warn('Could not load sheet from backend API', e);
     }
 
-    const localRows = hasTopicId ? getStoredJson(`ptm_rows_item_${item.id}`, null) : null;
-    const localHeader = hasTopicId ? getStoredJson(`ptm_header_info_item_${item.id}`, null) : null;
-    const localSavedAt = Number(localHeader?.savedAt || 0);
-    const apiSavedAt = Number(apiHeaderInfo?.savedAt || 0);
-
-    const hasApiRows = Array.isArray(apiRows) && apiRows.length > 0;
-    const hasLocalRows = Array.isArray(localRows) && localRows.length > 0;
-
-    // Prefer backend DB data by default; only prefer localStorage if backend has no data or localStorage is strictly newer
-    const preferLocal = Boolean(
-      localHeader &&
-      hasLocalRows &&
-      (!hasApiRows || !apiHeaderInfo || (localSavedAt > 0 && localSavedAt > apiSavedAt))
-    );
-
-    let nextRows = preferLocal ? localRows : (hasApiRows ? apiRows : localRows);
-    let nextHeaderInfo = preferLocal ? localHeader : (apiHeaderInfo || localHeader);
+    let nextRows = Array.isArray(apiRows) && apiRows.length > 0 ? apiRows : null;
+    let nextHeaderInfo = apiHeaderInfo || null;
 
     if (!nextRows || !nextHeaderInfo) {
       const targetUnit = selectedUnit === 'All Units' ? (item?.plant || 'All Units') : selectedUnit;
@@ -1149,12 +1080,6 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       const itemWithBlankSheet = { ...newItem, isBlankPTM: true };
       const blankRows = createDefaultBlankRows(10, newItem.plant);
       const blankHeader = createBlankHeaderInfo(newItem, currentUser);
-      try {
-        localStorage.setItem(`ptm_rows_item_${newItem.id}`, JSON.stringify(blankRows));
-        localStorage.setItem(`ptm_header_info_item_${newItem.id}`, JSON.stringify(blankHeader));
-      } catch (e) {
-        console.warn('Could not initialize blank PTM sheet in localStorage', e);
-      }
       return { newItem, itemWithBlankSheet, blankRows, blankHeader };
     });
 
@@ -1176,25 +1101,35 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
     }
   };
 
-  const handleCopyListItem = (item) => {
+  const handleCopyListItem = async (item) => {
     const newId = `PTM-${item.plant === 'Gujrat' ? 'GJ' : 'BW'}-${Math.floor(100 + Math.random() * 900)}`;
     const copied = {
       ...item,
       id: newId,
       topic: `${item.topic} (Copy)`,
+      isBlankPTM: true,
     };
-    if (item?.isBlankPTM || getStoredJson(`ptm_rows_item_${item.id}`, null)) {
-      const existingRows = getStoredJson(`ptm_rows_item_${item.id}`, createDefaultBlankRows(10, item.plant));
-      const existingHeader = getStoredJson(`ptm_header_info_item_${item.id}`, createBlankHeaderInfo(copied));
-      try {
-        localStorage.setItem(`ptm_rows_item_${newId}`, JSON.stringify(existingRows));
-        localStorage.setItem(`ptm_header_info_item_${newId}`, JSON.stringify(existingHeader));
-      } catch (e) {
-        console.warn('Could not copy custom PTM sheet to localStorage', e);
+    let sourceRows = createDefaultBlankRows(10, item.plant);
+    let sourceHeader = createBlankHeaderInfo(copied, currentUser);
+    try {
+      const res = await sheetApi.get(`item_${item.id}`);
+      if (res?.success && res?.data) {
+        if (Array.isArray(res.data.rows) && res.data.rows.length > 0) sourceRows = res.data.rows;
+        if (res.data.headerInfo) sourceHeader = { ...res.data.headerInfo, model: copied.topic };
       }
+    } catch (e) {
+      console.warn('Could not fetch source PTM sheet for copy', e);
     }
-    setListItems([copied, ...listItems]);
-    showToast('✓ PTM item duplicated');
+
+    setListItems((prev) => [copied, ...prev]);
+    try {
+      await ptmApi.create(copied);
+      await sheetApi.save(`item_${newId}`, { headerInfo: sourceHeader, rows: sourceRows });
+      showToast('✓ PTM item duplicated');
+    } catch (e) {
+      console.warn('Could not save duplicated PTM item to database', e);
+      showToast('❌ Could not duplicate PTM item to database');
+    }
   };
 
   const handleDeleteListItem = async (id) => {
@@ -1779,7 +1714,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
             title={selectedTopicItem?.topic || headerInfo?.model || 'PTM Sheet'}
             ptmSheet={{
               id: selectedTopicItem?.id || '',
-              sheetKey: (selectedTopicItem?.isBlankPTM || (selectedTopicItem?.id && localStorage.getItem(`ptm_rows_item_${selectedTopicItem.id}`)))
+              sheetKey: selectedTopicItem?.id
                 ? `item_${selectedTopicItem.id}`
                 : `unit_${selectedUnit}`,
               topic: selectedTopicItem?.topic || '',

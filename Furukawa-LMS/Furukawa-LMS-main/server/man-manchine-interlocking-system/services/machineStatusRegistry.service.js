@@ -1,5 +1,5 @@
-const OFFLINE_TIMEOUT_MS = 15000;
-const WATCHDOG_INTERVAL_MS = 2000;
+const OFFLINE_TIMEOUT_MS = 6000;
+const WATCHDOG_INTERVAL_MS = 1000;
 
 class MachineStatusRegistry {
     constructor(offlineTimeoutMs = OFFLINE_TIMEOUT_MS) {
@@ -16,13 +16,14 @@ class MachineStatusRegistry {
 
         const nowMs = Date.now();
         const nowIso = new Date(nowMs).toISOString();
+        const status = payload.status || "POWER_OFF";
         const record = {
             machine_id: machineId,
             machine_name: payload.machine_name || machineId,
-            status: payload.status || "POWER_OFF",
+            status,
             state_code: payload.state_code ?? null,
             state_name: payload.state_name || "Unknown",
-            pcs_per_hr: Number.parseInt(payload.pcs_per_hr, 10) || 0,
+            pcs_per_hr: status === "POWER_OFF" ? 0 : (Number.parseInt(payload.pcs_per_hr, 10) || 0),
             process_running: Boolean(payload.process_running),
             cfm_connected: Boolean(payload.cfm_connected),
             last_crimp_at: payload.last_crimp_at ?? null,
@@ -51,6 +52,7 @@ class MachineStatusRegistry {
                 rec.status = "POWER_OFF";
                 rec.state_name = "ConnectionLost";
                 rec.cfm_connected = false;
+                rec.pcs_per_hr = 0;
                 changed = true;
             }
         }
@@ -70,6 +72,7 @@ class MachineStatusRegistry {
             return {
                 ...clean,
                 status,
+                pcs_per_hr: status === "POWER_OFF" ? 0 : clean.pcs_per_hr,
                 seconds_since_update: ageSec,
             };
         });

@@ -73,8 +73,20 @@ export default function AutoCrimpingView({
       },
     });
 
+    const fallbackTimer = setInterval(() => {
+      if (!active) return;
+      fetchMachinesSnapshot()
+        .then((records) => {
+          if (active && Array.isArray(records)) {
+            setLiveRecords(records);
+          }
+        })
+        .catch(() => {});
+    }, 3000);
+
     return () => {
       active = false;
+      clearInterval(fallbackTimer);
       unsubscribe();
     };
   }, []);
@@ -104,9 +116,12 @@ export default function AutoCrimpingView({
           } else {
             statusKey = 'POWER_OFF';
           }
-          output = Number.isFinite(Number(live.pcs_per_hr))
-            ? Number(live.pcs_per_hr)
-            : 0;
+          output =
+            statusKey === 'POWER_OFF'
+              ? 0
+              : Number.isFinite(Number(live.pcs_per_hr))
+                ? Number(live.pcs_per_hr)
+                : 0;
           stateName = live.state_name || 'Unknown';
         }
 

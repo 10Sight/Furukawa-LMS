@@ -732,7 +732,6 @@ function MonthlyFoldersView({ unit, index, documents = [], onOpenDoc, onOpenMont
               <th className="py-3.5 px-4 text-left">Planned Audits</th>
               <th className="py-3.5 px-4 text-left">Progress</th>
               <th className="py-3.5 px-4 text-left">Created Date</th>
-              <th className="py-3.5 px-4 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -792,21 +791,12 @@ function MonthlyFoldersView({ unit, index, documents = [], onOpenDoc, onOpenMont
                   <td className="px-4 py-3.5 text-xs text-slate-500">
                     {entry.createdAt ? new Date(entry.createdAt).toLocaleDateString('en-GB') : '—'}
                   </td>
-                  <td className="px-4 py-3.5 text-right" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      type="button"
-                      onClick={openFolder}
-                      className="rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white px-3.5 py-1.5 text-xs font-bold shadow-2xs transition active:scale-95 cursor-pointer"
-                    >
-                      Open Form
-                    </button>
-                  </td>
                 </tr>
               );
             })}
             {(index || []).length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-12 text-center text-sm text-slate-500">
+                <td colSpan={5} className="px-4 py-12 text-center text-sm text-slate-500">
                   No monthly audit plans found. Click "+ Create Month Plan" to add one.
                 </td>
               </tr>
@@ -867,7 +857,6 @@ function YearlyPlanView({ unit, documents = [], onOpenDoc, onCreateDoc }) {
               <th className="py-3.5 px-4 text-left">Period</th>
               <th className="py-3.5 px-4 text-left">Plant Unit</th>
               <th className="py-3.5 px-4 text-center">Type</th>
-              <th className="py-3.5 px-4 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -923,15 +912,6 @@ function YearlyPlanView({ unit, documents = [], onOpenDoc, onCreateDoc }) {
                     >
                       {matchingDoc.isDefault ? 'Standard' : 'Annual Form'}
                     </span>
-                  </td>
-                  <td className="px-4 py-3.5 text-right" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      type="button"
-                      onClick={() => onOpenDoc(matchingDoc)}
-                      className="rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white px-3.5 py-1.5 text-xs font-bold shadow-2xs transition active:scale-95 cursor-pointer"
-                    >
-                      Open Form
-                    </button>
                   </td>
                 </tr>
               );

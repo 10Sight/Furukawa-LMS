@@ -33,7 +33,10 @@ import {
   Type,
   Bold,
   Palette,
+  Edit3,
+  Send,
 } from 'lucide-react';
+import { employeeApi } from '../ptm/services/api';
 import sourceForms from './formData.json';
 import procedureFlowchart from './procedureFlowchart.json';
 import '../../components/process-audit/ProcessAudit.css';
@@ -569,7 +572,25 @@ function ProcedureRichTextCell({ value, readOnly, style, onChange, ...props }) {
   );
 }
 
-function EditableSheet({ name, form, values, onCellChange, documentId, readOnly = false, canApproveProcedure = false, onApproveProcedure, onRejectProcedure, procDrawTool = null, onClearProcDrawTool, procInsertShape = null }) {
+function EditableSheet({
+  name,
+  form,
+  values,
+  onCellChange,
+  documentId,
+  readOnly = false,
+  isRevisionSnapshot = false,
+  canApprovePendingRevision = false,
+  onApproveProcedure,
+  onRejectProcedure,
+  hodOptions = [],
+  approvedDynamicRevisions = [],
+  pendingRevisionRow = null,
+  onPendingRevisionChange,
+  procDrawTool = null,
+  onClearProcDrawTool,
+  procInsertShape = null,
+}) {
   const rowKey = `process_audit_extra_auditors_${documentId}`;
   const [isInlineRejecting, setIsInlineRejecting] = useState(false);
   const [inlineRejectReason, setInlineRejectReason] = useState('');
@@ -1045,12 +1066,125 @@ function EditableSheet({ name, form, values, onCellChange, documentId, readOnly 
                     );
                   }
 
+                  if (name === 'Procedure' && address === 'G9' && isRevisionSnapshot) {
+                    const rawG9 = String(value ?? '');
+                    if (rawG9.startsWith('Approved | ')) {
+                      const [, personName = '', actionDateTime = ''] = rawG9.split(' | ');
+                      return (
+                        <td
+                          key={address}
+                          rowSpan={merge?.rows || 1}
+                          colSpan={merge?.columns || 1}
+                          style={{ ...cellStyle, verticalAlign: 'middle' }}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1 text-[11px] font-semibold bg-emerald-50/80 w-full h-full">
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white">Approved</span>
+                            <span className="text-slate-600">{actionDateTime}</span>
+                            <span className="text-slate-900">{personName}</span>
+                          </div>
+                        </td>
+                      );
+                    }
+                    if (rawG9.startsWith('Rejected | ')) {
+                      const [firstLine = '', ...restLines] = rawG9.split('\n');
+                      const [, personName = '', actionDateTime = ''] = firstLine.split(' | ');
+                      const reason = restLines.join(' ').replace(/^reason\s*(?:of rejection)?\s*:\s*/i, '');
+                      return (
+                        <td
+                          key={address}
+                          rowSpan={merge?.rows || 1}
+                          colSpan={merge?.columns || 1}
+                          style={{ ...cellStyle, verticalAlign: 'middle' }}
+                        >
+                          <div className="flex flex-col justify-center gap-0.5 px-2 py-1 text-[11px] bg-rose-50/80 w-full h-full">
+                            <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                              <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white">Rejected</span>
+                              <span className="text-slate-600">{actionDateTime}</span>
+                              <span className="text-slate-900">{personName}</span>
+                            </div>
+                            <div className="text-[10.5px] text-rose-800 whitespace-pre-wrap break-words">
+                              <span className="font-semibold">Reason :</span> {reason}
+                            </div>
+                          </div>
+                        </td>
+                      );
+                    }
+                    if (canApprovePendingRevision) {
+                      return (
+                        <td
+                          key={address}
+                          rowSpan={merge?.rows || 1}
+                          colSpan={merge?.columns || 1}
+                          style={{ ...cellStyle, verticalAlign: 'middle' }}
+                        >
+                          {isInlineRejecting ? (
+                            <div className="flex items-center gap-1.5 px-2 py-1 w-full h-full bg-rose-50/50">
+                              <input
+                                type="text"
+                                value={inlineRejectReason}
+                                onChange={(e) => setInlineRejectReason(e.target.value)}
+                                placeholder="Reason of rejection..."
+                                autoFocus
+                                className="flex-1 min-w-0 px-2 py-1 text-[11px] border border-rose-300 rounded bg-white text-slate-800 focus:outline-none focus:border-rose-500"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const trimmed = inlineRejectReason.trim();
+                                  if (!trimmed) return;
+                                  onRejectProcedure?.(trimmed);
+                                  setIsInlineRejecting(false);
+                                  setInlineRejectReason('');
+                                }}
+                                className="px-2 py-1 rounded text-[11px] font-semibold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer shrink-0"
+                              >
+                                Submit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsInlineRejecting(false);
+                                  setInlineRejectReason('');
+                                }}
+                                className="px-2 py-1 rounded text-[11px] font-semibold bg-slate-200 text-slate-700 hover:bg-slate-300 cursor-pointer shrink-0"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center justify-center gap-2 px-2 py-1 w-full h-full">
+                              <button
+                                type="button"
+                                onClick={() => onApproveProcedure?.()}
+                                className="px-3 py-1 rounded text-[11px] font-semibold bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setIsInlineRejecting(true)}
+                                className="px-3 py-1 rounded text-[11px] font-semibold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      );
+                    }
+                  }
+
                   const cellDisplayValue =
                     name === 'Procedure' &&
                     address === 'G9' &&
                     (String(value ?? '').startsWith('Approved | ') || String(value ?? '').startsWith('Rejected | '))
                       ? ''
                       : value;
+
+                  const isHodSelectCell =
+                    name === 'Procedure' &&
+                    !readOnly &&
+                    ['D9', 'E9', 'G9'].includes(address);
 
                   return (
                     <td
@@ -1067,6 +1201,27 @@ function EditableSheet({ name, form, values, onCellChange, documentId, readOnly 
                           style={textStyle}
                           spellCheck="false"
                         />
+                      ) : isHodSelectCell ? (
+                        <select
+                          aria-label={`${name} ${address}`}
+                          value={String(cellDisplayValue ?? '').trim()}
+                          onChange={(event) => onCellChange(address, event.target.value)}
+                          className="w-full h-full bg-transparent px-1.5 py-1 text-slate-900 outline-none cursor-pointer focus:bg-blue-50/40"
+                          style={{ ...textStyle, whiteSpace: 'normal' }}
+                        >
+                          <option value="">Select HOD...</option>
+                          {String(cellDisplayValue ?? '').trim() &&
+                            !hodOptions.some((h) => h.label === String(cellDisplayValue ?? '').trim()) && (
+                              <option value={String(cellDisplayValue ?? '').trim()}>
+                                {String(cellDisplayValue ?? '').trim()}
+                              </option>
+                            )}
+                          {hodOptions.map((h) => (
+                            <option key={h.key} value={h.label}>
+                              {h.displayLabel}
+                            </option>
+                          ))}
+                        </select>
                       ) : name === 'Procedure' && !isSuppressedProcedureLink ? (
                         <ProcedureRichTextCell
                           aria-label={`${name} ${address}`}
@@ -1079,7 +1234,7 @@ function EditableSheet({ name, form, values, onCellChange, documentId, readOnly 
                       <textarea
                         aria-label={`${name} ${address}`}
                         value={cellDisplayValue}
-                        readOnly={isSuppressedProcedureLink}
+                        readOnly={readOnly || isSuppressedProcedureLink}
                         onChange={(event) => onCellChange(address, event.target.value)}
                         className="process-audit-excel-cell"
                         style={textStyle}
@@ -1090,6 +1245,144 @@ function EditableSheet({ name, form, values, onCellChange, documentId, readOnly 
                   );
                 })}
               </tr>
+              {name === 'Procedure' && rowIndex === 102 && (
+                <>
+                  {(approvedDynamicRevisions || []).map((revRow, revIdx) => (
+                    <tr key={`proc-dyn-rev-${revRow.revNo || revIdx}`} style={{ height: 26 }}>
+                      <td
+                        colSpan={3}
+                        style={{
+                          border: '1px solid #000',
+                          fontFamily: 'Calibri',
+                          fontSize: '10pt',
+                          textAlign: 'center',
+                          verticalAlign: 'middle',
+                          padding: '2px 4px',
+                        }}
+                      >
+                        {revRow.revNo}
+                      </td>
+                      <td
+                        colSpan={1}
+                        style={{
+                          border: '1px solid #000',
+                          fontFamily: 'Calibri',
+                          fontSize: '10pt',
+                          textAlign: 'center',
+                          verticalAlign: 'middle',
+                          padding: '2px 4px',
+                        }}
+                      >
+                        {revRow.revDate}
+                      </td>
+                      <td
+                        colSpan={2}
+                        style={{
+                          border: '1px solid #000',
+                          fontFamily: 'Calibri',
+                          fontSize: '10pt',
+                          textAlign: 'left',
+                          verticalAlign: 'middle',
+                          padding: '2px 6px',
+                          whiteSpace: 'pre-wrap',
+                        }}
+                      >
+                        {revRow.affectedSection}
+                      </td>
+                      <td
+                        colSpan={5}
+                        style={{
+                          border: '1px solid #000',
+                          fontFamily: 'Calibri',
+                          fontSize: '10pt',
+                          textAlign: 'left',
+                          verticalAlign: 'middle',
+                          padding: '2px 6px',
+                          whiteSpace: 'pre-wrap',
+                        }}
+                      >
+                        {revRow.changeDetails}
+                      </td>
+                    </tr>
+                  ))}
+                  {pendingRevisionRow && !readOnly && (
+                    <tr key="proc-pending-rev-row" style={{ height: 34, backgroundColor: '#FFFBEB' }}>
+                      <td
+                        colSpan={3}
+                        style={{
+                          border: '1px solid #000',
+                          fontFamily: 'Calibri',
+                          fontSize: '10pt',
+                          fontWeight: 'bold',
+                          textAlign: 'center',
+                          verticalAlign: 'middle',
+                          padding: '2px 4px',
+                          backgroundColor: '#FEF3C7',
+                        }}
+                        title="Auto-filled Revision No."
+                      >
+                        {pendingRevisionRow.revNo}
+                      </td>
+                      <td
+                        colSpan={1}
+                        style={{
+                          border: '1px solid #000',
+                          fontFamily: 'Calibri',
+                          fontSize: '10pt',
+                          fontWeight: 'bold',
+                          textAlign: 'center',
+                          verticalAlign: 'middle',
+                          padding: '2px 4px',
+                          backgroundColor: '#FEF3C7',
+                        }}
+                        title="Auto-filled Revision Date"
+                      >
+                        {pendingRevisionRow.revDate}
+                      </td>
+                      <td
+                        colSpan={2}
+                        style={{
+                          border: '1px solid #000',
+                          padding: '2px 4px',
+                          verticalAlign: 'middle',
+                        }}
+                      >
+                        <input
+                          type="text"
+                          value={pendingRevisionRow.affectedSection || ''}
+                          onChange={(e) => onPendingRevisionChange?.('affectedSection', e.target.value)}
+                          placeholder="Affected Sr. No. / page *"
+                          className={`w-full px-1.5 py-1 text-[11px] rounded border outline-none ${
+                            String(pendingRevisionRow.affectedSection || '').trim()
+                              ? 'border-slate-300 bg-white text-slate-900'
+                              : 'border-rose-400 bg-rose-50/70 text-slate-900'
+                          }`}
+                        />
+                      </td>
+                      <td
+                        colSpan={5}
+                        style={{
+                          border: '1px solid #000',
+                          padding: '2px 4px',
+                          verticalAlign: 'middle',
+                        }}
+                      >
+                        <input
+                          type="text"
+                          value={pendingRevisionRow.changeDetails || ''}
+                          onChange={(e) => onPendingRevisionChange?.('changeDetails', e.target.value)}
+                          placeholder="Change Details (mandatory) *"
+                          className={`w-full px-1.5 py-1 text-[11px] rounded border outline-none ${
+                            String(pendingRevisionRow.changeDetails || '').trim()
+                              ? 'border-slate-300 bg-white text-slate-900'
+                              : 'border-rose-400 bg-rose-50/70 text-slate-900'
+                          }`}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                </>
+              )}
               </React.Fragment>
             ))}
           </tbody>
@@ -1607,9 +1900,48 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   });
   const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
   const [rejectReasonText, setRejectReasonText] = useState('');
-  const [isProcSubmitMailOpen, setIsProcSubmitMailOpen] = useState(false);
-  const [procMailTo, setProcMailTo] = useState('');
+  const [procRejectTargetRev, setProcRejectTargetRev] = useState(null);
+  const [isProcEditOpen, setIsProcEditOpen] = useState(false);
+  const [hodOptions, setHodOptions] = useState([]);
+  const [procDynamicRevisionsByUnit, setProcDynamicRevisionsByUnit] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('process_audit_proc_dyn_revs_v1')) || {}; }
+    catch { return {}; }
+  });
+  const [procPendingRevision, setProcPendingRevision] = useState(null);
+  const procBaselineValuesRef = useRef(null);
   const currentAuditUser = getCurrentAuditUser();
+
+  useEffect(() => {
+    let mounted = true;
+    employeeApi.getAll().then((employees) => {
+      if (!mounted || !Array.isArray(employees)) return;
+      const mapped = [];
+      const seen = new Set();
+      employees.forEach((emp, idx) => {
+        const name = String(emp?.name || emp?.fullName || emp?.username || '').trim();
+        if (!name) return;
+        const empId = String(emp?.employeeId || emp?.empId || emp?.code || '').trim();
+        const roleStr = String(emp?.role || emp?.designation || emp?.position || '').trim();
+        const isHod = /\bhod\b|head\s*of\s*dept|head\s*of\s*department/i.test(roleStr);
+        const label = empId ? `${name} (${empId})` : name;
+        if (seen.has(label)) return;
+        seen.add(label);
+        mapped.push({
+          key: emp?.id || emp?._id || `${label}-${idx}`,
+          label,
+          displayLabel: isHod ? `${label} — HOD` : label,
+          isHod,
+        });
+      });
+      mapped.sort((a, b) => Number(b.isHod) - Number(a.isHod) || a.label.localeCompare(b.label));
+      setHodOptions(mapped);
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, []);
+
+  useEffect(() => {
+    try { localStorage.setItem('process_audit_proc_dyn_revs_v1', JSON.stringify(procDynamicRevisionsByUnit)); } catch {}
+  }, [procDynamicRevisionsByUnit]);
 
   useEffect(() => {
     try { localStorage.setItem(PROC_REVISIONS_KEY, JSON.stringify(procedureRevisions)); } catch {}
@@ -1747,26 +2079,71 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
 
   // Load values when activeDoc or inline Procedure Live sheet changes
   useEffect(() => {
+    setIsProcEditOpen(false);
+    setProcPendingRevision(null);
     if (activeDoc) {
-      setDocValues(readDocValues(activeDoc));
+      const loaded = readDocValues(activeDoc);
+      if (activeDoc.formKey === 'Procedure' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure) {
+        const rawName = String(currentAuditUser.name || '').trim();
+        const empId = String(currentAuditUser.employeeId || '').trim();
+        const loginLabel = empId && !rawName.toLowerCase().includes(empId.toLowerCase())
+          ? `${rawName} (${empId})`
+          : rawName;
+        const withPreparedBy = loginLabel ? { ...loaded, A9: loginLabel } : loaded;
+        procBaselineValuesRef.current = { ...withPreparedBy };
+        setDocValues(withPreparedBy);
+      } else {
+        procBaselineValuesRef.current = null;
+        setDocValues(loaded);
+      }
     } else if (activeTab === 'procedure' && selectedUnit && selectedUnit !== 'Unit') {
-      setDocValues(readDocValues(getSingleProcedureDoc()));
+      const loaded = readDocValues(getSingleProcedureDoc());
+      procBaselineValuesRef.current = { ...loaded };
+      setDocValues(loaded);
     } else {
+      procBaselineValuesRef.current = null;
       setDocValues({});
     }
   }, [activeDoc?.id, activeTab, selectedUnit]);
 
+  const getNextProcedureRevMeta = (unit) => {
+    const existingDyn = procDynamicRevisionsByUnit[unit || 'Bawal'] || [];
+    const maxDyn = existingDyn.reduce((mx, r) => Math.max(mx, parseInt(r.revNo, 10) || 0), 10);
+    const d = new Date();
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yyyy = d.getFullYear();
+    return {
+      revNo: String(maxDyn + 1),
+      revDate: `${dd}.${mm}.${yyyy}`,
+      affectedSection: '',
+      changeDetails: '',
+    };
+  };
+
   const handleCellChange = (address, value) => {
     const targetDoc = activeDoc || (activeTab === 'procedure' ? getSingleProcedureDoc() : null);
     if (!targetDoc) return;
+    if (
+      targetDoc.formKey === 'Procedure' &&
+      !targetDoc.isRevisionSnapshot &&
+      !targetDoc.isOldProcedure &&
+      procBaselineValuesRef.current &&
+      String(procBaselineValuesRef.current[address] ?? '') !== String(value ?? '')
+    ) {
+      setProcPendingRevision((prev) => prev || getNextProcedureRevMeta(targetDoc.unit || selectedUnit || 'Bawal'));
+    }
     setDocValues((current) => {
       const next = { ...current, [address]: value };
-      try {
-        localStorage.setItem(`process_audit_doc_v3_${targetDoc.id}`, JSON.stringify(next));
-        if (targetDoc.isDefault) {
-          localStorage.setItem(`process_audit_${targetDoc.formKey}`, JSON.stringify(next));
-        }
-      } catch (e) {}
+      // Procedure sheet has no auto-save: edits stay in memory until Submit & Mail -> Approved
+      if (targetDoc.formKey !== 'Procedure') {
+        try {
+          localStorage.setItem(`process_audit_doc_v3_${targetDoc.id}`, JSON.stringify(next));
+          if (targetDoc.isDefault) {
+            localStorage.setItem(`process_audit_${targetDoc.formKey}`, JSON.stringify(next));
+          }
+        } catch (e) {}
+      }
       return next;
     });
   };
@@ -1795,72 +2172,135 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     setActiveDoc(procDoc);
   };
 
-  const handleSubmitProcedureAndMail = (e) => {
-    e?.preventDefault?.();
+  const canSubmitProcedure = Boolean(
+    procPendingRevision &&
+    String(procPendingRevision.revNo || '').trim() &&
+    String(procPendingRevision.revDate || '').trim() &&
+    String(procPendingRevision.affectedSection || '').trim() &&
+    String(procPendingRevision.changeDetails || '').trim()
+  );
+
+  const handleDirectSubmitAndMail = () => {
     const doc = activeDoc || getSingleProcedureDoc();
+    const unit = doc.unit || selectedUnit || 'Bawal';
+
+    if (!canSubmitProcedure) {
+      showToast?.('⚠️ Please edit the sheet and fill mandatory Revision Records fields (Affected Sr. No. / page and Change Details) before submitting.');
+      return;
+    }
+
+    const assignedApprover = String(docValues['G9'] || '').trim() || 'Assigned HOD Approver';
+    const currentDynRevs = procDynamicRevisionsByUnit[unit] || [];
     const revEntry = {
       id: `rev_${Date.now()}`,
-      unit: selectedUnit || 'Bawal',
+      unit,
       docId: doc.id,
       title: doc.title,
       code: doc.code || 'PRC-WH-QA-009',
-      submittedBy: currentAuditUser.name,
+      submittedBy: String(docValues['A9'] || '').trim() || currentAuditUser.name,
       submittedAt: new Date().toLocaleString('en-GB'),
-      assignedApprover: procMailTo.trim() || 'Assigned Approver',
+      assignedApprover,
+      checkedBy: String(docValues['D9'] || '').trim(),
+      verifiedBy: String(docValues['E9'] || '').trim(),
       status: 'Pending',
       approvedByName: '',
       rejectionReason: '',
+      pendingRevisionRecord: procPendingRevision ? { ...procPendingRevision } : null,
+      dynamicRevisionsSnapshot: currentDynRevs,
       valuesSnapshot: { ...docValues },
     };
     setProcedureRevisions((prev) => [revEntry, ...prev]);
-    setIsProcSubmitMailOpen(false);
-    setProcMailTo('');
-    showToast?.('✓ Procedure submitted & mailed for approval (Pending)');
+    setProcPendingRevision(null);
+    setIsProcEditOpen(false);
+    // Restore Live sheet view to baseline until approver approves
+    if (procBaselineValuesRef.current) {
+      setDocValues({ ...procBaselineValuesRef.current });
+    }
+    showToast?.(`✓ Procedure submitted & forwarded to ${assignedApprover} (Pending)`);
   };
 
-  const handleApproveProcedure = () => {
+  const handleApproveProcedure = (targetRev = null) => {
+    const unit = targetRev?.unit || selectedUnit || 'Bawal';
     const approverName = currentAuditUser.name || 'Approver';
-    const actionDate = new Date().toLocaleDateString('en-GB');
-    const g9Value = `Approved | ${approverName} | ${actionDate}`;
-    handleCellChange('G9', g9Value);
-    const updatedValues = { ...docValues, G9: g9Value };
+    const actionDateTime = new Date().toLocaleString('en-GB');
     const liveDoc = getSingleProcedureDoc();
-    try { localStorage.setItem(`process_audit_doc_v3_${liveDoc.id}`, JSON.stringify(updatedValues)); } catch {}
+    const currentLiveValues = readDocValues(liveDoc);
 
-    // Archive previous Live procedure into Old Procedures
+    // 1. Archive previous Live procedure into Old Procedures
     const archivedEntry = {
       id: `old_${Date.now()}`,
-      unit: selectedUnit || 'Bawal',
-      title: activeDoc?.title || 'Standard Operating Procedure (PRC-WH-QA-009)',
-      code: activeDoc?.code || 'PRC-WH-QA-009',
+      unit,
+      title: liveDoc.title || 'Standard Operating Procedure (PRC-WH-QA-009)',
+      code: liveDoc.code || 'PRC-WH-QA-009',
       approvedBy: approverName,
-      archivedAt: new Date().toLocaleString('en-GB'),
-      valuesSnapshot: { ...docValues },
+      archivedAt: actionDateTime,
+      dynamicRevisionsSnapshot: procDynamicRevisionsByUnit[unit] || [],
+      valuesSnapshot: { ...currentLiveValues },
     };
     setOldProcedures((prev) => [archivedEntry, ...prev]);
 
-    // Update latest Pending revision to Approved (or add Approved entry)
+    // 2. Update Live (Default) sheet with the newly approved changes & Revision Record (WITHOUT green Approved stamp in G9)
+    const approvedBaseValues = { ...(targetRev?.valuesSnapshot || docValues) };
+    if (String(approvedBaseValues.G9 || '').startsWith('Approved | ') || String(approvedBaseValues.G9 || '').startsWith('Rejected | ')) {
+      approvedBaseValues.G9 = targetRev?.assignedApprover || '';
+    }
+    const nextDynRevs = [
+      ...(targetRev?.dynamicRevisionsSnapshot || procDynamicRevisionsByUnit[unit] || []),
+      ...(targetRev?.pendingRevisionRecord ? [targetRev.pendingRevisionRecord] : []),
+    ];
+    if (targetRev?.pendingRevisionRecord?.revNo) {
+      approvedBaseValues.J2 = `REVISION NO.: ${targetRev.pendingRevisionRecord.revNo}`;
+    }
+    if (targetRev?.pendingRevisionRecord?.revDate) {
+      approvedBaseValues.J3 = `REVISION DATE: ${targetRev.pendingRevisionRecord.revDate}`;
+    }
+    setProcDynamicRevisionsByUnit((prev) => ({ ...prev, [unit]: nextDynRevs }));
+    try {
+      localStorage.setItem(`process_audit_doc_v3_${liveDoc.id}`, JSON.stringify(approvedBaseValues));
+      localStorage.setItem(`process_audit_${liveDoc.formKey}`, JSON.stringify(approvedBaseValues));
+    } catch {}
+    procBaselineValuesRef.current = { ...approvedBaseValues };
+    setDocValues(approvedBaseValues);
+
+    // 3. Stamp green Approved ONLY on the Revision Status -> Approved snapshot
+    const approvedSnapshotValues = {
+      ...approvedBaseValues,
+      G9: `Approved | ${approverName} | ${actionDateTime}`,
+    };
+
     setProcedureRevisions((prev) => {
-      const pendingIdx = prev.findIndex((r) => r.status === 'Pending' && r.unit === (selectedUnit || 'Bawal'));
+      const targetId = targetRev?.id;
+      const pendingIdx = targetId
+        ? prev.findIndex((r) => r.id === targetId)
+        : prev.findIndex((r) => r.status === 'Pending' && (r.unit || 'Bawal') === unit);
       if (pendingIdx >= 0) {
         return prev.map((r, idx) =>
           idx === pendingIdx
-            ? { ...r, status: 'Approved', approvedByName: approverName, reviewedAt: new Date().toLocaleString('en-GB'), valuesSnapshot: updatedValues }
+            ? {
+                ...r,
+                status: 'Approved',
+                approvedByName: approverName,
+                reviewedAt: actionDateTime,
+                dynamicRevisionsSnapshot: nextDynRevs,
+                valuesSnapshot: approvedSnapshotValues,
+              }
             : r
         );
       }
       return [{
         id: `rev_${Date.now()}`,
-        unit: selectedUnit || 'Bawal',
-        docId: activeDoc?.id || getSingleProcedureDoc().id,
-        title: activeDoc?.title || 'Standard Operating Procedure (PRC-WH-QA-009)',
+        unit,
+        docId: liveDoc.id,
+        title: liveDoc.title,
         code: 'PRC-WH-QA-009',
         submittedBy: currentAuditUser.name,
-        submittedAt: new Date().toLocaleString('en-GB'),
+        submittedAt: actionDateTime,
         status: 'Approved',
         approvedByName: approverName,
+        reviewedAt: actionDateTime,
         rejectionReason: '',
-        valuesSnapshot: updatedValues,
+        dynamicRevisionsSnapshot: nextDynRevs,
+        valuesSnapshot: approvedSnapshotValues,
       }, ...prev];
     });
 
@@ -1868,44 +2308,55 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     setActiveTab('procedure');
     setProcedureMainSection('revision');
     setRevisionStatusTab('approved');
-    showToast?.(`✓ Approved by ${approverName}`);
+    showToast?.(`✓ Approved by ${approverName}. Live sheet updated & old sheet moved to Old Procedures.`);
   };
 
-  const handleRejectProcedureWithReason = (rawReason) => {
+  const handleRejectProcedureWithReason = (rawReason, targetRevOverride = null) => {
     const reason = String(rawReason || '').trim();
     if (!reason) return;
+    const targetRev = targetRevOverride || procRejectTargetRev;
+    const unit = targetRev?.unit || selectedUnit || 'Bawal';
     const rejectorName = currentAuditUser.name || 'Reviewer';
-    const actionDate = new Date().toLocaleDateString('en-GB');
-    const g9Value = `Rejected | ${rejectorName} | ${actionDate}\nreason of rejection : ${reason}`;
-    handleCellChange('G9', g9Value);
-    const updatedValues = { ...docValues, G9: g9Value };
-    const liveDoc = getSingleProcedureDoc();
-    try { localStorage.setItem(`process_audit_doc_v3_${liveDoc.id}`, JSON.stringify(updatedValues)); } catch {}
+    const actionDateTime = new Date().toLocaleString('en-GB');
+    const g9Value = `Rejected | ${rejectorName} | ${actionDateTime}\nReason : ${reason}`;
+    const rejectedSnapshotValues = { ...(targetRev?.valuesSnapshot || docValues), G9: g9Value };
 
     setProcedureRevisions((prev) => {
-      const pendingIdx = prev.findIndex((r) => r.status === 'Pending' && r.unit === (selectedUnit || 'Bawal'));
+      const targetId = targetRev?.id;
+      const pendingIdx = targetId
+        ? prev.findIndex((r) => r.id === targetId)
+        : prev.findIndex((r) => r.status === 'Pending' && (r.unit || 'Bawal') === unit);
       if (pendingIdx >= 0) {
         return prev.map((r, idx) =>
           idx === pendingIdx
-            ? { ...r, status: 'Rejected', rejectionReason: reason, approvedByName: currentAuditUser.name, reviewedAt: new Date().toLocaleString('en-GB'), valuesSnapshot: updatedValues }
+            ? {
+                ...r,
+                status: 'Rejected',
+                rejectionReason: reason,
+                approvedByName: rejectorName,
+                reviewedAt: actionDateTime,
+                valuesSnapshot: rejectedSnapshotValues,
+              }
             : r
         );
       }
       return [{
         id: `rev_${Date.now()}`,
-        unit: selectedUnit || 'Bawal',
-        docId: activeDoc?.id || getSingleProcedureDoc().id,
-        title: activeDoc?.title || 'Standard Operating Procedure (PRC-WH-QA-009)',
+        unit,
+        docId: getSingleProcedureDoc().id,
+        title: 'Standard Operating Procedure (PRC-WH-QA-009)',
         code: 'PRC-WH-QA-009',
         submittedBy: currentAuditUser.name,
-        submittedAt: new Date().toLocaleString('en-GB'),
+        submittedAt: actionDateTime,
         status: 'Rejected',
-        approvedByName: currentAuditUser.name,
+        approvedByName: rejectorName,
+        reviewedAt: actionDateTime,
         rejectionReason: reason,
-        valuesSnapshot: updatedValues,
+        valuesSnapshot: rejectedSnapshotValues,
       }, ...prev];
     });
 
+    setProcRejectTargetRev(null);
     setIsRejectModalOpen(false);
     setRejectReasonText('');
     setActiveDoc(null);
@@ -2310,14 +2761,41 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="hidden lg:flex items-center gap-1 text-[11px] font-medium text-emerald-600 bg-emerald-50 px-2 py-1 rounded-md border border-emerald-200">
-              <CheckCircle2 className="h-3 w-3" />
-              <span>Auto-saved</span>
+          {activeDoc.formKey !== 'Procedure' && (
+            <div className="flex items-center gap-2">
+              <div className="hidden lg:flex items-center gap-1 text-[11px] font-medium text-emerald-600 bg-emerald-50 px-2 py-1 rounded-md border border-emerald-200">
+                <CheckCircle2 className="h-3 w-3" />
+                <span>Auto-saved</span>
+              </div>
             </div>
-          </div>
-        {activeDoc.formKey === 'Procedure' && (
-          <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-xl border border-slate-200 bg-slate-50/90 shadow-xs">
+          )}
+        {activeDoc.formKey === 'Procedure' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIsProcEditOpen((prev) => {
+                  const next = !prev;
+                  if (!next) {
+                    setProcShapesMenuOpen(false);
+                    setProcDrawTool(null);
+                  }
+                  return next;
+                });
+              }}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer shadow-xs ${
+                isProcEditOpen
+                  ? 'bg-blue-600 text-white border-blue-600'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+              }`}
+              title="Toggle editing tools"
+            >
+              <Edit3 className="h-3.5 w-3.5" />
+              <span>Edit</span>
+            </button>
+
+            {isProcEditOpen && (
+              <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-xl border border-slate-200 bg-slate-50/90 shadow-xs">
             {/* Shapes Dropdown */}
             <div className="relative">
               <button
@@ -2457,6 +2935,27 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
             >
               <Bold className="h-3.5 w-3.5" />
             </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleDirectSubmitAndMail}
+              disabled={!canSubmitProcedure}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs transition ${
+                canSubmitProcedure
+                  ? 'bg-[#2563EB] hover:bg-blue-700 text-white active:scale-95 cursor-pointer'
+                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+              }`}
+              title={
+                canSubmitProcedure
+                  ? 'Submit Procedure for Approval'
+                  : 'Click Edit, make changes, and fill mandatory Revision Records fields to unlock Submit & Mail'
+              }
+            >
+              <Send className="h-3.5 w-3.5" />
+              <span>Submit &amp; Mail</span>
+            </button>
           </div>
         )}
         {activeDoc.formKey === 'Auditer Plan' && (
@@ -2476,9 +2975,29 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
             documentId={activeDoc.id}
             values={docValues}
             onCellChange={handleCellChange}
-            canApproveProcedure={activeDoc.formKey === 'Procedure'}
-            onApproveProcedure={handleApproveProcedure}
-            onRejectProcedure={handleRejectProcedureWithReason}
+            readOnly={
+              activeDoc.formKey === 'Procedure'
+                ? Boolean(activeDoc.isRevisionSnapshot || activeDoc.isOldProcedure || !isProcEditOpen)
+                : Boolean(activeDoc.isRevisionSnapshot || activeDoc.isOldProcedure)
+            }
+            isRevisionSnapshot={Boolean(activeDoc.isRevisionSnapshot)}
+            canApprovePendingRevision={Boolean(activeDoc.isRevisionSnapshot && activeDoc.revisionStatus === 'Pending')}
+            onApproveProcedure={() => handleApproveProcedure(activeDoc.revisionRecord)}
+            onRejectProcedure={(reason) => handleRejectProcedureWithReason(reason, activeDoc.revisionRecord)}
+            hodOptions={hodOptions}
+            approvedDynamicRevisions={
+              activeDoc.dynamicRevisionsSnapshot ||
+              procDynamicRevisionsByUnit[activeDoc.unit || selectedUnit || 'Bawal'] ||
+              []
+            }
+            pendingRevisionRow={
+              activeDoc.formKey === 'Procedure' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure && isProcEditOpen
+                ? procPendingRevision
+                : null
+            }
+            onPendingRevisionChange={(field, val) =>
+              setProcPendingRevision((prev) => (prev ? { ...prev, [field]: val } : prev))
+            }
             procDrawTool={procDrawTool}
             onClearProcDrawTool={() => setProcDrawTool(null)}
             procInsertShape={procInsertShape}
@@ -2501,16 +3020,16 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
 
   return (
     <main className="w-full max-w-[1280px] mx-auto p-3 sm:p-4 md:p-6 space-y-5 flex-1 min-w-0 overflow-y-auto">
-      {/* 1. Unit Selector Pill Dropdown */}
-      <div className="flex items-center justify-between">
-        <div className="relative inline-block">
+      {/* 1. Unit Selector Pill Dropdown + Tabs (Unit placed inline before Procedure Audit) */}
+      <div className="bg-white rounded-2xl p-2 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3] inline-flex flex-wrap items-center gap-1.5 max-w-full">
+        <div className="relative inline-block pr-1.5 mr-0.5 border-r border-slate-200">
           <select
             value={selectedUnit || 'Unit'}
             onChange={(e) => {
               const val = e.target.value;
               handleSelectUnit(val === 'Unit' ? null : val);
             }}
-            className="appearance-none bg-white border border-[#D1D5DB] text-slate-700 text-sm font-semibold rounded-xl pl-4 pr-10 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 cursor-pointer shadow-sm hover:border-slate-400 transition-colors"
+            className="appearance-none bg-[#F8FAFC] border border-[#D1D5DB] text-slate-700 text-xs sm:text-sm font-semibold rounded-xl pl-3.5 pr-9 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 cursor-pointer hover:border-slate-400 transition-colors"
             id="process-audit-unit-select"
           >
             <option value="Unit">Unit</option>
@@ -2520,12 +3039,8 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
               </option>
             ))}
           </select>
-          <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <ChevronDown className="w-4 h-4 text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
         </div>
-      </div>
-
-      {/* 2. Tabs below Unit Filter (matching screenshot: procedure audit, auditor list, auditor plans, NC - List) */}
-      <div className="bg-white rounded-2xl p-2 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3] inline-flex flex-wrap items-center gap-1.5 max-w-full">
         {PROCESS_AUDIT_TABS.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
@@ -2794,7 +3309,6 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                           <th className="py-3.5 px-4">Revision Date</th>
                           <th className="py-3.5 px-4">Unit</th>
                           <th className="py-3.5 px-4 text-center">Type</th>
-                          <th className="py-3.5 px-4 text-right">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#F1F3F5] text-sm">
@@ -2836,15 +3350,6 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                               Standard
                             </span>
                           </td>
-                          <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                            <button
-                              type="button"
-                              onClick={handleOpenSingleProcedure}
-                              className="px-3 py-1.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition active:scale-95 cursor-pointer"
-                            >
-                              View Sheet
-                            </button>
-                          </td>
                         </tr>
                       </tbody>
                     </table>
@@ -2867,39 +3372,44 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                         <th className="py-3.5 px-4">Code</th>
                         <th className="py-3.5 px-4">Approved By</th>
                         <th className="py-3.5 px-4">Archived Date</th>
-                        <th className="py-3.5 px-4 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#F1F3F5] text-sm">
                       {unitOldProcs.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="py-12 text-center text-slate-400 text-sm">
+                          <td colSpan={5} className="py-12 text-center text-slate-400 text-sm">
                             No old procedures archived yet for {selectedUnit}.
                           </td>
                         </tr>
                       ) : (
-                        unitOldProcs.map((item, idx) => (
-                          <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
-                            <td className="py-3 px-4 text-center text-slate-500 font-medium">{idx + 1}</td>
-                            <td className="py-3 px-4 font-semibold text-slate-800">{item.title}</td>
-                            <td className="py-3 px-4 text-slate-600">{item.code}</td>
-                            <td className="py-3 px-4 text-slate-700 font-medium">{item.approvedBy || '-'}</td>
-                            <td className="py-3 px-4 text-slate-500 text-xs">{item.archivedAt}</td>
-                            <td className="py-3 px-4 text-right">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const snapDoc = { ...getSingleProcedureDoc(), id: item.id, title: item.title };
-                                  try { localStorage.setItem(`process_audit_doc_v3_${snapDoc.id}`, JSON.stringify(item.valuesSnapshot || {})); } catch {}
-                                  setActiveDoc(snapDoc);
-                                }}
-                                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 cursor-pointer"
-                              >
-                                View
-                              </button>
-                            </td>
-                          </tr>
-                        ))
+                        unitOldProcs.map((item, idx) => {
+                          const openOldProcedure = () => {
+                            const snapDoc = {
+                              ...getSingleProcedureDoc(),
+                              id: item.id,
+                              title: item.title,
+                              isOldProcedure: true,
+                              dynamicRevisionsSnapshot: item.dynamicRevisionsSnapshot || [],
+                            };
+                            try { localStorage.setItem(`process_audit_doc_v3_${snapDoc.id}`, JSON.stringify(item.valuesSnapshot || {})); } catch {}
+                            setActiveDoc(snapDoc);
+                          };
+                          return (
+                            <tr
+                              key={item.id}
+                              onClick={openOldProcedure}
+                              className="group hover:bg-slate-50/70 transition-colors cursor-pointer"
+                            >
+                              <td className="py-3 px-4 text-center text-slate-500 font-medium">{idx + 1}</td>
+                              <td className="py-3 px-4 font-semibold text-slate-800 group-hover:text-blue-600 transition-colors">
+                                {item.title}
+                              </td>
+                              <td className="py-3 px-4 text-slate-600">{item.code}</td>
+                              <td className="py-3 px-4 text-slate-700 font-medium">{item.approvedBy || '-'}</td>
+                              <td className="py-3 px-4 text-slate-500 text-xs">{item.archivedAt}</td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
@@ -2934,80 +3444,69 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                           {targetStatus === 'Rejected' ? 'Rejection Reason' : 'Approved / Reviewed By'}
                         </th>
                         <th className="py-3.5 px-4">Status</th>
-                        <th className="py-3.5 px-4 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#F1F3F5] text-sm">
                       {filteredRevs.length === 0 ? (
                         <tr>
-                          <td colSpan={8} className="py-12 text-center text-slate-400 text-sm">
+                          <td colSpan={7} className="py-12 text-center text-slate-400 text-sm">
                             No {targetStatus.toLowerCase()} procedure revisions found for {selectedUnit}.
                           </td>
                         </tr>
                       ) : (
-                        filteredRevs.map((rev, idx) => (
-                          <tr key={rev.id} className="hover:bg-slate-50/70 transition-colors">
-                            <td className="py-3 px-4 text-center text-slate-500 font-medium">{idx + 1}</td>
-                            <td className="py-3 px-4">
-                              <div className="font-semibold text-slate-800">{rev.title}</div>
-                              <div className="text-xs text-slate-500">{rev.code}</div>
-                            </td>
-                            <td className="py-3 px-4 text-slate-700">{rev.submittedBy || '-'}</td>
-                            <td className="py-3 px-4 text-slate-500 text-xs">{rev.submittedAt || '-'}</td>
-                            <td className="py-3 px-4 text-slate-700">{rev.assignedApprover || '-'}</td>
-                            <td className="py-3 px-4 text-slate-700">
-                              {targetStatus === 'Rejected'
-                                ? rev.rejectionReason || '-'
-                                : rev.approvedByName || '-'}
-                            </td>
-                            <td className="py-3 px-4">
-                              <span
-                                className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
-                                  rev.status === 'Approved'
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                    : rev.status === 'Pending'
-                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
-                                }`}
-                              >
-                                {rev.status}
-                              </span>
-                            </td>
-                            <td className="py-3 px-4 text-right">
-                              <div className="inline-flex items-center gap-1.5">
-                                {rev.status === 'Pending' && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={handleApproveProcedure}
-                                      className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
-                                    >
-                                      Approve
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setIsRejectModalOpen(true)}
-                                      className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
-                                    >
-                                      Reject
-                                    </button>
-                                  </>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const snapDoc = { ...getSingleProcedureDoc(), id: rev.id, title: rev.title };
-                                    try { localStorage.setItem(`process_audit_doc_v3_${snapDoc.id}`, JSON.stringify(rev.valuesSnapshot || {})); } catch {}
-                                    setActiveDoc(snapDoc);
-                                  }}
-                                  className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 cursor-pointer"
+                        filteredRevs.map((rev, idx) => {
+                          const openRevisionSnapshot = () => {
+                            const combinedDynRevs = [
+                              ...(rev.dynamicRevisionsSnapshot || []),
+                              ...(rev.status === 'Pending' && rev.pendingRevisionRecord ? [rev.pendingRevisionRecord] : []),
+                            ];
+                            const snapDoc = {
+                              ...getSingleProcedureDoc(),
+                              id: rev.id,
+                              title: rev.title,
+                              isRevisionSnapshot: true,
+                              revisionStatus: rev.status,
+                              revisionRecord: rev,
+                              dynamicRevisionsSnapshot: combinedDynRevs,
+                            };
+                            try { localStorage.setItem(`process_audit_doc_v3_${snapDoc.id}`, JSON.stringify(rev.valuesSnapshot || {})); } catch {}
+                            setActiveDoc(snapDoc);
+                          };
+                          return (
+                            <tr
+                              key={rev.id}
+                              onClick={openRevisionSnapshot}
+                              className="group hover:bg-slate-50/70 transition-colors cursor-pointer"
+                            >
+                              <td className="py-3 px-4 text-center text-slate-500 font-medium">{idx + 1}</td>
+                              <td className="py-3 px-4">
+                                <div className="font-semibold text-slate-800 group-hover:text-blue-600 transition-colors">{rev.title}</div>
+                                <div className="text-xs text-slate-500">{rev.code}</div>
+                              </td>
+                              <td className="py-3 px-4 text-slate-700">{rev.submittedBy || '-'}</td>
+                              <td className="py-3 px-4 text-slate-500 text-xs">{rev.submittedAt || '-'}</td>
+                              <td className="py-3 px-4 text-slate-700">{rev.assignedApprover || '-'}</td>
+                              <td className="py-3 px-4 text-slate-700">
+                                {targetStatus === 'Rejected'
+                                  ? rev.rejectionReason || '-'
+                                  : rev.approvedByName || '-'}
+                              </td>
+                              <td className="py-3 px-4">
+                                <span
+                                  className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+                                    rev.status === 'Approved'
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : rev.status === 'Pending'
+                                      ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                      : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                  }`}
                                 >
-                                  View
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))
+                                  {rev.status}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
@@ -3055,7 +3554,6 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                   <th className="py-3.5 px-4">Revision Date</th>
                   <th className="py-3.5 px-4">Unit</th>
                   <th className="py-3.5 px-4 text-center">Type</th>
-                  <th className="py-3.5 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F1F3F5] text-sm">
@@ -3105,42 +3603,11 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                         {doc.isDefault ? 'Standard' : 'Custom'}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => (activeTab === 'pfmea' ? setActivePfmeaDoc(doc) : activeTab === 'control-plan' ? setActiveControlPlanDoc(doc) : activeTab === 'process-flow-chart' ? setActiveProcessFlowChartDoc(doc) : setActiveDoc(doc))}
-                          className="px-3 py-1.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition active:scale-95 cursor-pointer"
-                        >
-                          {(activeTab === 'pfmea' || activeTab === 'control-plan' || activeTab === 'process-flow-chart') ? 'View Sheet' : 'Open Form'}
-                        </button>
-                        {!(activeTab === 'pfmea' || activeTab === 'control-plan' || activeTab === 'process-flow-chart') && (<>
-<button
-                          type="button"
-                          onClick={() => (activeTab === 'pfmea' ? handleDuplicatePfmea(doc) : activeTab === 'control-plan' ? handleDuplicateControlPlan(doc) : activeTab === 'process-flow-chart' ? handleDuplicateProcessFlowChart(doc) : handleDuplicateDocument(doc))}
-                          className="p-1.5 rounded-xl border border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer"
-                          title="Duplicate"
-                        >
-                          <Copy className="h-4 w-4" />
-                        </button>
-                        {!doc.isDefault && (
-                          <button
-                            type="button"
-                            onClick={() => (activeTab === 'pfmea' ? handleDeletePfmea(doc.id) : activeTab === 'control-plan' ? handleDeleteControlPlan(doc.id) : activeTab === 'process-flow-chart' ? handleDeleteProcessFlowChart(doc.id) : handleDeleteDocument(doc.id))}
-                            className="p-1.5 rounded-xl border border-slate-200 text-red-500 hover:text-red-700 hover:bg-red-50 transition cursor-pointer"
-                            title="Delete"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
-                        </>)}
-                      </div>
-                    </td>
                   </tr>
                 ))}
                 {currentTabDocuments.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="py-12 text-center text-sm text-slate-400">
+                    <td colSpan={6} className="py-12 text-center text-sm text-slate-400">
                       No documents found for {selectedUnit}. Click "+ Add" above to create one.
                     </td>
                   </tr>
@@ -3198,54 +3665,6 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
         defaultUnit={selectedUnit || 'Bawal'}
         onConfirm={handleCreateDocument}
       />
-
-      {/* Procedure Submit & Mail Modal */}
-      {isProcSubmitMailOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900">Submit &amp; Mail Procedure</h3>
-              <button
-                type="button"
-                onClick={() => setIsProcSubmitMailOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSubmitProcedureAndMail} className="p-5 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Forward To (Assigned Approver Email / Name)
-                </label>
-                <input
-                  type="text"
-                  value={procMailTo}
-                  onChange={(e) => setProcMailTo(e.target.value)}
-                  placeholder="e.g. approver@furukawa.com or Approver Name"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                  required
-                />
-              </div>
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsProcSubmitMailOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-white bg-[#2563EB] hover:bg-blue-700 rounded-xl cursor-pointer"
-                >
-                  Submit &amp; Mail
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* Procedure Rejection Reason Modal */}
       {isRejectModalOpen && (

@@ -39,7 +39,7 @@ class LineRequirement {
                         createdAt DATETIME DEFAULT GETDATE(),
                         updatedAt DATETIME DEFAULT GETDATE(),
                         FOREIGN KEY (lineId) REFERENCES [lines](id) ON DELETE CASCADE,
-                        FOREIGN KEY (sectionId) REFERENCES [sections](id) ON DELETE SET NULL,
+                        FOREIGN KEY (sectionId) REFERENCES [sections](id) ON DELETE NO ACTION,
                         CONSTRAINT unique_line_requirement UNIQUE (lineId, requirementDate, requirementMonth, requirementYear, type)
                     )
                 `);
@@ -55,7 +55,7 @@ class LineRequirement {
                     IF COL_LENGTH('line_requirements', 'sectionId') IS NULL
                     BEGIN
                         ALTER TABLE line_requirements ADD sectionId INT NULL;
-                        ALTER TABLE line_requirements ADD CONSTRAINT FK_line_requirements_sections FOREIGN KEY (sectionId) REFERENCES [sections](id) ON DELETE SET NULL;
+                        ALTER TABLE line_requirements ADD CONSTRAINT FK_line_requirements_sections FOREIGN KEY (sectionId) REFERENCES [sections](id) ON DELETE NO ACTION;
                     END
                 `);
             }

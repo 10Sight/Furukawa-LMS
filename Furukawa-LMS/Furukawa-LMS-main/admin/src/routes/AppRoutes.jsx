@@ -21,6 +21,7 @@ const RequisitionApp = lazy(() => import("../pages/requisition/RequisitionApp.js
 const LpaPage = lazy(() => import("../pages/lpa/LpaPage.jsx"));
 const SuggestionChecksheetPage = lazy(() => import("../pages/suggestion-checksheet/SuggestionChecksheetPage.jsx"));
 const CalibrationPage = lazy(() => import("../pages/calibration/CalibrationPage.jsx"));
+const ManMachineInterlinkRouter = lazy(() => import("../man-manchine-interlocking-system/routers/ManMachineInterlinkRouter.jsx"));
 const CmsLayout = lazy(() => import("../components/layout/CmsLayout.jsx").then(m => ({ default: m.CmsLayout })));
 const CustomRoleLayout = lazy(() => import("../components/layout/CustomRoleLayout.jsx").then(m => ({ default: m.CustomRoleLayout })));
 const DailyMeetingLayout = lazy(() => import("../components/layout/DailyMeetingLayout.jsx").then(m => ({ default: m.DailyMeetingLayout })));
@@ -489,6 +490,7 @@ const AppRoutes = () => {
             <Route path="calibration" element={<CalibrationPage />} />
             <Route path="calibration/:tab" element={<CalibrationPage />} />
             <Route path="calibration/:tab/:checksheetId" element={<CalibrationPage />} />
+            <Route path="man-machine-interlink/*" element={<ManMachineInterlinkRouter />} />
           </Route>
 
           {/* Daily Meeting Layout Routes */}

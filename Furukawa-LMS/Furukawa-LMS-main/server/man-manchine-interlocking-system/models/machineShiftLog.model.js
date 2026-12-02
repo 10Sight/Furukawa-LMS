@@ -81,6 +81,45 @@ class MachineShiftLog {
         ]);
     }
 
+    static async setShiftMetrics({
+        machineId,
+        prodDate,
+        shiftId,
+        totalProduction = 0,
+        totalRuntimeSec = 0,
+    }) {
+        const shiftDef = SHIFT_DEFINITIONS.find((s) => s.id === shiftId) || SHIFT_DEFINITIONS[0];
+        const query = `
+            MERGE mmi_machine_shift_logs AS target
+            USING (SELECT ? AS machineId, CAST(? AS DATE) AS prodDate, ? AS shiftId) AS src
+            ON target.machineId = src.machineId
+               AND target.prodDate = src.prodDate
+               AND target.shiftId = src.shiftId
+            WHEN MATCHED THEN
+                UPDATE SET
+                    totalProduction = ?,
+                    totalRuntimeSec = ?,
+                    updatedAt = GETDATE()
+            WHEN NOT MATCHED THEN
+                INSERT (
+                    machineId, prodDate, shiftId,
+                    cfmErrorR, cfmErrorF, totalRuntimeSec, totalProduction,
+                    breakdownMin, workingHours, targetJph, updatedAt
+                )
+                VALUES (
+                    src.machineId, src.prodDate, src.shiftId,
+                    0, 0, ?, ?,
+                    0, ?, 0, GETDATE()
+                );
+        `;
+        await executeQuery(query, [
+            machineId, prodDate, shiftId,
+            totalProduction, totalRuntimeSec,
+            totalRuntimeSec, totalProduction,
+            shiftDef.defaultWorkingHours,
+        ]);
+    }
+
     static async getProdDayTotalProduction(machineId, prodDate) {
         const [rows] = await executeQuery(
             `SELECT ISNULL(SUM(totalProduction), 0) AS totalProd

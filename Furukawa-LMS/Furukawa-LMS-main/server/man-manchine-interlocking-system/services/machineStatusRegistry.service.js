@@ -89,20 +89,62 @@ class MachineStatusRegistry {
         });
 
         const totalKey = `${machineId}|${prodDate}`;
-        const prevTotal = this._prodDayTotals.get(totalKey) || 0;
-        const nextTotal = prevTotal + deltaProduction;
-        this._prodDayTotals.set(totalKey, nextTotal);
+        const hasShiftBreakdown =
+            payload.shifts &&
+            typeof payload.shifts === "object" &&
+            ("A" in payload.shifts || "B" in payload.shifts || "C" in payload.shifts);
 
-        if (deltaProduction > 0 || deltaRuntimeSec > 0 || deltaCfmR > 0 || deltaCfmF > 0) {
-            MachineShiftLog.accumulateShiftDelta({
-                machineId,
-                prodDate,
-                shiftId,
-                deltaProduction,
-                deltaRuntimeSec,
-                deltaCfmR,
-                deltaCfmF,
-            }).catch(() => {});
+        let nextTotal;
+        if (hasShiftBreakdown) {
+            nextTotal = ["A", "B", "C"].reduce((sum, sid) => {
+                const s = payload.shifts[sid];
+                return sum + (Number.parseInt(s?.production_count, 10) || 0);
+            }, 0);
+            this._prodDayTotals.set(totalKey, nextTotal);
+
+            for (const sid of ["A", "B", "C"]) {
+                const s = payload.shifts[sid];
+                if (!s) continue;
+                const sProd = Number.parseInt(s.production_count, 10) || 0;
+                const sRun = Number.parseFloat(s.runtime_seconds) || 0;
+                if (sProd > 0 || sRun > 0) {
+                    MachineShiftLog.setShiftMetrics({
+                        machineId,
+                        prodDate,
+                        shiftId: sid,
+                        totalProduction: sProd,
+                        totalRuntimeSec: sRun,
+                    }).catch(() => {});
+                }
+            }
+
+            if (deltaCfmR > 0 || deltaCfmF > 0) {
+                MachineShiftLog.accumulateShiftDelta({
+                    machineId,
+                    prodDate,
+                    shiftId,
+                    deltaProduction: 0,
+                    deltaRuntimeSec: 0,
+                    deltaCfmR,
+                    deltaCfmF,
+                }).catch(() => {});
+            }
+        } else {
+            const prevTotal = this._prodDayTotals.get(totalKey) || 0;
+            nextTotal = prevTotal + deltaProduction;
+            this._prodDayTotals.set(totalKey, nextTotal);
+
+            if (deltaProduction > 0 || deltaRuntimeSec > 0 || deltaCfmR > 0 || deltaCfmF > 0) {
+                MachineShiftLog.accumulateShiftDelta({
+                    machineId,
+                    prodDate,
+                    shiftId,
+                    deltaProduction,
+                    deltaRuntimeSec,
+                    deltaCfmR,
+                    deltaCfmF,
+                }).catch(() => {});
+            }
         }
 
         const record = {

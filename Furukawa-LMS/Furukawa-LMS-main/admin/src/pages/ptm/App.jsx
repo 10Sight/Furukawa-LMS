@@ -1651,7 +1651,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
 
               {/* MERGED PTM FORM + MATRIX TABLE AS A SINGLE UNIFIED DOCUMENT */}
               <div className="relative z-0 w-full min-w-0 shrink-0 bg-white rounded-xl border border-slate-300 shadow-sm overflow-x-clip">
-                <div ref={sheetScrollRef} className="ptm-sheet-scroll-container min-w-0 overflow-x-auto">
+                <div ref={sheetScrollRef} className="ptm-sheet-scroll-container min-w-0 overflow-auto max-h-[calc(100vh-120px)]">
                   <div ref={zoomSurfaceRef} className="min-w-[3200px] w-full ptm-zoom-surface">
                     <PTMHeader
                       headerInfo={headerInfo}

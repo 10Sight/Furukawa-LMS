@@ -44,7 +44,7 @@ import procedureLogo from '../../components/process-audit/assets/procedure-logo.
 import auditerListLogo from '../../components/process-audit/assets/auditer-list-logo.jpeg';
 import planMarker from '../../components/process-audit/assets/plan-marker.png';
 import NCList from '../../components/process-audit/NCList';
-import AuditorPlan, { SubNavTabs } from '../../components/process-audit/AuditorPlan';
+import AuditorPlan, { SubNavTabs, pushAuditorPlanRevision } from '../../components/process-audit/AuditorPlan';
 import ProcessAuditCheckSheet from '../../components/process-audit/ProcessAuditCheckSheet';
 import PfmeaSheet from '../../components/process-audit/pfmea/PfmeaSheet';
 import CreatePfmeaModal from '../../components/process-audit/pfmea/CreatePfmeaModal';
@@ -147,6 +147,117 @@ function mergeRange(range) {
   return { first, start, rows: end.row - start.row + 1, columns: end.column - start.column + 1 };
 }
 
+function colNumberToLetter(col) {
+  let n = col;
+  let out = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
+
+function buildWeeklyAuditPlanForm(baseForm, periodLabel = 'May-26') {
+  if (!baseForm) return baseForm;
+  const mapCol = (c) => {
+    if (c <= 6) return c;
+    if (c === 19) return 15;
+    if (c >= 16) return 12 + Math.min(c - 16, 2);
+    return Math.min(c, 14);
+  };
+  const newWidths = [
+    ...baseForm.columnWidths.slice(0, 6),
+    105, 105, 105, 105, 105, 105, 105, 105,
+    baseForm.columnWidths[18] || 240,
+  ];
+  const newRowHeights = [
+    baseForm.rowHeights[0] || 30,
+    baseForm.rowHeights[1] || 24,
+    baseForm.rowHeights[2] || 24,
+    22,
+    ...baseForm.rowHeights.slice(3),
+  ];
+
+  const baseG2Cell = baseForm.cells.find(([a]) => a === 'G2');
+  const baseG3Cell = baseForm.cells.find(([a]) => a === 'G3');
+  const baseS3Cell = baseForm.cells.find(([a]) => a === 'S3');
+  const headerStyleId = baseG3Cell?.[2] ?? baseG2Cell?.[2] ?? 0;
+
+  const newCells = [];
+  baseForm.cells.forEach(([address, value, styleId, cellType]) => {
+    const { row, column } = cellPosition(address);
+    if (row === 1) {
+      if (column <= 6 || column === 19) {
+        const nc = column === 19 ? 15 : column;
+        const val = address === 'E1' ? `PROCESS AUDIT PLAN - ${periodLabel}` : value;
+        newCells.push([`${colNumberToLetter(nc)}1`, val, styleId, cellType]);
+      }
+      return;
+    }
+    if (row === 2 && column <= 6) {
+      newCells.push([address, value, styleId, cellType]);
+      return;
+    }
+    if (row >= 4) {
+      const nr = row + 1;
+      if (column <= 6) {
+        newCells.push([`${colNumberToLetter(column)}${nr}`, value, styleId, cellType]);
+      } else if (column === 19) {
+        newCells.push([`O${nr}`, value, styleId, cellType]);
+      } else if (column >= 7 && column <= 14) {
+        const cellVal = row <= 49 ? '' : value;
+        newCells.push([`${colNumberToLetter(column)}${nr}`, cellVal, styleId, cellType]);
+      } else if (row === 57 && column === 16) {
+        newCells.push([`L${nr}`, value, styleId, cellType]);
+      } else if (row === 58 && column === 15) {
+        newCells.push([`L${nr}`, value, styleId, cellType]);
+      }
+    }
+  });
+
+  newCells.push(['G2', periodLabel, baseG2Cell?.[2] ?? headerStyleId, 'string']);
+  newCells.push(['G3', 'Week-1', headerStyleId, 'string']);
+  newCells.push(['I3', 'Week-2', headerStyleId, 'string']);
+  newCells.push(['K3', 'Week-3', headerStyleId, 'string']);
+  newCells.push(['M3', 'Week-4', headerStyleId, 'string']);
+  newCells.push(['O3', baseS3Cell?.[1] || 'Remarks', baseS3Cell?.[2] ?? headerStyleId, 'string']);
+  ['G4', 'I4', 'K4', 'M4'].forEach((addr) => newCells.push([addr, 'A', headerStyleId, 'string']));
+  ['H4', 'J4', 'L4', 'N4'].forEach((addr) => newCells.push([addr, 'B', headerStyleId, 'string']));
+
+  const newMerges = [
+    'A1:C1',
+    'E1:O1',
+    'A2:A4', 'B2:B4', 'C2:C4', 'D2:D4', 'E2:E4', 'F2:F4',
+    'G2:O2',
+    'G3:H3', 'I3:J3', 'K3:L3', 'M3:N3',
+    'O3:O4',
+  ];
+  baseForm.merges.forEach((range) => {
+    const [first, last = first] = range.split(':');
+    const s = cellPosition(first);
+    const e = cellPosition(last);
+    if (s.row < 4 || s.row === 57 || s.row === 58) return;
+    const ns = { row: s.row + 1, column: mapCol(s.column) };
+    const ne = { row: e.row + 1, column: e.column === 19 ? 15 : Math.min(mapCol(e.column), 15) };
+    if (ne.column >= ns.column && ne.row >= ns.row) {
+      newMerges.push(`${colNumberToLetter(ns.column)}${ns.row}:${colNumberToLetter(ne.column)}${ne.row}`);
+    }
+  });
+  newMerges.push('A58:E58', 'F58:K58', 'L58:O58', 'A59:E59', 'F59:K59', 'L59:O59');
+
+  return {
+    ...baseForm,
+    isWeeklyPlanSheet: true,
+    rows: baseForm.rows + 1,
+    columns: 15,
+    columnWidths: newWidths,
+    rowHeights: newRowHeights,
+    cells: newCells,
+    merges: newMerges,
+  };
+}
+
 function readSavedValues(name) {
   try {
     return JSON.parse(localStorage.getItem(`process_audit_${name}`) || '{}');
@@ -197,107 +308,107 @@ function FlowchartDrawing({ width, height }) {
         // are export artifacts, not part of the form or its flowchart.
         .filter((item) => item.x < width && item.y < height && item.x + item.width > 0 && item.y + item.height > 0)
         .map((item, index) => {
-        const centerX = item.x + item.width / 2;
-        const centerY = item.y + item.height / 2;
-        const rotation = item.rotation ? `rotate(${item.rotation} ${centerX} ${centerY})` : undefined;
-        const strokeProps = {
-          stroke: item.stroke || 'none',
-          strokeWidth: item.strokeWidth || 0,
-          markerEnd: item.arrowEnd ? `url(#${arrowId})` : undefined,
-          markerStart: item.arrowStart ? `url(#${arrowId})` : undefined,
-        };
+          const centerX = item.x + item.width / 2;
+          const centerY = item.y + item.height / 2;
+          const rotation = item.rotation ? `rotate(${item.rotation} ${centerX} ${centerY})` : undefined;
+          const strokeProps = {
+            stroke: item.stroke || 'none',
+            strokeWidth: item.strokeWidth || 0,
+            markerEnd: item.arrowEnd ? `url(#${arrowId})` : undefined,
+            markerStart: item.arrowStart ? `url(#${arrowId})` : undefined,
+          };
 
-        if (item.kind === 'connector') {
-          let d;
-          if (item.geometry.startsWith('bentConnector')) {
-            const reversed = item.rotation === 180;
-            const startX = reversed ? item.endX : item.startX;
-            const startY = reversed ? item.endY : item.startY;
-            const endX = reversed ? item.startX : item.endX;
-            const endY = reversed ? item.startY : item.endY;
-            if (item.name === 'AutoShape 86') {
-              const outerX = 288;
-              const actualStartY = 1260.611;
-              d = `M ${startX} ${actualStartY} H ${outerX} V ${endY} H ${endX}`;
-            } else if (item.name === 'AutoShape 87') {
-              const outerX = 288;
-              const actualStartY = 1896.333;
-              d = `M ${startX} ${actualStartY} H ${outerX} V ${endY} H ${endX}`;
+          if (item.kind === 'connector') {
+            let d;
+            if (item.geometry.startsWith('bentConnector')) {
+              const reversed = item.rotation === 180;
+              const startX = reversed ? item.endX : item.startX;
+              const startY = reversed ? item.endY : item.startY;
+              const endX = reversed ? item.startX : item.endX;
+              const endY = reversed ? item.startY : item.endY;
+              if (item.name === 'AutoShape 86') {
+                const outerX = 288;
+                const actualStartY = 1260.611;
+                d = `M ${startX} ${actualStartY} H ${outerX} V ${endY} H ${endX}`;
+              } else if (item.name === 'AutoShape 87') {
+                const outerX = 288;
+                const actualStartY = 1896.333;
+                d = `M ${startX} ${actualStartY} H ${outerX} V ${endY} H ${endX}`;
+              } else {
+                const middleY = startY + (endY - startY) * 0.5;
+                d = `M ${startX} ${startY} V ${middleY} H ${endX} V ${endY}`;
+              }
             } else {
-              const middleY = startY + (endY - startY) * 0.5;
-              d = `M ${startX} ${startY} V ${middleY} H ${endX} V ${endY}`;
+              d = `M ${item.startX} ${item.startY} L ${item.endX} ${item.endY}`;
             }
-          } else {
-            d = `M ${item.startX} ${item.startY} L ${item.endX} ${item.endY}`;
+            return <path key={`${item.name}-${index}`} d={d} fill="none" strokeLinejoin="round" strokeLinecap="round" {...strokeProps} />;
           }
-          return <path key={`${item.name}-${index}`} d={d} fill="none" strokeLinejoin="round" strokeLinecap="round" {...strokeProps} />;
-        }
 
-        let shape;
-        if (item.geometry === 'diamond') {
-          shape = (
-            <polygon
-              points={`${centerX},${item.y} ${item.x + item.width},${centerY} ${centerX},${item.y + item.height} ${item.x},${centerY}`}
-              fill={item.fill || 'none'}
-              {...strokeProps}
-            />
-          );
-        } else if (item.geometry === 'ellipse' || item.geometry === 'arc') {
-          shape = (
-            <ellipse
-              cx={centerX}
-              cy={centerY}
-              rx={item.width / 2}
-              ry={item.height / 2}
-              fill={item.fill || 'none'}
-              {...strokeProps}
-            />
-          );
-        } else {
-          shape = (
-            <rect
-              x={item.x}
-              y={item.y}
-              width={item.width}
-              height={item.height}
-              fill={item.fill || 'none'}
-              {...strokeProps}
-            />
-          );
-        }
+          let shape;
+          if (item.geometry === 'diamond') {
+            shape = (
+              <polygon
+                points={`${centerX},${item.y} ${item.x + item.width},${centerY} ${centerX},${item.y + item.height} ${item.x},${centerY}`}
+                fill={item.fill || 'none'}
+                {...strokeProps}
+              />
+            );
+          } else if (item.geometry === 'ellipse' || item.geometry === 'arc') {
+            shape = (
+              <ellipse
+                cx={centerX}
+                cy={centerY}
+                rx={item.width / 2}
+                ry={item.height / 2}
+                fill={item.fill || 'none'}
+                {...strokeProps}
+              />
+            );
+          } else {
+            shape = (
+              <rect
+                x={item.x}
+                y={item.y}
+                width={item.width}
+                height={item.height}
+                fill={item.fill || 'none'}
+                {...strokeProps}
+              />
+            );
+          }
 
-        return (
-          <g key={`${item.name}-${index}`} transform={rotation}>
-            {shape}
-            {item.text && (
-              <foreignObject x={item.x} y={item.y} width={item.width} height={item.height}>
-                <div
-                  xmlns="http://www.w3.org/1999/xhtml"
-                  style={{
-                    boxSizing: 'border-box',
-                    display: 'flex',
-                    width: '100%',
-                    height: '100%',
-                    alignItems: item.textAnchor === 'ctr' ? 'center' : item.textAnchor === 'b' ? 'flex-end' : 'flex-start',
-                    justifyContent: item.textAlign === 'center' ? 'center' : item.textAlign === 'right' ? 'flex-end' : 'flex-start',
-                    padding: `${item.padding[0]}px ${item.padding[1]}px ${item.padding[2]}px ${item.padding[3]}px`,
-                    color: item.textColor,
-                    fontFamily: item.fontName,
-                    fontSize: `${item.fontSize}pt`,
-                    fontWeight: item.bold ? 'bold' : 'normal',
-                    fontStyle: item.italic ? 'italic' : 'normal',
-                    lineHeight: 'normal',
-                    textAlign: item.textAlign,
-                    whiteSpace: 'pre-wrap',
-                    overflow: 'hidden',
-                  }}
-                >
-                  {item.text}
-                </div>
-              </foreignObject>
-            )}
-          </g>
-        );
+          return (
+            <g key={`${item.name}-${index}`} transform={rotation}>
+              {shape}
+              {item.text && (
+                <foreignObject x={item.x} y={item.y} width={item.width} height={item.height}>
+                  <div
+                    xmlns="http://www.w3.org/1999/xhtml"
+                    style={{
+                      boxSizing: 'border-box',
+                      display: 'flex',
+                      width: '100%',
+                      height: '100%',
+                      alignItems: item.textAnchor === 'ctr' ? 'center' : item.textAnchor === 'b' ? 'flex-end' : 'flex-start',
+                      justifyContent: item.textAlign === 'center' ? 'center' : item.textAlign === 'right' ? 'flex-end' : 'flex-start',
+                      padding: `${item.padding[0]}px ${item.padding[1]}px ${item.padding[2]}px ${item.padding[3]}px`,
+                      color: item.textColor,
+                      fontFamily: item.fontName,
+                      fontSize: `${item.fontSize}pt`,
+                      fontWeight: item.bold ? 'bold' : 'normal',
+                      fontStyle: item.italic ? 'italic' : 'normal',
+                      lineHeight: 'normal',
+                      textAlign: item.textAlign,
+                      whiteSpace: 'pre-wrap',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {item.text}
+                  </div>
+                </foreignObject>
+              )}
+            </g>
+          );
         })}
     </svg>
   );
@@ -501,7 +612,7 @@ function AuditorListCell({ value, style, ...props }) {
   }, []);
   return <textarea {...props} ref={ref} value={value} rows={1} wrap="soft"
     className="process-audit-excel-cell auditor-list-auto-cell"
-    style={{...style, position:'static', whiteSpace:'pre-wrap', overflowWrap:'anywhere', wordBreak:'normal', width:'100%', minWidth:0, maxWidth:'100%', lineHeight:1.25, paddingTop:4, paddingBottom:4}} />;
+    style={{ ...style, position: 'static', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'normal', width: '100%', minWidth: 0, maxWidth: '100%', lineHeight: 1.25, paddingTop: 4, paddingBottom: 4 }} />;
 }
 
 
@@ -515,7 +626,7 @@ function applySelectionFormat(command, value) {
   if (!editableHost) return;
   try {
     document.execCommand('styleWithCSS', false, true);
-  } catch {}
+  } catch { }
   if (command === 'fontSizePx') {
     if (!range.collapsed) {
       document.execCommand('fontSize', false, '7');
@@ -596,8 +707,16 @@ function EditableSheet({
   procInsertShape = null,
 }) {
   const rowKey = `process_audit_extra_auditors_${documentId}`;
-  const [isInlineRejecting, setIsInlineRejecting] = useState(false);
-  const [inlineRejectReason, setInlineRejectReason] = useState('');
+  const [rejectModal, setRejectModal] = useState({ isOpen: false, stepAddress: null, reason: '' });
+  const isStepApproved = (val) => String(val ?? '').startsWith('Approved | ');
+  const isStepStamped = (val) => {
+    const s = String(val ?? '');
+    return s.startsWith('Approved | ') || s.startsWith('Rejected | ');
+  };
+  const stripRolePrefix = (val, prefix) =>
+    String(val ?? '')
+      .replace(new RegExp(`^${prefix}\\s*`, 'i'), '')
+      .trim();
   const surfaceRef = useRef(null);
   const overlayStorageKey = `process_audit_proc_overlays_${documentId}`;
   const [procOverlays, setProcOverlays] = useState(() => {
@@ -619,40 +738,73 @@ function EditableSheet({
     onExtraRowsChange?.(next);
   };
   const extraSection = (section) => <>
-    {extraRows[section].map((row, index) => <tr key={`${section}-${index}`} style={{height:32}}>
-      {row.map((value, column) => {
+    {extraRows[section].map((row, index) => <tr key={`${section}-${index}`} style={{ height: 32 }}>
+      {row.slice(0, 19).map((value, column) => {
         const address = `${String.fromCharCode(65 + column)}${section === 'left' ? 17 : 8}`;
         const sourceCell = form.cells.find(cell => cell[0] === address);
         const sourceStyle = form.styles[sourceCell?.[2]] || {};
-        return <td key={column} style={{border:'1px solid #000',padding:0,verticalAlign:sourceStyle.vertical || 'middle'}}>
+        return <td key={column} style={{ border: '1px solid #000', padding: 0, verticalAlign: sourceStyle.vertical || 'middle' }}>
           <AuditorListCell aria-label={`${section === 'left' ? 'Left auditors' : 'Process auditors'} row ${index + 1}, column ${column + 1}`} value={value} readOnly={readOnly}
-            style={{fontFamily:sourceStyle.fontName || 'Calibri',fontSize:`${Math.max(sourceStyle.fontSize || 11,14)}pt`,textAlign:sourceStyle.horizontal || 'left',paddingLeft:3,paddingRight:3,background:'transparent'}}
-            onChange={event => saveExtraRows({...extraRows, [section]:extraRows[section].map((r,i) => i===index ? r.map((v,c) => c===column ? event.target.value : v) : r)})}/>
+            style={{ fontFamily: sourceStyle.fontName || 'Calibri', fontSize: `${Math.max(sourceStyle.fontSize || 11, 14)}pt`, textAlign: sourceStyle.horizontal || 'left', paddingLeft: 3, paddingRight: 3, background: 'transparent' }}
+            onChange={event => saveExtraRows({ ...extraRows, [section]: extraRows[section].map((r, i) => i === index ? r.map((v, c) => c === column ? event.target.value : v) : r) })} />
         </td>;
       })}
+      <td style={{ border: '1px solid #000', padding: '2px 4px', textAlign: 'center', verticalAlign: 'middle' }}>
+        {section === 'active' && !readOnly ? (
+          <button
+            type="button"
+            className="rounded border border-rose-300 bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+            onClick={() => saveExtraRows({
+              ...extraRows,
+              active: extraRows.active.filter((_, i) => i !== index),
+              left: [...extraRows.left, row.slice(0, 19)],
+            })}
+          >
+            Remove
+          </button>
+        ) : null}
+      </td>
     </tr>)}
     {!readOnly && (
-      <tr><td colSpan={form.columns} style={{padding:4,textAlign:'right'}}>
-        <button type="button" className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1 text-sm font-bold text-blue-700 hover:bg-blue-100" onClick={() => saveExtraRows({...extraRows,[section]:[...extraRows[section],Array(form.columns).fill('')]})}>+ Add Row — {section === 'left' ? 'Left Auditors' : 'Process Auditor List'}</button>
+      <tr><td colSpan={form.columns} style={{ padding: 4, textAlign: 'right' }}>
+        <button type="button" className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1 text-sm font-bold text-blue-700 hover:bg-blue-100" onClick={() => saveExtraRows({ ...extraRows, [section]: [...extraRows[section], Array(19).fill('')] })}>+ Add Row — {section === 'left' ? 'Left Auditors' : 'Process Auditor List'}</button>
       </td></tr>
     )}
   </>;
   if (name === 'Auditer List') form = {
     ...form,
-    rowHeights:form.rowHeights.map(h => Math.min(h,36)),
-    // Revision history spans the same width as the auditor directory.
-    merges:form.merges.map(range => range.replace(/:M(4[0-9]|50)$/, ':S$1')),
+    columns: form.columns + 1,
+    columnWidths: [...form.columnWidths, 95],
+    rowHeights: form.rowHeights.map(h => Math.min(h, 36)),
+    // Revision history and full-width banners span through the Actions column (T).
+    merges: [
+      ...form.merges.map(range =>
+        range
+          .replace(/:M(4[0-9]|50)$/, ':T$1')
+          .replace(/:S(2|3|4|5|16|39|4[0-9]|50)$/, ':T$1')
+      ),
+      'T6:T7',
+    ],
   };
-  const renderApprovalCell = ({ address, rawValue, rowSpan = 1, colSpan = 1, style }) => {
+  const renderApprovalCell = ({
+    address,
+    rawValue,
+    rowSpan = 1,
+    colSpan = 1,
+    style,
+    prefixLabel = '',
+    stepActive = true,
+    hodSelect = null,
+  }) => {
     const raw = String(rawValue ?? '');
     if (raw.startsWith('Approved | ')) {
       const [, personName = '', actionDateTime = ''] = raw.split(' | ');
       return (
         <td key={address} rowSpan={rowSpan} colSpan={colSpan} style={{ ...style, verticalAlign: 'middle' }}>
-          <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1 text-[11px] font-semibold bg-emerald-50/80 w-full h-full">
-            <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white">Approved</span>
-            <span className="text-slate-600">{actionDateTime}</span>
-            <span className="text-slate-900">{personName}</span>
+          <div className="flex flex-col items-start justify-center gap-0.5 px-2.5 py-1.5 text-[11px] bg-emerald-50/80 w-full h-full">
+            <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">Approved</span>
+            <span className="text-slate-600 font-medium leading-tight">{actionDateTime}</span>
+            <span className="text-slate-900 font-bold leading-tight">{personName}</span>
           </div>
         </td>
       );
@@ -663,74 +815,74 @@ function EditableSheet({
       const reason = restLines.join(' ').replace(/^reason\s*(?:of rejection)?\s*:\s*/i, '');
       return (
         <td key={address} rowSpan={rowSpan} colSpan={colSpan} style={{ ...style, verticalAlign: 'middle' }}>
-          <div className="flex flex-col justify-center gap-0.5 px-2 py-1 text-[11px] bg-rose-50/80 w-full h-full">
-            <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
-              <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white">Rejected</span>
-              <span className="text-slate-600">{actionDateTime}</span>
-              <span className="text-slate-900">{personName}</span>
-            </div>
-            <div className="text-[10.5px] text-rose-800 whitespace-pre-wrap break-words">
-              <span className="font-semibold">Reason :</span> {reason}
-            </div>
+          <div className="flex flex-col items-start justify-center gap-0.5 px-2.5 py-1.5 text-[11px] bg-rose-50/80 w-full h-full">
+            <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold">Rejected</span>
+            <span className="text-slate-600 font-medium leading-tight">{actionDateTime}</span>
+            <span className="text-slate-900 font-bold leading-tight">{personName}</span>
+            <span className="text-[10.5px] text-rose-800 whitespace-pre-wrap break-words leading-tight">
+              <span className="font-semibold">Reason:</span> {reason}
+            </span>
           </div>
         </td>
       );
     }
-    if (canApprovePendingRevision) {
+    if (canApprovePendingRevision && stepActive) {
       return (
-        <td key={address} rowSpan={rowSpan} colSpan={colSpan} style={{ ...style, verticalAlign: 'middle' }}>
-          {isInlineRejecting ? (
-            <div className="flex items-center gap-1.5 px-2 py-1 w-full h-full bg-rose-50/50">
-              <input
-                type="text"
-                value={inlineRejectReason}
-                onChange={(e) => setInlineRejectReason(e.target.value)}
-                placeholder="Reason of rejection..."
-                autoFocus
-                className="flex-1 min-w-0 px-2 py-1 text-[11px] border border-rose-300 rounded bg-white text-slate-800 focus:outline-none focus:border-rose-500"
-              />
+        <td key={address} rowSpan={rowSpan} colSpan={colSpan} style={{ ...style, textAlign: 'center', verticalAlign: 'middle', overflow: 'hidden', padding: 0 }}>
+          <div className="flex flex-col items-center justify-center gap-1 px-1.5 py-1.5 w-full h-full box-border text-center">
+            {prefixLabel && (
+              <span className="text-[11px] font-bold text-slate-800 max-w-full truncate text-center">{prefixLabel}</span>
+            )}
+            {hodSelect}
+            <div className="flex flex-wrap items-center justify-center gap-1.5 w-full">
               <button
                 type="button"
-                onClick={() => {
-                  const trimmed = inlineRejectReason.trim();
-                  if (!trimmed) return;
-                  onRejectProcedure?.(trimmed);
-                  setIsInlineRejecting(false);
-                  setInlineRejectReason('');
-                }}
-                className="px-2 py-1 rounded text-[11px] font-semibold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer shrink-0"
-              >
-                Submit
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsInlineRejecting(false);
-                  setInlineRejectReason('');
-                }}
-                className="px-2 py-1 rounded text-[11px] font-semibold bg-slate-200 text-slate-700 hover:bg-slate-300 cursor-pointer shrink-0"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <div className="flex items-center justify-center gap-2 px-2 py-1 w-full h-full">
-              <button
-                type="button"
-                onClick={() => onApproveProcedure?.()}
-                className="px-3 py-1 rounded text-[11px] font-semibold bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
+                onClick={() => onApproveProcedure?.(address)}
+                className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer shadow-2xs transition active:scale-95"
               >
                 Approve
               </button>
               <button
                 type="button"
-                onClick={() => setIsInlineRejecting(true)}
-                className="px-3 py-1 rounded text-[11px] font-semibold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
+                onClick={() => setRejectModal({ isOpen: true, stepAddress: address, reason: '' })}
+                className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer shadow-2xs transition active:scale-95"
               >
                 Reject
               </button>
             </div>
-          )}
+          </div>
+        </td>
+      );
+    }
+    if (canApprovePendingRevision && !stepActive) {
+      return (
+        <td key={address} rowSpan={rowSpan} colSpan={colSpan} style={{ ...style, textAlign: 'center', verticalAlign: 'middle', overflow: 'hidden', padding: 0 }}>
+          <div className="flex flex-col items-center justify-center gap-1 px-1.5 py-1.5 text-[11px] text-slate-500 bg-slate-50/80 w-full h-full box-border text-center">
+            {prefixLabel && (
+              <span className="font-semibold text-slate-600 max-w-full truncate text-center">{prefixLabel}</span>
+            )}
+            <div className="flex flex-wrap items-center justify-center gap-1.5 w-full">
+              <button
+                type="button"
+                disabled
+                className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-emerald-600/35 text-white cursor-not-allowed"
+                title="Awaiting previous stage approval"
+              >
+                Approve
+              </button>
+              <button
+                type="button"
+                disabled
+                className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-rose-600/35 text-white cursor-not-allowed"
+                title="Awaiting previous stage approval"
+              >
+                Reject
+              </button>
+            </div>
+            <span className="px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-600 text-[10px] font-semibold text-center">
+              Pending previous step
+            </span>
+          </div>
         </td>
       );
     }
@@ -739,70 +891,66 @@ function EditableSheet({
   const auditorLayoutCell = (address, colSpan, options = {}) => {
     const source = form.cells.find(cell => cell[0] === address);
     const sourceStyle = form.styles[source?.[2]] || {};
-    const rawVal = values[address] ?? source?.[1] ?? '';
-    if (address === 'G50' && isRevisionSnapshot) {
+    const defaultPrefix =
+      address === 'C50' ? 'Checked By:' : address === 'E50' ? 'Reviewed By:' : address === 'G50' ? 'Approved By:' : '';
+    const rawVal = values[address] ?? (address === 'E50' ? 'Reviewed By:' : address === 'C50' ? 'Checked By:' : source?.[1] ?? '');
+
+    if (['C50', 'E50', 'G50'].includes(address) && isRevisionSnapshot) {
+      const c50Approved = isStepApproved(values.C50);
+      const e50Approved = isStepApproved(values.E50);
+      const stepActive =
+        address === 'C50'
+          ? !isStepStamped(rawVal)
+          : address === 'E50'
+          ? c50Approved && !isStepStamped(rawVal)
+          : c50Approved && e50Approved && !isStepStamped(rawVal);
       const rendered = renderApprovalCell({
         address,
         rawValue: rawVal,
         colSpan,
         style: { padding: 4, border: options.border ? '1px solid #000' : undefined },
+        prefixLabel: defaultPrefix,
+        stepActive,
       });
       if (rendered) return rendered;
     }
-    const cleanVal =
-      address === 'G50' && (String(rawVal).startsWith('Approved | ') || String(rawVal).startsWith('Rejected | '))
-        ? 'Approved By:'
-        : rawVal;
-    const isG50HodSelect = address === 'G50' && !readOnly;
+
+    const cleanVal = ['C50', 'E50', 'G50'].includes(address)
+      ? isStepStamped(rawVal)
+        ? rawVal
+        : defaultPrefix
+      : rawVal;
+
     return <td key={address} colSpan={colSpan}
-      style={{verticalAlign:'middle',padding:4,border:options.border ? '1px solid #000' : undefined}}>
-      {isG50HodSelect ? (
-        <div className="flex items-center gap-2">
-          <span style={{fontFamily:sourceStyle.fontName || 'Calibri',fontSize:'14pt',fontWeight:'bold',whiteSpace:'nowrap'}}>Approved By:</span>
-          <select
-            aria-label={`${name} ${address}`}
-            value={String(cleanVal).replace(/^Approved By:\s*/i, '').trim()}
-            onChange={(event) => onCellChange(address, event.target.value ? `Approved By: ${event.target.value}` : 'Approved By:')}
-            className="flex-1 bg-transparent px-1.5 py-1 text-slate-900 outline-none cursor-pointer focus:bg-blue-50/40"
-            style={{fontFamily:sourceStyle.fontName || 'Calibri',fontSize:'13pt',fontWeight:'bold'}}
-          >
-            <option value="">Select HOD...</option>
-            {hodOptions.map((h) => (
-              <option key={h.key} value={h.label}>
-                {h.displayLabel}
-              </option>
-            ))}
-          </select>
-        </div>
-      ) : (
-        <AuditorListCell aria-label={`${name} ${address}`}
-          value={cleanVal}
-          readOnly={readOnly}
-          onChange={event => onCellChange(address,event.target.value)}
-          style={{fontFamily:sourceStyle.fontName || 'Calibri',fontSize:'14pt',fontWeight:options.bold ? 'bold' : 'normal',textAlign:options.align || 'left',whiteSpace:'pre-wrap'}} />
-      )}
+      style={{ verticalAlign: 'middle', padding: 4, border: options.border ? '1px solid #000' : undefined }}>
+      <AuditorListCell aria-label={`${name} ${address}`}
+        value={cleanVal}
+        readOnly={readOnly || ['A50', 'C50', 'E50', 'G50'].includes(address)}
+        onChange={event => onCellChange(address, event.target.value)}
+        style={{ fontFamily: sourceStyle.fontName || 'Calibri', fontSize: '14pt', fontWeight: options.bold ? 'bold' : 'normal', textAlign: options.align || 'left', whiteSpace: 'pre-wrap' }} />
     </td>;
   };
   const auditorLayoutRow = (row) => {
     if (row === 1) return <tr key="company-header">
-      <td colSpan={2} style={{padding:12,verticalAlign:'middle'}}>
-        <img src={FORM_ASSETS['auditer-list-logo.jpeg']} alt="FME" style={{width:135,height:48,objectFit:'contain',maxWidth:'100%'}} />
+      <td colSpan={2} style={{ padding: 12, verticalAlign: 'middle' }}>
+        <img src={FORM_ASSETS['auditer-list-logo.jpeg']} alt="FME" style={{ width: 135, height: 48, objectFit: 'contain', maxWidth: '100%' }} />
       </td>
-      {auditorLayoutCell('S1',17,{bold:true,align:'right'})}
+      {auditorLayoutCell('S1', 18, { bold: true, align: 'right' })}
     </tr>;
     if (row >= 36 && row <= 38) return <tr key={`auditor-note-${row}`}>
-      <td />{auditorLayoutCell(`B${row}`,18,{bold:true})}
+      <td />{auditorLayoutCell(`B${row}`, 19, { bold: true })}
     </tr>;
-    if (row === 50) return <tr key="signatures" style={{borderTop:'1px solid #000',borderBottom:'1px solid #000'}}>
-      {auditorLayoutCell('A50',2,{bold:true})}
-      {auditorLayoutCell('C50',4,{bold:true})}
-      {auditorLayoutCell('G50',13,{bold:true})}
+    if (row === 50) return <tr key="signatures" style={{ borderTop: '1px solid #000', borderBottom: '1px solid #000' }}>
+      {auditorLayoutCell('A50', 2, { bold: true })}
+      {auditorLayoutCell('C50', 2, { bold: true })}
+      {auditorLayoutCell('E50', 2, { bold: true })}
+      {auditorLayoutCell('G50', 14, { bold: true })}
     </tr>;
     if (row === 51) return <tr key="document-footer">
-      {auditorLayoutCell('A51',2)}
-      {auditorLayoutCell('C51',2)}
-      {auditorLayoutCell('E51',2)}
-      {auditorLayoutCell('G51',13)}
+      {auditorLayoutCell('A51', 2)}
+      {auditorLayoutCell('C51', 2)}
+      {auditorLayoutCell('E51', 2)}
+      {auditorLayoutCell('G51', 14)}
     </tr>;
     return null;
   };
@@ -876,7 +1024,7 @@ function EditableSheet({
 
   useEffect(() => {
     if (name !== 'Procedure') return;
-    try { localStorage.setItem(overlayStorageKey, JSON.stringify(procOverlays)); } catch {}
+    try { localStorage.setItem(overlayStorageKey, JSON.stringify(procOverlays)); } catch { }
   }, [name, overlayStorageKey, procOverlays]);
 
   const getSurfacePoint = (clientX, clientY) => {
@@ -1027,411 +1175,567 @@ function EditableSheet({
             ))}
           </colgroup>
           <tbody>
-            {sheet.cells.map((rowCells, rowIndex) => name === 'Auditer List' && [1,36,37,38,50,51].includes(rowIndex + 1) ? auditorLayoutRow(rowIndex + 1) : (
+            {sheet.cells.map((rowCells, rowIndex) => name === 'Auditer List' && [1, 36, 37, 38, 50, 51].includes(rowIndex + 1) ? auditorLayoutRow(rowIndex + 1) : (
               <React.Fragment key={rowIndex}>
-              {name === 'Auditer List' && rowIndex === 15 && extraSection('active')}
-              {name === 'Auditer List' && rowIndex === 34 && extraSection('left')}
-              <tr
-                key={rowIndex}
-                style={{ height: form.rowHeights[rowIndex], display: hiddenRows.has(rowIndex + 1) ? 'none' : undefined }}
-              >
-                {rowCells.map((cell, columnIndex) => {
-                  if (sheet.covered.has(`${rowIndex + 1}:${columnIndex + 1}`)) return null;
-                  const currentCell = cell || {
-                    address: `${String.fromCharCode(65 + columnIndex)}${rowIndex + 1}`,
-                    value: '',
-                    cellType: 'text',
-                    style: {},
-                  };
-                  const { address, style } = currentCell;
-                  const isSuppressedProcedureLink = name === 'Procedure' && ['J29', 'J59'].includes(address);
-                  const isProcedureApprovedByHeader = name === 'Procedure' && address === 'G7';
-                  const merge = sheet.merges.get(address);
-                  const value = isSuppressedProcedureLink ? '' : values[address] ?? currentCell.value;
-                  const horizontal = style.horizontal && style.horizontal !== 'general'
-                    ? style.horizontal
-                    : currentCell.cellType === 'number' ? 'right' : 'left';
-                  let overflowWidth = form.columnWidths[columnIndex];
-                  const expandsLeft = horizontal === 'right';
-                  const canOverflow = name !== 'Auditer List' && !merge?.columns && !style.wrap && horizontal === 'left' && !String(value).includes('\n');
-                  const canOverflowLeft = name !== 'Auditer List' && !merge?.columns && !style.wrap && horizontal === 'right' && !String(value).includes('\n');
-                  if (canOverflow || canOverflowLeft) {
-                    const step = expandsLeft ? -1 : 1;
-                    for (let nextColumn = columnIndex + step;
-                      nextColumn >= 0 && nextColumn < rowCells.length;
-                      nextColumn += step) {
-                      const nextCell = rowCells[nextColumn];
-                      const nextValue = nextCell && (values[nextCell.address] ?? nextCell.value);
-                      if (String(nextValue ?? '').length > 0) break;
-                      overflowWidth += form.columnWidths[nextColumn];
-                    }
-                    overflowWidth = Math.min(
-                      overflowWidth,
-                      Math.max(form.columnWidths[columnIndex], getNaturalTextWidth(value, style.fontSize, style.bold) + 8)
-                    );
-                  }
-                  const isOverflowing = overflowWidth > form.columnWidths[columnIndex];
-                  const effectiveFontColor = (style.fontColor === '#FFFFFF' && (!style.fill || style.fill === '#FFFFFF'))
-                    ? '#000000'
-                    : (style.fontColor || '#000000');
-                  const cellStyle = {
-                    position: 'relative',
-                    backgroundColor: style.fill || 'transparent',
-                    color: effectiveFontColor,
-                    fontFamily: style.fontName || 'Calibri',
-                    fontSize: `${name === 'Auditer List' ? Math.max(style.fontSize || 11, 14) : style.fontSize || 11}pt`,
-                    fontWeight: style.bold ? 'bold' : 'normal',
-                    fontStyle: style.italic ? 'italic' : 'normal',
-                    textAlign: horizontal,
-                    verticalAlign: style.vertical || (name === 'Auditer List' ? 'middle' : 'bottom'),
-                    whiteSpace: name === 'Auditer List' || style.wrap ? 'pre-wrap' : 'pre',
-                    padding: 0,
-                    overflow: isOverflowing ? 'visible' : 'hidden',
-                    ...Object.fromEntries(
-                      ['Left', 'Right', 'Top', 'Bottom']
-                        .filter((edge) => style[`border${edge}`])
-                        .map((edge) => [`border${edge}`, cssBorder(style[`border${edge}`])])
-                    ),
-                  };
-                  const textStyle = {
-                    fontFamily: cellStyle.fontFamily,
-                    fontSize: cellStyle.fontSize,
-                    fontWeight: cellStyle.fontWeight,
-                    fontStyle: cellStyle.fontStyle,
-                    color: cellStyle.color,
-                    textAlign: cellStyle.textAlign,
-                    textDecoration: style.strike ? 'line-through' : style.underline ? 'underline' : undefined,
-                    paddingLeft: style.indent ? `${style.indent * 3}px` : '3px',
-                    paddingRight: '3px',
-                    paddingTop: '1px',
-                    paddingBottom: '1px',
-                    whiteSpace: style.wrap ? 'pre-wrap' : 'pre',
-                    overflowWrap: style.wrap ? 'anywhere' : 'normal',
-                    ...(isOverflowing ? {
-                      zIndex: 1,
-                      width: `${overflowWidth}px`,
-                      ...(expandsLeft ? { left: 'auto', right: 0 } : {}),
-                    } : {}),
-                  };
-
-                  const isMonthlyCell = name === 'Auditer Plan' && /^[G-R]([4-9]|[1-4][0-9])$/.test(address);
-                  const isInSheetLegendPlan = name === 'Auditer Plan' && address === 'C50';
-                  const isInSheetLegendActual = name === 'Auditer Plan' && address === 'C51';
-                  const isInSheetLegendDelay = name === 'Auditer Plan' && address === 'C52';
-
-                  if (isMonthlyCell) {
-                    return (
-                      <td
-                        key={address}
-                        rowSpan={merge?.rows || 1}
-                        colSpan={merge?.columns || 1}
-                        style={{ ...cellStyle, backgroundColor: '#ffffff' }}
-                      >
-                        <button
-                          type="button"
-                          aria-label={`${name} ${address}`}
-                          onClick={() => {
-                            const nextState =
-                              value === 'yellow' ? 'green' :
-                              value === 'green' ? 'blue' :
-                              value === 'blue' ? '' : 'yellow';
-                            onCellChange(address, nextState);
+                {name === 'Auditer List' && rowIndex === 15 && extraSection('active')}
+                {name === 'Auditer List' && rowIndex === 34 && extraSection('left')}
+                <tr
+                  key={rowIndex}
+                  style={{ height: form.rowHeights[rowIndex], display: hiddenRows.has(rowIndex + 1) ? 'none' : undefined }}
+                >
+                  {rowCells.map((cell, columnIndex) => {
+                    if (sheet.covered.has(`${rowIndex + 1}:${columnIndex + 1}`)) return null;
+                    const currentCell = cell || {
+                      address: `${String.fromCharCode(65 + columnIndex)}${rowIndex + 1}`,
+                      value: '',
+                      cellType: 'text',
+                      style: {},
+                    };
+                    const { address, style } = currentCell;
+                    const merge = sheet.merges.get(address);
+                    if (name === 'Auditer List' && columnIndex === 19) {
+                      if (address === 'T6') {
+                        return (
+                          <td
+                            key={address}
+                            rowSpan={2}
+                            colSpan={1}
+                            style={{
+                              border: '1px solid #000',
+                              fontFamily: 'Calibri',
+                              fontSize: '14pt',
+                              fontWeight: 'bold',
+                              textAlign: 'center',
+                              verticalAlign: 'middle',
+                              padding: '2px 4px',
+                            }}
+                          >
+                            Actions
+                          </td>
+                        );
+                      }
+                      const isActiveAuditorRow = rowIndex >= 7 && rowIndex <= 14;
+                      const rowData = isActiveAuditorRow
+                        ? Array.from({ length: 19 }, (_, colIdx) => {
+                            const colAddr = `${String.fromCharCode(65 + colIdx)}${rowIndex + 1}`;
+                            return String(values[colAddr] ?? rowCells[colIdx]?.value ?? '');
+                          })
+                        : [];
+                      const hasRowData = rowData.some((v) => v.trim() !== '');
+                      return (
+                        <td
+                          key={address}
+                          rowSpan={merge?.rows || 1}
+                          colSpan={merge?.columns || 1}
+                          style={{
+                            border: '1px solid #000',
+                            textAlign: 'center',
+                            verticalAlign: 'middle',
+                            padding: '2px 4px',
                           }}
-                          className="process-audit-star-cell"
-                          style={textStyle}
                         >
-                          {['yellow', 'green', 'blue'].includes(value) && (
-                            <StarIcon color={value} size={32} />
-                          )}
-                        </button>
-                      </td>
-                    );
-                  }
+                          {isActiveAuditorRow && !readOnly && hasRowData ? (
+                            <button
+                              type="button"
+                              className="rounded border border-rose-300 bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                              onClick={() => {
+                                saveExtraRows({
+                                  ...extraRows,
+                                  left: [...extraRows.left, rowData],
+                                });
+                                for (let colIdx = 0; colIdx < 19; colIdx += 1) {
+                                  const colAddr = `${String.fromCharCode(65 + colIdx)}${rowIndex + 1}`;
+                                  onCellChange(colAddr, '');
+                                }
+                              }}
+                            >
+                              Remove
+                            </button>
+                          ) : null}
+                        </td>
+                      );
+                    }
+                    const isSuppressedProcedureLink = name === 'Procedure' && ['J29', 'J59'].includes(address);
+                    const isProcedureApprovedByHeader = name === 'Procedure' && address === 'G7';
+                    const value = isSuppressedProcedureLink ? '' : values[address] ?? currentCell.value;
+                    const horizontal = style.horizontal && style.horizontal !== 'general'
+                      ? style.horizontal
+                      : currentCell.cellType === 'number' ? 'right' : 'left';
+                    let overflowWidth = form.columnWidths[columnIndex];
+                    const expandsLeft = horizontal === 'right';
+                    const canOverflow = name !== 'Auditer List' && !merge?.columns && !style.wrap && horizontal === 'left' && !String(value).includes('\n');
+                    const canOverflowLeft = name !== 'Auditer List' && !merge?.columns && !style.wrap && horizontal === 'right' && !String(value).includes('\n');
+                    if (canOverflow || canOverflowLeft) {
+                      const step = expandsLeft ? -1 : 1;
+                      for (let nextColumn = columnIndex + step;
+                        nextColumn >= 0 && nextColumn < rowCells.length;
+                        nextColumn += step) {
+                        const nextCell = rowCells[nextColumn];
+                        const nextValue = nextCell && (values[nextCell.address] ?? nextCell.value);
+                        if (String(nextValue ?? '').length > 0) break;
+                        overflowWidth += form.columnWidths[nextColumn];
+                      }
+                      overflowWidth = Math.min(
+                        overflowWidth,
+                        Math.max(form.columnWidths[columnIndex], getNaturalTextWidth(value, style.fontSize, style.bold) + 8)
+                      );
+                    }
+                    const isOverflowing = overflowWidth > form.columnWidths[columnIndex];
+                    const effectiveFontColor = (style.fontColor === '#FFFFFF' && (!style.fill || style.fill === '#FFFFFF'))
+                      ? '#000000'
+                      : (style.fontColor || '#000000');
+                    const cellStyle = {
+                      position: 'relative',
+                      backgroundColor: style.fill || 'transparent',
+                      color: effectiveFontColor,
+                      fontFamily: style.fontName || 'Calibri',
+                      fontSize: `${name === 'Auditer List' ? Math.max(style.fontSize || 11, 14) : style.fontSize || 11}pt`,
+                      fontWeight: style.bold ? 'bold' : 'normal',
+                      fontStyle: style.italic ? 'italic' : 'normal',
+                      textAlign: horizontal,
+                      verticalAlign: style.vertical || (name === 'Auditer List' ? 'middle' : 'bottom'),
+                      whiteSpace: name === 'Auditer List' || style.wrap ? 'pre-wrap' : 'pre',
+                      padding: 0,
+                      overflow: isOverflowing ? 'visible' : 'hidden',
+                      ...Object.fromEntries(
+                        ['Left', 'Right', 'Top', 'Bottom']
+                          .filter((edge) => style[`border${edge}`])
+                          .map((edge) => [`border${edge}`, cssBorder(style[`border${edge}`])])
+                      ),
+                    };
+                    const textStyle = {
+                      fontFamily: cellStyle.fontFamily,
+                      fontSize: cellStyle.fontSize,
+                      fontWeight: cellStyle.fontWeight,
+                      fontStyle: cellStyle.fontStyle,
+                      color: cellStyle.color,
+                      textAlign: cellStyle.textAlign,
+                      textDecoration: style.strike ? 'line-through' : style.underline ? 'underline' : undefined,
+                      paddingLeft: style.indent ? `${style.indent * 3}px` : '3px',
+                      paddingRight: '3px',
+                      paddingTop: '1px',
+                      paddingBottom: '1px',
+                      whiteSpace: style.wrap ? 'pre-wrap' : 'pre',
+                      overflowWrap: style.wrap ? 'anywhere' : 'normal',
+                      ...(isOverflowing ? {
+                        zIndex: 1,
+                        width: `${overflowWidth}px`,
+                        ...(expandsLeft ? { left: 'auto', right: 0 } : {}),
+                      } : {}),
+                    };
 
-                  if (isInSheetLegendPlan && !value) {
-                    return (
-                      <td
-                        key={address}
-                        rowSpan={merge?.rows || 1}
-                        colSpan={merge?.columns || 1}
-                        style={cellStyle}
-                      >
-                        <div
-                          className="process-audit-star-cell pointer-events-none"
-                          style={textStyle}
+                    const isWeeklyLayout = Boolean(form?.isWeeklyPlanSheet);
+                    const isMonthlyCell =
+                      name === 'Auditer Plan' &&
+                      (isWeeklyLayout
+                        ? /^[G-N]([5-9]|[1-4][0-9]|50)$/.test(address)
+                        : /^[G-R]([4-9]|[1-4][0-9])$/.test(address));
+                    const isInSheetLegendPlan =
+                      name === 'Auditer Plan' && address === (isWeeklyLayout ? 'C51' : 'C50');
+                    const isInSheetLegendActual =
+                      name === 'Auditer Plan' && address === (isWeeklyLayout ? 'C52' : 'C51');
+                    const isInSheetLegendDelay =
+                      name === 'Auditer Plan' && address === (isWeeklyLayout ? 'C53' : 'C52');
+
+                    if (isMonthlyCell) {
+                      return (
+                        <td
+                          key={address}
+                          rowSpan={merge?.rows || 1}
+                          colSpan={merge?.columns || 1}
+                          style={{ ...cellStyle, backgroundColor: '#ffffff' }}
                         >
-                          <StarIcon color="yellow" size={48} />
-                        </div>
-                      </td>
-                    );
-                  }
-
-                  if (isInSheetLegendActual && !value) {
-                    return (
-                      <td
-                        key={address}
-                        rowSpan={merge?.rows || 1}
-                        colSpan={merge?.columns || 1}
-                        style={cellStyle}
-                      >
-                        <div
-                          className="process-audit-star-cell pointer-events-none"
-                          style={textStyle}
-                        >
-                          <StarIcon color="green" size={48} />
-                        </div>
-                      </td>
-                    );
-                  }
-
-                  if (isInSheetLegendDelay && !value) {
-                    return (
-                      <td
-                        key={address}
-                        rowSpan={merge?.rows || 1}
-                        colSpan={merge?.columns || 1}
-                        style={cellStyle}
-                      >
-                        <div
-                          className="process-audit-star-cell pointer-events-none"
-                          style={textStyle}
-                        >
-                          <StarIcon color="blue" size={48} />
-                        </div>
-                      </td>
-                    );
-                  }
-
-                  if (name === 'Procedure' && address === 'G9' && isRevisionSnapshot) {
-                    const rendered = renderApprovalCell({
-                      address,
-                      rawValue: value,
-                      rowSpan: merge?.rows || 1,
-                      colSpan: merge?.columns || 1,
-                      style: cellStyle,
-                    });
-                    if (rendered) return rendered;
-                  }
-
-                  const cellDisplayValue =
-                    name === 'Procedure' &&
-                    address === 'G9' &&
-                    (String(value ?? '').startsWith('Approved | ') || String(value ?? '').startsWith('Rejected | '))
-                      ? ''
-                      : value;
-
-                  const isHodSelectCell =
-                    name === 'Procedure' &&
-                    !readOnly &&
-                    ['D9', 'E9', 'G9'].includes(address);
-
-                  return (
-                    <td
-                      key={address}
-                      rowSpan={merge?.rows || 1}
-                      colSpan={merge?.columns || 1}
-                      style={cellStyle}
-                    >
-                      {name === 'Auditer List' ? (
-                        <AuditorListCell
-                          aria-label={`${name} ${address}`}
-                          value={cellDisplayValue}
-                          readOnly={readOnly}
-                          onChange={(event) => onCellChange(address, event.target.value)}
-                          style={textStyle}
-                          spellCheck="false"
-                        />
-                      ) : isHodSelectCell ? (
-                        <select
-                          aria-label={`${name} ${address}`}
-                          value={String(cellDisplayValue ?? '').trim()}
-                          onChange={(event) => onCellChange(address, event.target.value)}
-                          className="w-full h-full bg-transparent px-1.5 py-1 text-slate-900 outline-none cursor-pointer focus:bg-blue-50/40"
-                          style={{ ...textStyle, whiteSpace: 'normal' }}
-                        >
-                          <option value="">Select HOD...</option>
-                          {String(cellDisplayValue ?? '').trim() &&
-                            !hodOptions.some((h) => h.label === String(cellDisplayValue ?? '').trim()) && (
-                              <option value={String(cellDisplayValue ?? '').trim()}>
-                                {String(cellDisplayValue ?? '').trim()}
-                              </option>
+                          <button
+                            type="button"
+                            aria-label={`${name} ${address}`}
+                            onClick={() => {
+                              const nextState =
+                                value === 'yellow' ? 'green' :
+                                  value === 'green' ? 'blue' :
+                                    value === 'blue' ? '' : 'yellow';
+                              onCellChange(address, nextState);
+                            }}
+                            className="process-audit-star-cell"
+                            style={textStyle}
+                          >
+                            {['yellow', 'green', 'blue'].includes(value) && (
+                              <StarIcon color={value} size={32} />
                             )}
-                          {hodOptions.map((h) => (
-                            <option key={h.key} value={h.label}>
-                              {h.displayLabel}
-                            </option>
-                          ))}
-                        </select>
-                      ) : name === 'Procedure' && !isSuppressedProcedureLink ? (
-                        <ProcedureRichTextCell
-                          aria-label={`${name} ${address}`}
-                          value={cellDisplayValue}
-                          readOnly={readOnly}
-                          onChange={(html) => onCellChange(address, html)}
-                          style={textStyle}
-                        />
-                      ) : (
-                      <textarea
-                        aria-label={`${name} ${address}`}
-                        value={cellDisplayValue}
-                        readOnly={readOnly || isSuppressedProcedureLink}
-                        onChange={(event) => onCellChange(address, event.target.value)}
-                        className="process-audit-excel-cell"
-                        style={textStyle}
-                        spellCheck="false"
-                      />
+                          </button>
+                        </td>
+                      );
+                    }
+
+                    if (isInSheetLegendPlan && !value) {
+                      return (
+                        <td
+                          key={address}
+                          rowSpan={merge?.rows || 1}
+                          colSpan={merge?.columns || 1}
+                          style={cellStyle}
+                        >
+                          <div
+                            className="process-audit-star-cell pointer-events-none"
+                            style={textStyle}
+                          >
+                            <StarIcon color="yellow" size={48} />
+                          </div>
+                        </td>
+                      );
+                    }
+
+                    if (isInSheetLegendActual && !value) {
+                      return (
+                        <td
+                          key={address}
+                          rowSpan={merge?.rows || 1}
+                          colSpan={merge?.columns || 1}
+                          style={cellStyle}
+                        >
+                          <div
+                            className="process-audit-star-cell pointer-events-none"
+                            style={textStyle}
+                          >
+                            <StarIcon color="green" size={48} />
+                          </div>
+                        </td>
+                      );
+                    }
+
+                    if (isInSheetLegendDelay && !value) {
+                      return (
+                        <td
+                          key={address}
+                          rowSpan={merge?.rows || 1}
+                          colSpan={merge?.columns || 1}
+                          style={cellStyle}
+                        >
+                          <div
+                            className="process-audit-star-cell pointer-events-none"
+                            style={textStyle}
+                          >
+                            <StarIcon color="blue" size={48} />
+                          </div>
+                        </td>
+                      );
+                    }
+
+                    if (name === 'Procedure' && ['D9', 'E9', 'G9'].includes(address) && isRevisionSnapshot) {
+                      const d9Approved = isStepApproved(values.D9);
+                      const e9Approved = isStepApproved(values.E9);
+                      const stepActive =
+                        address === 'D9'
+                          ? !isStepStamped(value)
+                          : address === 'E9'
+                          ? d9Approved && !isStepStamped(value)
+                          : d9Approved && e9Approved && !isStepStamped(value);
+                      const rendered = renderApprovalCell({
+                        address,
+                        rawValue: value,
+                        rowSpan: merge?.rows || 1,
+                        colSpan: merge?.columns || 1,
+                        style: cellStyle,
+                        stepActive,
+                      });
+                      if (rendered) return rendered;
+                    }
+
+                    const planCheckedAddr = isWeeklyLayout ? 'F58' : 'F57';
+                    const planApprovedAddr = isWeeklyLayout ? 'L58' : 'P57';
+                    const planPreparedAddr = isWeeklyLayout ? 'A58' : 'A57';
+
+                    if (name === 'Auditer Plan' && [planCheckedAddr, planApprovedAddr].includes(address)) {
+                      const rawPlanSig = String(value ?? '');
+                      const hasStamp = isStepStamped(rawPlanSig);
+                      const rolePrefix = address === planCheckedAddr ? 'Checked By:' : 'Approved By:';
+                      const checkedApproved = isStepApproved(values[planCheckedAddr]);
+                      const stepActive =
+                        address === planCheckedAddr ? !hasStamp : checkedApproved && !hasStamp;
+
+                      if (hasStamp || canApprovePendingRevision) {
+                        const rendered = renderApprovalCell({
+                          address,
+                          rawValue: rawPlanSig,
+                          rowSpan: merge?.rows || 1,
+                          colSpan: merge?.columns || 1,
+                          style: cellStyle,
+                          prefixLabel: hasStamp ? '' : rolePrefix,
+                          stepActive,
+                        });
+                        if (rendered) return rendered;
+                      }
+                    }
+
+                    const cellDisplayValue =
+                      name === 'Procedure' && address === 'A1' &&
+                        (String(value ?? '').trim() === 'Standard Operating Procedure (PRC-WH-QA-009)' || String(value ?? '').trim() === 'CONFIDENTIAL')
+                        ? ''
+                        : name === 'Procedure' && ['D9', 'E9', 'G9'].includes(address)
+                        ? isStepStamped(value)
+                          ? value
+                          : ''
+                        : name === 'Auditer Plan' && [planCheckedAddr, planApprovedAddr].includes(address)
+                        ? isStepStamped(value)
+                          ? value
+                          : address === planCheckedAddr
+                          ? 'Checked By:'
+                          : 'Approved By:'
+                        : value;
+
+                    const isSignatureLockedCell =
+                      (name === 'Procedure' && ['D9', 'E9', 'G9'].includes(address)) ||
+                      (name === 'Auditer Plan' && [planPreparedAddr, planCheckedAddr, planApprovedAddr].includes(address));
+
+                    return (
+                      <td
+                        key={address}
+                        rowSpan={merge?.rows || 1}
+                        colSpan={merge?.columns || 1}
+                        style={cellStyle}
+                      >
+                        {name === 'Auditer List' ? (
+                          <AuditorListCell
+                            aria-label={`${name} ${address}`}
+                            value={cellDisplayValue}
+                            readOnly={readOnly}
+                            onChange={(event) => onCellChange(address, event.target.value)}
+                            style={textStyle}
+                            spellCheck="false"
+                          />
+                        ) : name === 'Procedure' && !isSuppressedProcedureLink ? (
+                          <ProcedureRichTextCell
+                            aria-label={`${name} ${address}`}
+                            value={cellDisplayValue}
+                            readOnly={readOnly || isSignatureLockedCell}
+                            onChange={(html) => onCellChange(address, html)}
+                            style={textStyle}
+                          />
+                        ) : (
+                          <textarea
+                            aria-label={`${name} ${address}`}
+                            value={cellDisplayValue}
+                            readOnly={readOnly || isSuppressedProcedureLink || isSignatureLockedCell}
+                            onChange={(event) => onCellChange(address, event.target.value)}
+                            className="process-audit-excel-cell"
+                            style={textStyle}
+                            spellCheck="false"
+                          />
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+                {((name === 'Procedure' && rowIndex === 102) || (name === 'Auditer List' && rowIndex === 48)) && (() => {
+                  const [c1, c2, c3, c4] = name === 'Auditer List' ? [2, 2, 2, 14] : [3, 1, 2, 5];
+                  const cellFontSize = name === 'Auditer List' ? '12pt' : '10pt';
+                  return (
+                    <>
+                      {(approvedDynamicRevisions || []).map((revRow, revIdx) => (
+                        <tr key={`${name}-dyn-rev-${revRow.revNo || revIdx}`} style={{ height: 28 }}>
+                          <td
+                            colSpan={c1}
+                            style={{
+                              border: '1px solid #000',
+                              fontFamily: 'Calibri',
+                              fontSize: cellFontSize,
+                              textAlign: 'center',
+                              verticalAlign: 'middle',
+                              padding: '2px 4px',
+                            }}
+                          >
+                            {revRow.revNo}
+                          </td>
+                          <td
+                            colSpan={c2}
+                            style={{
+                              border: '1px solid #000',
+                              fontFamily: 'Calibri',
+                              fontSize: cellFontSize,
+                              textAlign: 'center',
+                              verticalAlign: 'middle',
+                              padding: '2px 4px',
+                            }}
+                          >
+                            {revRow.revDate}
+                          </td>
+                          <td
+                            colSpan={c3}
+                            style={{
+                              border: '1px solid #000',
+                              fontFamily: 'Calibri',
+                              fontSize: cellFontSize,
+                              textAlign: 'left',
+                              verticalAlign: 'middle',
+                              padding: '2px 6px',
+                              whiteSpace: 'pre-wrap',
+                            }}
+                          >
+                            {revRow.affectedSection}
+                          </td>
+                          <td
+                            colSpan={c4}
+                            style={{
+                              border: '1px solid #000',
+                              fontFamily: 'Calibri',
+                              fontSize: cellFontSize,
+                              textAlign: 'left',
+                              verticalAlign: 'middle',
+                              padding: '2px 6px',
+                              whiteSpace: 'pre-wrap',
+                            }}
+                          >
+                            {revRow.changeDetails}
+                          </td>
+                        </tr>
+                      ))}
+                      {pendingRevisionRow && !readOnly && (
+                        <tr key={`${name}-pending-rev-row`} style={{ height: 34, backgroundColor: '#FFFBEB' }}>
+                          <td
+                            colSpan={c1}
+                            style={{
+                              border: '1px solid #000',
+                              fontFamily: 'Calibri',
+                              fontSize: cellFontSize,
+                              fontWeight: 'bold',
+                              textAlign: 'center',
+                              verticalAlign: 'middle',
+                              padding: '2px 4px',
+                              backgroundColor: '#FEF3C7',
+                            }}
+                            title="Auto-filled Revision No."
+                          >
+                            {pendingRevisionRow.revNo}
+                          </td>
+                          <td
+                            colSpan={c2}
+                            style={{
+                              border: '1px solid #000',
+                              fontFamily: 'Calibri',
+                              fontSize: cellFontSize,
+                              fontWeight: 'bold',
+                              textAlign: 'center',
+                              verticalAlign: 'middle',
+                              padding: '2px 4px',
+                              backgroundColor: '#FEF3C7',
+                            }}
+                            title="Auto-filled Revision Date"
+                          >
+                            {pendingRevisionRow.revDate}
+                          </td>
+                          <td
+                            colSpan={c3}
+                            style={{
+                              border: '1px solid #000',
+                              padding: '2px 4px',
+                              verticalAlign: 'middle',
+                            }}
+                          >
+                            <input
+                              type="text"
+                              value={pendingRevisionRow.affectedSection || ''}
+                              onChange={(e) => onPendingRevisionChange?.('affectedSection', e.target.value)}
+                              placeholder="Affected Sr. No. / page *"
+                              className={`w-full px-1.5 py-1 text-[11px] rounded border outline-none ${String(pendingRevisionRow.affectedSection || '').trim()
+                                ? 'border-slate-300 bg-white text-slate-900'
+                                : 'border-rose-400 bg-rose-50/70 text-slate-900'
+                                }`}
+                            />
+                          </td>
+                          <td
+                            colSpan={c4}
+                            style={{
+                              border: '1px solid #000',
+                              padding: '2px 4px',
+                              verticalAlign: 'middle',
+                            }}
+                          >
+                            <input
+                              type="text"
+                              value={pendingRevisionRow.changeDetails || ''}
+                              onChange={(e) => onPendingRevisionChange?.('changeDetails', e.target.value)}
+                              placeholder="Change Details (mandatory) *"
+                              className={`w-full px-1.5 py-1 text-[11px] rounded border outline-none ${String(pendingRevisionRow.changeDetails || '').trim()
+                                ? 'border-slate-300 bg-white text-slate-900'
+                                : 'border-rose-400 bg-rose-50/70 text-slate-900'
+                                }`}
+                            />
+                          </td>
+                        </tr>
                       )}
-                    </td>
+                    </>
                   );
-                })}
-              </tr>
-              {((name === 'Procedure' && rowIndex === 102) || (name === 'Auditer List' && rowIndex === 48)) && (() => {
-                const [c1, c2, c3, c4] = name === 'Auditer List' ? [2, 2, 2, 13] : [3, 1, 2, 5];
-                const cellFontSize = name === 'Auditer List' ? '12pt' : '10pt';
-                return (
-                <>
-                  {(approvedDynamicRevisions || []).map((revRow, revIdx) => (
-                    <tr key={`${name}-dyn-rev-${revRow.revNo || revIdx}`} style={{ height: 28 }}>
-                      <td
-                        colSpan={c1}
-                        style={{
-                          border: '1px solid #000',
-                          fontFamily: 'Calibri',
-                          fontSize: cellFontSize,
-                          textAlign: 'center',
-                          verticalAlign: 'middle',
-                          padding: '2px 4px',
-                        }}
-                      >
-                        {revRow.revNo}
-                      </td>
-                      <td
-                        colSpan={c2}
-                        style={{
-                          border: '1px solid #000',
-                          fontFamily: 'Calibri',
-                          fontSize: cellFontSize,
-                          textAlign: 'center',
-                          verticalAlign: 'middle',
-                          padding: '2px 4px',
-                        }}
-                      >
-                        {revRow.revDate}
-                      </td>
-                      <td
-                        colSpan={c3}
-                        style={{
-                          border: '1px solid #000',
-                          fontFamily: 'Calibri',
-                          fontSize: cellFontSize,
-                          textAlign: 'left',
-                          verticalAlign: 'middle',
-                          padding: '2px 6px',
-                          whiteSpace: 'pre-wrap',
-                        }}
-                      >
-                        {revRow.affectedSection}
-                      </td>
-                      <td
-                        colSpan={c4}
-                        style={{
-                          border: '1px solid #000',
-                          fontFamily: 'Calibri',
-                          fontSize: cellFontSize,
-                          textAlign: 'left',
-                          verticalAlign: 'middle',
-                          padding: '2px 6px',
-                          whiteSpace: 'pre-wrap',
-                        }}
-                      >
-                        {revRow.changeDetails}
-                      </td>
-                    </tr>
-                  ))}
-                  {pendingRevisionRow && !readOnly && (
-                    <tr key={`${name}-pending-rev-row`} style={{ height: 34, backgroundColor: '#FFFBEB' }}>
-                      <td
-                        colSpan={c1}
-                        style={{
-                          border: '1px solid #000',
-                          fontFamily: 'Calibri',
-                          fontSize: cellFontSize,
-                          fontWeight: 'bold',
-                          textAlign: 'center',
-                          verticalAlign: 'middle',
-                          padding: '2px 4px',
-                          backgroundColor: '#FEF3C7',
-                        }}
-                        title="Auto-filled Revision No."
-                      >
-                        {pendingRevisionRow.revNo}
-                      </td>
-                      <td
-                        colSpan={c2}
-                        style={{
-                          border: '1px solid #000',
-                          fontFamily: 'Calibri',
-                          fontSize: cellFontSize,
-                          fontWeight: 'bold',
-                          textAlign: 'center',
-                          verticalAlign: 'middle',
-                          padding: '2px 4px',
-                          backgroundColor: '#FEF3C7',
-                        }}
-                        title="Auto-filled Revision Date"
-                      >
-                        {pendingRevisionRow.revDate}
-                      </td>
-                      <td
-                        colSpan={c3}
-                        style={{
-                          border: '1px solid #000',
-                          padding: '2px 4px',
-                          verticalAlign: 'middle',
-                        }}
-                      >
-                        <input
-                          type="text"
-                          value={pendingRevisionRow.affectedSection || ''}
-                          onChange={(e) => onPendingRevisionChange?.('affectedSection', e.target.value)}
-                          placeholder="Affected Sr. No. / page *"
-                          className={`w-full px-1.5 py-1 text-[11px] rounded border outline-none ${
-                            String(pendingRevisionRow.affectedSection || '').trim()
-                              ? 'border-slate-300 bg-white text-slate-900'
-                              : 'border-rose-400 bg-rose-50/70 text-slate-900'
-                          }`}
-                        />
-                      </td>
-                      <td
-                        colSpan={c4}
-                        style={{
-                          border: '1px solid #000',
-                          padding: '2px 4px',
-                          verticalAlign: 'middle',
-                        }}
-                      >
-                        <input
-                          type="text"
-                          value={pendingRevisionRow.changeDetails || ''}
-                          onChange={(e) => onPendingRevisionChange?.('changeDetails', e.target.value)}
-                          placeholder="Change Details (mandatory) *"
-                          className={`w-full px-1.5 py-1 text-[11px] rounded border outline-none ${
-                            String(pendingRevisionRow.changeDetails || '').trim()
-                              ? 'border-slate-300 bg-white text-slate-900'
-                              : 'border-rose-400 bg-rose-50/70 text-slate-900'
-                          }`}
-                        />
-                      </td>
-                    </tr>
-                  )}
-                </>
-                );
-              })()}
+                })()}
               </React.Fragment>
             ))}
           </tbody>
         </table>
         {drawing && <FlowchartDrawing width={sheetWidth} height={sheetHeight} />}
+        {rejectModal.isOpen && (
+          <div
+            className="fixed inset-0 z-[500] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setRejectModal({ isOpen: false, stepAddress: null, reason: '' });
+              }
+            }}
+          >
+            <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-rose-50/40">
+                <h3 className="text-sm font-bold text-slate-900">Confirm Rejection</h3>
+                <button
+                  type="button"
+                  onClick={() => setRejectModal({ isOpen: false, stepAddress: null, reason: '' })}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const trimmed = rejectModal.reason.trim();
+                  if (!trimmed) return;
+                  onRejectProcedure?.(trimmed, rejectModal.stepAddress);
+                  setRejectModal({ isOpen: false, stepAddress: null, reason: '' });
+                }}
+                className="p-5 space-y-4"
+              >
+                <p className="text-xs text-slate-600">
+                  Are you sure you want to reject this sheet? Rejection will immediately stop the approval workflow and forward the sheet to the Rejected page.
+                </p>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Rejection Reason <span className="text-rose-600">*</span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={rejectModal.reason}
+                    onChange={(e) => setRejectModal((prev) => ({ ...prev, reason: e.target.value }))}
+                    placeholder="Enter reason for rejection..."
+                    autoFocus
+                    required
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setRejectModal({ isOpen: false, stepAddress: null, reason: '' })}
+                    className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl cursor-pointer"
+                  >
+                    Confirm Reject
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
         {name === 'Auditer Plan' && (
           <AuditerPlanArrows
             width={sheetWidth}
@@ -1545,12 +1849,12 @@ function EditableSheet({
                   ov.type === 'square' || ov.type === 'rectangle'
                     ? '1.5px solid #1e293b'
                     : ov.type === 'rounded'
-                    ? '1.5px solid #1e293b'
-                    : ov.type === 'circle'
-                    ? '1.5px solid #1e293b'
-                    : ov.type === 'textbox'
-                    ? '1.5px dashed #2563eb'
-                    : undefined,
+                      ? '1.5px solid #1e293b'
+                      : ov.type === 'circle'
+                        ? '1.5px solid #1e293b'
+                        : ov.type === 'textbox'
+                          ? '1.5px dashed #2563eb'
+                          : undefined,
                 borderRadius:
                   ov.type === 'rounded' ? '10px' : ov.type === 'circle' ? '9999px' : ov.type === 'textbox' ? '4px' : undefined,
                 boxShadow: isSelected ? '0 0 0 2px #3b82f6' : undefined,
@@ -1745,7 +2049,6 @@ function readDocValues(doc) {
     initial['A5'] = doc.title || 'List for Process Auditors - Certified Internal Auditors';
     if (doc.revDate) initial['R4'] = `Rev Date: ${doc.revDate}`;
   } else if (doc.formKey === 'Procedure') {
-    initial['A1'] = doc.title || 'Standard Operating Procedure (PRC-WH-QA-009)';
     if (doc.revDate) initial['R4'] = `Rev Date: ${doc.revDate}`;
   }
   return initial;
@@ -1817,11 +2120,10 @@ function CreatePlanModal({ isOpen, onClose, folderId, defaultUnit, onConfirm }) 
                     key={y}
                     type="button"
                     onClick={() => setYear(y)}
-                    className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition ${
-                      year === y
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition ${year === y
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
                   >
                     {y}
                   </button>
@@ -1855,16 +2157,16 @@ function CreatePlanModal({ isOpen, onClose, folderId, defaultUnit, onConfirm }) 
             />
           </div>
 
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                Reference Code
-              </label>
-              <input
-                type="text"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-hidden"
-              />
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+              Reference Code
+            </label>
+            <input
+              type="text"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-hidden"
+            />
 
           </div>
 
@@ -1999,34 +2301,36 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       });
       mapped.sort((a, b) => Number(b.isHod) - Number(a.isHod) || a.label.localeCompare(b.label));
       setHodOptions(mapped);
-    }).catch(() => {});
+    }).catch(() => { });
     return () => { mounted = false; };
   }, []);
 
   useEffect(() => {
-    try { localStorage.setItem('process_audit_proc_dyn_revs_v1', JSON.stringify(procDynamicRevisionsByUnit)); } catch {}
+    try { localStorage.setItem('process_audit_proc_dyn_revs_v1', JSON.stringify(procDynamicRevisionsByUnit)); } catch { }
   }, [procDynamicRevisionsByUnit]);
 
   useEffect(() => {
-    try { localStorage.setItem(PROC_REVISIONS_KEY, JSON.stringify(procedureRevisions)); } catch {}
+    try { localStorage.setItem(PROC_REVISIONS_KEY, JSON.stringify(procedureRevisions)); } catch { }
   }, [procedureRevisions]);
 
   useEffect(() => {
-    try { localStorage.setItem(PROC_OLD_KEY, JSON.stringify(oldProcedures)); } catch {}
+    try { localStorage.setItem(PROC_OLD_KEY, JSON.stringify(oldProcedures)); } catch { }
   }, [oldProcedures]);
 
   useEffect(() => {
-    try { localStorage.setItem(AUDITOR_DYN_REVS_KEY, JSON.stringify(auditorDynamicRevisionsByUnit)); } catch {}
+    try { localStorage.setItem(AUDITOR_DYN_REVS_KEY, JSON.stringify(auditorDynamicRevisionsByUnit)); } catch { }
   }, [auditorDynamicRevisionsByUnit]);
 
   useEffect(() => {
-    try { localStorage.setItem(AUDITOR_REVISIONS_KEY, JSON.stringify(auditorRevisions)); } catch {}
+    try { localStorage.setItem(AUDITOR_REVISIONS_KEY, JSON.stringify(auditorRevisions)); } catch { }
   }, [auditorRevisions]);
 
   useEffect(() => {
-    try { localStorage.setItem(AUDITOR_OLD_KEY, JSON.stringify(oldAuditorLists)); } catch {}
+    try { localStorage.setItem(AUDITOR_OLD_KEY, JSON.stringify(oldAuditorLists)); } catch { }
   }, [oldAuditorLists]);
   const [auditorPlanView, setAuditorPlanView] = useState('monthly');
+  const [auditorPlanSection, setAuditorPlanSection] = useState('live');
+  const [auditorPlanRevisionStatusTab, setAuditorPlanRevisionStatusTab] = useState('approved');
   const [isAuditorPlanFormOpen, setIsAuditorPlanFormOpen] = useState(false);
   const [isNCListFormOpen, setIsNCListFormOpen] = useState(false);
   const [activeDoc, setActiveDoc] = useState(null);
@@ -2047,7 +2351,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) return mergeDocsWithPe(parsed, peDocs);
       }
-    } catch (e) {}
+    } catch (e) { }
     return mergeDocsWithPe(DEFAULT_PFMEA_DOCUMENTS, peDocs);
   });
   const [activePfmeaDoc, setActivePfmeaDoc] = useState(null);
@@ -2062,7 +2366,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
           return mergeDocsWithPe(parsed.map(({ rows, ...meta }) => meta), peDocs);
         }
       }
-    } catch (e) {}
+    } catch (e) { }
     return mergeDocsWithPe(DEFAULT_CONTROL_PLAN_DOCUMENTS, peDocs);
   });
   const [activeControlPlanDoc, setActiveControlPlanDoc] = useState(null);
@@ -2077,7 +2381,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
           return mergeDocsWithPe(parsed.map(({ rows, ...meta }) => meta), peDocs);
         }
       }
-    } catch (e) {}
+    } catch (e) { }
     return mergeDocsWithPe(DEFAULT_PFC_DOCUMENTS, peDocs);
   });
   const [activeProcessFlowChartDoc, setActiveProcessFlowChartDoc] = useState(null);
@@ -2111,20 +2415,20 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     try {
       const cleanDocs = processFlowChartDocs.map(({ rows, ...meta }) => meta);
       localStorage.setItem('process_flow_chart_custom_sheets', JSON.stringify(cleanDocs));
-    } catch (e) {}
+    } catch (e) { }
   }, [processFlowChartDocs]);
 
   useEffect(() => {
     try {
       const cleanDocs = controlPlanDocs.map(({ rows, ...meta }) => meta);
       localStorage.setItem('control_plan_custom_sheets', JSON.stringify(cleanDocs));
-    } catch (e) {}
+    } catch (e) { }
   }, [controlPlanDocs]);
 
   useEffect(() => {
     try {
       localStorage.setItem('pfmea_custom_sheets', JSON.stringify(pfmeaDocs));
-    } catch (e) {}
+    } catch (e) { }
   }, [pfmeaDocs]);
 
   const handleSelectUnit = (unit) => {
@@ -2142,7 +2446,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   useEffect(() => {
     try {
       localStorage.setItem('process_audit_documents', JSON.stringify(documents));
-    } catch (e) {}
+    } catch (e) { }
   }, [documents]);
 
   // Sync full-screen status to parent (hides sidebar & navbar!)
@@ -2189,6 +2493,18 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
           auditorBaselineExtraRowsRef.current = { active: [], left: [] };
         }
         procBaselineValuesRef.current = null;
+        setDocValues(withPreparedBy);
+      } else if (activeDoc.formKey === 'Auditer Plan' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure) {
+        const rawName = String(currentAuditUser.name || '').trim();
+        const empId = String(currentAuditUser.employeeId || '').trim();
+        const loginLabel = empId && !rawName.toLowerCase().includes(empId.toLowerCase())
+          ? `${rawName} (${empId})`
+          : rawName;
+        const prepAddr = activeDoc.planLayout === 'weekly' ? 'A58' : 'A57';
+        const withPreparedBy = loginLabel ? { ...loaded, [prepAddr]: `Prepared By: ${loginLabel}` } : loaded;
+        procBaselineValuesRef.current = null;
+        auditorBaselineValuesRef.current = null;
+        auditorBaselineExtraRowsRef.current = null;
         setDocValues(withPreparedBy);
       } else {
         procBaselineValuesRef.current = null;
@@ -2260,7 +2576,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
           if (targetDoc.isDefault) {
             localStorage.setItem(`process_audit_${targetDoc.formKey}`, JSON.stringify(next));
           }
-        } catch (e) {}
+        } catch (e) { }
       }
       return next;
     });
@@ -2272,7 +2588,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     setIsCreateModalOpen(true);
   };
 
-  
+
   const getSingleProcedureDoc = () => ({
     id: `proc_live_${selectedUnit || 'Bawal'}`,
     folderId: 'procedure',
@@ -2337,10 +2653,69 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     showToast?.(`✓ Procedure submitted & forwarded to ${assignedApprover} (Pending)`);
   };
 
-  const handleApproveProcedure = (targetRev = null) => {
+  const getLoggedInActorLabel = () => {
+    const rawName = String(currentAuditUser.name || 'Approver').trim();
+    const empId = String(currentAuditUser.employeeId || '').trim();
+    return empId && !rawName.toLowerCase().includes(empId.toLowerCase())
+      ? `${rawName} (${empId})`
+      : rawName;
+  };
+
+  const isStampedVal = (val) => {
+    const s = String(val ?? '');
+    return s.startsWith('Approved | ') || s.startsWith('Rejected | ');
+  };
+
+  const handleApproveProcedure = (targetRev = null, stepAddress = 'G9') => {
+    if (!currentAuditUser.isAdmin) return;
     const unit = targetRev?.unit || selectedUnit || 'Bawal';
-    const approverName = currentAuditUser.name || 'Approver';
+    const approverName = getLoggedInActorLabel();
     const actionDateTime = new Date().toLocaleString('en-GB');
+    const addr = ['D9', 'E9', 'G9'].includes(stepAddress) ? stepAddress : 'G9';
+    const currentVals = targetRev?.valuesSnapshot || docValues;
+    if (isStampedVal(currentVals?.[addr])) return;
+    if (addr === 'E9' && !String(currentVals?.D9 || '').startsWith('Approved | ')) return;
+    if (addr === 'G9' && (!String(currentVals?.D9 || '').startsWith('Approved | ') || !String(currentVals?.E9 || '').startsWith('Approved | '))) return;
+    const stampValue = `Approved | ${approverName} | ${actionDateTime}`;
+
+    // Step 1 (D9 Checked By) or Step 2 (E9 Verified By): stamp cell, keep Pending
+    if (addr !== 'G9') {
+      const nextSnapValues = { ...(targetRev?.valuesSnapshot || docValues), [addr]: stampValue };
+      setDocValues(nextSnapValues);
+      if (targetRev?.id) {
+        try { localStorage.setItem(`process_audit_doc_v3_${targetRev.id}`, JSON.stringify(nextSnapValues)); } catch {}
+      }
+      setProcedureRevisions((prev) =>
+        prev.map((r) =>
+          r.id === targetRev?.id
+            ? {
+                ...r,
+                valuesSnapshot: nextSnapValues,
+                ...(addr === 'D9' ? { checkedByApprovedBy: approverName, checkedByApprovedAt: actionDateTime } : {}),
+                ...(addr === 'E9' ? { verifiedByApprovedBy: approverName, verifiedByApprovedAt: actionDateTime } : {}),
+              }
+            : r
+        )
+      );
+      setActiveDoc((prev) =>
+        prev
+          ? {
+              ...prev,
+              revisionRecord: prev.revisionRecord
+                ? { ...prev.revisionRecord, valuesSnapshot: nextSnapValues }
+                : prev.revisionRecord,
+            }
+          : prev
+      );
+      showToast?.(
+        addr === 'D9'
+          ? `✓ Checked By Approved by ${approverName} — awaiting Verified By`
+          : `✓ Verified By Approved by ${approverName} — awaiting Approved By`
+      );
+      return;
+    }
+
+    // Step 3 (G9 Approved By): all 3 steps verified -> finalize Approved
     const liveDoc = getSingleProcedureDoc();
     const currentLiveValues = readDocValues(liveDoc);
 
@@ -2357,8 +2732,14 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     };
     setOldProcedures((prev) => [archivedEntry, ...prev]);
 
-    // 2. Update Live (Default) sheet with the newly approved changes & Revision Record (WITHOUT green Approved stamp in G9)
+    // 2. Update Live (Default) sheet with the newly approved changes & Revision Record (WITHOUT approval stamps)
     const approvedBaseValues = { ...(targetRev?.valuesSnapshot || docValues) };
+    if (String(approvedBaseValues.D9 || '').startsWith('Approved | ') || String(approvedBaseValues.D9 || '').startsWith('Rejected | ')) {
+      approvedBaseValues.D9 = targetRev?.checkedBy || '';
+    }
+    if (String(approvedBaseValues.E9 || '').startsWith('Approved | ') || String(approvedBaseValues.E9 || '').startsWith('Rejected | ')) {
+      approvedBaseValues.E9 = targetRev?.verifiedBy || '';
+    }
     if (String(approvedBaseValues.G9 || '').startsWith('Approved | ') || String(approvedBaseValues.G9 || '').startsWith('Rejected | ')) {
       approvedBaseValues.G9 = targetRev?.assignedApprover || '';
     }
@@ -2376,14 +2757,14 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     try {
       localStorage.setItem(`process_audit_doc_v3_${liveDoc.id}`, JSON.stringify(approvedBaseValues));
       localStorage.setItem(`process_audit_${liveDoc.formKey}`, JSON.stringify(approvedBaseValues));
-    } catch {}
+    } catch { }
     procBaselineValuesRef.current = { ...approvedBaseValues };
     setDocValues(approvedBaseValues);
 
-    // 3. Stamp green Approved ONLY on the Revision Status -> Approved snapshot
+    // 3. Preserve D9/E9 stamps & stamp green Approved on G9 in the Revision Status -> Approved snapshot
     const approvedSnapshotValues = {
-      ...approvedBaseValues,
-      G9: `Approved | ${approverName} | ${actionDateTime}`,
+      ...(targetRev?.valuesSnapshot || docValues),
+      G9: stampValue,
     };
 
     setProcedureRevisions((prev) => {
@@ -2395,13 +2776,13 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
         return prev.map((r, idx) =>
           idx === pendingIdx
             ? {
-                ...r,
-                status: 'Approved',
-                approvedByName: approverName,
-                reviewedAt: actionDateTime,
-                dynamicRevisionsSnapshot: nextDynRevs,
-                valuesSnapshot: approvedSnapshotValues,
-              }
+              ...r,
+              status: 'Approved',
+              approvedByName: approverName,
+              reviewedAt: actionDateTime,
+              dynamicRevisionsSnapshot: nextDynRevs,
+              valuesSnapshot: approvedSnapshotValues,
+            }
             : r
         );
       }
@@ -2429,15 +2810,18 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     showToast?.(`✓ Approved by ${approverName}. Live sheet updated & old sheet moved to Old Procedures.`);
   };
 
-  const handleRejectProcedureWithReason = (rawReason, targetRevOverride = null) => {
+  const handleRejectProcedureWithReason = (rawReason, targetRevOverride = null, stepAddress = 'G9') => {
+    if (!currentAuditUser.isAdmin) return;
     const reason = String(rawReason || '').trim();
     if (!reason) return;
     const targetRev = targetRevOverride || procRejectTargetRev;
     const unit = targetRev?.unit || selectedUnit || 'Bawal';
-    const rejectorName = currentAuditUser.name || 'Reviewer';
+    const rejectorName = getLoggedInActorLabel();
     const actionDateTime = new Date().toLocaleString('en-GB');
-    const g9Value = `Rejected | ${rejectorName} | ${actionDateTime}\nReason : ${reason}`;
-    const rejectedSnapshotValues = { ...(targetRev?.valuesSnapshot || docValues), G9: g9Value };
+    const addr = ['D9', 'E9', 'G9'].includes(stepAddress) ? stepAddress : 'G9';
+    if (isStampedVal((targetRev?.valuesSnapshot || docValues)?.[addr])) return;
+    const stampValue = `Rejected | ${rejectorName} | ${actionDateTime}\nReason : ${reason}`;
+    const rejectedSnapshotValues = { ...(targetRev?.valuesSnapshot || docValues), [addr]: stampValue };
 
     setProcedureRevisions((prev) => {
       const targetId = targetRev?.id;
@@ -2448,13 +2832,13 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
         return prev.map((r, idx) =>
           idx === pendingIdx
             ? {
-                ...r,
-                status: 'Rejected',
-                rejectionReason: reason,
-                approvedByName: rejectorName,
-                reviewedAt: actionDateTime,
-                valuesSnapshot: rejectedSnapshotValues,
-              }
+              ...r,
+              status: 'Rejected',
+              rejectionReason: reason,
+              approvedByName: rejectorName,
+              reviewedAt: actionDateTime,
+              valuesSnapshot: rejectedSnapshotValues,
+            }
             : r
         );
       }
@@ -2546,7 +2930,8 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       submittedBy: String(docValues['A50'] || '').replace(/^Prepared By:\s*/i, '').trim() || currentAuditUser.name,
       submittedAt: new Date().toLocaleString('en-GB'),
       assignedApprover,
-      checkedBy: String(docValues['C50'] || '').trim(),
+      checkedBy: String(docValues['C50'] || '').replace(/^Checked By:\s*/i, '').trim(),
+      reviewedBy: String(docValues['E50'] || '').replace(/^Reviewed By:\s*/i, '').trim(),
       status: 'Pending',
       approvedByName: '',
       rejectionReason: '',
@@ -2557,7 +2942,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     };
     try {
       localStorage.setItem(`process_audit_extra_auditors_${revId}`, JSON.stringify(currentExtraRows));
-    } catch {}
+    } catch { }
     setAuditorRevisions((prev) => [revEntry, ...prev]);
     setAuditorPendingRevision(null);
     setIsAuditorEditOpen(false);
@@ -2567,15 +2952,56 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     if (auditorBaselineExtraRowsRef.current) {
       try {
         localStorage.setItem(`process_audit_extra_auditors_${doc.id}`, JSON.stringify(auditorBaselineExtraRowsRef.current));
-      } catch {}
+      } catch { }
     }
     showToast?.(`✓ Auditor List submitted & forwarded to ${assignedApprover} (Pending)`);
   };
 
-  const handleApproveAuditorList = (targetRev = null) => {
+  const handleApproveAuditorList = (targetRev = null, stepAddress = 'G50') => {
+    if (!currentAuditUser.isAdmin) return;
     const unit = targetRev?.unit || selectedUnit || 'Bawal';
-    const approverName = currentAuditUser.name || 'Approver';
+    const approverName = getLoggedInActorLabel();
     const actionDateTime = new Date().toLocaleString('en-GB');
+    const addr = ['C50', 'E50', 'G50'].includes(stepAddress) ? stepAddress : 'G50';
+    const currentVals = targetRev?.valuesSnapshot || docValues;
+    if (isStampedVal(currentVals?.[addr])) return;
+    if (addr === 'E50' && !String(currentVals?.C50 || '').startsWith('Approved | ')) return;
+    if (addr === 'G50' && (!String(currentVals?.C50 || '').startsWith('Approved | ') || !String(currentVals?.E50 || '').startsWith('Approved | '))) return;
+    const stampValue = `Approved | ${approverName} | ${actionDateTime}`;
+
+    // Step 1 (C50 Checked By) or Step 2 (E50 Reviewed By): stamp cell, keep Pending
+    if (addr !== 'G50') {
+      const nextSnapValues = { ...(targetRev?.valuesSnapshot || docValues), [addr]: stampValue };
+      setDocValues(nextSnapValues);
+      if (targetRev?.id) {
+        try { localStorage.setItem(`process_audit_doc_v3_${targetRev.id}`, JSON.stringify(nextSnapValues)); } catch {}
+      }
+      setAuditorRevisions((prev) =>
+        prev.map((r) =>
+          r.id === targetRev?.id
+            ? { ...r, valuesSnapshot: nextSnapValues }
+            : r
+        )
+      );
+      setActiveDoc((prev) =>
+        prev
+          ? {
+              ...prev,
+              revisionRecord: prev.revisionRecord
+                ? { ...prev.revisionRecord, valuesSnapshot: nextSnapValues }
+                : prev.revisionRecord,
+            }
+          : prev
+      );
+      showToast?.(
+        addr === 'C50'
+          ? `✓ Checked By Approved by ${approverName} — awaiting Reviewed By`
+          : `✓ Reviewed By Approved by ${approverName} — awaiting Approved By`
+      );
+      return;
+    }
+
+    // Step 3 (G50 Approved By): all 3 steps verified -> finalize Approved
     const liveDoc = getSingleAuditorListDoc();
     const currentLiveValues = readDocValues(liveDoc);
     const currentLiveExtraRows = readExtraAuditorRows(liveDoc.id);
@@ -2595,11 +3021,17 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     };
     try {
       localStorage.setItem(`process_audit_extra_auditors_${oldId}`, JSON.stringify(currentLiveExtraRows));
-    } catch {}
+    } catch { }
     setOldAuditorLists((prev) => [archivedEntry, ...prev]);
 
-    // 2. Update Live (Default) sheet with newly approved changes & Revision Record (without green stamp in G50)
+    // 2. Update Live (Default) sheet with newly approved changes & Revision Record (WITHOUT approval stamps)
     const approvedBaseValues = { ...(targetRev?.valuesSnapshot || docValues) };
+    if (String(approvedBaseValues.C50 || '').startsWith('Approved | ') || String(approvedBaseValues.C50 || '').startsWith('Rejected | ')) {
+      approvedBaseValues.C50 = targetRev?.checkedBy ? `Checked By: ${targetRev.checkedBy}` : 'Checked By:';
+    }
+    if (String(approvedBaseValues.E50 || '').startsWith('Approved | ') || String(approvedBaseValues.E50 || '').startsWith('Rejected | ')) {
+      approvedBaseValues.E50 = targetRev?.reviewedBy ? `Reviewed By: ${targetRev.reviewedBy}` : 'Reviewed By:';
+    }
     if (String(approvedBaseValues.G50 || '').startsWith('Approved | ') || String(approvedBaseValues.G50 || '').startsWith('Rejected | ')) {
       approvedBaseValues.G50 = targetRev?.assignedApprover ? `Approved By: ${targetRev.assignedApprover}` : 'Approved By:';
     }
@@ -2616,15 +3048,15 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       localStorage.setItem(`process_audit_doc_v3_${liveDoc.id}`, JSON.stringify(approvedBaseValues));
       localStorage.setItem(`process_audit_${liveDoc.formKey}`, JSON.stringify(approvedBaseValues));
       localStorage.setItem(`process_audit_extra_auditors_${liveDoc.id}`, JSON.stringify(approvedExtraRows));
-    } catch {}
+    } catch { }
     auditorBaselineValuesRef.current = { ...approvedBaseValues };
     auditorBaselineExtraRowsRef.current = approvedExtraRows;
     setDocValues(approvedBaseValues);
 
-    // 3. Stamp green Approved ONLY on the Revision Status -> Approved snapshot
+    // 3. Preserve C50/E50 stamps & stamp green Approved on G50 in the Revision Status -> Approved snapshot
     const approvedSnapshotValues = {
-      ...approvedBaseValues,
-      G50: `Approved | ${approverName} | ${actionDateTime}`,
+      ...(targetRev?.valuesSnapshot || docValues),
+      G50: stampValue,
     };
 
     setAuditorRevisions((prev) => {
@@ -2636,13 +3068,13 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
         return prev.map((r, idx) =>
           idx === pendingIdx
             ? {
-                ...r,
-                status: 'Approved',
-                approvedByName: approverName,
-                reviewedAt: actionDateTime,
-                dynamicRevisionsSnapshot: nextDynRevs,
-                valuesSnapshot: approvedSnapshotValues,
-              }
+              ...r,
+              status: 'Approved',
+              approvedByName: approverName,
+              reviewedAt: actionDateTime,
+              dynamicRevisionsSnapshot: nextDynRevs,
+              valuesSnapshot: approvedSnapshotValues,
+            }
             : r
         );
       }
@@ -2671,15 +3103,18 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     showToast?.(`✓ Approved by ${approverName}. Live Auditor List updated & previous version moved to Old Auditor Lists.`);
   };
 
-  const handleRejectAuditorListWithReason = (rawReason, targetRevOverride = null) => {
+  const handleRejectAuditorListWithReason = (rawReason, targetRevOverride = null, stepAddress = 'G50') => {
+    if (!currentAuditUser.isAdmin) return;
     const reason = String(rawReason || '').trim();
     if (!reason) return;
     const targetRev = targetRevOverride;
     const unit = targetRev?.unit || selectedUnit || 'Bawal';
-    const rejectorName = currentAuditUser.name || 'Reviewer';
+    const rejectorName = getLoggedInActorLabel();
     const actionDateTime = new Date().toLocaleString('en-GB');
-    const g50Value = `Rejected | ${rejectorName} | ${actionDateTime}\nReason : ${reason}`;
-    const rejectedSnapshotValues = { ...(targetRev?.valuesSnapshot || docValues), G50: g50Value };
+    const addr = ['C50', 'E50', 'G50'].includes(stepAddress) ? stepAddress : 'G50';
+    if (isStampedVal((targetRev?.valuesSnapshot || docValues)?.[addr])) return;
+    const stampValue = `Rejected | ${rejectorName} | ${actionDateTime}\nReason : ${reason}`;
+    const rejectedSnapshotValues = { ...(targetRev?.valuesSnapshot || docValues), [addr]: stampValue };
 
     setAuditorRevisions((prev) => {
       const targetId = targetRev?.id;
@@ -2690,13 +3125,13 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
         return prev.map((r, idx) =>
           idx === pendingIdx
             ? {
-                ...r,
-                status: 'Rejected',
-                rejectionReason: reason,
-                approvedByName: rejectorName,
-                reviewedAt: actionDateTime,
-                valuesSnapshot: rejectedSnapshotValues,
-              }
+              ...r,
+              status: 'Rejected',
+              rejectionReason: reason,
+              approvedByName: rejectorName,
+              reviewedAt: actionDateTime,
+              valuesSnapshot: rejectedSnapshotValues,
+            }
             : r
         );
       }
@@ -2721,6 +3156,83 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     setAuditorMainSection('revision');
     setAuditorRevisionStatusTab('rejected');
     showToast?.(`Rejected by ${rejectorName}`);
+  };
+
+  const getAuditorPlanDocStatus = (doc) => {
+    if (!doc) return 'Pending';
+    if (doc.isRevisionSnapshot) return doc.revisionStatus || 'Pending';
+    const unitKey = doc.unit || selectedUnit || 'All';
+    try {
+      const map = JSON.parse(localStorage.getItem(`auditor_plan_yearly_status_${unitKey}`)) || {};
+      if (map[doc.id]?.status) return map[doc.id].status;
+    } catch {}
+    return doc.sheetStatus || 'Pending';
+  };
+
+  const updateAuditorPlanSheetDecision = (doc, nextStatus, reason = '', stepAddress = null) => {
+    if (!doc || !currentAuditUser.isAdmin) return;
+    const isWeekly = doc.planLayout === 'weekly';
+    const checkedAddr = isWeekly ? 'F58' : 'F57';
+    const approvedAddr = isWeekly ? 'L58' : 'P57';
+    const unitKey = doc.unit || selectedUnit || 'All';
+    const reviewer = getLoggedInActorLabel();
+    const actionDateTime = new Date().toLocaleString('en-GB');
+    const addr = [checkedAddr, approvedAddr].includes(stepAddress) ? stepAddress : approvedAddr;
+    if (isStampedVal(docValues?.[addr])) return;
+    if (nextStatus === 'Approved' && addr === approvedAddr && !String(docValues?.[checkedAddr] || '').startsWith('Approved | ')) return;
+    const stampValue =
+      nextStatus === 'Approved'
+        ? `Approved | ${reviewer} | ${actionDateTime}`
+        : `Rejected | ${reviewer} | ${actionDateTime}\nReason : ${String(reason || '').trim()}`;
+
+    const nextValues = { ...docValues, [addr]: stampValue };
+    setDocValues(nextValues);
+    const targetDocId = doc.docSnapshotId || doc.id;
+    try {
+      localStorage.setItem(`process_audit_doc_v3_${doc.id}`, JSON.stringify(nextValues));
+      if (targetDocId !== doc.id) {
+        localStorage.setItem(`process_audit_doc_v3_${targetDocId}`, JSON.stringify(nextValues));
+      }
+      if (doc.isDefault) {
+        localStorage.setItem(`process_audit_${doc.formKey}`, JSON.stringify(nextValues));
+      }
+    } catch {}
+
+    // Step 1 (Checked By) Approved: stay Pending until Step 2 (Approved By) is also Approved
+    if (nextStatus === 'Approved' && addr === checkedAddr) {
+      showToast?.(`✓ Checked By Approved by ${reviewer} — awaiting Approved By`);
+      return;
+    }
+
+    // Finalize Approved (after F57 + P57) or Rejected (from either F57 or P57)
+    try {
+      const key = `auditor_plan_yearly_status_${unitKey}`;
+      const map = JSON.parse(localStorage.getItem(key)) || {};
+      map[targetDocId] = { status: nextStatus, reviewedBy: reviewer, reviewedAt: actionDateTime, rejectionReason: reason };
+      localStorage.setItem(key, JSON.stringify(map));
+    } catch {}
+
+    const revs = loadAuditorPlanRevisions();
+    const updatedRevs = revs.map((r) => {
+      const isMatch =
+        r.id === doc.id ||
+        (r.scope === 'yearly' && (r.docSnapshot?.id === targetDocId || r.sourceKey === `yearly:${unitKey}:${targetDocId}`));
+      return isMatch
+        ? { ...r, status: nextStatus, reviewedBy: reviewer, reviewedAt: actionDateTime, rejectionReason: reason }
+        : r;
+    });
+    saveAuditorPlanRevisions(updatedRevs);
+
+    setActiveDoc(null);
+    setActiveTab('auditer-plan');
+    setAuditorPlanSection('revision');
+    setAuditorPlanRevisionStatusTab(nextStatus === 'Approved' ? 'approved' : 'rejected');
+
+    showToast?.(
+      nextStatus === 'Approved'
+        ? `✓ Auditor Plan Approved by ${reviewer}`
+        : `Auditor Plan Rejected by ${reviewer}`
+    );
   };
 
   const handleCreateDocument = (newDocData) => {
@@ -2748,9 +3260,44 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
 
     try {
       localStorage.setItem(`process_audit_doc_v3_${id}`, JSON.stringify(initialCells));
-    } catch (e) {}
+    } catch (e) { }
 
-    setDocuments((prev) => [newDoc, ...prev]);
+    if (newDoc.formKey === 'Auditer Plan') {
+      const targetUnit = newDoc.unit;
+      let yearlyStatuses = {};
+      try {
+        yearlyStatuses = JSON.parse(localStorage.getItem(`auditor_plan_yearly_status_${targetUnit || 'All'}`)) || {};
+      } catch { }
+      const olderYearlyDocs = documents.filter(
+        (d) => d.formKey === 'Auditer Plan' && (d.unit === targetUnit || d.unit === 'All Units')
+      );
+      olderYearlyDocs.forEach((oldDoc) => {
+        const stObj = yearlyStatuses[oldDoc.id] || {};
+        const revId = `rev_yearly_${oldDoc.id}_${Date.now()}`;
+        const oldValues = readDocValues(oldDoc);
+        try {
+          localStorage.setItem(`process_audit_doc_v3_${revId}`, JSON.stringify(oldValues));
+        } catch { }
+        pushAuditorPlanRevision({
+          id: revId,
+          unit: targetUnit,
+          scope: 'yearly',
+          title: oldDoc.title || `PROCESS AUDIT PLAN - ${oldDoc.year || 2026}`,
+          code: oldDoc.code || `PLAN-${oldDoc.year || 2026}`,
+          year: oldDoc.year || 2026,
+          status: stObj.status || oldDoc.sheetStatus || 'Pending',
+          reviewedBy: stObj.reviewedBy || '',
+          archivedAt: new Date().toLocaleString('en-GB'),
+          docSnapshot: oldDoc,
+        });
+      });
+      setDocuments((prev) => [
+        { ...newDoc, sheetStatus: 'Pending' },
+        ...prev.filter((d) => !(d.formKey === 'Auditer Plan' && d.unit === targetUnit)),
+      ]);
+    } else {
+      setDocuments((prev) => [newDoc, ...prev]);
+    }
     setIsCreateModalOpen(false);
     setActiveDoc(newDoc); // Immediately open the created plan in full-screen!
     showToast?.(`Created ${newDoc.title}`);
@@ -2784,7 +3331,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
 
     try {
       localStorage.setItem(`process_audit_doc_${id}`, JSON.stringify(newValues));
-    } catch (e) {}
+    } catch (e) { }
 
     setDocuments((prev) => [newDoc, ...prev]);
     showToast?.(`Duplicated as ${newDoc.title}`);
@@ -2812,7 +3359,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       setPfmeaDocs((prev) => prev.filter((d) => d.id !== docId));
       try {
         localStorage.removeItem(`pfmea_sheet_${docId}`);
-      } catch (e) {}
+      } catch (e) { }
       if (activePfmeaDoc?.id === docId) {
         setActivePfmeaDoc(null);
       }
@@ -2852,7 +3399,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       setControlPlanDocs((prev) => prev.filter((d) => d.id !== docId));
       try {
         localStorage.removeItem(`control_plan_sheet_${docId}`);
-      } catch (e) {}
+      } catch (e) { }
       if (activeControlPlanDoc?.id === docId) {
         setActiveControlPlanDoc(null);
       }
@@ -2892,7 +3439,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       setProcessFlowChartDocs((prev) => prev.filter((d) => d.id !== docId));
       try {
         localStorage.removeItem(`pfc_sheet_${docId}`);
-      } catch (e) {}
+      } catch (e) { }
       if (activeProcessFlowChartDoc?.id === docId) {
         setActiveProcessFlowChartDoc(null);
       }
@@ -2907,7 +3454,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       setDocuments((prev) => prev.filter((d) => d.id !== docId));
       try {
         localStorage.removeItem(`process_audit_doc_${docId}`);
-      } catch (e) {}
+      } catch (e) { }
       if (activeDoc?.id === docId) {
         setActiveDoc(null);
       }
@@ -3096,7 +3643,10 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     }
 
     const activeFolder = FOLDERS.find((f) => f.id === activeDoc.folderId) || FOLDERS[2];
-    const formConfig = sourceForms[activeDoc.formKey];
+    const formConfig =
+      activeDoc.formKey === 'Auditer Plan' && activeDoc.planLayout === 'weekly'
+        ? buildWeeklyAuditPlanForm(sourceForms[activeDoc.formKey], activeDoc.periodLabel || 'May-26')
+        : sourceForms[activeDoc.formKey];
 
     return (
       <main className="fixed inset-0 z-[200] flex h-screen w-screen flex-col overflow-hidden bg-slate-100">
@@ -3121,239 +3671,233 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
               </div>
             </div>
           )}
-        {activeDoc.formKey === 'Procedure' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setIsProcEditOpen((prev) => {
-                  const next = !prev;
-                  if (!next) {
-                    setProcShapesMenuOpen(false);
-                    setProcDrawTool(null);
-                  }
-                  return next;
-                });
-              }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer shadow-xs ${
-                isProcEditOpen
-                  ? 'bg-blue-600 text-white border-blue-600'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-              }`}
-              title="Toggle editing tools"
-            >
-              <Edit3 className="h-3.5 w-3.5" />
-              <span>Edit</span>
-            </button>
-
-            {isProcEditOpen && (
-              <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-xl border border-slate-200 bg-slate-50/90 shadow-xs">
-            {/* Shapes Dropdown */}
-            <div className="relative">
+          {activeDoc.formKey === 'Procedure' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure && (
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setProcShapesMenuOpen((v) => !v)}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer"
-                title="Add Shapes"
-              >
-                <Square className="h-3.5 w-3.5 text-blue-600" />
-                <span>Shapes</span>
-                <ChevronDown className="h-3 w-3 text-slate-400" />
-              </button>
-              {procShapesMenuOpen && (
-                <div className="absolute left-0 top-full mt-1.5 w-44 rounded-xl border border-slate-200 bg-white shadow-lg py-1.5 z-50">
-                  {[
-                    { type: 'square', label: 'Square', Icon: Square },
-                    { type: 'rectangle', label: 'Rectangle', Icon: RectangleHorizontal },
-                    { type: 'rounded', label: 'Rounded Box', Icon: RectangleHorizontal },
-                    { type: 'diamond', label: 'Diamond', Icon: Diamond },
-                    { type: 'circle', label: 'Circle', Icon: Circle },
-                    { type: 'arrow-right', label: 'Arrow (Right)', Icon: MoveRight },
-                    { type: 'arrow-down', label: 'Arrow (Down)', Icon: MoveDown },
-                    { type: 'line', label: 'Line', Icon: Minus },
-                  ].map(({ type, label, Icon }) => (
-                    <button
-                      key={type}
-                      type="button"
-                      onClick={() => {
-                        setProcInsertShape({ type, nonce: Date.now() });
-                        setProcShapesMenuOpen(false);
-                        setProcDrawTool(null);
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                      <span>{label}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Text Box (Select & Drag-to-Draw) */}
-            <button
-              type="button"
-              onClick={() => {
-                setProcDrawTool((prev) => (prev === 'textbox' ? null : 'textbox'));
-                setProcShapesMenuOpen(false);
-              }}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-                procDrawTool === 'textbox'
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
-              title="Click then drag on the sheet to draw a movable Text Box"
-            >
-              <Type className="h-3.5 w-3.5" />
-              <span>{procDrawTool === 'textbox' ? 'Drag on Sheet...' : 'Text Box'}</span>
-            </button>
-
-            <div className="h-5 w-px bg-slate-200 mx-0.5" />
-
-            {/* Text Colour Changer (applies to selected text) */}
-            <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-1.5 py-0.5">
-              <Palette className="h-3.5 w-3.5 text-slate-500 mr-0.5" />
-              {['#000000', '#DC2626', '#2563EB', '#16A34A', '#D97706', '#7C3AED'].map((col) => (
-                <button
-                  key={col}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    setProcTextColor(col);
-                    applySelectionFormat('foreColor', col);
-                  }}
-                  title={`Colour selected text (${col})`}
-                  className={`w-4 h-4 rounded-full border cursor-pointer transition-transform hover:scale-110 ${
-                    procTextColor === col ? 'border-slate-900 ring-1 ring-slate-400' : 'border-slate-300'
-                  }`}
-                  style={{ backgroundColor: col }}
-                />
-              ))}
-              <label
-                onMouseDown={(e) => e.preventDefault()}
-                title="Custom Text Colour"
-                className="relative flex items-center justify-center w-5 h-5 rounded cursor-pointer hover:bg-slate-100 text-[11px] font-bold text-slate-700"
-              >
-                <span style={{ borderBottom: `2.5px solid ${procTextColor}`, lineHeight: 1 }}>A</span>
-                <input
-                  type="color"
-                  value={procTextColor}
-                  onChange={(e) => {
-                    setProcTextColor(e.target.value);
-                    applySelectionFormat('foreColor', e.target.value);
-                  }}
-                  className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
-                />
-              </label>
-            </div>
-
-            {/* Text Size Adjuster */}
-            <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-1.5 py-0.5">
-              <span className="text-[11px] font-semibold text-slate-500">Size</span>
-              <select
-                value={procTextSize}
-                onMouseDown={() => {
-                  const sel = window.getSelection();
-                  if (sel && sel.rangeCount > 0) {
-                    window.__procSavedRange = sel.getRangeAt(0).cloneRange();
-                  }
+                onClick={() => {
+                  setIsProcEditOpen((prev) => {
+                    const next = !prev;
+                    if (!next) {
+                      setProcShapesMenuOpen(false);
+                      setProcDrawTool(null);
+                    }
+                    return next;
+                  });
                 }}
-                onChange={(e) => {
-                  const nextSize = e.target.value;
-                  setProcTextSize(nextSize);
-                  if (window.__procSavedRange) {
-                    const sel = window.getSelection();
-                    sel?.removeAllRanges();
-                    sel?.addRange(window.__procSavedRange);
-                  }
-                  applySelectionFormat('fontSizePx', nextSize);
-                }}
-                className="text-xs font-semibold text-slate-700 bg-transparent outline-none cursor-pointer"
-                title="Adjust selected text size"
-              >
-                {['10', '11', '12', '14', '16', '18', '20', '24', '28'].map((sz) => (
-                  <option key={sz} value={sz}>{sz}px</option>
-                ))}
-              </select>
-            </div>
-
-            {/* Text Bold */}
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => applySelectionFormat('bold', null)}
-              className="flex items-center justify-center w-7 h-7 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer"
-              title="Bold selected text"
-            >
-              <Bold className="h-3.5 w-3.5" />
-            </button>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={handleDirectSubmitAndMail}
-              disabled={!canSubmitProcedure}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs transition ${
-                canSubmitProcedure
-                  ? 'bg-[#2563EB] hover:bg-blue-700 text-white active:scale-95 cursor-pointer'
-                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-              }`}
-              title={
-                canSubmitProcedure
-                  ? 'Submit Procedure for Approval'
-                  : 'Click Edit, make changes, and fill mandatory Revision Records fields to unlock Submit & Mail'
-              }
-            >
-              <Send className="h-3.5 w-3.5" />
-              <span>Submit &amp; Mail</span>
-            </button>
-          </div>
-        )}
-        {activeDoc.formKey === 'Auditer List' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setIsAuditorEditOpen((prev) => !prev)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer shadow-xs ${
-                isAuditorEditOpen
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer shadow-xs ${isProcEditOpen
                   ? 'bg-blue-600 text-white border-blue-600'
                   : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-              }`}
-              title="Toggle editing mode"
-            >
-              <Edit3 className="h-3.5 w-3.5" />
-              <span>Edit</span>
-            </button>
+                  }`}
+                title="Toggle editing tools"
+              >
+                <Edit3 className="h-3.5 w-3.5" />
+                <span>Edit</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={handleAuditorDirectSubmitAndMail}
-              disabled={!canSubmitAuditorList}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs transition ${
-                canSubmitAuditorList
+              {isProcEditOpen && (
+                <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-xl border border-slate-200 bg-slate-50/90 shadow-xs">
+                  {/* Shapes Dropdown */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setProcShapesMenuOpen((v) => !v)}
+                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                      title="Add Shapes"
+                    >
+                      <Square className="h-3.5 w-3.5 text-blue-600" />
+                      <span>Shapes</span>
+                      <ChevronDown className="h-3 w-3 text-slate-400" />
+                    </button>
+                    {procShapesMenuOpen && (
+                      <div className="absolute left-0 top-full mt-1.5 w-44 rounded-xl border border-slate-200 bg-white shadow-lg py-1.5 z-50">
+                        {[
+                          { type: 'square', label: 'Square', Icon: Square },
+                          { type: 'rectangle', label: 'Rectangle', Icon: RectangleHorizontal },
+                          { type: 'rounded', label: 'Rounded Box', Icon: RectangleHorizontal },
+                          { type: 'diamond', label: 'Diamond', Icon: Diamond },
+                          { type: 'circle', label: 'Circle', Icon: Circle },
+                          { type: 'arrow-right', label: 'Arrow (Right)', Icon: MoveRight },
+                          { type: 'arrow-down', label: 'Arrow (Down)', Icon: MoveDown },
+                          { type: 'line', label: 'Line', Icon: Minus },
+                        ].map(({ type, label, Icon }) => (
+                          <button
+                            key={type}
+                            type="button"
+                            onClick={() => {
+                              setProcInsertShape({ type, nonce: Date.now() });
+                              setProcShapesMenuOpen(false);
+                              setProcDrawTool(null);
+                            }}
+                            className="w-full flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
+                          >
+                            <Icon className="h-3.5 w-3.5" />
+                            <span>{label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Text Box (Select & Drag-to-Draw) */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProcDrawTool((prev) => (prev === 'textbox' ? null : 'textbox'));
+                      setProcShapesMenuOpen(false);
+                    }}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer ${procDrawTool === 'textbox'
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    title="Click then drag on the sheet to draw a movable Text Box"
+                  >
+                    <Type className="h-3.5 w-3.5" />
+                    <span>{procDrawTool === 'textbox' ? 'Drag on Sheet...' : 'Text Box'}</span>
+                  </button>
+
+                  <div className="h-5 w-px bg-slate-200 mx-0.5" />
+
+                  {/* Text Colour Changer (applies to selected text) */}
+                  <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-1.5 py-0.5">
+                    <Palette className="h-3.5 w-3.5 text-slate-500 mr-0.5" />
+                    {['#000000', '#DC2626', '#2563EB', '#16A34A', '#D97706', '#7C3AED'].map((col) => (
+                      <button
+                        key={col}
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setProcTextColor(col);
+                          applySelectionFormat('foreColor', col);
+                        }}
+                        title={`Colour selected text (${col})`}
+                        className={`w-4 h-4 rounded-full border cursor-pointer transition-transform hover:scale-110 ${procTextColor === col ? 'border-slate-900 ring-1 ring-slate-400' : 'border-slate-300'
+                          }`}
+                        style={{ backgroundColor: col }}
+                      />
+                    ))}
+                    <label
+                      onMouseDown={(e) => e.preventDefault()}
+                      title="Custom Text Colour"
+                      className="relative flex items-center justify-center w-5 h-5 rounded cursor-pointer hover:bg-slate-100 text-[11px] font-bold text-slate-700"
+                    >
+                      <span style={{ borderBottom: `2.5px solid ${procTextColor}`, lineHeight: 1 }}>A</span>
+                      <input
+                        type="color"
+                        value={procTextColor}
+                        onChange={(e) => {
+                          setProcTextColor(e.target.value);
+                          applySelectionFormat('foreColor', e.target.value);
+                        }}
+                        className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
+                      />
+                    </label>
+                  </div>
+
+                  {/* Text Size Adjuster */}
+                  <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-1.5 py-0.5">
+                    <span className="text-[11px] font-semibold text-slate-500">Size</span>
+                    <select
+                      value={procTextSize}
+                      onMouseDown={() => {
+                        const sel = window.getSelection();
+                        if (sel && sel.rangeCount > 0) {
+                          window.__procSavedRange = sel.getRangeAt(0).cloneRange();
+                        }
+                      }}
+                      onChange={(e) => {
+                        const nextSize = e.target.value;
+                        setProcTextSize(nextSize);
+                        if (window.__procSavedRange) {
+                          const sel = window.getSelection();
+                          sel?.removeAllRanges();
+                          sel?.addRange(window.__procSavedRange);
+                        }
+                        applySelectionFormat('fontSizePx', nextSize);
+                      }}
+                      className="text-xs font-semibold text-slate-700 bg-transparent outline-none cursor-pointer"
+                      title="Adjust selected text size"
+                    >
+                      {['10', '11', '12', '14', '16', '18', '20', '24', '28'].map((sz) => (
+                        <option key={sz} value={sz}>{sz}px</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Text Bold */}
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applySelectionFormat('bold', null)}
+                    className="flex items-center justify-center w-7 h-7 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    title="Bold selected text"
+                  >
+                    <Bold className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleDirectSubmitAndMail}
+                disabled={!canSubmitProcedure}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs transition ${canSubmitProcedure
                   ? 'bg-[#2563EB] hover:bg-blue-700 text-white active:scale-95 cursor-pointer'
                   : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-              }`}
-              title={
-                canSubmitAuditorList
-                  ? 'Submit Auditor List for Approval'
-                  : 'Click Edit, make changes, and fill mandatory Revision Records fields to unlock Submit & Mail'
-              }
-            >
-              <Send className="h-3.5 w-3.5" />
-              <span>Submit &amp; Mail</span>
-            </button>
-          </div>
-        )}
-        {activeDoc.formKey === 'Auditer Plan' && (
-          <SubNavTabs currentView="yearly" onViewChange={view => {
-            setAuditorPlanView(view);
-            setActiveTab('auditer-plan');
-            setActiveDoc(null);
-          }} />
-        )}
-        <FormZoomControls propertyOnly /></header>
+                  }`}
+                title={
+                  canSubmitProcedure
+                    ? 'Submit Procedure for Approval'
+                    : 'Click Edit, make changes, and fill mandatory Revision Records fields to unlock Submit & Mail'
+                }
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>Submit &amp; Mail</span>
+              </button>
+            </div>
+          )}
+          {activeDoc.formKey === 'Auditer List' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsAuditorEditOpen((prev) => !prev)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer shadow-xs ${isAuditorEditOpen
+                  ? 'bg-blue-600 text-white border-blue-600'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                  }`}
+                title="Toggle editing mode"
+              >
+                <Edit3 className="h-3.5 w-3.5" />
+                <span>Edit</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleAuditorDirectSubmitAndMail}
+                disabled={!canSubmitAuditorList}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs transition ${canSubmitAuditorList
+                  ? 'bg-[#2563EB] hover:bg-blue-700 text-white active:scale-95 cursor-pointer'
+                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                  }`}
+                title={
+                  canSubmitAuditorList
+                    ? 'Submit Auditor List for Approval'
+                    : 'Click Edit, make changes, and fill mandatory Revision Records fields to unlock Submit & Mail'
+                }
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>Submit &amp; Mail</span>
+              </button>
+            </div>
+          )}
+          {activeDoc.formKey === 'Auditer Plan' && (
+            <SubNavTabs currentView="yearly" onViewChange={view => {
+              setAuditorPlanView(view);
+              setActiveTab('auditer-plan');
+              setActiveDoc(null);
+            }} />
+          )}
+          <FormZoomControls propertyOnly /></header>
 
         <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden p-2 md:p-3">
           <EditableSheet
@@ -3367,20 +3911,38 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
               activeDoc.formKey === 'Procedure'
                 ? Boolean(activeDoc.isRevisionSnapshot || activeDoc.isOldProcedure || !isProcEditOpen)
                 : activeDoc.formKey === 'Auditer List'
-                ? Boolean(activeDoc.isRevisionSnapshot || activeDoc.isOldProcedure || !isAuditorEditOpen)
-                : Boolean(activeDoc.isRevisionSnapshot || activeDoc.isOldProcedure)
+                  ? Boolean(activeDoc.isRevisionSnapshot || activeDoc.isOldProcedure || !isAuditorEditOpen)
+                  : Boolean(activeDoc.isRevisionSnapshot || activeDoc.isOldProcedure)
             }
             isRevisionSnapshot={Boolean(activeDoc.isRevisionSnapshot)}
-            canApprovePendingRevision={Boolean(activeDoc.isRevisionSnapshot && activeDoc.revisionStatus === 'Pending')}
-            onApproveProcedure={() =>
-              activeDoc.formKey === 'Auditer List'
-                ? handleApproveAuditorList(activeDoc.revisionRecord)
-                : handleApproveProcedure(activeDoc.revisionRecord)
+            canApprovePendingRevision={
+              activeDoc.formKey === 'Auditer Plan'
+                ? (() => {
+                    const cAddr = activeDoc.planLayout === 'weekly' ? 'F58' : 'F57';
+                    const aAddr = activeDoc.planLayout === 'weekly' ? 'L58' : 'P57';
+                    return Boolean(
+                      currentAuditUser.isAdmin &&
+                        !String(docValues?.[cAddr] || '').startsWith('Rejected | ') &&
+                        !String(docValues?.[aAddr] || '').startsWith('Rejected | ') &&
+                        (!String(docValues?.[aAddr] || '').startsWith('Approved | ') ||
+                          !String(docValues?.[cAddr] || '').startsWith('Approved | '))
+                    );
+                  })()
+                : Boolean(currentAuditUser.isAdmin && activeDoc.isRevisionSnapshot && activeDoc.revisionStatus === 'Pending')
             }
-            onRejectProcedure={(reason) =>
-              activeDoc.formKey === 'Auditer List'
-                ? handleRejectAuditorListWithReason(reason, activeDoc.revisionRecord)
-                : handleRejectProcedureWithReason(reason, activeDoc.revisionRecord)
+            onApproveProcedure={(stepAddress) =>
+              activeDoc.formKey === 'Auditer Plan'
+                ? updateAuditorPlanSheetDecision(activeDoc, 'Approved', '', stepAddress)
+                : activeDoc.formKey === 'Auditer List'
+                ? handleApproveAuditorList(activeDoc.revisionRecord, stepAddress)
+                : handleApproveProcedure(activeDoc.revisionRecord, stepAddress)
+            }
+            onRejectProcedure={(reason, stepAddress) =>
+              activeDoc.formKey === 'Auditer Plan'
+                ? updateAuditorPlanSheetDecision(activeDoc, 'Rejected', reason, stepAddress)
+                : activeDoc.formKey === 'Auditer List'
+                ? handleRejectAuditorListWithReason(reason, activeDoc.revisionRecord, stepAddress)
+                : handleRejectProcedureWithReason(reason, activeDoc.revisionRecord, stepAddress)
             }
             hodOptions={hodOptions}
             approvedDynamicRevisions={
@@ -3394,8 +3956,8 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
               activeDoc.formKey === 'Procedure' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure && isProcEditOpen
                 ? procPendingRevision
                 : activeDoc.formKey === 'Auditer List' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure && isAuditorEditOpen
-                ? auditorPendingRevision
-                : null
+                  ? auditorPendingRevision
+                  : null
             }
             onPendingRevisionChange={(field, val) =>
               activeDoc.formKey === 'Auditer List'
@@ -3459,11 +4021,10 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                 setActiveTab(tab.id);
                 setSearchQuery('');
               }}
-              className={`flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-6 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer ${
-                isActive
-                  ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 ring-1 ring-black/5 font-bold'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
-              }`}
+              className={`flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-6 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer ${isActive
+                ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 ring-1 ring-black/5 font-bold'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
+                }`}
             >
               <span>{tab.label}</span>
             </button>
@@ -3473,90 +4034,90 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
 
       {/* 3. Search Bar + Action Buttons (hidden on Procedure Audit and Auditor List) */}
       {activeTab !== 'procedure' && activeTab !== 'auditer-list' && (
-      <div className="w-full min-w-0 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-3.5 rounded-2xl border border-[#ECEFF3] shadow-[0_2px_6px_rgba(0,0,0,0.02)]">
-        <div className="relative flex-1 min-w-0">
-          <Search className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={
-              activeTab === 'procedure'
-                ? 'Search by document title, code, or revision...'
-                : activeTab === 'auditer-list'
-                ? 'Search auditor list by year, code, or title...'
-                : activeTab === 'check-sheet'
-                ? 'Search check sheets by title, process, or code...'
-                : activeTab === 'pfmea'
-                ? 'Search PFMEA sheets by title, model, or code...'
-                : activeTab === 'control-plan'
-                ? 'Search Control Plan sheets by title, part, or code...'
-                : activeTab === 'process-flow-chart'
-                ? 'Search Process Flow Chart sheets by title, part, or code...'
-                : activeTab === 'auditer-plan'
-                ? 'Search plans by year, title, or code...'
-                : 'Search NC list records or month...'
-            }
-            className="w-full bg-[#F8FAFC] border border-[#E5E7EB] rounded-xl pl-11 pr-14 py-2 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all"
-          />
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600 px-1.5 py-0.5 rounded bg-slate-200 cursor-pointer"
-            >
-              Clear
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2.5 flex-shrink-0">
-          <button
-            onClick={handleExportCurrentTab}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-xl text-xs font-semibold border border-blue-200 transition-colors cursor-pointer"
-          >
-            <FileSpreadsheet className="w-4 h-4 text-blue-600" />
-            <span>Export Excel</span>
-          </button>
-
-          {activeTab !== 'nc-list' && activeTab !== 'procedure' && activeTab !== 'pfmea' && activeTab !== 'control-plan' && activeTab !== 'process-flow-chart' && (
-            <button
-              onClick={() => {
-                if (isUnitDefault) {
-                  showToast?.('Please select a unit first');
-                  return;
-                }
-                if (activeTab === 'pfmea') {
-                  setIsCreatePfmeaModalOpen(true);
-                  return;
-                }
-                if (activeTab === 'control-plan') {
-                  setIsCreateControlPlanModalOpen(true);
-                  return;
-                }
-                if (activeTab === 'process-flow-chart') {
-                  setIsCreateProcessFlowChartModalOpen(true);
-                  return;
-                }
-                handleOpenCreateModal(activeTab);
-              }}
-              className="flex items-center gap-1.5 px-4 py-2 text-white rounded-xl text-xs font-semibold shadow-md bg-[#2563EB] hover:bg-blue-700 shadow-blue-500/20 transition-all cursor-pointer"
-            >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>
-                {activeTab === 'procedure'
-                  ? 'Add Procedure'
+        <div className="w-full min-w-0 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-3.5 rounded-2xl border border-[#ECEFF3] shadow-[0_2px_6px_rgba(0,0,0,0.02)]">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={
+                activeTab === 'procedure'
+                  ? 'Search by document title, code, or revision...'
                   : activeTab === 'auditer-list'
-                  ? 'Add Auditor List'
-                  : activeTab === 'check-sheet'
-                  ? 'Add Check Sheet'
-                  : activeTab === 'pfmea' || activeTab === 'control-plan' || activeTab === 'process-flow-chart'
-                  ? 'Create'
-                  : 'Add Plan'}
-              </span>
+                    ? 'Search auditor list by year, code, or title...'
+                    : activeTab === 'check-sheet'
+                      ? 'Search check sheets by title, process, or code...'
+                      : activeTab === 'pfmea'
+                        ? 'Search PFMEA sheets by title, model, or code...'
+                        : activeTab === 'control-plan'
+                          ? 'Search Control Plan sheets by title, part, or code...'
+                          : activeTab === 'process-flow-chart'
+                            ? 'Search Process Flow Chart sheets by title, part, or code...'
+                            : activeTab === 'auditer-plan'
+                              ? 'Search plans by year, title, or code...'
+                              : 'Search NC list records or month...'
+              }
+              className="w-full bg-[#F8FAFC] border border-[#E5E7EB] rounded-xl pl-11 pr-14 py-2 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all"
+            />
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery('')}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600 px-1.5 py-0.5 rounded bg-slate-200 cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2.5 flex-shrink-0">
+            <button
+              onClick={handleExportCurrentTab}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-xl text-xs font-semibold border border-blue-200 transition-colors cursor-pointer"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-blue-600" />
+              <span>Export Excel</span>
             </button>
-          )}
+
+            {activeTab !== 'nc-list' && activeTab !== 'procedure' && activeTab !== 'pfmea' && activeTab !== 'control-plan' && activeTab !== 'process-flow-chart' && (
+              <button
+                onClick={() => {
+                  if (isUnitDefault) {
+                    showToast?.('Please select a unit first');
+                    return;
+                  }
+                  if (activeTab === 'pfmea') {
+                    setIsCreatePfmeaModalOpen(true);
+                    return;
+                  }
+                  if (activeTab === 'control-plan') {
+                    setIsCreateControlPlanModalOpen(true);
+                    return;
+                  }
+                  if (activeTab === 'process-flow-chart') {
+                    setIsCreateProcessFlowChartModalOpen(true);
+                    return;
+                  }
+                  handleOpenCreateModal(activeTab);
+                }}
+                className="flex items-center gap-1.5 px-4 py-2 text-white rounded-xl text-xs font-semibold shadow-md bg-[#2563EB] hover:bg-blue-700 shadow-blue-500/20 transition-all cursor-pointer"
+              >
+                <Plus className="w-4 h-4 stroke-[2.5]" />
+                <span>
+                  {activeTab === 'procedure'
+                    ? 'Add Procedure'
+                    : activeTab === 'auditer-list'
+                      ? 'Add Auditor List'
+                      : activeTab === 'check-sheet'
+                        ? 'Add Check Sheet'
+                        : activeTab === 'pfmea' || activeTab === 'control-plan' || activeTab === 'process-flow-chart'
+                          ? 'Create'
+                          : 'Add Plan'}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
-      </div>
       )}
 
       {/* 4. Content Area: Either "Please Select a Unit" OR Data Table / NC-List */}
@@ -3596,21 +4157,20 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                       setProcedureLiveMenuOpen((prev) => !prev);
                     }
                   }}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer border ${
-                    procedureMainSection === 'audit'
-                      ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
-                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                  }`}
+                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer border ${procedureMainSection === 'audit'
+                    ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
                 >
                   <span className="inline-flex items-center gap-1.5">
-                      <span>Procedure Live</span>
-                      {procedureMainSection === 'audit' && procedureSubView === 'live' && (
-                        <span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-80" /><span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.95)]" /></span>
-                      )}
-                      {procedureMainSection === 'audit' && procedureSubView === 'old' && (
-                        <span>— Old Procedures</span>
-                      )}
-                    </span>
+                    <span>Procedure Live</span>
+                    {procedureMainSection === 'audit' && procedureSubView === 'live' && (
+                      <span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-80" /><span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.95)]" /></span>
+                    )}
+                    {procedureMainSection === 'audit' && procedureSubView === 'old' && (
+                      <span>— Old Procedures</span>
+                    )}
+                  </span>
                   <ChevronDown className="w-4 h-4" />
                 </button>
 
@@ -3623,11 +4183,10 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                         setProcedureSubView('live');
                         setProcedureLiveMenuOpen(false);
                       }}
-                      className={`w-full text-left px-3.5 py-2 text-xs font-semibold flex items-center justify-between cursor-pointer ${
-                        procedureMainSection === 'audit' && procedureSubView === 'live'
-                          ? 'bg-blue-50 text-blue-700'
-                          : 'text-slate-700 hover:bg-slate-50'
-                      }`}
+                      className={`w-full text-left px-3.5 py-2 text-xs font-semibold flex items-center justify-between cursor-pointer ${procedureMainSection === 'audit' && procedureSubView === 'live'
+                        ? 'bg-blue-50 text-blue-700'
+                        : 'text-slate-700 hover:bg-slate-50'
+                        }`}
                     >
                       <span className="inline-flex items-center gap-1.5"><span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-80" /><span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.95)]" /></span><span>Live (Default)</span></span>
                       {procedureMainSection === 'audit' && procedureSubView === 'live' && <Check className="w-3.5 h-3.5" />}
@@ -3639,11 +4198,10 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                         setProcedureSubView('old');
                         setProcedureLiveMenuOpen(false);
                       }}
-                      className={`w-full text-left px-3.5 py-2 text-xs font-semibold flex items-center justify-between cursor-pointer ${
-                        procedureMainSection === 'audit' && procedureSubView === 'old'
-                          ? 'bg-blue-50 text-blue-700'
-                          : 'text-slate-700 hover:bg-slate-50'
-                      }`}
+                      className={`w-full text-left px-3.5 py-2 text-xs font-semibold flex items-center justify-between cursor-pointer ${procedureMainSection === 'audit' && procedureSubView === 'old'
+                        ? 'bg-blue-50 text-blue-700'
+                        : 'text-slate-700 hover:bg-slate-50'
+                        }`}
                     >
                       <span>Old Procedures</span>
                       {procedureMainSection === 'audit' && procedureSubView === 'old' && <Check className="w-3.5 h-3.5" />}
@@ -3659,11 +4217,10 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                   setProcedureMainSection('revision');
                   setProcedureLiveMenuOpen(false);
                 }}
-                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer border ${
-                  procedureMainSection === 'revision'
-                    ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                }`}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer border ${procedureMainSection === 'revision'
+                  ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
               >
                 <span>Revision Status</span>
               </button>
@@ -3687,11 +4244,10 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                     key={st.id}
                     type="button"
                     onClick={() => setRevisionStatusTab(st.id)}
-                    className={`flex items-center gap-2 px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                      active
-                        ? 'bg-slate-900 text-white shadow-sm'
-                        : 'text-slate-600 hover:bg-slate-100'
-                    }`}
+                    className={`flex items-center gap-2 px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${active
+                      ? 'bg-slate-900 text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-slate-100'
+                      }`}
                   >
                     <span>{st.label}</span>
                     <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${active ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'}`}>
@@ -3704,70 +4260,70 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
           )}
 
           {/* View 1: Live (Default) - Folder/Table Structure */}
-            {procedureMainSection === 'audit' && procedureSubView === 'live' && (() => {
-              const liveProcDoc = getSingleProcedureDoc();
-              return (
-                <div className="w-full min-w-0 bg-white rounded-2xl border border-[#ECEFF3] shadow-[0_2px_8px_rgba(0,0,0,0.03)] overflow-hidden">
-                  <div className="w-full overflow-x-auto">
-                    <table className="w-full text-left border-collapse min-w-[780px]">
-                      <thead>
-                        <tr className="border-b border-[#F1F3F5] bg-[#FAFAFC] text-[11px] uppercase tracking-wider text-slate-500 font-bold">
-                          <th className="py-3.5 px-4 text-center w-14">S.No</th>
-                          <th className="py-3.5 px-4">Procedure Document</th>
-                          <th className="py-3.5 px-4">Reference</th>
-                          <th className="py-3.5 px-4">Revision Date</th>
-                          <th className="py-3.5 px-4">Unit</th>
-                          <th className="py-3.5 px-4 text-center">Type</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#F1F3F5] text-sm">
-                        <tr
-                          onClick={handleOpenSingleProcedure}
-                          className="group hover:bg-[#F8FAFC] transition-colors cursor-pointer"
-                        >
-                          <td className="py-3.5 px-4 text-center text-xs font-semibold text-slate-400">
-                            1
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <div className="flex items-center gap-3">
-                              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-                                <FileSpreadsheet className="h-4.5 w-4.5" />
+          {procedureMainSection === 'audit' && procedureSubView === 'live' && (() => {
+            const liveProcDoc = getSingleProcedureDoc();
+            return (
+              <div className="w-full min-w-0 bg-white rounded-2xl border border-[#ECEFF3] shadow-[0_2px_8px_rgba(0,0,0,0.03)] overflow-hidden">
+                <div className="w-full overflow-x-auto">
+                  <table className="w-full text-left border-collapse min-w-[780px]">
+                    <thead>
+                      <tr className="border-b border-[#F1F3F5] bg-[#FAFAFC] text-[11px] uppercase tracking-wider text-slate-500 font-bold">
+                        <th className="py-3.5 px-4 text-center w-14">S.No</th>
+                        <th className="py-3.5 px-4">Procedure Document</th>
+                        <th className="py-3.5 px-4">Reference</th>
+                        <th className="py-3.5 px-4">Revision Date</th>
+                        <th className="py-3.5 px-4">Unit</th>
+                        <th className="py-3.5 px-4 text-center">Type</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#F1F3F5] text-sm">
+                      <tr
+                        onClick={handleOpenSingleProcedure}
+                        className="group hover:bg-[#F8FAFC] transition-colors cursor-pointer"
+                      >
+                        <td className="py-3.5 px-4 text-center text-xs font-semibold text-slate-400">
+                          1
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-3">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+                              <FileSpreadsheet className="h-4.5 w-4.5" />
+                            </span>
+                            <div className="min-w-0">
+                              <span className="block font-bold text-slate-800 group-hover:text-blue-600 transition-colors">
+                                {liveProcDoc.title}
                               </span>
-                              <div className="min-w-0">
-                                <span className="block font-bold text-slate-800 group-hover:text-blue-600 transition-colors">
-                                  {liveProcDoc.title}
-                                </span>
-                                <span className="block text-xs text-slate-400 truncate max-w-md">
-                                  {liveProcDoc.description}
-                                </span>
-                              </div>
+                              <span className="block text-xs text-slate-400 truncate max-w-md">
+                                {liveProcDoc.description}
+                              </span>
                             </div>
-                          </td>
-                          <td className="py-3.5 px-4 text-xs font-semibold text-slate-600">
-                            {liveProcDoc.code || '—'}
-                          </td>
-                          <td className="py-3.5 px-4 text-xs text-slate-500">
-                            {liveProcDoc.revDate || 'Current'}
-                          </td>
-                          <td className="py-3.5 px-4 text-xs font-medium text-slate-600">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold text-[11px]">
-                              {liveProcDoc.unit || selectedUnit}
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-4 text-center">
-                            <span className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              Standard
-                            </span>
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-xs font-semibold text-slate-600">
+                          {liveProcDoc.code || '—'}
+                        </td>
+                        <td className="py-3.5 px-4 text-xs text-slate-500">
+                          {liveProcDoc.revDate || 'Current'}
+                        </td>
+                        <td className="py-3.5 px-4 text-xs font-medium text-slate-600">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold text-[11px]">
+                            {liveProcDoc.unit || selectedUnit}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 text-center">
+                          <span className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            Standard
+                          </span>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
                 </div>
-              );
-            })()}
+              </div>
+            );
+          })()}
 
-            {/* View 2: Old Procedures */}
+          {/* View 2: Old Procedures */}
           {procedureMainSection === 'audit' && procedureSubView === 'old' && (() => {
             const unitOldProcs = oldProcedures.filter((item) => (item.unit || 'Bawal') === selectedUnit);
             return (
@@ -3800,7 +4356,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                               isOldProcedure: true,
                               dynamicRevisionsSnapshot: item.dynamicRevisionsSnapshot || [],
                             };
-                            try { localStorage.setItem(`process_audit_doc_v3_${snapDoc.id}`, JSON.stringify(item.valuesSnapshot || {})); } catch {}
+                            try { localStorage.setItem(`process_audit_doc_v3_${snapDoc.id}`, JSON.stringify(item.valuesSnapshot || {})); } catch { }
                             setActiveDoc(snapDoc);
                           };
                           return (
@@ -3833,8 +4389,8 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
               revisionStatusTab === 'approved'
                 ? 'Approved'
                 : revisionStatusTab === 'pending'
-                ? 'Pending'
-                : 'Rejected';
+                  ? 'Pending'
+                  : 'Rejected';
             const filteredRevs = procedureRevisions.filter(
               (r) => (r.unit || 'Bawal') === selectedUnit && r.status === targetStatus
             );
@@ -3878,7 +4434,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                               revisionRecord: rev,
                               dynamicRevisionsSnapshot: combinedDynRevs,
                             };
-                            try { localStorage.setItem(`process_audit_doc_v3_${snapDoc.id}`, JSON.stringify(rev.valuesSnapshot || {})); } catch {}
+                            try { localStorage.setItem(`process_audit_doc_v3_${snapDoc.id}`, JSON.stringify(rev.valuesSnapshot || {})); } catch { }
                             setActiveDoc(snapDoc);
                           };
                           return (
@@ -3902,13 +4458,12 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                               </td>
                               <td className="py-3 px-4">
                                 <span
-                                  className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
-                                    rev.status === 'Approved'
-                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                      : rev.status === 'Pending'
+                                  className={`px-2.5 py-1 rounded-full text-xs font-semibold ${rev.status === 'Approved'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : rev.status === 'Pending'
                                       ? 'bg-amber-50 text-amber-700 border border-amber-200'
                                       : 'bg-rose-50 text-rose-700 border border-rose-200'
-                                  }`}
+                                    }`}
                                 >
                                   {rev.status}
                                 </span>
@@ -3940,11 +4495,10 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                       setAuditorLiveMenuOpen((prev) => !prev);
                     }
                   }}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer border ${
-                    auditorMainSection === 'audit'
-                      ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
-                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                  }`}
+                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer border ${auditorMainSection === 'audit'
+                    ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
                 >
                   <span className="inline-flex items-center gap-1.5">
                     <span>Auditor List Live</span>
@@ -3967,11 +4521,10 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                         setAuditorSubView('live');
                         setAuditorLiveMenuOpen(false);
                       }}
-                      className={`w-full text-left px-3.5 py-2 text-xs font-semibold flex items-center justify-between cursor-pointer ${
-                        auditorMainSection === 'audit' && auditorSubView === 'live'
-                          ? 'bg-blue-50 text-blue-700'
-                          : 'text-slate-700 hover:bg-slate-50'
-                      }`}
+                      className={`w-full text-left px-3.5 py-2 text-xs font-semibold flex items-center justify-between cursor-pointer ${auditorMainSection === 'audit' && auditorSubView === 'live'
+                        ? 'bg-blue-50 text-blue-700'
+                        : 'text-slate-700 hover:bg-slate-50'
+                        }`}
                     >
                       <span className="inline-flex items-center gap-1.5"><span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-80" /><span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.95)]" /></span><span>Live (Default)</span></span>
                       {auditorMainSection === 'audit' && auditorSubView === 'live' && <Check className="w-3.5 h-3.5" />}
@@ -3983,11 +4536,10 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                         setAuditorSubView('old');
                         setAuditorLiveMenuOpen(false);
                       }}
-                      className={`w-full text-left px-3.5 py-2 text-xs font-semibold flex items-center justify-between cursor-pointer ${
-                        auditorMainSection === 'audit' && auditorSubView === 'old'
-                          ? 'bg-blue-50 text-blue-700'
-                          : 'text-slate-700 hover:bg-slate-50'
-                      }`}
+                      className={`w-full text-left px-3.5 py-2 text-xs font-semibold flex items-center justify-between cursor-pointer ${auditorMainSection === 'audit' && auditorSubView === 'old'
+                        ? 'bg-blue-50 text-blue-700'
+                        : 'text-slate-700 hover:bg-slate-50'
+                        }`}
                     >
                       <span>Old Auditor Lists</span>
                       {auditorMainSection === 'audit' && auditorSubView === 'old' && <Check className="w-3.5 h-3.5" />}
@@ -4002,11 +4554,10 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                   setAuditorMainSection('revision');
                   setAuditorLiveMenuOpen(false);
                 }}
-                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer border ${
-                  auditorMainSection === 'revision'
-                    ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                }`}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer border ${auditorMainSection === 'revision'
+                  ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
               >
                 <span>Revision Status</span>
               </button>
@@ -4029,11 +4580,10 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                     key={st.id}
                     type="button"
                     onClick={() => setAuditorRevisionStatusTab(st.id)}
-                    className={`flex items-center gap-2 px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                      active
-                        ? 'bg-slate-900 text-white shadow-sm'
-                        : 'text-slate-600 hover:bg-slate-100'
-                    }`}
+                    className={`flex items-center gap-2 px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${active
+                      ? 'bg-slate-900 text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-slate-100'
+                      }`}
                   >
                     <span>{st.label}</span>
                     <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${active ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'}`}>
@@ -4141,7 +4691,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                               if (item.extraRowsSnapshot) {
                                 localStorage.setItem(`process_audit_extra_auditors_${snapDoc.id}`, JSON.stringify(item.extraRowsSnapshot));
                               }
-                            } catch {}
+                            } catch { }
                             setActiveDoc(snapDoc);
                           };
                           return (
@@ -4174,8 +4724,8 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
               auditorRevisionStatusTab === 'approved'
                 ? 'Approved'
                 : auditorRevisionStatusTab === 'pending'
-                ? 'Pending'
-                : 'Rejected';
+                  ? 'Pending'
+                  : 'Rejected';
             const filteredRevs = auditorRevisions.filter(
               (r) => (r.unit || 'Bawal') === selectedUnit && r.status === targetStatus
             );
@@ -4224,7 +4774,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                               if (rev.extraRowsSnapshot) {
                                 localStorage.setItem(`process_audit_extra_auditors_${snapDoc.id}`, JSON.stringify(rev.extraRowsSnapshot));
                               }
-                            } catch {}
+                            } catch { }
                             setActiveDoc(snapDoc);
                           };
                           return (
@@ -4248,13 +4798,12 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                               </td>
                               <td className="py-3 px-4">
                                 <span
-                                  className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
-                                    rev.status === 'Approved'
-                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                      : rev.status === 'Pending'
+                                  className={`px-2.5 py-1 rounded-full text-xs font-semibold ${rev.status === 'Approved'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : rev.status === 'Pending'
                                       ? 'bg-amber-50 text-amber-700 border border-amber-200'
                                       : 'bg-rose-50 text-rose-700 border border-rose-200'
-                                  }`}
+                                    }`}
                                 >
                                   {rev.status}
                                 </span>
@@ -4274,8 +4823,11 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
         <AuditorPlan
           initialSubView={auditorPlanView}
           onSubViewChange={setAuditorPlanView}
+          initialMainSection={auditorPlanSection}
+          initialRevisionStatusTab={auditorPlanRevisionStatusTab}
           unit={selectedUnit}
           documents={documents}
+          currentUser={currentAuditUser}
           onOpenDoc={(doc) => setActiveDoc(doc)}
           onCreateDoc={() => handleOpenCreateModal('auditer-plan')}
           onFormOpenChange={(isOpen) => {
@@ -4294,16 +4846,16 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                     {activeTab === 'procedure'
                       ? 'Document / Flowchart'
                       : activeTab === 'auditer-list'
-                      ? 'Auditor Directory'
-                      : activeTab === 'check-sheet'
-                      ? 'Document / Check Sheet'
-                      : activeTab === 'pfmea'
-                      ? 'PFMEA Document'
-                      : activeTab === 'control-plan'
-                      ? 'Control Plan Document'
-                      : activeTab === 'process-flow-chart'
-                      ? 'Process Flow Chart Document'
-                      : 'Annual Plan Matrix'}
+                        ? 'Auditor Directory'
+                        : activeTab === 'check-sheet'
+                          ? 'Document / Check Sheet'
+                          : activeTab === 'pfmea'
+                            ? 'PFMEA Document'
+                            : activeTab === 'control-plan'
+                              ? 'Control Plan Document'
+                              : activeTab === 'process-flow-chart'
+                                ? 'Process Flow Chart Document'
+                                : 'Annual Plan Matrix'}
                   </th>
                   <th className="py-3.5 px-4">Reference</th>
                   <th className="py-3.5 px-4">Revision Date</th>
@@ -4349,11 +4901,10 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                     </td>
                     <td className="py-3.5 px-4 text-center">
                       <span
-                        className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                          doc.isDefault
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-amber-50 text-amber-700 border border-amber-200'
-                        }`}
+                        className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${doc.isDefault
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-amber-50 text-amber-700 border border-amber-200'
+                          }`}
                       >
                         {doc.isDefault ? 'Standard' : 'Custom'}
                       </span>

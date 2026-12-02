@@ -87,6 +87,8 @@ class MachineShiftLog {
         shiftId,
         totalProduction = 0,
         totalRuntimeSec = 0,
+        deltaCfmR = 0,
+        deltaCfmF = 0,
     }) {
         const shiftDef = SHIFT_DEFINITIONS.find((s) => s.id === shiftId) || SHIFT_DEFINITIONS[0];
         const query = `
@@ -99,6 +101,8 @@ class MachineShiftLog {
                 UPDATE SET
                     totalProduction = ?,
                     totalRuntimeSec = ?,
+                    cfmErrorR = target.cfmErrorR + ?,
+                    cfmErrorF = target.cfmErrorF + ?,
                     updatedAt = GETDATE()
             WHEN NOT MATCHED THEN
                 INSERT (
@@ -108,14 +112,14 @@ class MachineShiftLog {
                 )
                 VALUES (
                     src.machineId, src.prodDate, src.shiftId,
-                    0, 0, ?, ?,
+                    ?, ?, ?, ?,
                     0, ?, 0, GETDATE()
                 );
         `;
         await executeQuery(query, [
             machineId, prodDate, shiftId,
-            totalProduction, totalRuntimeSec,
-            totalRuntimeSec, totalProduction,
+            totalProduction, totalRuntimeSec, deltaCfmR, deltaCfmF,
+            deltaCfmR, deltaCfmF, totalRuntimeSec, totalProduction,
             shiftDef.defaultWorkingHours,
         ]);
     }

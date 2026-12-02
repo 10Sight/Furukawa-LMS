@@ -1,4 +1,5 @@
 import MachineShiftLog from "../models/machineShiftLog.model.js";
+import logger from "../../logger/winston.logger.js";
 import {
     formatYmd,
     getProductionDayAndShift,
@@ -14,9 +15,20 @@ class MachineStatusRegistry {
         this._baselines = new Map();
         this._prodDayTotals = new Map(); // key: `${machineId}|${prodDate}` -> number
         this._prodDayCfmTotals = new Map(); // key: `${machineId}|${prodDate}` -> { r, f }
+        this._writeQueues = new Map(); // machineId -> Promise
         this._subscribers = new Set();
         this._offlineTimeoutMs = offlineTimeoutMs;
         this._watchdogTimer = null;
+    }
+
+    _enqueueDbWrite(machineId, fn) {
+        const prev = this._writeQueues.get(machineId) || Promise.resolve();
+        const next = prev
+            .then(fn)
+            .catch((err) => {
+                logger.error(`MMI DB write failed for ${machineId}: ${err?.message || err}`);
+            });
+        this._writeQueues.set(machineId, next);
     }
 
     async hydrateProdDayTotals(now = new Date()) {
@@ -115,48 +127,44 @@ class MachineStatusRegistry {
             }, 0);
             this._prodDayTotals.set(totalKey, nextTotal);
 
-            for (const sid of ["A", "B", "C"]) {
-                const s = payload.shifts[sid];
-                if (!s) continue;
-                const sProd = Number.parseInt(s.production_count, 10) || 0;
-                const sRun = Number.parseFloat(s.runtime_seconds) || 0;
-                if (sProd > 0 || sRun > 0) {
-                    MachineShiftLog.setShiftMetrics({
-                        machineId,
-                        prodDate,
-                        shiftId: sid,
-                        totalProduction: sProd,
-                        totalRuntimeSec: sRun,
-                    }).catch(() => {});
+            this._enqueueDbWrite(machineId, async () => {
+                for (const sid of ["A", "B", "C"]) {
+                    const s = payload.shifts[sid];
+                    if (!s) continue;
+                    const sProd = Number.parseInt(s.production_count, 10) || 0;
+                    const sRun = Number.parseFloat(s.runtime_seconds) || 0;
+                    const cfmR = sid === shiftId ? deltaCfmR : 0;
+                    const cfmF = sid === shiftId ? deltaCfmF : 0;
+                    if (sProd > 0 || sRun > 0 || cfmR > 0 || cfmF > 0) {
+                        await MachineShiftLog.setShiftMetrics({
+                            machineId,
+                            prodDate,
+                            shiftId: sid,
+                            totalProduction: sProd,
+                            totalRuntimeSec: sRun,
+                            deltaCfmR: cfmR,
+                            deltaCfmF: cfmF,
+                        });
+                    }
                 }
-            }
-
-            if (deltaCfmR > 0 || deltaCfmF > 0) {
-                MachineShiftLog.accumulateShiftDelta({
-                    machineId,
-                    prodDate,
-                    shiftId,
-                    deltaProduction: 0,
-                    deltaRuntimeSec: 0,
-                    deltaCfmR,
-                    deltaCfmF,
-                }).catch(() => {});
-            }
+            });
         } else {
             const prevTotal = this._prodDayTotals.get(totalKey) || 0;
             nextTotal = prevTotal + deltaProduction;
             this._prodDayTotals.set(totalKey, nextTotal);
 
             if (deltaProduction > 0 || deltaRuntimeSec > 0 || deltaCfmR > 0 || deltaCfmF > 0) {
-                MachineShiftLog.accumulateShiftDelta({
-                    machineId,
-                    prodDate,
-                    shiftId,
-                    deltaProduction,
-                    deltaRuntimeSec,
-                    deltaCfmR,
-                    deltaCfmF,
-                }).catch(() => {});
+                this._enqueueDbWrite(machineId, () =>
+                    MachineShiftLog.accumulateShiftDelta({
+                        machineId,
+                        prodDate,
+                        shiftId,
+                        deltaProduction,
+                        deltaRuntimeSec,
+                        deltaCfmR,
+                        deltaCfmF,
+                    })
+                );
             }
         }
 

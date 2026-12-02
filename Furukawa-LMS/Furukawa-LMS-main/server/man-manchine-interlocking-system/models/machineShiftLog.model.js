@@ -194,7 +194,10 @@ class MachineShiftLog {
 
             const denomHours = workingHours > 0 ? workingHours : totalRuntimeHrs;
             const actualJph = denomHours > 0 ? Math.round(totalProduction / denomHours) : 0;
-            const efficiency = targetJph > 0 ? Number(((actualJph / targetJph) * 100).toFixed(1)) : 0;
+            const targetTotal = targetJph * workingHours;
+            const efficiency = targetTotal > 0
+                ? Number(((totalProduction / targetTotal) * 100).toFixed(1))
+                : 0;
 
             return {
                 shiftId: def.id,

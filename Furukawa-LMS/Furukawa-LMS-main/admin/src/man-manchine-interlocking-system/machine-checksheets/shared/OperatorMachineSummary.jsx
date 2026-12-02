@@ -186,9 +186,16 @@ export default function OperatorMachineSummary({
           ? workingHoursNum
           : runtimeHrs;
       const actualJph = denomHours > 0 ? Math.round(production / denomHours) : 0;
+      const targetTotal =
+        Number.isFinite(targetJphNum) &&
+        targetJphNum > 0 &&
+        Number.isFinite(workingHoursNum) &&
+        workingHoursNum > 0
+          ? targetJphNum * workingHoursNum
+          : 0;
       const efficiency =
-        Number.isFinite(targetJphNum) && targetJphNum > 0
-          ? Number(((actualJph / targetJphNum) * 100).toFixed(1))
+        targetTotal > 0
+          ? Number(((production / targetTotal) * 100).toFixed(1))
           : 0;
 
       return {

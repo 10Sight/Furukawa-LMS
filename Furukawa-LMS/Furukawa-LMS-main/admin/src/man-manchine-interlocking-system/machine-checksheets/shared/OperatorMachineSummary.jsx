@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Users, Clock, AlertOctagon, Boxes, Calendar } from 'lucide-react';
+import { Users, Clock, AlertOctagon, Boxes, Calendar, X } from 'lucide-react';
 import ChecksheetHeaderNav from './ChecksheetHeaderNav';
 import {
   fetchMachineSummary,
@@ -20,6 +20,19 @@ function formatHrMin(totalSeconds) {
   const hrs = Math.floor(totalMin / 60);
   const mins = totalMin % 60;
   return `${hrs} hr ${mins} min`;
+}
+
+function splitHoursToHm(decimalHours) {
+  const totalMin = Math.round(Math.max(0, Number(decimalHours || 0)) * 60);
+  return {
+    hours: Math.floor(totalMin / 60),
+    minutes: totalMin % 60,
+  };
+}
+
+function formatHoursAsHm(decimalHours) {
+  const { hours, minutes } = splitHoursToHm(decimalHours);
+  return `${hours} hr ${minutes} m`;
 }
 
 function getEfficiencyBadgeClass(eff) {
@@ -60,6 +73,7 @@ export default function OperatorMachineSummary({
 
   const [selectedDate, setSelectedDate] = useState(currentProdDate);
   const [shiftRows, setShiftRows] = useState(() => buildEmptyShifts());
+  const [editingWorkingShiftId, setEditingWorkingShiftId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [savingShiftId, setSavingShiftId] = useState(null);
   const saveTimersRef = useRef({});
@@ -428,16 +442,64 @@ export default function OperatorMachineSummary({
                     <td className="p-2.5 text-center font-mono font-bold text-slate-800 border-r border-slate-100">
                       {cfmTotal}
                     </td>
-                    <td className="p-2.5">
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.5"
-                        className={numInputClass}
-                        disabled={!isConnectedModel}
-                        value={row.workingHours}
-                        onChange={(e) => handleFieldChange(row.shiftId, 'workingHours', e.target.value)}
-                      />
+                    <td className="p-2.5 whitespace-nowrap">
+                      {editingWorkingShiftId === row.shiftId && isConnectedModel ? (
+                        (() => {
+                          const { hours: wh, minutes: wm } = splitHoursToHm(row.workingHours);
+                          return (
+                            <div className="inline-flex items-center gap-1 bg-white border border-blue-400 rounded-lg px-1.5 py-1 shadow-sm">
+                              <select
+                                className="bg-slate-50 border border-slate-200 rounded px-1 py-0.5 text-xs font-bold text-slate-800 outline-none"
+                                value={wh}
+                                onChange={(e) => {
+                                  const nextH = Number(e.target.value);
+                                  const dec = Number((nextH + wm / 60).toFixed(2));
+                                  handleFieldChange(row.shiftId, 'workingHours', dec);
+                                }}
+                              >
+                                {Array.from({ length: 13 }, (_, h) => (
+                                  <option key={h} value={h}>
+                                    {h} hr
+                                  </option>
+                                ))}
+                              </select>
+                              <select
+                                className="bg-slate-50 border border-slate-200 rounded px-1 py-0.5 text-xs font-bold text-slate-800 outline-none"
+                                value={wm}
+                                onChange={(e) => {
+                                  const nextM = Number(e.target.value);
+                                  const dec = Number((wh + nextM / 60).toFixed(2));
+                                  handleFieldChange(row.shiftId, 'workingHours', dec);
+                                }}
+                              >
+                                {Array.from({ length: 60 }, (_, m) => (
+                                  <option key={m} value={m}>
+                                    {m} m
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => setEditingWorkingShiftId(null)}
+                                title="Close"
+                                className="p-0.5 rounded hover:bg-slate-100 text-slate-500 hover:text-slate-800 cursor-pointer border-none bg-transparent"
+                              >
+                                <X size={13} />
+                              </button>
+                            </div>
+                          );
+                        })()
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!isConnectedModel}
+                          onClick={() => setEditingWorkingShiftId(row.shiftId)}
+                          title={isConnectedModel ? 'Click to select hours & minutes' : ''}
+                          className="bg-white border border-slate-200 hover:border-blue-400 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 cursor-pointer disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed transition-all"
+                        >
+                          {formatHoursAsHm(row.workingHours)}
+                        </button>
+                      )}
                     </td>
                     <td className="p-2.5">
                       <input
@@ -495,7 +557,7 @@ export default function OperatorMachineSummary({
                 <td className="p-3 text-center font-mono text-slate-900 border-r border-slate-200">
                   {totals.totalR + totals.totalF}
                 </td>
-                <td className="p-3 font-bold text-slate-700">{totals.totalWorkingHrs} hrs</td>
+                <td className="p-3 font-bold text-slate-700">{formatHoursAsHm(totals.totalWorkingHrs)}</td>
                 <td className="p-3 text-slate-400">—</td>
                 <td className="p-3 font-bold text-slate-800">{totals.avgActualJph}</td>
                 <td className="p-3 font-bold text-blue-600">{totals.totalRuntimeFormatted}</td>

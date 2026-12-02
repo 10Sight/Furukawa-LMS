@@ -116,12 +116,13 @@ export default function AutoCrimpingView({
           } else {
             statusKey = 'POWER_OFF';
           }
-          output =
-            statusKey === 'POWER_OFF'
-              ? 0
-              : Number.isFinite(Number(live.pcs_per_hr))
-                ? Number(live.pcs_per_hr)
-                : 0;
+          const prodDay = Number(live.production_count_prod_day);
+          const prodToday = Number(live.production_count_today);
+          output = Number.isFinite(prodDay) && prodDay > 0
+            ? prodDay
+            : Number.isFinite(prodToday)
+              ? prodToday
+              : 0;
           stateName = live.state_name || 'Unknown';
         }
 
@@ -220,8 +221,10 @@ export default function AutoCrimpingView({
               </div>
 
               <div className="my-3">
-                <span className="text-3xl font-black text-slate-900">{output}</span>
-                <span className="text-sm font-bold text-slate-600"> pcs/hr</span>
+                <span className="text-3xl font-black text-slate-900">
+                  {output.toLocaleString()}
+                </span>
+                <span className="text-sm font-bold text-slate-600"> pcs</span>
               </div>
 
               <div

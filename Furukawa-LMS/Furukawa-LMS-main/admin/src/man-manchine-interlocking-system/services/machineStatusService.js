@@ -40,6 +40,53 @@ export function subscribeMachineStatusStream({ onData, onOpen, onError } = {}) {
   };
 }
 
+export async function fetchMachineSummary(machineId, date) {
+  const params = new URLSearchParams({ machineId });
+  if (date) params.set("date", date);
+
+  const res = await fetch(`${MMI_API_BASE}/summary?${params.toString()}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch machine summary (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function saveMachineShiftSummary(payload) {
+  const res = await fetch(`${MMI_API_BASE}/summary`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to save machine summary (${res.status})`);
+  }
+  return res.json();
+}
+
+/**
+ * Production day runs 06:00 AM -> 06:00 AM next day.
+ * Between 00:00 and 05:59, the active production date is yesterday.
+ */
+export function getCurrentProductionDate(now = new Date()) {
+  const d = new Date(now);
+  if (d.getHours() < 6) {
+    d.setDate(d.getDate() - 1);
+  }
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+export function getCurrentShiftId(now = new Date()) {
+  const totalMinutes = now.getHours() * 60 + now.getMinutes();
+  if (totalMinutes >= 360 && totalMinutes < 870) return "A";
+  if (totalMinutes >= 870 && totalMinutes < 1380) return "B";
+  return "C";
+}
+
 /**
  * Extract trailing machine number from machine_id (e.g. "C&C-14" -> 14, "14" -> 14).
  */

@@ -1,45 +1,25 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Users, Clock, AlertOctagon, Boxes } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Users, Clock, AlertOctagon, Boxes, Calendar } from 'lucide-react';
 import ChecksheetHeaderNav from './ChecksheetHeaderNav';
+import {
+  fetchMachineSummary,
+  getCurrentProductionDate,
+  getCurrentShiftId,
+  saveMachineShiftSummary,
+  subscribeMachineStatusStream,
+} from '../../services/machineStatusService';
 
-const SHIFTS = [
-  {
-    id: 'A',
-    label: 'Shift A (06:00 - 14:30)',
-    defaultRuntimeHrs: 6.8,
-    defaultProduction: 1420,
-    defaultCfmErrors: { r: 2, f: 1 },
-    defaultWorkingHours: '8.5',
-    defaultBreakdown: '15',
-    defaultTargetJph: '175',
-  },
-  {
-    id: 'B',
-    label: 'Shift B (14:30 - 23:00)',
-    defaultRuntimeHrs: 7.4,
-    defaultProduction: 1580,
-    defaultCfmErrors: { r: 1, f: 3 },
-    defaultWorkingHours: '8.5',
-    defaultBreakdown: '20',
-    defaultTargetJph: '195',
-  },
-  {
-    id: 'C',
-    label: 'Shift C (23:00 - 06:00)',
-    defaultRuntimeHrs: 4.2,
-    defaultProduction: 840,
-    defaultCfmErrors: { r: 0, f: 2 },
-    defaultWorkingHours: '7.0',
-    defaultBreakdown: '13',
-    defaultTargetJph: '130',
-  },
+const DEFAULT_SHIFTS = [
+  { id: 'A', label: 'Shift A (06:00 - 14:30)', defaultWorkingHours: 7.67 },
+  { id: 'B', label: 'Shift B (14:30 - 23:00)', defaultWorkingHours: 7.67 },
+  { id: 'C', label: 'Shift C (23:00 - 06:00)', defaultWorkingHours: 6.5 },
 ];
 
-function getCurrentShiftId(date = new Date()) {
-  const totalMinutes = date.getHours() * 60 + date.getMinutes();
-  if (totalMinutes >= 360 && totalMinutes < 870) return 'A'; // 06:00 - 14:30
-  if (totalMinutes >= 870 && totalMinutes < 1380) return 'B'; // 14:30 - 23:00
-  return 'C'; // 23:00 - 06:00
+function formatHrMin(totalSeconds) {
+  const totalMin = Math.floor(Math.max(0, Number(totalSeconds || 0)) / 60);
+  const hrs = Math.floor(totalMin / 60);
+  const mins = totalMin % 60;
+  return `${hrs} hr ${mins} min`;
 }
 
 function getEfficiencyBadgeClass(eff) {
@@ -48,70 +28,158 @@ function getEfficiencyBadgeClass(eff) {
   return 'bg-rose-100 text-rose-800';
 }
 
+function buildEmptyShifts(defaultWorkingMap = {}) {
+  return DEFAULT_SHIFTS.map((def) => ({
+    shiftId: def.id,
+    label: def.label,
+    operatorName: '',
+    inspectorName: '',
+    cfmErrorR: 0,
+    cfmErrorF: 0,
+    cfmErrorTotal: 0,
+    totalRuntimeSec: 0,
+    totalRuntimeHrs: 0,
+    totalProduction: 0,
+    breakdownMin: 0,
+    workingHours: defaultWorkingMap[def.id] ?? def.defaultWorkingHours,
+    targetJph: 0,
+    actualJph: 0,
+    efficiency: 0,
+  }));
+}
+
 export default function OperatorMachineSummary({
   machine = { name: 'C&C 01', model: 'Alpha_355' },
   activeTab = 'Auto Crimping',
   activeSession,
   onClose,
 }) {
+  const isConnectedModel = machine?.model === 'TRD_411F';
+  const currentProdDate = useMemo(() => getCurrentProductionDate(), []);
   const currentShiftId = useMemo(() => getCurrentShiftId(), []);
-  const todayKey = new Date().toISOString().slice(0, 10);
-  const storageKey = `mmi_op_summary_${machine?.name || 'machine'}_${todayKey}`;
 
-  const [rows, setRows] = useState(() => {
-    const initial = {};
-    for (const s of SHIFTS) {
-      const isCurrent = s.id === currentShiftId;
-      initial[s.id] = {
-        operatorName: isCurrent && activeSession?.operatorCardNo ? activeSession.operatorCardNo : '',
-        inspectorName: isCurrent && activeSession?.inspectorCardNo ? activeSession.inspectorCardNo : '',
-        breakdown: s.defaultBreakdown,
-        workingHours: s.defaultWorkingHours,
-        targetJph: s.defaultTargetJph,
-      };
-    }
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        for (const s of SHIFTS) {
-          if (parsed[s.id]) {
-            initial[s.id] = { ...initial[s.id], ...parsed[s.id] };
-          }
-        }
+  const [selectedDate, setSelectedDate] = useState(currentProdDate);
+  const [shiftRows, setShiftRows] = useState(() => buildEmptyShifts());
+  const [loading, setLoading] = useState(false);
+  const [savingShiftId, setSavingShiftId] = useState(null);
+  const saveTimersRef = useRef({});
+  const dirtyFieldsRef = useRef({});
+
+  const loadSummary = useCallback(
+    async (silent = false) => {
+      if (!isConnectedModel || !machine?.name) {
+        setShiftRows(buildEmptyShifts());
+        return;
       }
-    } catch {
-      // ignore storage errors
-    }
-    return initial;
-  });
+      if (!silent) setLoading(true);
+      try {
+        const data = await fetchMachineSummary(machine.name, selectedDate);
+        const incoming = Array.isArray(data?.shifts) ? data.shifts : buildEmptyShifts();
+        setShiftRows((prev) =>
+          incoming.map((row) => {
+            const isCurrent = selectedDate === currentProdDate && row.shiftId === currentShiftId;
+            const prevRow = prev.find((p) => p.shiftId === row.shiftId);
+            const isDirty = dirtyFieldsRef.current[row.shiftId];
+
+            return {
+              ...row,
+              operatorName: isDirty && prevRow
+                ? prevRow.operatorName
+                : row.operatorName || (isCurrent && activeSession?.operatorCardNo ? activeSession.operatorCardNo : ''),
+              inspectorName: isDirty && prevRow
+                ? prevRow.inspectorName
+                : row.inspectorName || (isCurrent && activeSession?.inspectorCardNo ? activeSession.inspectorCardNo : ''),
+              breakdownMin: isDirty && prevRow ? prevRow.breakdownMin : row.breakdownMin,
+              workingHours: isDirty && prevRow ? prevRow.workingHours : row.workingHours,
+              targetJph: isDirty && prevRow ? prevRow.targetJph : row.targetJph,
+            };
+          })
+        );
+      } catch (err) {
+        console.error('Failed to load machine summary:', err);
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [isConnectedModel, machine?.name, selectedDate, currentProdDate, currentShiftId, activeSession]
+  );
 
   useEffect(() => {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(rows));
-    } catch {
-      // ignore storage errors
-    }
-  }, [rows, storageKey]);
+    dirtyFieldsRef.current = {};
+    loadSummary(false);
+  }, [loadSummary]);
+
+  // Keep today's summary synced in real time via SSE + periodic fallback
+  useEffect(() => {
+    if (!isConnectedModel || selectedDate !== currentProdDate) return undefined;
+
+    let active = true;
+    const unsubscribe = subscribeMachineStatusStream({
+      onData: () => {
+        if (active) loadSummary(true);
+      },
+    });
+    const timer = setInterval(() => {
+      if (active) loadSummary(true);
+    }, 4000);
+
+    return () => {
+      active = false;
+      clearInterval(timer);
+      unsubscribe();
+    };
+  }, [isConnectedModel, selectedDate, currentProdDate, loadSummary]);
+
+  const persistShiftRow = useCallback(
+    async (row) => {
+      if (!isConnectedModel || !machine?.name) return;
+      setSavingShiftId(row.shiftId);
+      try {
+        await saveMachineShiftSummary({
+          machineId: machine.name,
+          prodDate: selectedDate,
+          shiftId: row.shiftId,
+          operatorName: row.operatorName ?? '',
+          inspectorName: row.inspectorName ?? '',
+          breakdownMin: Number.parseFloat(row.breakdownMin) || 0,
+          workingHours: Number.parseFloat(row.workingHours) || 0,
+          targetJph: Number.parseFloat(row.targetJph) || 0,
+        });
+        dirtyFieldsRef.current[row.shiftId] = false;
+      } catch (err) {
+        console.error('Failed to save machine summary:', err);
+      } finally {
+        setSavingShiftId(null);
+      }
+    },
+    [isConnectedModel, machine?.name, selectedDate]
+  );
 
   const handleFieldChange = (shiftId, field, value) => {
-    setRows((prev) => ({
-      ...prev,
-      [shiftId]: {
-        ...prev[shiftId],
-        [field]: value,
-      },
-    }));
+    dirtyFieldsRef.current[shiftId] = true;
+    setShiftRows((prev) => {
+      const updated = prev.map((r) => {
+        if (r.shiftId !== shiftId) return r;
+        const nextRow = { ...r, [field]: value };
+        if (saveTimersRef.current[shiftId]) {
+          clearTimeout(saveTimersRef.current[shiftId]);
+        }
+        saveTimersRef.current[shiftId] = setTimeout(() => {
+          persistShiftRow(nextRow);
+        }, 450);
+        return nextRow;
+      });
+      return updated;
+    });
   };
 
   const computedRows = useMemo(() => {
-    return SHIFTS.map((shift) => {
-      const input = rows[shift.id] || {};
-      const runtimeHrs = shift.defaultRuntimeHrs;
-      const production = shift.defaultProduction;
-      const workingHoursNum = Number.parseFloat(input.workingHours);
-      const targetJphNum = Number.parseFloat(input.targetJph);
-      const breakdownNum = Number.parseFloat(input.breakdown) || 0;
+    return shiftRows.map((row) => {
+      const runtimeHrs = Number(row.totalRuntimeHrs || 0);
+      const production = Number(row.totalProduction || 0);
+      const workingHoursNum = Number.parseFloat(row.workingHours);
+      const targetJphNum = Number.parseFloat(row.targetJph);
+      const breakdownNum = Number.parseFloat(row.breakdownMin) || 0;
 
       const denomHours =
         Number.isFinite(workingHoursNum) && workingHoursNum > 0
@@ -124,24 +192,19 @@ export default function OperatorMachineSummary({
           : 0;
 
       return {
-        ...shift,
-        isCurrentShift: shift.id === currentShiftId,
-        operatorName: input.operatorName ?? '',
-        inspectorName: input.inspectorName ?? '',
-        breakdown: input.breakdown ?? '',
-        breakdownNum,
-        workingHours: input.workingHours ?? '',
-        targetJph: input.targetJph ?? '',
+        ...row,
+        isCurrentShift: selectedDate === currentProdDate && row.shiftId === currentShiftId,
         runtimeHrs,
         production,
+        breakdownNum,
         actualJph,
         efficiency,
       };
     });
-  }, [rows, currentShiftId]);
+  }, [shiftRows, selectedDate, currentProdDate, currentShiftId]);
 
   const totals = useMemo(() => {
-    const totalRuntime = computedRows.reduce((sum, r) => sum + r.runtimeHrs, 0);
+    const totalRuntimeSec = computedRows.reduce((sum, r) => sum + Number(r.totalRuntimeSec || 0), 0);
     const totalBreakdownMin = computedRows.reduce((sum, r) => sum + r.breakdownNum, 0);
     const totalProduction = computedRows.reduce((sum, r) => sum + r.production, 0);
     const totalWorkingHrs = computedRows.reduce(
@@ -158,15 +221,16 @@ export default function OperatorMachineSummary({
             ).toFixed(1)
           )
         : 0;
-    const totalR = computedRows.reduce((sum, r) => sum + r.defaultCfmErrors.r, 0);
-    const totalF = computedRows.reduce((sum, r) => sum + r.defaultCfmErrors.f, 0);
+    const totalR = computedRows.reduce((sum, r) => sum + Number(r.cfmErrorR || 0), 0);
+    const totalF = computedRows.reduce((sum, r) => sum + Number(r.cfmErrorF || 0), 0);
 
     return {
-      totalRuntime: totalRuntime.toFixed(1),
+      totalRuntimeSec,
+      totalRuntimeFormatted: formatHrMin(totalRuntimeSec),
       totalBreakdownHrs: (totalBreakdownMin / 60).toFixed(1),
       totalBreakdownMin,
       totalProduction,
-      totalWorkingHrs: totalWorkingHrs.toFixed(1),
+      totalWorkingHrs: totalWorkingHrs.toFixed(2),
       avgActualJph,
       avgEfficiency,
       totalR,
@@ -175,9 +239,9 @@ export default function OperatorMachineSummary({
   }, [computedRows]);
 
   const inputClass =
-    'w-full min-w-[110px] bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all';
+    'w-full min-w-[110px] bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all disabled:bg-slate-100 disabled:text-slate-400';
   const numInputClass =
-    'w-20 bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all text-right';
+    'w-20 bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all text-right disabled:bg-slate-100 disabled:text-slate-400';
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col gap-5 shadow-sm">
@@ -195,11 +259,27 @@ export default function OperatorMachineSummary({
         showSave={false}
         showReset={false}
         extraActions={
-          <span className="text-xs font-bold text-slate-600 bg-slate-100 py-2 px-3 rounded-lg border border-slate-200">
-            Today: {new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
-          </span>
+          <div className="flex items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-100 py-1.5 px-3 rounded-lg border border-slate-200">
+              <Calendar size={14} className="text-blue-600" />
+              <span>Date:</span>
+              <input
+                type="date"
+                value={selectedDate}
+                max={currentProdDate}
+                onChange={(e) => setSelectedDate(e.target.value || currentProdDate)}
+                className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer"
+              />
+            </label>
+          </div>
         }
       />
+
+      {!isConnectedModel && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-800">
+          Live machine telemetry is currently connected only for <strong>TRD_411F</strong> machines. This machine ({machine?.model || 'Unknown'}) is not connected to the agent yet.
+        </div>
+      )}
 
       {/* Overall Machine Telemetry KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -209,10 +289,9 @@ export default function OperatorMachineSummary({
             <Clock size={18} />
           </div>
           <div className="flex items-baseline gap-1 my-2">
-            <span className="text-3xl font-black text-slate-900">{totals.totalRuntime}</span>
-            <span className="text-xs font-bold text-slate-500">hrs</span>
+            <span className="text-2xl font-black text-slate-900">{totals.totalRuntimeFormatted}</span>
           </div>
-          <span className="text-[11px] text-slate-500">Active runtime across all shifts</span>
+          <span className="text-[11px] text-slate-500">Active runtime (06:00 – 06:00)</span>
         </div>
 
         <div className="rounded-2xl p-4 flex flex-col justify-between border border-rose-100 bg-gradient-to-br from-rose-50 to-rose-100/50 shadow-sm">
@@ -247,10 +326,12 @@ export default function OperatorMachineSummary({
             <Users size={18} />
           </div>
           <div className="flex items-baseline gap-1 my-2">
-            <span className="text-3xl font-black text-slate-900">{SHIFTS.length}</span>
+            <span className="text-3xl font-black text-slate-900">{DEFAULT_SHIFTS.length}</span>
             <span className="text-xs font-bold text-slate-500">shifts</span>
           </div>
-          <span className="text-[11px] text-slate-500">Shift A, Shift B &amp; Shift C summary</span>
+          <span className="text-[11px] text-slate-500">
+            {loading ? 'Loading...' : savingShiftId ? `Saving Shift ${savingShiftId}...` : `Production Date: ${selectedDate}`}
+          </span>
         </div>
       </div>
 
@@ -259,7 +340,7 @@ export default function OperatorMachineSummary({
         <div className="p-3.5 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
           <h4 className="text-sm font-bold text-slate-900 m-0">Operator Login &amp; Performance Log</h4>
           <span className="text-xs text-slate-500">
-            Shift-wise runtime, CFM errors, breakdown, JPH and efficiency
+            Shift-wise runtime, CFM errors, breakdown, JPH and efficiency ({selectedDate} 06:00 → next day 06:00)
           </span>
         </div>
 
@@ -289,10 +370,12 @@ export default function OperatorMachineSummary({
             </thead>
             <tbody className="divide-y divide-slate-100">
               {computedRows.map((row) => {
-                const cfmTotal = row.defaultCfmErrors.r + row.defaultCfmErrors.f;
+                const cfmR = Number(row.cfmErrorR || 0);
+                const cfmF = Number(row.cfmErrorF || 0);
+                const cfmTotal = cfmR + cfmF;
                 return (
                   <tr
-                    key={row.id}
+                    key={row.shiftId}
                     className={row.isCurrentShift ? 'bg-blue-50/40' : 'hover:bg-slate-50'}
                   >
                     <td className="p-2.5">
@@ -300,8 +383,9 @@ export default function OperatorMachineSummary({
                         type="text"
                         className={inputClass}
                         placeholder="Enter operator name"
+                        disabled={!isConnectedModel}
                         value={row.operatorName}
-                        onChange={(e) => handleFieldChange(row.id, 'operatorName', e.target.value)}
+                        onChange={(e) => handleFieldChange(row.shiftId, 'operatorName', e.target.value)}
                       />
                     </td>
                     <td className="p-2.5">
@@ -309,8 +393,9 @@ export default function OperatorMachineSummary({
                         type="text"
                         className={inputClass}
                         placeholder="Enter inspector name"
+                        disabled={!isConnectedModel}
                         value={row.inspectorName}
-                        onChange={(e) => handleFieldChange(row.id, 'inspectorName', e.target.value)}
+                        onChange={(e) => handleFieldChange(row.shiftId, 'inspectorName', e.target.value)}
                       />
                     </td>
                     <td className="p-2.5 whitespace-nowrap">
@@ -328,10 +413,10 @@ export default function OperatorMachineSummary({
                       </span>
                     </td>
                     <td className="p-2.5 text-center font-mono font-bold text-amber-800 border-l border-slate-100">
-                      {row.defaultCfmErrors.r}
+                      {cfmR}
                     </td>
                     <td className="p-2.5 text-center font-mono font-bold text-amber-800">
-                      {row.defaultCfmErrors.f}
+                      {cfmF}
                     </td>
                     <td className="p-2.5 text-center font-mono font-bold text-slate-800 border-r border-slate-100">
                       {cfmTotal}
@@ -342,8 +427,9 @@ export default function OperatorMachineSummary({
                         min="0"
                         step="0.5"
                         className={numInputClass}
+                        disabled={!isConnectedModel}
                         value={row.workingHours}
-                        onChange={(e) => handleFieldChange(row.id, 'workingHours', e.target.value)}
+                        onChange={(e) => handleFieldChange(row.shiftId, 'workingHours', e.target.value)}
                       />
                     </td>
                     <td className="p-2.5">
@@ -351,15 +437,16 @@ export default function OperatorMachineSummary({
                         type="number"
                         min="0"
                         className={numInputClass}
+                        disabled={!isConnectedModel}
                         value={row.targetJph}
-                        onChange={(e) => handleFieldChange(row.id, 'targetJph', e.target.value)}
+                        onChange={(e) => handleFieldChange(row.shiftId, 'targetJph', e.target.value)}
                       />
                     </td>
                     <td className="p-2.5 whitespace-nowrap font-bold text-slate-800">
                       {row.actualJph}
                     </td>
                     <td className="p-2.5 whitespace-nowrap font-bold text-blue-600">
-                      {row.runtimeHrs.toFixed(1)} hrs
+                      {formatHrMin(row.totalRuntimeSec)}
                     </td>
                     <td className="p-2.5 whitespace-nowrap font-bold text-emerald-600">
                       {row.production.toLocaleString()}
@@ -369,8 +456,9 @@ export default function OperatorMachineSummary({
                         type="number"
                         min="0"
                         className={numInputClass}
-                        value={row.breakdown}
-                        onChange={(e) => handleFieldChange(row.id, 'breakdown', e.target.value)}
+                        disabled={!isConnectedModel}
+                        value={row.breakdownMin}
+                        onChange={(e) => handleFieldChange(row.shiftId, 'breakdownMin', e.target.value)}
                       />
                     </td>
                     <td className="p-2.5 whitespace-nowrap">
@@ -403,7 +491,7 @@ export default function OperatorMachineSummary({
                 <td className="p-3 font-bold text-slate-700">{totals.totalWorkingHrs} hrs</td>
                 <td className="p-3 text-slate-400">—</td>
                 <td className="p-3 font-bold text-slate-800">{totals.avgActualJph}</td>
-                <td className="p-3 font-bold text-blue-600">{totals.totalRuntime} hrs</td>
+                <td className="p-3 font-bold text-blue-600">{totals.totalRuntimeFormatted}</td>
                 <td className="p-3 font-bold text-emerald-600">
                   {totals.totalProduction.toLocaleString()} units
                 </td>

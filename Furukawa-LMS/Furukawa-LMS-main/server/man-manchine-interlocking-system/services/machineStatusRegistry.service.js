@@ -1,22 +1,110 @@
+import MachineShiftLog from "../models/machineShiftLog.model.js";
+import {
+    formatYmd,
+    getProductionDayAndShift,
+    normalizeMachineId,
+} from "../utils/shiftWindow.util.js";
+
 const OFFLINE_TIMEOUT_MS = 6000;
 const WATCHDOG_INTERVAL_MS = 1000;
 
 class MachineStatusRegistry {
     constructor(offlineTimeoutMs = OFFLINE_TIMEOUT_MS) {
         this._machines = new Map();
+        this._baselines = new Map();
+        this._prodDayTotals = new Map(); // key: `${machineId}|${prodDate}` -> number
         this._subscribers = new Set();
         this._offlineTimeoutMs = offlineTimeoutMs;
         this._watchdogTimer = null;
     }
 
-    // Update machine state from a PC agent payload and broadcast to SSE clients.
-    update(payload = {}) {
-        const machineId = String(payload.machine_id ?? "").trim();
-        if (!machineId) throw new Error("Missing 'machine_id'");
+    async hydrateProdDayTotals(now = new Date()) {
+        try {
+            const { prodDate } = getProductionDayAndShift(now);
+            const totalsMap = await MachineShiftLog.getAllProdDayTotals(prodDate);
+            for (const [machineId, totalProd] of totalsMap.entries()) {
+                this._prodDayTotals.set(`${machineId}|${prodDate}`, totalProd);
+            }
+        } catch {
+            // DB may not be ready yet during early startup; will hydrate lazily
+        }
+    }
 
-        const nowMs = Date.now();
-        const nowIso = new Date(nowMs).toISOString();
+    /**
+     * Update machine state from a PC agent payload and broadcast to SSE clients.
+     */
+    update(payload = {}) {
+        const rawId = String(payload.machine_id ?? "").trim();
+        if (!rawId) {
+            throw new Error("Missing 'machine_id'");
+        }
+        const machineId = normalizeMachineId(rawId);
+
+        const now = new Date();
+        const nowMs = now.getTime();
+        const nowIso = now.toISOString();
         const status = payload.status || "POWER_OFF";
+        const calendarDate = formatYmd(now);
+        const { prodDate, shiftId } = getProductionDayAndShift(now);
+
+        const rawProdToday = Number.parseInt(payload.production_count_today, 10) || 0;
+        const rawRuntimeToday = Number.parseFloat(payload.runtime_seconds_today) || 0;
+        const rawCfmR = Number.parseInt(payload.cfm_r?.error_count, 10) || 0;
+        const rawCfmF = Number.parseInt(payload.cfm_f?.error_count, 10) || 0;
+
+        const prevBase = this._baselines.get(machineId);
+        let deltaProduction = 0;
+        let deltaRuntimeSec = 0;
+        let deltaCfmR = 0;
+        let deltaCfmF = 0;
+
+        if (prevBase && prevBase.calendarDate === calendarDate) {
+            deltaProduction = rawProdToday >= prevBase.prodToday ? rawProdToday - prevBase.prodToday : rawProdToday;
+            deltaRuntimeSec = rawRuntimeToday >= prevBase.runtimeToday ? rawRuntimeToday - prevBase.runtimeToday : rawRuntimeToday;
+            deltaCfmR = rawCfmR >= prevBase.cfmR ? rawCfmR - prevBase.cfmR : rawCfmR;
+            deltaCfmF = rawCfmF >= prevBase.cfmF ? rawCfmF - prevBase.cfmF : rawCfmF;
+        } else if (prevBase && prevBase.calendarDate !== calendarDate) {
+            // Calendar midnight rollover (inside Shift C): treat new day's positive counts as fresh deltas
+            deltaProduction = rawProdToday;
+            deltaRuntimeSec = rawRuntimeToday;
+            deltaCfmR = rawCfmR;
+            deltaCfmF = rawCfmF;
+        } else {
+            // First packet after server start: only add if prodDay total isn't already hydrated in DB
+            const key = `${machineId}|${prodDate}`;
+            if (!this._prodDayTotals.has(key)) {
+                deltaProduction = rawProdToday;
+                deltaRuntimeSec = rawRuntimeToday;
+                deltaCfmR = rawCfmR;
+                deltaCfmF = rawCfmF;
+            }
+        }
+
+        this._baselines.set(machineId, {
+            calendarDate,
+            prodToday: rawProdToday,
+            runtimeToday: rawRuntimeToday,
+            cfmR: rawCfmR,
+            cfmF: rawCfmF,
+        });
+
+        const totalKey = `${machineId}|${prodDate}`;
+        const prevTotal = this._prodDayTotals.get(totalKey) || 0;
+        const nextTotal = prevTotal + deltaProduction;
+        this._prodDayTotals.set(totalKey, nextTotal);
+
+        if (deltaProduction > 0 || deltaRuntimeSec > 0 || deltaCfmR > 0 || deltaCfmF > 0) {
+            MachineShiftLog.accumulateShiftDelta({
+                machineId,
+                prodDate,
+                shiftId,
+                deltaProduction,
+                deltaRuntimeSec,
+                deltaCfmR,
+                deltaCfmF,
+            }).catch(() => {});
+        }
+
         const record = {
             machine_id: machineId,
             machine_name: payload.machine_name || machineId,
@@ -24,6 +112,15 @@ class MachineStatusRegistry {
             state_code: payload.state_code ?? null,
             state_name: payload.state_name || "Unknown",
             pcs_per_hr: status === "POWER_OFF" ? 0 : (Number.parseInt(payload.pcs_per_hr, 10) || 0),
+            production_count_today: rawProdToday,
+            production_count_prod_day: nextTotal,
+            runtime_seconds_today: rawRuntimeToday,
+            runtime_formatted_today: payload.runtime_formatted_today || "00:00:00",
+            cfm_f: payload.cfm_f || null,
+            cfm_r: payload.cfm_r || null,
+            cfm_error_total_today: rawCfmR + rawCfmF,
+            prod_date: prodDate,
+            shift_id: shiftId,
             process_running: Boolean(payload.process_running),
             cfm_connected: Boolean(payload.cfm_connected),
             last_crimp_at: payload.last_crimp_at ?? null,
@@ -41,7 +138,9 @@ class MachineStatusRegistry {
         return snapshot;
     }
 
-    // Mark stale machines as POWER_OFF and broadcast if any changed.
+    /**
+     * Mark stale machines as POWER_OFF and broadcast if any changed.
+     */
     checkTimeouts() {
         const nowMs = Date.now();
         let changed = false;
@@ -56,26 +155,61 @@ class MachineStatusRegistry {
                 changed = true;
             }
         }
-        if (changed) this._broadcast(this.getSnapshot());
+
+        if (changed) {
+            this._broadcast(this.getSnapshot());
+        }
     }
 
-    // Build sorted snapshot of all registered machines.
+    /**
+     * Build sorted snapshot of all registered machines.
+     */
     getSnapshot() {
-        const nowMs = Date.now();
-        const sortedIds = Array.from(this._machines.keys()).sort();
+        const now = new Date();
+        const nowMs = now.getTime();
+        const { prodDate } = getProductionDayAndShift(now);
+        const ids = new Set(this._machines.keys());
 
-        return sortedIds.map((id) => {
-            const rec = this._machines.get(id);
-            const ageSec = Math.round(((nowMs - rec._lastSeenMs) / 1000) * 10) / 10;
-            const status = nowMs - rec._lastSeenMs > this._offlineTimeoutMs ? "POWER_OFF" : rec.status;
-            const { _lastSeenMs, ...clean } = rec;
-            return {
-                ...clean,
-                status,
-                pcs_per_hr: status === "POWER_OFF" ? 0 : clean.pcs_per_hr,
-                seconds_since_update: ageSec,
-            };
-        });
+        for (const key of this._prodDayTotals.keys()) {
+            const [mId, pDate] = key.split("|");
+            if (pDate === prodDate) {
+                ids.add(mId);
+            }
+        }
+
+        return Array.from(ids)
+            .sort()
+            .map((id) => {
+                const rec = this._machines.get(id);
+                const prodDayTotal = this._prodDayTotals.get(`${id}|${prodDate}`) || 0;
+
+                if (!rec) {
+                    return {
+                        machine_id: id,
+                        machine_name: id,
+                        status: "POWER_OFF",
+                        state_code: null,
+                        state_name: "Offline",
+                        pcs_per_hr: 0,
+                        production_count_today: 0,
+                        production_count_prod_day: prodDayTotal,
+                        prod_date: prodDate,
+                        seconds_since_update: null,
+                    };
+                }
+
+                const ageSec = Math.round(((nowMs - rec._lastSeenMs) / 1000) * 10) / 10;
+                const status = nowMs - rec._lastSeenMs > this._offlineTimeoutMs ? "POWER_OFF" : rec.status;
+                const { _lastSeenMs, ...clean } = rec;
+                return {
+                    ...clean,
+                    status,
+                    pcs_per_hr: status === "POWER_OFF" ? 0 : clean.pcs_per_hr,
+                    production_count_prod_day: prodDayTotal,
+                    prod_date: prodDate,
+                    seconds_since_update: ageSec,
+                };
+            });
     }
 
     subscribe(res) {

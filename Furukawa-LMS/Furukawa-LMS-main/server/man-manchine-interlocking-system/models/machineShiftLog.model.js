@@ -132,7 +132,10 @@ class MachineShiftLog {
 
     static async getAllProdDayTotals(prodDate) {
         const [rows] = await executeQuery(
-            `SELECT machineId, ISNULL(SUM(totalProduction), 0) AS totalProd
+            `SELECT machineId,
+                    ISNULL(SUM(totalProduction), 0) AS totalProd,
+                    ISNULL(SUM(cfmErrorR), 0) AS totalCfmR,
+                    ISNULL(SUM(cfmErrorF), 0) AS totalCfmF
              FROM mmi_machine_shift_logs
              WHERE prodDate = CAST(? AS DATE)
              GROUP BY machineId`,
@@ -140,7 +143,11 @@ class MachineShiftLog {
         );
         const map = new Map();
         for (const r of rows || []) {
-            map.set(r.machineId, Number(r.totalProd || 0));
+            map.set(r.machineId, {
+                totalProd: Number(r.totalProd || 0),
+                totalCfmR: Number(r.totalCfmR || 0),
+                totalCfmF: Number(r.totalCfmF || 0),
+            });
         }
         return map;
     }

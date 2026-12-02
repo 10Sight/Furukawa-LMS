@@ -13,6 +13,7 @@ class MachineStatusRegistry {
         this._machines = new Map();
         this._baselines = new Map();
         this._prodDayTotals = new Map(); // key: `${machineId}|${prodDate}` -> number
+        this._prodDayCfmTotals = new Map(); // key: `${machineId}|${prodDate}` -> { r, f }
         this._subscribers = new Set();
         this._offlineTimeoutMs = offlineTimeoutMs;
         this._watchdogTimer = null;
@@ -22,8 +23,12 @@ class MachineStatusRegistry {
         try {
             const { prodDate } = getProductionDayAndShift(now);
             const totalsMap = await MachineShiftLog.getAllProdDayTotals(prodDate);
-            for (const [machineId, totalProd] of totalsMap.entries()) {
-                this._prodDayTotals.set(`${machineId}|${prodDate}`, totalProd);
+            for (const [machineId, totals] of totalsMap.entries()) {
+                this._prodDayTotals.set(`${machineId}|${prodDate}`, totals.totalProd);
+                this._prodDayCfmTotals.set(`${machineId}|${prodDate}`, {
+                    r: totals.totalCfmR,
+                    f: totals.totalCfmF,
+                });
             }
         } catch {
             // DB may not be ready yet during early startup; will hydrate lazily
@@ -70,15 +75,23 @@ class MachineStatusRegistry {
             deltaCfmR = rawCfmR;
             deltaCfmF = rawCfmF;
         } else {
-            // First packet after server start: only add if prodDay total isn't already hydrated in DB
+            // First packet after server start: add any delta above what is already hydrated in DB
             const key = `${machineId}|${prodDate}`;
             if (!this._prodDayTotals.has(key)) {
                 deltaProduction = rawProdToday;
                 deltaRuntimeSec = rawRuntimeToday;
-                deltaCfmR = rawCfmR;
-                deltaCfmF = rawCfmF;
             }
+            const hydratedCfm = this._prodDayCfmTotals.get(key) || { r: 0, f: 0 };
+            deltaCfmR = Math.max(0, rawCfmR - hydratedCfm.r);
+            deltaCfmF = Math.max(0, rawCfmF - hydratedCfm.f);
         }
+
+        const cfmKey = `${machineId}|${prodDate}`;
+        const prevCfm = this._prodDayCfmTotals.get(cfmKey) || { r: 0, f: 0 };
+        this._prodDayCfmTotals.set(cfmKey, {
+            r: prevCfm.r + deltaCfmR,
+            f: prevCfm.f + deltaCfmF,
+        });
 
         this._baselines.set(machineId, {
             calendarDate,

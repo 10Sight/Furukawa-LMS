@@ -46,6 +46,10 @@ export function AuthProvider({ children }) {
   };
 
   const requestAuth = (machine, onSuccess) => {
+    // Operator & Inspector login flow temporarily disabled; proceed directly.
+    if (onSuccess) onSuccess(activeSession);
+    return;
+    /*
     if (activeSession) {
       if (onSuccess) onSuccess(activeSession);
       return;
@@ -58,6 +62,7 @@ export function AuthProvider({ children }) {
       pendingMachine: machine,
       onSuccess
     });
+    */
   };
 
   const closeAuthModal = () => {
@@ -103,7 +108,7 @@ export function AuthProvider({ children }) {
     >
       {children}
 
-      {/* Operator & Quality Inspector Login Modal */}
+      {/* Operator & Quality Inspector Login Modal (temporarily disabled)
       {authModalState.isOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
           <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-7 max-w-[460px] w-full shadow-2xl animate-fadeIn">
@@ -186,6 +191,7 @@ export function AuthProvider({ children }) {
           </div>
         </div>
       )}
+      */}
     </AuthContext.Provider>
   );
 }

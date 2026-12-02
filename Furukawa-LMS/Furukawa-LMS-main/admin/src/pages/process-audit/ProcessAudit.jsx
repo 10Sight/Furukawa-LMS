@@ -98,6 +98,9 @@ function mergeDocsWithPe(baseDocs, peDocs) {
 
 const PROC_REVISIONS_KEY = 'process_audit_procedure_revisions_v1';
 const PROC_OLD_KEY = 'process_audit_procedure_old_v1';
+const AUDITOR_REVISIONS_KEY = 'process_audit_auditor_revisions_v1';
+const AUDITOR_OLD_KEY = 'process_audit_auditor_old_v1';
+const AUDITOR_DYN_REVS_KEY = 'process_audit_auditor_dyn_revs_v1';
 
 function getCurrentAuditUser() {
   try {
@@ -587,6 +590,7 @@ function EditableSheet({
   approvedDynamicRevisions = [],
   pendingRevisionRow = null,
   onPendingRevisionChange,
+  onExtraRowsChange,
   procDrawTool = null,
   onClearProcDrawTool,
   procInsertShape = null,
@@ -612,6 +616,7 @@ function EditableSheet({
   const saveExtraRows = (next) => {
     setExtraRows(next);
     localStorage.setItem(rowKey, JSON.stringify(next));
+    onExtraRowsChange?.(next);
   };
   const extraSection = (section) => <>
     {extraRows[section].map((row, index) => <tr key={`${section}-${index}`} style={{height:32}}>
@@ -620,15 +625,17 @@ function EditableSheet({
         const sourceCell = form.cells.find(cell => cell[0] === address);
         const sourceStyle = form.styles[sourceCell?.[2]] || {};
         return <td key={column} style={{border:'1px solid #000',padding:0,verticalAlign:sourceStyle.vertical || 'middle'}}>
-          <AuditorListCell aria-label={`${section === 'left' ? 'Left auditors' : 'Process auditors'} row ${index + 1}, column ${column + 1}`} value={value}
+          <AuditorListCell aria-label={`${section === 'left' ? 'Left auditors' : 'Process auditors'} row ${index + 1}, column ${column + 1}`} value={value} readOnly={readOnly}
             style={{fontFamily:sourceStyle.fontName || 'Calibri',fontSize:`${Math.max(sourceStyle.fontSize || 11,14)}pt`,textAlign:sourceStyle.horizontal || 'left',paddingLeft:3,paddingRight:3,background:'transparent'}}
             onChange={event => saveExtraRows({...extraRows, [section]:extraRows[section].map((r,i) => i===index ? r.map((v,c) => c===column ? event.target.value : v) : r)})}/>
         </td>;
       })}
     </tr>)}
-    <tr><td colSpan={form.columns} style={{padding:4,textAlign:'right'}}>
-      <button type="button" className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1 text-sm font-bold text-blue-700 hover:bg-blue-100" onClick={() => saveExtraRows({...extraRows,[section]:[...extraRows[section],Array(form.columns).fill('')]})}>+ Add Row — {section === 'left' ? 'Left Auditors' : 'Process Auditor List'}</button>
-    </td></tr>
+    {!readOnly && (
+      <tr><td colSpan={form.columns} style={{padding:4,textAlign:'right'}}>
+        <button type="button" className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1 text-sm font-bold text-blue-700 hover:bg-blue-100" onClick={() => saveExtraRows({...extraRows,[section]:[...extraRows[section],Array(form.columns).fill('')]})}>+ Add Row — {section === 'left' ? 'Left Auditors' : 'Process Auditor List'}</button>
+      </td></tr>
+    )}
   </>;
   if (name === 'Auditer List') form = {
     ...form,
@@ -636,15 +643,144 @@ function EditableSheet({
     // Revision history spans the same width as the auditor directory.
     merges:form.merges.map(range => range.replace(/:M(4[0-9]|50)$/, ':S$1')),
   };
+  const renderApprovalCell = ({ address, rawValue, rowSpan = 1, colSpan = 1, style }) => {
+    const raw = String(rawValue ?? '');
+    if (raw.startsWith('Approved | ')) {
+      const [, personName = '', actionDateTime = ''] = raw.split(' | ');
+      return (
+        <td key={address} rowSpan={rowSpan} colSpan={colSpan} style={{ ...style, verticalAlign: 'middle' }}>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1 text-[11px] font-semibold bg-emerald-50/80 w-full h-full">
+            <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white">Approved</span>
+            <span className="text-slate-600">{actionDateTime}</span>
+            <span className="text-slate-900">{personName}</span>
+          </div>
+        </td>
+      );
+    }
+    if (raw.startsWith('Rejected | ')) {
+      const [firstLine = '', ...restLines] = raw.split('\n');
+      const [, personName = '', actionDateTime = ''] = firstLine.split(' | ');
+      const reason = restLines.join(' ').replace(/^reason\s*(?:of rejection)?\s*:\s*/i, '');
+      return (
+        <td key={address} rowSpan={rowSpan} colSpan={colSpan} style={{ ...style, verticalAlign: 'middle' }}>
+          <div className="flex flex-col justify-center gap-0.5 px-2 py-1 text-[11px] bg-rose-50/80 w-full h-full">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+              <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white">Rejected</span>
+              <span className="text-slate-600">{actionDateTime}</span>
+              <span className="text-slate-900">{personName}</span>
+            </div>
+            <div className="text-[10.5px] text-rose-800 whitespace-pre-wrap break-words">
+              <span className="font-semibold">Reason :</span> {reason}
+            </div>
+          </div>
+        </td>
+      );
+    }
+    if (canApprovePendingRevision) {
+      return (
+        <td key={address} rowSpan={rowSpan} colSpan={colSpan} style={{ ...style, verticalAlign: 'middle' }}>
+          {isInlineRejecting ? (
+            <div className="flex items-center gap-1.5 px-2 py-1 w-full h-full bg-rose-50/50">
+              <input
+                type="text"
+                value={inlineRejectReason}
+                onChange={(e) => setInlineRejectReason(e.target.value)}
+                placeholder="Reason of rejection..."
+                autoFocus
+                className="flex-1 min-w-0 px-2 py-1 text-[11px] border border-rose-300 rounded bg-white text-slate-800 focus:outline-none focus:border-rose-500"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const trimmed = inlineRejectReason.trim();
+                  if (!trimmed) return;
+                  onRejectProcedure?.(trimmed);
+                  setIsInlineRejecting(false);
+                  setInlineRejectReason('');
+                }}
+                className="px-2 py-1 rounded text-[11px] font-semibold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer shrink-0"
+              >
+                Submit
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsInlineRejecting(false);
+                  setInlineRejectReason('');
+                }}
+                className="px-2 py-1 rounded text-[11px] font-semibold bg-slate-200 text-slate-700 hover:bg-slate-300 cursor-pointer shrink-0"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-center gap-2 px-2 py-1 w-full h-full">
+              <button
+                type="button"
+                onClick={() => onApproveProcedure?.()}
+                className="px-3 py-1 rounded text-[11px] font-semibold bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
+              >
+                Approve
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsInlineRejecting(true)}
+                className="px-3 py-1 rounded text-[11px] font-semibold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
+              >
+                Reject
+              </button>
+            </div>
+          )}
+        </td>
+      );
+    }
+    return null;
+  };
   const auditorLayoutCell = (address, colSpan, options = {}) => {
     const source = form.cells.find(cell => cell[0] === address);
     const sourceStyle = form.styles[source?.[2]] || {};
+    const rawVal = values[address] ?? source?.[1] ?? '';
+    if (address === 'G50' && isRevisionSnapshot) {
+      const rendered = renderApprovalCell({
+        address,
+        rawValue: rawVal,
+        colSpan,
+        style: { padding: 4, border: options.border ? '1px solid #000' : undefined },
+      });
+      if (rendered) return rendered;
+    }
+    const cleanVal =
+      address === 'G50' && (String(rawVal).startsWith('Approved | ') || String(rawVal).startsWith('Rejected | '))
+        ? 'Approved By:'
+        : rawVal;
+    const isG50HodSelect = address === 'G50' && !readOnly;
     return <td key={address} colSpan={colSpan}
       style={{verticalAlign:'middle',padding:4,border:options.border ? '1px solid #000' : undefined}}>
-      <AuditorListCell aria-label={`${name} ${address}`}
-        value={values[address] ?? source?.[1] ?? ''}
-        onChange={event => onCellChange(address,event.target.value)}
-        style={{fontFamily:sourceStyle.fontName || 'Calibri',fontSize:'14pt',fontWeight:options.bold ? 'bold' : 'normal',textAlign:options.align || 'left',whiteSpace:'pre-wrap'}} />
+      {isG50HodSelect ? (
+        <div className="flex items-center gap-2">
+          <span style={{fontFamily:sourceStyle.fontName || 'Calibri',fontSize:'14pt',fontWeight:'bold',whiteSpace:'nowrap'}}>Approved By:</span>
+          <select
+            aria-label={`${name} ${address}`}
+            value={String(cleanVal).replace(/^Approved By:\s*/i, '').trim()}
+            onChange={(event) => onCellChange(address, event.target.value ? `Approved By: ${event.target.value}` : 'Approved By:')}
+            className="flex-1 bg-transparent px-1.5 py-1 text-slate-900 outline-none cursor-pointer focus:bg-blue-50/40"
+            style={{fontFamily:sourceStyle.fontName || 'Calibri',fontSize:'13pt',fontWeight:'bold'}}
+          >
+            <option value="">Select HOD...</option>
+            {hodOptions.map((h) => (
+              <option key={h.key} value={h.label}>
+                {h.displayLabel}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        <AuditorListCell aria-label={`${name} ${address}`}
+          value={cleanVal}
+          readOnly={readOnly}
+          onChange={event => onCellChange(address,event.target.value)}
+          style={{fontFamily:sourceStyle.fontName || 'Calibri',fontSize:'14pt',fontWeight:options.bold ? 'bold' : 'normal',textAlign:options.align || 'left',whiteSpace:'pre-wrap'}} />
+      )}
     </td>;
   };
   const auditorLayoutRow = (row) => {
@@ -1067,111 +1203,14 @@ function EditableSheet({
                   }
 
                   if (name === 'Procedure' && address === 'G9' && isRevisionSnapshot) {
-                    const rawG9 = String(value ?? '');
-                    if (rawG9.startsWith('Approved | ')) {
-                      const [, personName = '', actionDateTime = ''] = rawG9.split(' | ');
-                      return (
-                        <td
-                          key={address}
-                          rowSpan={merge?.rows || 1}
-                          colSpan={merge?.columns || 1}
-                          style={{ ...cellStyle, verticalAlign: 'middle' }}
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1 text-[11px] font-semibold bg-emerald-50/80 w-full h-full">
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white">Approved</span>
-                            <span className="text-slate-600">{actionDateTime}</span>
-                            <span className="text-slate-900">{personName}</span>
-                          </div>
-                        </td>
-                      );
-                    }
-                    if (rawG9.startsWith('Rejected | ')) {
-                      const [firstLine = '', ...restLines] = rawG9.split('\n');
-                      const [, personName = '', actionDateTime = ''] = firstLine.split(' | ');
-                      const reason = restLines.join(' ').replace(/^reason\s*(?:of rejection)?\s*:\s*/i, '');
-                      return (
-                        <td
-                          key={address}
-                          rowSpan={merge?.rows || 1}
-                          colSpan={merge?.columns || 1}
-                          style={{ ...cellStyle, verticalAlign: 'middle' }}
-                        >
-                          <div className="flex flex-col justify-center gap-0.5 px-2 py-1 text-[11px] bg-rose-50/80 w-full h-full">
-                            <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
-                              <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white">Rejected</span>
-                              <span className="text-slate-600">{actionDateTime}</span>
-                              <span className="text-slate-900">{personName}</span>
-                            </div>
-                            <div className="text-[10.5px] text-rose-800 whitespace-pre-wrap break-words">
-                              <span className="font-semibold">Reason :</span> {reason}
-                            </div>
-                          </div>
-                        </td>
-                      );
-                    }
-                    if (canApprovePendingRevision) {
-                      return (
-                        <td
-                          key={address}
-                          rowSpan={merge?.rows || 1}
-                          colSpan={merge?.columns || 1}
-                          style={{ ...cellStyle, verticalAlign: 'middle' }}
-                        >
-                          {isInlineRejecting ? (
-                            <div className="flex items-center gap-1.5 px-2 py-1 w-full h-full bg-rose-50/50">
-                              <input
-                                type="text"
-                                value={inlineRejectReason}
-                                onChange={(e) => setInlineRejectReason(e.target.value)}
-                                placeholder="Reason of rejection..."
-                                autoFocus
-                                className="flex-1 min-w-0 px-2 py-1 text-[11px] border border-rose-300 rounded bg-white text-slate-800 focus:outline-none focus:border-rose-500"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const trimmed = inlineRejectReason.trim();
-                                  if (!trimmed) return;
-                                  onRejectProcedure?.(trimmed);
-                                  setIsInlineRejecting(false);
-                                  setInlineRejectReason('');
-                                }}
-                                className="px-2 py-1 rounded text-[11px] font-semibold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer shrink-0"
-                              >
-                                Submit
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setIsInlineRejecting(false);
-                                  setInlineRejectReason('');
-                                }}
-                                className="px-2 py-1 rounded text-[11px] font-semibold bg-slate-200 text-slate-700 hover:bg-slate-300 cursor-pointer shrink-0"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="flex items-center justify-center gap-2 px-2 py-1 w-full h-full">
-                              <button
-                                type="button"
-                                onClick={() => onApproveProcedure?.()}
-                                className="px-3 py-1 rounded text-[11px] font-semibold bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
-                              >
-                                Approve
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setIsInlineRejecting(true)}
-                                className="px-3 py-1 rounded text-[11px] font-semibold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
-                              >
-                                Reject
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                      );
-                    }
+                    const rendered = renderApprovalCell({
+                      address,
+                      rawValue: value,
+                      rowSpan: merge?.rows || 1,
+                      colSpan: merge?.columns || 1,
+                      style: cellStyle,
+                    });
+                    if (rendered) return rendered;
                   }
 
                   const cellDisplayValue =
@@ -1197,6 +1236,7 @@ function EditableSheet({
                         <AuditorListCell
                           aria-label={`${name} ${address}`}
                           value={cellDisplayValue}
+                          readOnly={readOnly}
                           onChange={(event) => onCellChange(address, event.target.value)}
                           style={textStyle}
                           spellCheck="false"
@@ -1245,16 +1285,19 @@ function EditableSheet({
                   );
                 })}
               </tr>
-              {name === 'Procedure' && rowIndex === 102 && (
+              {((name === 'Procedure' && rowIndex === 102) || (name === 'Auditer List' && rowIndex === 48)) && (() => {
+                const [c1, c2, c3, c4] = name === 'Auditer List' ? [2, 2, 2, 13] : [3, 1, 2, 5];
+                const cellFontSize = name === 'Auditer List' ? '12pt' : '10pt';
+                return (
                 <>
                   {(approvedDynamicRevisions || []).map((revRow, revIdx) => (
-                    <tr key={`proc-dyn-rev-${revRow.revNo || revIdx}`} style={{ height: 26 }}>
+                    <tr key={`${name}-dyn-rev-${revRow.revNo || revIdx}`} style={{ height: 28 }}>
                       <td
-                        colSpan={3}
+                        colSpan={c1}
                         style={{
                           border: '1px solid #000',
                           fontFamily: 'Calibri',
-                          fontSize: '10pt',
+                          fontSize: cellFontSize,
                           textAlign: 'center',
                           verticalAlign: 'middle',
                           padding: '2px 4px',
@@ -1263,11 +1306,11 @@ function EditableSheet({
                         {revRow.revNo}
                       </td>
                       <td
-                        colSpan={1}
+                        colSpan={c2}
                         style={{
                           border: '1px solid #000',
                           fontFamily: 'Calibri',
-                          fontSize: '10pt',
+                          fontSize: cellFontSize,
                           textAlign: 'center',
                           verticalAlign: 'middle',
                           padding: '2px 4px',
@@ -1276,11 +1319,11 @@ function EditableSheet({
                         {revRow.revDate}
                       </td>
                       <td
-                        colSpan={2}
+                        colSpan={c3}
                         style={{
                           border: '1px solid #000',
                           fontFamily: 'Calibri',
-                          fontSize: '10pt',
+                          fontSize: cellFontSize,
                           textAlign: 'left',
                           verticalAlign: 'middle',
                           padding: '2px 6px',
@@ -1290,11 +1333,11 @@ function EditableSheet({
                         {revRow.affectedSection}
                       </td>
                       <td
-                        colSpan={5}
+                        colSpan={c4}
                         style={{
                           border: '1px solid #000',
                           fontFamily: 'Calibri',
-                          fontSize: '10pt',
+                          fontSize: cellFontSize,
                           textAlign: 'left',
                           verticalAlign: 'middle',
                           padding: '2px 6px',
@@ -1306,13 +1349,13 @@ function EditableSheet({
                     </tr>
                   ))}
                   {pendingRevisionRow && !readOnly && (
-                    <tr key="proc-pending-rev-row" style={{ height: 34, backgroundColor: '#FFFBEB' }}>
+                    <tr key={`${name}-pending-rev-row`} style={{ height: 34, backgroundColor: '#FFFBEB' }}>
                       <td
-                        colSpan={3}
+                        colSpan={c1}
                         style={{
                           border: '1px solid #000',
                           fontFamily: 'Calibri',
-                          fontSize: '10pt',
+                          fontSize: cellFontSize,
                           fontWeight: 'bold',
                           textAlign: 'center',
                           verticalAlign: 'middle',
@@ -1324,11 +1367,11 @@ function EditableSheet({
                         {pendingRevisionRow.revNo}
                       </td>
                       <td
-                        colSpan={1}
+                        colSpan={c2}
                         style={{
                           border: '1px solid #000',
                           fontFamily: 'Calibri',
-                          fontSize: '10pt',
+                          fontSize: cellFontSize,
                           fontWeight: 'bold',
                           textAlign: 'center',
                           verticalAlign: 'middle',
@@ -1340,7 +1383,7 @@ function EditableSheet({
                         {pendingRevisionRow.revDate}
                       </td>
                       <td
-                        colSpan={2}
+                        colSpan={c3}
                         style={{
                           border: '1px solid #000',
                           padding: '2px 4px',
@@ -1360,7 +1403,7 @@ function EditableSheet({
                         />
                       </td>
                       <td
-                        colSpan={5}
+                        colSpan={c4}
                         style={{
                           border: '1px solid #000',
                           padding: '2px 4px',
@@ -1382,7 +1425,8 @@ function EditableSheet({
                     </tr>
                   )}
                 </>
-              )}
+                );
+              })()}
               </React.Fragment>
             ))}
           </tbody>
@@ -1909,6 +1953,26 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   });
   const [procPendingRevision, setProcPendingRevision] = useState(null);
   const procBaselineValuesRef = useRef(null);
+  const [auditorMainSection, setAuditorMainSection] = useState('audit'); // 'audit' | 'revision'
+  const [auditorSubView, setAuditorSubView] = useState('live'); // 'live' | 'old'
+  const [auditorRevisionStatusTab, setAuditorRevisionStatusTab] = useState('approved'); // 'approved' | 'pending' | 'rejected'
+  const [auditorLiveMenuOpen, setAuditorLiveMenuOpen] = useState(false);
+  const [auditorRevisions, setAuditorRevisions] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(AUDITOR_REVISIONS_KEY)) || []; }
+    catch { return []; }
+  });
+  const [oldAuditorLists, setOldAuditorLists] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(AUDITOR_OLD_KEY)) || []; }
+    catch { return []; }
+  });
+  const [isAuditorEditOpen, setIsAuditorEditOpen] = useState(false);
+  const [auditorDynamicRevisionsByUnit, setAuditorDynamicRevisionsByUnit] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(AUDITOR_DYN_REVS_KEY)) || {}; }
+    catch { return {}; }
+  });
+  const [auditorPendingRevision, setAuditorPendingRevision] = useState(null);
+  const auditorBaselineValuesRef = useRef(null);
+  const auditorBaselineExtraRowsRef = useRef(null);
   const currentAuditUser = getCurrentAuditUser();
 
   useEffect(() => {
@@ -1950,6 +2014,18 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   useEffect(() => {
     try { localStorage.setItem(PROC_OLD_KEY, JSON.stringify(oldProcedures)); } catch {}
   }, [oldProcedures]);
+
+  useEffect(() => {
+    try { localStorage.setItem(AUDITOR_DYN_REVS_KEY, JSON.stringify(auditorDynamicRevisionsByUnit)); } catch {}
+  }, [auditorDynamicRevisionsByUnit]);
+
+  useEffect(() => {
+    try { localStorage.setItem(AUDITOR_REVISIONS_KEY, JSON.stringify(auditorRevisions)); } catch {}
+  }, [auditorRevisions]);
+
+  useEffect(() => {
+    try { localStorage.setItem(AUDITOR_OLD_KEY, JSON.stringify(oldAuditorLists)); } catch {}
+  }, [oldAuditorLists]);
   const [auditorPlanView, setAuditorPlanView] = useState('monthly');
   const [isAuditorPlanFormOpen, setIsAuditorPlanFormOpen] = useState(false);
   const [isNCListFormOpen, setIsNCListFormOpen] = useState(false);
@@ -2081,6 +2157,8 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   useEffect(() => {
     setIsProcEditOpen(false);
     setProcPendingRevision(null);
+    setIsAuditorEditOpen(false);
+    setAuditorPendingRevision(null);
     if (activeDoc) {
       const loaded = readDocValues(activeDoc);
       if (activeDoc.formKey === 'Procedure' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure) {
@@ -2091,24 +2169,49 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
           : rawName;
         const withPreparedBy = loginLabel ? { ...loaded, A9: loginLabel } : loaded;
         procBaselineValuesRef.current = { ...withPreparedBy };
+        auditorBaselineValuesRef.current = null;
+        auditorBaselineExtraRowsRef.current = null;
+        setDocValues(withPreparedBy);
+      } else if (activeDoc.formKey === 'Auditer List' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure) {
+        const rawName = String(currentAuditUser.name || '').trim();
+        const empId = String(currentAuditUser.employeeId || '').trim();
+        const loginLabel = empId && !rawName.toLowerCase().includes(empId.toLowerCase())
+          ? `${rawName} (${empId})`
+          : rawName;
+        const preparedText = loginLabel ? `Prepared By: ${loginLabel}` : loaded.A50;
+        const withPreparedBy = preparedText && !String(loaded.A50 || '').includes(loginLabel)
+          ? { ...loaded, A50: preparedText }
+          : loaded;
+        auditorBaselineValuesRef.current = { ...withPreparedBy };
+        try {
+          auditorBaselineExtraRowsRef.current = JSON.parse(localStorage.getItem(`process_audit_extra_auditors_${activeDoc.id}`)) || { active: [], left: [] };
+        } catch {
+          auditorBaselineExtraRowsRef.current = { active: [], left: [] };
+        }
+        procBaselineValuesRef.current = null;
         setDocValues(withPreparedBy);
       } else {
         procBaselineValuesRef.current = null;
+        auditorBaselineValuesRef.current = null;
+        auditorBaselineExtraRowsRef.current = null;
         setDocValues(loaded);
       }
     } else if (activeTab === 'procedure' && selectedUnit && selectedUnit !== 'Unit') {
       const loaded = readDocValues(getSingleProcedureDoc());
       procBaselineValuesRef.current = { ...loaded };
+      auditorBaselineValuesRef.current = null;
+      auditorBaselineExtraRowsRef.current = null;
       setDocValues(loaded);
     } else {
       procBaselineValuesRef.current = null;
+      auditorBaselineValuesRef.current = null;
+      auditorBaselineExtraRowsRef.current = null;
       setDocValues({});
     }
   }, [activeDoc?.id, activeTab, selectedUnit]);
 
-  const getNextProcedureRevMeta = (unit) => {
-    const existingDyn = procDynamicRevisionsByUnit[unit || 'Bawal'] || [];
-    const maxDyn = existingDyn.reduce((mx, r) => Math.max(mx, parseInt(r.revNo, 10) || 0), 10);
+  const getNextRevMeta = (existingDyn, baseRev = 10) => {
+    const maxDyn = (existingDyn || []).reduce((mx, r) => Math.max(mx, parseInt(r.revNo, 10) || 0), baseRev);
     const d = new Date();
     const dd = String(d.getDate()).padStart(2, '0');
     const mm = String(d.getMonth() + 1).padStart(2, '0');
@@ -2121,6 +2224,12 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     };
   };
 
+  const getNextProcedureRevMeta = (unit) =>
+    getNextRevMeta(procDynamicRevisionsByUnit[unit || 'Bawal'], 10);
+
+  const getNextAuditorRevMeta = (unit) =>
+    getNextRevMeta(auditorDynamicRevisionsByUnit[unit || 'Bawal'], 7);
+
   const handleCellChange = (address, value) => {
     const targetDoc = activeDoc || (activeTab === 'procedure' ? getSingleProcedureDoc() : null);
     if (!targetDoc) return;
@@ -2132,6 +2241,15 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       String(procBaselineValuesRef.current[address] ?? '') !== String(value ?? '')
     ) {
       setProcPendingRevision((prev) => prev || getNextProcedureRevMeta(targetDoc.unit || selectedUnit || 'Bawal'));
+    }
+    if (
+      targetDoc.formKey === 'Auditer List' &&
+      !targetDoc.isRevisionSnapshot &&
+      !targetDoc.isOldProcedure &&
+      auditorBaselineValuesRef.current &&
+      String(auditorBaselineValuesRef.current[address] ?? '') !== String(value ?? '')
+    ) {
+      setAuditorPendingRevision((prev) => prev || getNextAuditorRevMeta(targetDoc.unit || selectedUnit || 'Bawal'));
     }
     setDocValues((current) => {
       const next = { ...current, [address]: value };
@@ -2369,6 +2487,240 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   const handleConfirmRejectProcedure = (e) => {
     e.preventDefault();
     handleRejectProcedureWithReason(rejectReasonText);
+  };
+
+  const getSingleAuditorListDoc = () => {
+    const unit = selectedUnit || 'Bawal';
+    const dynRevs = auditorDynamicRevisionsByUnit[unit] || [];
+    const latestRev = dynRevs[dynRevs.length - 1];
+    return {
+      id: `auditer_live_${unit}`,
+      folderId: 'auditer-list',
+      formKey: 'Auditer List',
+      title: 'List of Qualified Process Auditors (Annexure - 1)',
+      code: 'Annexure - 1',
+      revDate: latestRev?.revDate || '09.01.26',
+      unit,
+      isDefault: true,
+      description: 'Qualified process auditors directory, competence levels, training records, internal certified auditors & sign-offs.',
+    };
+  };
+
+  const handleOpenSingleAuditorList = () => {
+    setActiveDoc(getSingleAuditorListDoc());
+  };
+
+  const canSubmitAuditorList = Boolean(
+    auditorPendingRevision &&
+    String(auditorPendingRevision.revNo || '').trim() &&
+    String(auditorPendingRevision.revDate || '').trim() &&
+    String(auditorPendingRevision.affectedSection || '').trim() &&
+    String(auditorPendingRevision.changeDetails || '').trim()
+  );
+
+  const readExtraAuditorRows = (docId) => {
+    try { return JSON.parse(localStorage.getItem(`process_audit_extra_auditors_${docId}`)) || { active: [], left: [] }; }
+    catch { return { active: [], left: [] }; }
+  };
+
+  const handleAuditorDirectSubmitAndMail = () => {
+    const doc = activeDoc || getSingleAuditorListDoc();
+    const unit = doc.unit || selectedUnit || 'Bawal';
+
+    if (!canSubmitAuditorList) {
+      showToast?.('⚠️ Please edit the sheet and fill mandatory Revision Records fields (Affected Sr. No. / page and Change Details) before submitting.');
+      return;
+    }
+
+    const rawApprover = String(docValues['G50'] || '').replace(/^Approved By:\s*/i, '').trim();
+    const assignedApprover = rawApprover || 'Assigned HOD Approver';
+    const currentDynRevs = auditorDynamicRevisionsByUnit[unit] || [];
+    const currentExtraRows = readExtraAuditorRows(doc.id);
+    const revId = `aud_rev_${Date.now()}`;
+    const revEntry = {
+      id: revId,
+      unit,
+      docId: doc.id,
+      title: doc.title,
+      code: doc.code || 'Annexure - 1',
+      submittedBy: String(docValues['A50'] || '').replace(/^Prepared By:\s*/i, '').trim() || currentAuditUser.name,
+      submittedAt: new Date().toLocaleString('en-GB'),
+      assignedApprover,
+      checkedBy: String(docValues['C50'] || '').trim(),
+      status: 'Pending',
+      approvedByName: '',
+      rejectionReason: '',
+      pendingRevisionRecord: auditorPendingRevision ? { ...auditorPendingRevision } : null,
+      dynamicRevisionsSnapshot: currentDynRevs,
+      valuesSnapshot: { ...docValues },
+      extraRowsSnapshot: currentExtraRows,
+    };
+    try {
+      localStorage.setItem(`process_audit_extra_auditors_${revId}`, JSON.stringify(currentExtraRows));
+    } catch {}
+    setAuditorRevisions((prev) => [revEntry, ...prev]);
+    setAuditorPendingRevision(null);
+    setIsAuditorEditOpen(false);
+    if (auditorBaselineValuesRef.current) {
+      setDocValues({ ...auditorBaselineValuesRef.current });
+    }
+    if (auditorBaselineExtraRowsRef.current) {
+      try {
+        localStorage.setItem(`process_audit_extra_auditors_${doc.id}`, JSON.stringify(auditorBaselineExtraRowsRef.current));
+      } catch {}
+    }
+    showToast?.(`✓ Auditor List submitted & forwarded to ${assignedApprover} (Pending)`);
+  };
+
+  const handleApproveAuditorList = (targetRev = null) => {
+    const unit = targetRev?.unit || selectedUnit || 'Bawal';
+    const approverName = currentAuditUser.name || 'Approver';
+    const actionDateTime = new Date().toLocaleString('en-GB');
+    const liveDoc = getSingleAuditorListDoc();
+    const currentLiveValues = readDocValues(liveDoc);
+    const currentLiveExtraRows = readExtraAuditorRows(liveDoc.id);
+    const oldId = `aud_old_${Date.now()}`;
+
+    // 1. Archive previous Live Auditor List into Old Auditor Lists
+    const archivedEntry = {
+      id: oldId,
+      unit,
+      title: liveDoc.title,
+      code: liveDoc.code || 'Annexure - 1',
+      approvedBy: approverName,
+      archivedAt: actionDateTime,
+      dynamicRevisionsSnapshot: auditorDynamicRevisionsByUnit[unit] || [],
+      valuesSnapshot: { ...currentLiveValues },
+      extraRowsSnapshot: currentLiveExtraRows,
+    };
+    try {
+      localStorage.setItem(`process_audit_extra_auditors_${oldId}`, JSON.stringify(currentLiveExtraRows));
+    } catch {}
+    setOldAuditorLists((prev) => [archivedEntry, ...prev]);
+
+    // 2. Update Live (Default) sheet with newly approved changes & Revision Record (without green stamp in G50)
+    const approvedBaseValues = { ...(targetRev?.valuesSnapshot || docValues) };
+    if (String(approvedBaseValues.G50 || '').startsWith('Approved | ') || String(approvedBaseValues.G50 || '').startsWith('Rejected | ')) {
+      approvedBaseValues.G50 = targetRev?.assignedApprover ? `Approved By: ${targetRev.assignedApprover}` : 'Approved By:';
+    }
+    const nextDynRevs = [
+      ...(targetRev?.dynamicRevisionsSnapshot || auditorDynamicRevisionsByUnit[unit] || []),
+      ...(targetRev?.pendingRevisionRecord ? [targetRev.pendingRevisionRecord] : []),
+    ];
+    if (targetRev?.pendingRevisionRecord?.revNo) {
+      approvedBaseValues.C51 = `Rev:${String(targetRev.pendingRevisionRecord.revNo).padStart(2, '0')}`;
+    }
+    setAuditorDynamicRevisionsByUnit((prev) => ({ ...prev, [unit]: nextDynRevs }));
+    const approvedExtraRows = targetRev?.extraRowsSnapshot || currentLiveExtraRows;
+    try {
+      localStorage.setItem(`process_audit_doc_v3_${liveDoc.id}`, JSON.stringify(approvedBaseValues));
+      localStorage.setItem(`process_audit_${liveDoc.formKey}`, JSON.stringify(approvedBaseValues));
+      localStorage.setItem(`process_audit_extra_auditors_${liveDoc.id}`, JSON.stringify(approvedExtraRows));
+    } catch {}
+    auditorBaselineValuesRef.current = { ...approvedBaseValues };
+    auditorBaselineExtraRowsRef.current = approvedExtraRows;
+    setDocValues(approvedBaseValues);
+
+    // 3. Stamp green Approved ONLY on the Revision Status -> Approved snapshot
+    const approvedSnapshotValues = {
+      ...approvedBaseValues,
+      G50: `Approved | ${approverName} | ${actionDateTime}`,
+    };
+
+    setAuditorRevisions((prev) => {
+      const targetId = targetRev?.id;
+      const pendingIdx = targetId
+        ? prev.findIndex((r) => r.id === targetId)
+        : prev.findIndex((r) => r.status === 'Pending' && (r.unit || 'Bawal') === unit);
+      if (pendingIdx >= 0) {
+        return prev.map((r, idx) =>
+          idx === pendingIdx
+            ? {
+                ...r,
+                status: 'Approved',
+                approvedByName: approverName,
+                reviewedAt: actionDateTime,
+                dynamicRevisionsSnapshot: nextDynRevs,
+                valuesSnapshot: approvedSnapshotValues,
+              }
+            : r
+        );
+      }
+      return [{
+        id: `aud_rev_${Date.now()}`,
+        unit,
+        docId: liveDoc.id,
+        title: liveDoc.title,
+        code: 'Annexure - 1',
+        submittedBy: currentAuditUser.name,
+        submittedAt: actionDateTime,
+        status: 'Approved',
+        approvedByName: approverName,
+        reviewedAt: actionDateTime,
+        rejectionReason: '',
+        dynamicRevisionsSnapshot: nextDynRevs,
+        valuesSnapshot: approvedSnapshotValues,
+        extraRowsSnapshot: approvedExtraRows,
+      }, ...prev];
+    });
+
+    setActiveDoc(null);
+    setActiveTab('auditer-list');
+    setAuditorMainSection('revision');
+    setAuditorRevisionStatusTab('approved');
+    showToast?.(`✓ Approved by ${approverName}. Live Auditor List updated & previous version moved to Old Auditor Lists.`);
+  };
+
+  const handleRejectAuditorListWithReason = (rawReason, targetRevOverride = null) => {
+    const reason = String(rawReason || '').trim();
+    if (!reason) return;
+    const targetRev = targetRevOverride;
+    const unit = targetRev?.unit || selectedUnit || 'Bawal';
+    const rejectorName = currentAuditUser.name || 'Reviewer';
+    const actionDateTime = new Date().toLocaleString('en-GB');
+    const g50Value = `Rejected | ${rejectorName} | ${actionDateTime}\nReason : ${reason}`;
+    const rejectedSnapshotValues = { ...(targetRev?.valuesSnapshot || docValues), G50: g50Value };
+
+    setAuditorRevisions((prev) => {
+      const targetId = targetRev?.id;
+      const pendingIdx = targetId
+        ? prev.findIndex((r) => r.id === targetId)
+        : prev.findIndex((r) => r.status === 'Pending' && (r.unit || 'Bawal') === unit);
+      if (pendingIdx >= 0) {
+        return prev.map((r, idx) =>
+          idx === pendingIdx
+            ? {
+                ...r,
+                status: 'Rejected',
+                rejectionReason: reason,
+                approvedByName: rejectorName,
+                reviewedAt: actionDateTime,
+                valuesSnapshot: rejectedSnapshotValues,
+              }
+            : r
+        );
+      }
+      return [{
+        id: `aud_rev_${Date.now()}`,
+        unit,
+        docId: getSingleAuditorListDoc().id,
+        title: getSingleAuditorListDoc().title,
+        code: 'Annexure - 1',
+        submittedBy: currentAuditUser.name,
+        submittedAt: actionDateTime,
+        status: 'Rejected',
+        approvedByName: rejectorName,
+        reviewedAt: actionDateTime,
+        rejectionReason: reason,
+        valuesSnapshot: rejectedSnapshotValues,
+      }, ...prev];
+    });
+
+    setActiveDoc(null);
+    setActiveTab('auditer-list');
+    setAuditorMainSection('revision');
+    setAuditorRevisionStatusTab('rejected');
+    showToast?.(`Rejected by ${rejectorName}`);
   };
 
   const handleCreateDocument = (newDocData) => {
@@ -2761,7 +3113,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
             </button>
           </div>
 
-          {activeDoc.formKey !== 'Procedure' && (
+          {activeDoc.formKey !== 'Procedure' && activeDoc.formKey !== 'Auditer List' && (
             <div className="flex items-center gap-2">
               <div className="hidden lg:flex items-center gap-1 text-[11px] font-medium text-emerald-600 bg-emerald-50 px-2 py-1 rounded-md border border-emerald-200">
                 <CheckCircle2 className="h-3 w-3" />
@@ -2958,6 +3310,42 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
             </button>
           </div>
         )}
+        {activeDoc.formKey === 'Auditer List' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsAuditorEditOpen((prev) => !prev)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer shadow-xs ${
+                isAuditorEditOpen
+                  ? 'bg-blue-600 text-white border-blue-600'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+              }`}
+              title="Toggle editing mode"
+            >
+              <Edit3 className="h-3.5 w-3.5" />
+              <span>Edit</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleAuditorDirectSubmitAndMail}
+              disabled={!canSubmitAuditorList}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs transition ${
+                canSubmitAuditorList
+                  ? 'bg-[#2563EB] hover:bg-blue-700 text-white active:scale-95 cursor-pointer'
+                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+              }`}
+              title={
+                canSubmitAuditorList
+                  ? 'Submit Auditor List for Approval'
+                  : 'Click Edit, make changes, and fill mandatory Revision Records fields to unlock Submit & Mail'
+              }
+            >
+              <Send className="h-3.5 w-3.5" />
+              <span>Submit &amp; Mail</span>
+            </button>
+          </div>
+        )}
         {activeDoc.formKey === 'Auditer Plan' && (
           <SubNavTabs currentView="yearly" onViewChange={view => {
             setAuditorPlanView(view);
@@ -2978,26 +3366,47 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
             readOnly={
               activeDoc.formKey === 'Procedure'
                 ? Boolean(activeDoc.isRevisionSnapshot || activeDoc.isOldProcedure || !isProcEditOpen)
+                : activeDoc.formKey === 'Auditer List'
+                ? Boolean(activeDoc.isRevisionSnapshot || activeDoc.isOldProcedure || !isAuditorEditOpen)
                 : Boolean(activeDoc.isRevisionSnapshot || activeDoc.isOldProcedure)
             }
             isRevisionSnapshot={Boolean(activeDoc.isRevisionSnapshot)}
             canApprovePendingRevision={Boolean(activeDoc.isRevisionSnapshot && activeDoc.revisionStatus === 'Pending')}
-            onApproveProcedure={() => handleApproveProcedure(activeDoc.revisionRecord)}
-            onRejectProcedure={(reason) => handleRejectProcedureWithReason(reason, activeDoc.revisionRecord)}
+            onApproveProcedure={() =>
+              activeDoc.formKey === 'Auditer List'
+                ? handleApproveAuditorList(activeDoc.revisionRecord)
+                : handleApproveProcedure(activeDoc.revisionRecord)
+            }
+            onRejectProcedure={(reason) =>
+              activeDoc.formKey === 'Auditer List'
+                ? handleRejectAuditorListWithReason(reason, activeDoc.revisionRecord)
+                : handleRejectProcedureWithReason(reason, activeDoc.revisionRecord)
+            }
             hodOptions={hodOptions}
             approvedDynamicRevisions={
               activeDoc.dynamicRevisionsSnapshot ||
-              procDynamicRevisionsByUnit[activeDoc.unit || selectedUnit || 'Bawal'] ||
+              (activeDoc.formKey === 'Auditer List'
+                ? auditorDynamicRevisionsByUnit[activeDoc.unit || selectedUnit || 'Bawal']
+                : procDynamicRevisionsByUnit[activeDoc.unit || selectedUnit || 'Bawal']) ||
               []
             }
             pendingRevisionRow={
               activeDoc.formKey === 'Procedure' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure && isProcEditOpen
                 ? procPendingRevision
+                : activeDoc.formKey === 'Auditer List' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure && isAuditorEditOpen
+                ? auditorPendingRevision
                 : null
             }
             onPendingRevisionChange={(field, val) =>
-              setProcPendingRevision((prev) => (prev ? { ...prev, [field]: val } : prev))
+              activeDoc.formKey === 'Auditer List'
+                ? setAuditorPendingRevision((prev) => (prev ? { ...prev, [field]: val } : prev))
+                : setProcPendingRevision((prev) => (prev ? { ...prev, [field]: val } : prev))
             }
+            onExtraRowsChange={() => {
+              if (activeDoc.formKey === 'Auditer List' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure) {
+                setAuditorPendingRevision((prev) => prev || getNextAuditorRevMeta(activeDoc.unit || selectedUnit || 'Bawal'));
+              }
+            }}
             procDrawTool={procDrawTool}
             onClearProcDrawTool={() => setProcDrawTool(null)}
             procInsertShape={procInsertShape}
@@ -3062,8 +3471,8 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
         })}
       </div>
 
-      {/* 3. Search Bar + Action Buttons (hidden on Procedure Audit) */}
-      {activeTab !== 'procedure' && (
+      {/* 3. Search Bar + Action Buttons (hidden on Procedure Audit and Auditor List) */}
+      {activeTab !== 'procedure' && activeTab !== 'auditer-list' && (
       <div className="w-full min-w-0 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-3.5 rounded-2xl border border-[#ECEFF3] shadow-[0_2px_6px_rgba(0,0,0,0.02)]">
         <div className="relative flex-1 min-w-0">
           <Search className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
@@ -3180,8 +3589,12 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                 <button
                   type="button"
                   onClick={() => {
-                    setProcedureMainSection('audit');
-                    setProcedureLiveMenuOpen((prev) => !prev);
+                    if (procedureMainSection !== 'audit') {
+                      setProcedureMainSection('audit');
+                      setProcedureLiveMenuOpen(false);
+                    } else {
+                      setProcedureLiveMenuOpen((prev) => !prev);
+                    }
                   }}
                   className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer border ${
                     procedureMainSection === 'audit'
@@ -3192,11 +3605,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                   <span className="inline-flex items-center gap-1.5">
                       <span>Procedure Live</span>
                       {procedureMainSection === 'audit' && procedureSubView === 'live' && (
-                        <>
-                          <span>—</span>
-                          <span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-80" /><span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.95)]" /></span>
-                          <span>Live (Default)</span>
-                        </>
+                        <span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-80" /><span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.95)]" /></span>
                       )}
                       {procedureMainSection === 'audit' && procedureSubView === 'old' && (
                         <span>— Old Procedures</span>
@@ -3470,6 +3879,352 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                               dynamicRevisionsSnapshot: combinedDynRevs,
                             };
                             try { localStorage.setItem(`process_audit_doc_v3_${snapDoc.id}`, JSON.stringify(rev.valuesSnapshot || {})); } catch {}
+                            setActiveDoc(snapDoc);
+                          };
+                          return (
+                            <tr
+                              key={rev.id}
+                              onClick={openRevisionSnapshot}
+                              className="group hover:bg-slate-50/70 transition-colors cursor-pointer"
+                            >
+                              <td className="py-3 px-4 text-center text-slate-500 font-medium">{idx + 1}</td>
+                              <td className="py-3 px-4">
+                                <div className="font-semibold text-slate-800 group-hover:text-blue-600 transition-colors">{rev.title}</div>
+                                <div className="text-xs text-slate-500">{rev.code}</div>
+                              </td>
+                              <td className="py-3 px-4 text-slate-700">{rev.submittedBy || '-'}</td>
+                              <td className="py-3 px-4 text-slate-500 text-xs">{rev.submittedAt || '-'}</td>
+                              <td className="py-3 px-4 text-slate-700">{rev.assignedApprover || '-'}</td>
+                              <td className="py-3 px-4 text-slate-700">
+                                {targetStatus === 'Rejected'
+                                  ? rev.rejectionReason || '-'
+                                  : rev.approvedByName || '-'}
+                              </td>
+                              <td className="py-3 px-4">
+                                <span
+                                  className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+                                    rev.status === 'Approved'
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : rev.status === 'Pending'
+                                      ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                      : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                  }`}
+                                >
+                                  {rev.status}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+      ) : activeTab === 'auditer-list' ? (
+        <div className="space-y-4">
+          {/* Auditor List Page Structure: Auditor List Live (Live (Default) / Old Auditor Lists) & Revision Status (Approved / Pending / Rejected) */}
+          <div className="bg-white rounded-2xl p-3 border border-[#ECEFF3] shadow-[0_2px_6px_rgba(0,0,0,0.02)] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (auditorMainSection !== 'audit') {
+                      setAuditorMainSection('audit');
+                      setAuditorLiveMenuOpen(false);
+                    } else {
+                      setAuditorLiveMenuOpen((prev) => !prev);
+                    }
+                  }}
+                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer border ${
+                    auditorMainSection === 'audit'
+                      ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>Auditor List Live</span>
+                    {auditorMainSection === 'audit' && auditorSubView === 'live' && (
+                      <span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-80" /><span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.95)]" /></span>
+                    )}
+                    {auditorMainSection === 'audit' && auditorSubView === 'old' && (
+                      <span>— Old Auditor Lists</span>
+                    )}
+                  </span>
+                  <ChevronDown className="w-4 h-4" />
+                </button>
+
+                {auditorLiveMenuOpen && (
+                  <div className="absolute left-0 mt-1.5 w-52 bg-white rounded-xl border border-slate-200 shadow-lg py-1 z-30">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuditorMainSection('audit');
+                        setAuditorSubView('live');
+                        setAuditorLiveMenuOpen(false);
+                      }}
+                      className={`w-full text-left px-3.5 py-2 text-xs font-semibold flex items-center justify-between cursor-pointer ${
+                        auditorMainSection === 'audit' && auditorSubView === 'live'
+                          ? 'bg-blue-50 text-blue-700'
+                          : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5"><span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-80" /><span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.95)]" /></span><span>Live (Default)</span></span>
+                      {auditorMainSection === 'audit' && auditorSubView === 'live' && <Check className="w-3.5 h-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuditorMainSection('audit');
+                        setAuditorSubView('old');
+                        setAuditorLiveMenuOpen(false);
+                      }}
+                      className={`w-full text-left px-3.5 py-2 text-xs font-semibold flex items-center justify-between cursor-pointer ${
+                        auditorMainSection === 'audit' && auditorSubView === 'old'
+                          ? 'bg-blue-50 text-blue-700'
+                          : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span>Old Auditor Lists</span>
+                      {auditorMainSection === 'audit' && auditorSubView === 'old' && <Check className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAuditorMainSection('revision');
+                  setAuditorLiveMenuOpen(false);
+                }}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer border ${
+                  auditorMainSection === 'revision'
+                    ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <span>Revision Status</span>
+              </button>
+            </div>
+          </div>
+
+          {auditorMainSection === 'revision' && (
+            <div className="bg-white rounded-2xl p-2 border border-[#ECEFF3] inline-flex flex-wrap items-center gap-1.5 shadow-[0_2px_6px_rgba(0,0,0,0.02)]">
+              {[
+                { id: 'approved', label: 'Approved', status: 'Approved' },
+                { id: 'pending', label: 'Pending', status: 'Pending' },
+                { id: 'rejected', label: 'Rejected', status: 'Rejected' },
+              ].map((st) => {
+                const count = auditorRevisions.filter(
+                  (r) => (r.unit || 'Bawal') === selectedUnit && r.status === st.status
+                ).length;
+                const active = auditorRevisionStatusTab === st.id;
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setAuditorRevisionStatusTab(st.id)}
+                    className={`flex items-center gap-2 px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                      active
+                        ? 'bg-slate-900 text-white shadow-sm'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span>{st.label}</span>
+                    <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${active ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'}`}>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* View 1: Live (Default) */}
+          {auditorMainSection === 'audit' && auditorSubView === 'live' && (() => {
+            const liveAuditorDoc = getSingleAuditorListDoc();
+            return (
+              <div className="w-full min-w-0 bg-white rounded-2xl border border-[#ECEFF3] shadow-[0_2px_8px_rgba(0,0,0,0.03)] overflow-hidden">
+                <div className="w-full overflow-x-auto">
+                  <table className="w-full text-left border-collapse min-w-[780px]">
+                    <thead>
+                      <tr className="border-b border-[#F1F3F5] bg-[#FAFAFC] text-[11px] uppercase tracking-wider text-slate-500 font-bold">
+                        <th className="py-3.5 px-4 text-center w-14">S.No</th>
+                        <th className="py-3.5 px-4">Auditor Directory</th>
+                        <th className="py-3.5 px-4">Reference</th>
+                        <th className="py-3.5 px-4">Revision Date</th>
+                        <th className="py-3.5 px-4">Unit</th>
+                        <th className="py-3.5 px-4 text-center">Type</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#F1F3F5] text-sm">
+                      <tr
+                        onClick={handleOpenSingleAuditorList}
+                        className="group hover:bg-[#F8FAFC] transition-colors cursor-pointer"
+                      >
+                        <td className="py-3.5 px-4 text-center text-xs font-semibold text-slate-400">1</td>
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-3">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+                              <FileSpreadsheet className="h-4.5 w-4.5" />
+                            </span>
+                            <div className="min-w-0">
+                              <span className="block font-bold text-slate-800 group-hover:text-blue-600 transition-colors">
+                                {liveAuditorDoc.title}
+                              </span>
+                              <span className="block text-xs text-slate-400 truncate max-w-md">
+                                {liveAuditorDoc.description}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-xs font-semibold text-slate-600">{liveAuditorDoc.code || '—'}</td>
+                        <td className="py-3.5 px-4 text-xs text-slate-500">{liveAuditorDoc.revDate || 'Current'}</td>
+                        <td className="py-3.5 px-4 text-xs font-medium text-slate-600">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold text-[11px]">
+                            {liveAuditorDoc.unit || selectedUnit}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 text-center">
+                          <span className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            Standard
+                          </span>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* View 2: Old Auditor Lists */}
+          {auditorMainSection === 'audit' && auditorSubView === 'old' && (() => {
+            const unitOldLists = oldAuditorLists.filter((item) => (item.unit || 'Bawal') === selectedUnit);
+            return (
+              <div className="w-full min-w-0 bg-white rounded-2xl border border-[#ECEFF3] shadow-[0_2px_8px_rgba(0,0,0,0.03)] overflow-hidden">
+                <div className="w-full overflow-x-auto">
+                  <table className="w-full text-left border-collapse min-w-[720px]">
+                    <thead>
+                      <tr className="border-b border-[#F1F3F5] bg-[#FAFAFC] text-[11px] uppercase tracking-wider text-slate-500 font-bold">
+                        <th className="py-3.5 px-4 text-center w-14">S.No</th>
+                        <th className="py-3.5 px-4">Document Title</th>
+                        <th className="py-3.5 px-4">Code</th>
+                        <th className="py-3.5 px-4">Approved By</th>
+                        <th className="py-3.5 px-4">Archived Date</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#F1F3F5] text-sm">
+                      {unitOldLists.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="py-12 text-center text-slate-400 text-sm">
+                            No old auditor lists archived yet for {selectedUnit}.
+                          </td>
+                        </tr>
+                      ) : (
+                        unitOldLists.map((item, idx) => {
+                          const openOldAuditorList = () => {
+                            const snapDoc = {
+                              ...getSingleAuditorListDoc(),
+                              id: item.id,
+                              title: item.title,
+                              isOldProcedure: true,
+                              dynamicRevisionsSnapshot: item.dynamicRevisionsSnapshot || [],
+                            };
+                            try {
+                              localStorage.setItem(`process_audit_doc_v3_${snapDoc.id}`, JSON.stringify(item.valuesSnapshot || {}));
+                              if (item.extraRowsSnapshot) {
+                                localStorage.setItem(`process_audit_extra_auditors_${snapDoc.id}`, JSON.stringify(item.extraRowsSnapshot));
+                              }
+                            } catch {}
+                            setActiveDoc(snapDoc);
+                          };
+                          return (
+                            <tr
+                              key={item.id}
+                              onClick={openOldAuditorList}
+                              className="group hover:bg-slate-50/70 transition-colors cursor-pointer"
+                            >
+                              <td className="py-3 px-4 text-center text-slate-500 font-medium">{idx + 1}</td>
+                              <td className="py-3 px-4 font-semibold text-slate-800 group-hover:text-blue-600 transition-colors">
+                                {item.title}
+                              </td>
+                              <td className="py-3 px-4 text-slate-600">{item.code}</td>
+                              <td className="py-3 px-4 text-slate-700 font-medium">{item.approvedBy || '-'}</td>
+                              <td className="py-3 px-4 text-slate-500 text-xs">{item.archivedAt}</td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* View 3: Revision Status (Approved / Pending / Rejected) */}
+          {auditorMainSection === 'revision' && (() => {
+            const targetStatus =
+              auditorRevisionStatusTab === 'approved'
+                ? 'Approved'
+                : auditorRevisionStatusTab === 'pending'
+                ? 'Pending'
+                : 'Rejected';
+            const filteredRevs = auditorRevisions.filter(
+              (r) => (r.unit || 'Bawal') === selectedUnit && r.status === targetStatus
+            );
+            return (
+              <div className="w-full min-w-0 bg-white rounded-2xl border border-[#ECEFF3] shadow-[0_2px_8px_rgba(0,0,0,0.03)] overflow-hidden">
+                <div className="w-full overflow-x-auto">
+                  <table className="w-full text-left border-collapse min-w-[820px]">
+                    <thead>
+                      <tr className="border-b border-[#F1F3F5] bg-[#FAFAFC] text-[11px] uppercase tracking-wider text-slate-500 font-bold">
+                        <th className="py-3.5 px-4 text-center w-14">S.No</th>
+                        <th className="py-3.5 px-4">Document</th>
+                        <th className="py-3.5 px-4">Submitted By</th>
+                        <th className="py-3.5 px-4">Submitted At</th>
+                        <th className="py-3.5 px-4">Assigned Approver</th>
+                        <th className="py-3.5 px-4">
+                          {targetStatus === 'Rejected' ? 'Rejection Reason' : 'Approved / Reviewed By'}
+                        </th>
+                        <th className="py-3.5 px-4">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#F1F3F5] text-sm">
+                      {filteredRevs.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-12 text-center text-slate-400 text-sm">
+                            No {targetStatus.toLowerCase()} auditor list revisions found for {selectedUnit}.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredRevs.map((rev, idx) => {
+                          const openRevisionSnapshot = () => {
+                            const combinedDynRevs = [
+                              ...(rev.dynamicRevisionsSnapshot || []),
+                              ...(rev.status === 'Pending' && rev.pendingRevisionRecord ? [rev.pendingRevisionRecord] : []),
+                            ];
+                            const snapDoc = {
+                              ...getSingleAuditorListDoc(),
+                              id: rev.id,
+                              title: rev.title,
+                              isRevisionSnapshot: true,
+                              revisionStatus: rev.status,
+                              revisionRecord: rev,
+                              dynamicRevisionsSnapshot: combinedDynRevs,
+                            };
+                            try {
+                              localStorage.setItem(`process_audit_doc_v3_${snapDoc.id}`, JSON.stringify(rev.valuesSnapshot || {}));
+                              if (rev.extraRowsSnapshot) {
+                                localStorage.setItem(`process_audit_extra_auditors_${snapDoc.id}`, JSON.stringify(rev.extraRowsSnapshot));
+                              }
+                            } catch {}
                             setActiveDoc(snapDoc);
                           };
                           return (

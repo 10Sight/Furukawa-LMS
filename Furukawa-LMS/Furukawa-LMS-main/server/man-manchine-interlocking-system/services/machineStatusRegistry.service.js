@@ -16,14 +16,20 @@ class MachineStatusRegistry {
         this._prodDayTotals = new Map(); // key: `${machineId}|${prodDate}` -> number
         this._prodDayCfmTotals = new Map(); // key: `${machineId}|${prodDate}` -> { r, f }
         this._writeQueues = new Map(); // machineId -> Promise
+        this._hydrationPromise = Promise.resolve();
         this._subscribers = new Set();
         this._offlineTimeoutMs = offlineTimeoutMs;
         this._watchdogTimer = null;
     }
 
+    setHydrationPromise(promise) {
+        this._hydrationPromise = Promise.resolve(promise).catch(() => {});
+    }
+
     _enqueueDbWrite(machineId, fn) {
         const prev = this._writeQueues.get(machineId) || Promise.resolve();
         const next = prev
+            .then(() => this._hydrationPromise)
             .then(fn)
             .catch((err) => {
                 logger.error(`MMI DB write failed for ${machineId}: ${err?.message || err}`);

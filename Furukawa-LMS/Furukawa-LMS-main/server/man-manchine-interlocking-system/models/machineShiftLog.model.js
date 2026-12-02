@@ -87,41 +87,74 @@ class MachineShiftLog {
         shiftId,
         totalProduction = 0,
         totalRuntimeSec = 0,
-        deltaCfmR = 0,
-        deltaCfmF = 0,
+        cfmErrorR = null,
+        cfmErrorF = null,
     }) {
         const shiftDef = SHIFT_DEFINITIONS.find((s) => s.id === shiftId) || SHIFT_DEFINITIONS[0];
-        const query = `
-            MERGE mmi_machine_shift_logs AS target
-            USING (SELECT ? AS machineId, CAST(? AS DATE) AS prodDate, ? AS shiftId) AS src
-            ON target.machineId = src.machineId
-               AND target.prodDate = src.prodDate
-               AND target.shiftId = src.shiftId
-            WHEN MATCHED THEN
-                UPDATE SET
-                    totalProduction = ?,
-                    totalRuntimeSec = ?,
-                    cfmErrorR = target.cfmErrorR + ?,
-                    cfmErrorF = target.cfmErrorF + ?,
-                    updatedAt = GETDATE()
-            WHEN NOT MATCHED THEN
-                INSERT (
-                    machineId, prodDate, shiftId,
-                    cfmErrorR, cfmErrorF, totalRuntimeSec, totalProduction,
-                    breakdownMin, workingHours, targetJph, updatedAt
-                )
-                VALUES (
-                    src.machineId, src.prodDate, src.shiftId,
-                    ?, ?, ?, ?,
-                    0, ?, 0, GETDATE()
-                );
-        `;
-        await executeQuery(query, [
-            machineId, prodDate, shiftId,
-            totalProduction, totalRuntimeSec, deltaCfmR, deltaCfmF,
-            deltaCfmR, deltaCfmF, totalRuntimeSec, totalProduction,
-            shiftDef.defaultWorkingHours,
-        ]);
+        const updateCfm = cfmErrorR !== null && cfmErrorF !== null;
+        const query = updateCfm
+            ? `
+                MERGE mmi_machine_shift_logs AS target
+                USING (SELECT ? AS machineId, CAST(? AS DATE) AS prodDate, ? AS shiftId) AS src
+                ON target.machineId = src.machineId
+                   AND target.prodDate = src.prodDate
+                   AND target.shiftId = src.shiftId
+                WHEN MATCHED THEN
+                    UPDATE SET
+                        totalProduction = ?,
+                        totalRuntimeSec = ?,
+                        cfmErrorR = ?,
+                        cfmErrorF = ?,
+                        updatedAt = GETDATE()
+                WHEN NOT MATCHED THEN
+                    INSERT (
+                        machineId, prodDate, shiftId,
+                        cfmErrorR, cfmErrorF, totalRuntimeSec, totalProduction,
+                        breakdownMin, workingHours, targetJph, updatedAt
+                    )
+                    VALUES (
+                        src.machineId, src.prodDate, src.shiftId,
+                        ?, ?, ?, ?,
+                        0, ?, 0, GETDATE()
+                    );
+            `
+            : `
+                MERGE mmi_machine_shift_logs AS target
+                USING (SELECT ? AS machineId, CAST(? AS DATE) AS prodDate, ? AS shiftId) AS src
+                ON target.machineId = src.machineId
+                   AND target.prodDate = src.prodDate
+                   AND target.shiftId = src.shiftId
+                WHEN MATCHED THEN
+                    UPDATE SET
+                        totalProduction = ?,
+                        totalRuntimeSec = ?,
+                        updatedAt = GETDATE()
+                WHEN NOT MATCHED THEN
+                    INSERT (
+                        machineId, prodDate, shiftId,
+                        cfmErrorR, cfmErrorF, totalRuntimeSec, totalProduction,
+                        breakdownMin, workingHours, targetJph, updatedAt
+                    )
+                    VALUES (
+                        src.machineId, src.prodDate, src.shiftId,
+                        0, 0, ?, ?,
+                        0, ?, 0, GETDATE()
+                    );
+            `;
+        const params = updateCfm
+            ? [
+                machineId, prodDate, shiftId,
+                totalProduction, totalRuntimeSec, cfmErrorR, cfmErrorF,
+                cfmErrorR, cfmErrorF, totalRuntimeSec, totalProduction,
+                shiftDef.defaultWorkingHours,
+            ]
+            : [
+                machineId, prodDate, shiftId,
+                totalProduction, totalRuntimeSec,
+                totalRuntimeSec, totalProduction,
+                shiftDef.defaultWorkingHours,
+            ];
+        await executeQuery(query, params);
     }
 
     static async getProdDayTotalProduction(machineId, prodDate) {
@@ -137,21 +170,30 @@ class MachineShiftLog {
     static async getAllProdDayTotals(prodDate) {
         const [rows] = await executeQuery(
             `SELECT machineId,
-                    ISNULL(SUM(totalProduction), 0) AS totalProd,
-                    ISNULL(SUM(cfmErrorR), 0) AS totalCfmR,
-                    ISNULL(SUM(cfmErrorF), 0) AS totalCfmF
+                    shiftId,
+                    ISNULL(totalProduction, 0) AS totalProd,
+                    ISNULL(cfmErrorR, 0) AS cfmR,
+                    ISNULL(cfmErrorF, 0) AS cfmF
              FROM mmi_machine_shift_logs
-             WHERE prodDate = CAST(? AS DATE)
-             GROUP BY machineId`,
+             WHERE prodDate = CAST(? AS DATE)`,
             [prodDate]
         );
         const map = new Map();
         for (const r of rows || []) {
-            map.set(r.machineId, {
-                totalProd: Number(r.totalProd || 0),
-                totalCfmR: Number(r.totalCfmR || 0),
-                totalCfmF: Number(r.totalCfmF || 0),
-            });
+            if (!map.has(r.machineId)) {
+                map.set(r.machineId, {
+                    totalProd: 0,
+                    shiftsCfm: { A: { r: 0, f: 0 }, B: { r: 0, f: 0 }, C: { r: 0, f: 0 } },
+                });
+            }
+            const entry = map.get(r.machineId);
+            entry.totalProd += Number(r.totalProd || 0);
+            if (entry.shiftsCfm[r.shiftId]) {
+                entry.shiftsCfm[r.shiftId] = {
+                    r: Number(r.cfmR || 0),
+                    f: Number(r.cfmF || 0),
+                };
+            }
         }
         return map;
     }

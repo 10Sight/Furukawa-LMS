@@ -14,7 +14,7 @@ class MachineStatusRegistry {
         this._machines = new Map();
         this._baselines = new Map();
         this._prodDayTotals = new Map(); // key: `${machineId}|${prodDate}` -> number
-        this._prodDayCfmTotals = new Map(); // key: `${machineId}|${prodDate}` -> { r, f }
+        this._shiftCfmCache = new Map(); // key: `${machineId}|${prodDate}` -> { A: {r,f}, B: {r,f}, C: {r,f} }
         this._writeQueues = new Map(); // machineId -> Promise
         this._hydrationPromise = Promise.resolve();
         this._subscribers = new Set();
@@ -43,10 +43,7 @@ class MachineStatusRegistry {
             const totalsMap = await MachineShiftLog.getAllProdDayTotals(prodDate);
             for (const [machineId, totals] of totalsMap.entries()) {
                 this._prodDayTotals.set(`${machineId}|${prodDate}`, totals.totalProd);
-                this._prodDayCfmTotals.set(`${machineId}|${prodDate}`, {
-                    r: totals.totalCfmR,
-                    f: totals.totalCfmF,
-                });
+                this._shiftCfmCache.set(`${machineId}|${prodDate}`, totals.shiftsCfm);
             }
         } catch {
             // DB may not be ready yet during early startup; will hydrate lazily
@@ -93,23 +90,12 @@ class MachineStatusRegistry {
             deltaCfmR = rawCfmR;
             deltaCfmF = rawCfmF;
         } else {
-            // First packet after server start: add any delta above what is already hydrated in DB
             const key = `${machineId}|${prodDate}`;
             if (!this._prodDayTotals.has(key)) {
                 deltaProduction = rawProdToday;
                 deltaRuntimeSec = rawRuntimeToday;
             }
-            const hydratedCfm = this._prodDayCfmTotals.get(key) || { r: 0, f: 0 };
-            deltaCfmR = Math.max(0, rawCfmR - hydratedCfm.r);
-            deltaCfmF = Math.max(0, rawCfmF - hydratedCfm.f);
         }
-
-        const cfmKey = `${machineId}|${prodDate}`;
-        const prevCfm = this._prodDayCfmTotals.get(cfmKey) || { r: 0, f: 0 };
-        this._prodDayCfmTotals.set(cfmKey, {
-            r: prevCfm.r + deltaCfmR,
-            f: prevCfm.f + deltaCfmF,
-        });
 
         this._baselines.set(machineId, {
             calendarDate,
@@ -134,22 +120,37 @@ class MachineStatusRegistry {
             this._prodDayTotals.set(totalKey, nextTotal);
 
             this._enqueueDbWrite(machineId, async () => {
+                const shiftCfm = this._shiftCfmCache.get(totalKey) || {
+                    A: { r: 0, f: 0 },
+                    B: { r: 0, f: 0 },
+                    C: { r: 0, f: 0 },
+                };
+                const otherR = ["A", "B", "C"]
+                    .filter((id) => id !== shiftId)
+                    .reduce((sum, id) => sum + (shiftCfm[id]?.r || 0), 0);
+                const otherF = ["A", "B", "C"]
+                    .filter((id) => id !== shiftId)
+                    .reduce((sum, id) => sum + (shiftCfm[id]?.f || 0), 0);
+                const targetCfmR = Math.max(0, rawCfmR - otherR);
+                const targetCfmF = Math.max(0, rawCfmF - otherF);
+                shiftCfm[shiftId] = { r: targetCfmR, f: targetCfmF };
+                this._shiftCfmCache.set(totalKey, shiftCfm);
+
                 for (const sid of ["A", "B", "C"]) {
                     const s = payload.shifts[sid];
                     if (!s) continue;
                     const sProd = Number.parseInt(s.production_count, 10) || 0;
                     const sRun = Number.parseFloat(s.runtime_seconds) || 0;
-                    const cfmR = sid === shiftId ? deltaCfmR : 0;
-                    const cfmF = sid === shiftId ? deltaCfmF : 0;
-                    if (sProd > 0 || sRun > 0 || cfmR > 0 || cfmF > 0) {
+                    const isActiveShift = sid === shiftId;
+                    if (sProd > 0 || sRun > 0 || (isActiveShift && (targetCfmR > 0 || targetCfmF > 0))) {
                         await MachineShiftLog.setShiftMetrics({
                             machineId,
                             prodDate,
                             shiftId: sid,
                             totalProduction: sProd,
                             totalRuntimeSec: sRun,
-                            deltaCfmR: cfmR,
-                            deltaCfmF: cfmF,
+                            cfmErrorR: isActiveShift ? targetCfmR : null,
+                            cfmErrorF: isActiveShift ? targetCfmF : null,
                         });
                     }
                 }

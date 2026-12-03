@@ -224,7 +224,8 @@ function recoverLocalStoragePtmItems(existingItems = []) {
       if (/^PTM-(?:GJ|BW)-(?:101|102|103|104|105|106|107|108|109|110|111|112|246|962)$/i.test(id)) continue;
 
       const header = getStoredJson(`ptm_header_info_item_${id}`, null);
-      const rows = getStoredJson(`ptm_rows_item_${id}`, null);
+      const rawRows = getStoredJson(`ptm_rows_item_${id}`, null);
+      const rows = Array.isArray(rawRows) ? rawRows : (Array.isArray(rawRows?.rows) ? rawRows.rows : null);
       if (!header && !Array.isArray(rows)) continue;
 
       const inferredPlant = id.startsWith('PTM-GJ-')
@@ -400,95 +401,97 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
     else if (activeSection === 'ptm' && currentView === 'process-audit') setCurrentView('list');
   }, [activeSection]);
 
-  /* ── 2. PTM Dashboard List State (Database-backed) ── */
-  const [listItems, setListItems] = useState([]);
+  /* ── 2. PTM Dashboard List State (Database-backed with localStorage recovery) ── */
+  const [listItems, setListItems] = useState(() =>
+    recoverLocalStoragePtmItems(getStoredJson('ptm_dashboard_items', []))
+  );
 
   // Sync PTM items from SQLite backend API on mount and when user context updates.
-  // Any remaining legacy localStorage-only sheets are migrated to the database once and then cleared from localStorage.
+  // Any localStorage-only or newer localStorage sheets are preserved and synced up to the database.
   useEffect(() => {
     let cancelled = false;
     ptmApi.getAll().then(async (res) => {
       if (cancelled || !res || !res.success || !Array.isArray(res.data)) return;
 
       const dbItems = res.data;
-      const dbIds = new Set(dbItems.map((item) => item.id));
+      const dbById = new Map(dbItems.map((item) => [item.id, item]));
 
       const localStored = getStoredJson('ptm_dashboard_items', []);
       const localRecovered = recoverLocalStoragePtmItems(Array.isArray(localStored) ? localStored : []);
-      const localOnlyItems = localRecovered.filter((item) => item?.id && !dbIds.has(item.id));
+      const localOnlyItems = localRecovered.filter((item) => item?.id && !dbById.has(item.id));
 
-      const migratedIds = new Set();
-      let migrationFailed = false;
-      if (localOnlyItems.length > 0) {
-        for (const localItem of localOnlyItems) {
-          if (cancelled) break;
-          try {
-            const { _recoveredFromLocal, ...cleanItem } = localItem;
-            const createRes = await ptmApi.create(cleanItem);
-            if (!createRes?.success) {
-              migrationFailed = true;
-              continue;
-            }
-            const localRows = getStoredJson(`ptm_rows_item_${localItem.id}`, null);
-            const localHeader = getStoredJson(`ptm_header_info_item_${localItem.id}`, null);
-            if (localRows || localHeader) {
-              const saveRes = await sheetApi.save(`item_${localItem.id}`, {
-                headerInfo: localHeader || createBlankHeaderInfo(cleanItem, currentUser),
-                rows: Array.isArray(localRows) ? localRows : [],
-              });
-              if (!saveRes?.success) {
-                migrationFailed = true;
-                continue;
-              }
-            }
-            migratedIds.add(localItem.id);
-          } catch (syncErr) {
-            migrationFailed = true;
-            console.warn(`Could not migrate local PTM sheet ${localItem.id} to database:`, syncErr);
+      if (!cancelled) {
+        setListItems(localOnlyItems.length > 0 ? [...dbItems, ...localOnlyItems] : dbItems);
+      }
+
+      let syncedAny = false;
+
+      // 1) Migrate any localStorage-only sheets to the database
+      for (const localItem of localOnlyItems) {
+        if (cancelled) break;
+        try {
+          const { _recoveredFromLocal, ...cleanItem } = localItem;
+          const createRes = await ptmApi.create(cleanItem);
+          if (!createRes?.success) continue;
+          const rawLocalRows = getStoredJson(`ptm_rows_item_${localItem.id}`, null);
+          const localRows = Array.isArray(rawLocalRows) ? rawLocalRows : (Array.isArray(rawLocalRows?.rows) ? rawLocalRows.rows : null);
+          const localHeader = getStoredJson(`ptm_header_info_item_${localItem.id}`, null);
+          if (localRows || localHeader) {
+            await sheetApi.save(`item_${localItem.id}`, {
+              headerInfo: localHeader || createBlankHeaderInfo(cleanItem, currentUser),
+              rows: Array.isArray(localRows) ? localRows : [],
+            });
           }
+          syncedAny = true;
+        } catch (syncErr) {
+          console.warn(`Could not migrate local PTM sheet ${localItem.id} to database:`, syncErr);
         }
+      }
+
+      // 2) For sheets in both DB and localStorage, sync localStorage up if newer or larger
+      for (const dbItem of dbItems) {
+        if (cancelled || !dbItem?.id) continue;
+        try {
+          const rawLocalRows = getStoredJson(`ptm_rows_item_${dbItem.id}`, null);
+          const localRows = Array.isArray(rawLocalRows) ? rawLocalRows : (Array.isArray(rawLocalRows?.rows) ? rawLocalRows.rows : null);
+          const localHeader = getStoredJson(`ptm_header_info_item_${dbItem.id}`, null);
+          if (!localRows && !localHeader) continue;
+
+          const dbRows = Array.isArray(dbItem.sheet?.rows) ? dbItem.sheet.rows : [];
+          const dbSavedAt = Number(dbItem.sheet?.headerInfo?.savedAt || 0);
+          const localSavedAt = Number(localHeader?.savedAt || 0);
+          const localHasMoreRows = Array.isArray(localRows) && localRows.length > dbRows.length;
+          const localIsNewer = localSavedAt > 0 && localSavedAt > dbSavedAt;
+
+          if (localHasMoreRows || localIsNewer) {
+            await sheetApi.save(`item_${dbItem.id}`, {
+              headerInfo: localHeader || dbItem.sheet?.headerInfo || createBlankHeaderInfo(dbItem, currentUser),
+              rows: Array.isArray(localRows) ? localRows : dbRows,
+            });
+            syncedAny = true;
+          }
+        } catch (syncErr) {
+          console.warn(`Could not sync newer local data for ${dbItem.id}:`, syncErr);
+        }
+      }
+
+      if (syncedAny && !cancelled) {
         try {
           const refreshed = await ptmApi.getAll();
           if (!cancelled && refreshed?.success && Array.isArray(refreshed.data)) {
-            setListItems(refreshed.data);
-          } else if (!cancelled) {
-            setListItems([...dbItems, ...localOnlyItems]);
+            const refreshedIds = new Set(refreshed.data.map((i) => i.id));
+            const stillLocalOnly = localOnlyItems.filter((i) => !refreshedIds.has(i.id));
+            setListItems(stillLocalOnly.length > 0 ? [...refreshed.data, ...stillLocalOnly] : refreshed.data);
           }
-        } catch {
-          if (!cancelled) setListItems([...dbItems, ...localOnlyItems]);
-        }
-      } else if (!cancelled) {
-        setListItems(dbItems);
+        } catch { }
       }
-
-      // Clear migrated PTM sheet data from localStorage only after confirming DB persistence
-      try {
-        const keysToRemove = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (!k) continue;
-          if (k.startsWith('ptm_rows_item_')) {
-            const itemId = k.slice('ptm_rows_item_'.length);
-            if (dbIds.has(itemId) || migratedIds.has(itemId)) keysToRemove.push(k);
-          } else if (k.startsWith('ptm_header_info_item_')) {
-            const itemId = k.slice('ptm_header_info_item_'.length);
-            if (dbIds.has(itemId) || migratedIds.has(itemId)) keysToRemove.push(k);
-          } else if (
-            !migrationFailed &&
-            (k === 'ptm_dashboard_items' ||
-              k === 'ptm_legacy_data_owner' ||
-              k === 'ptm_rows_data' ||
-              k === 'ptm_header_info' ||
-              k.startsWith('ptm_rows_data_') ||
-              k.startsWith('ptm_header_info_'))
-          ) {
-            keysToRemove.push(k);
-          }
-        }
-        keysToRemove.forEach((k) => localStorage.removeItem(k));
-      } catch { }
     }).catch((err) => {
-      console.warn('Could not load PTM items from backend API', err);
+      console.warn('Could not load PTM items from backend API, using localStorage recovery', err);
+      if (!cancelled) {
+        const localStored = getStoredJson('ptm_dashboard_items', []);
+        const recovered = recoverLocalStoragePtmItems(Array.isArray(localStored) ? localStored : []);
+        if (recovered.length > 0) setListItems(recovered);
+      }
     });
     return () => {
       cancelled = true;

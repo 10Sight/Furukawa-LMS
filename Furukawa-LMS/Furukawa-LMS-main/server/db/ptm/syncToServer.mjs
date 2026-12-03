@@ -1,15 +1,7 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import seed from './recoveredSheetsSeed.js';
 
 const targetOrigin = (process.argv[2] || 'http://192.168.90.19:3000').replace(/\/+$/, '');
 const apiBase = `${targetOrigin}/api`;
-const seedPath = path.join(__dirname, 'recoveredSheetsSeed.json');
-
-const seed = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
 const sheetByKey = new Map((seed.sheets || []).map((s) => [s.sheet_key, s]));
 
 const existingRes = await fetch(`${apiBase}/ptm`);

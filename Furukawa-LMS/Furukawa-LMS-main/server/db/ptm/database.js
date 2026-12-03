@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import recoveredSheetsSeed from './recoveredSheetsSeed.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -267,10 +268,8 @@ function applyRecoveredSheetsMigration() {
     const existing = db.prepare('SELECT name FROM ptm_migrations WHERE name = ?').get(migrationName);
     if (existing) return;
 
-    const seedPath = path.join(__dirname, 'recoveredSheetsSeed.json');
-    if (!fs.existsSync(seedPath)) return;
-
-    const seed = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
+    const seed = recoveredSheetsSeed;
+    if (!seed || (!seed.items?.length && !seed.sheets?.length)) return;
     const insertItem = db.prepare(`
       INSERT OR IGNORE INTO ptm_items (
         id, topic, description, plant, scope, department, date, time,

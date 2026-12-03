@@ -1311,24 +1311,12 @@ function LpaPageContent({ viewContext }) {
     if (!pdcaTopic?.id) return;
     const savedTopicId = pdcaTopic.id;
     saveLpaPdcaSnapshot(savedTopicId, sheetSnapshot);
-    let backendError = null;
-    try {
-      await pdcaApi.saveSheet(pdcaTopic.id, sheetSnapshot);
-    } catch (err) {
-      backendError = err;
-      console.warn('Backend saveSheet error:', err);
-    }
     if (customPdcaTopic) {
       setCustomPdcaTopic(prev => prev && String(prev.id) === String(savedTopicId) ? { ...prev, sheet: sheetSnapshot } : prev);
     }
-    initialSnapshotRef.current = JSON.stringify({ ...pdcaTopic, sheet: sheetSnapshot });
     setPdcaSaveVersion(v => v + 1);
     await loadBackendPdcaSheets();
-    if (backendError) {
-      setMessage({ error: true, text: `PDCA saved locally, but server update failed: ${backendError?.response?.data?.message || backendError?.message || 'Check network connection'}` });
-    } else {
-      setMessage({ text: 'PDCA form saved successfully.' });
-    }
+    setMessage({ text: 'PDCA form saved successfully.' });
   };
 
   const openRecordPDCA = (record, worksheetIndex) => {

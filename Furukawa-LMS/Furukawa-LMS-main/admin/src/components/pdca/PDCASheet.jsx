@@ -2602,33 +2602,23 @@ export default function PDCASheet({
         return r;
       });
       const snapshotToSave = { rows: sanitizedRows, headerInfo };
-      let backendError = null;
       if (targetId) {
-        try {
-          await pdcaApi.saveSheet(targetId, snapshotToSave);
-        } catch (apiErr) {
-          backendError = apiErr;
-          console.warn('Backend saveSheet error:', apiErr?.message || apiErr);
-        }
+        await pdcaApi.saveSheet(targetId, snapshotToSave);
       }
       isInternalUpdateRef.current = true;
-      persistSheet(snapshotToSave);
-      setRows(sanitizedRows);
-      isDirtyRef.current = false;
-      userHasEditedRef.current = false;
-      // Update baseline after successful save so subsequent navigation knows all edits are saved
+      // Update baseline before triggering state/parent updates so subsequent Back navigation knows all edits are saved
+      const savedSnapshot = serializeSheet(sanitizedRows, headerInfo);
       initialStateRef.current = {
         rows: sanitizedRows.map((r) => ({ ...r })),
         headerInfo: { ...headerInfo }
       };
-      const savedSnapshot = serializeSheet(sanitizedRows, headerInfo);
       initialSnapshotRef.current = savedSnapshot;
       lastSavedSnapshotRef.current = savedSnapshot;
-      if (backendError) {
-        showToast(`Saved locally, but server update failed: ${backendError?.response?.data?.message || backendError?.message || 'Check network connection'}`);
-      } else {
-        showToast('PDCA is saved successfully');
-      }
+      isDirtyRef.current = false;
+      userHasEditedRef.current = false;
+      persistSheet(snapshotToSave);
+      setRows(sanitizedRows);
+      showToast('PDCA is saved successfully');
       if (typeof refreshData === 'function') {
         refreshData();
       }
@@ -2637,22 +2627,8 @@ export default function PDCASheet({
       }, 300);
       return true;
     } catch (error) {
-      isInternalUpdateRef.current = true;
-      persistSheet(sheetSnapshot);
-      isDirtyRef.current = false;
-      userHasEditedRef.current = false;
-      initialStateRef.current = {
-        rows: rows.map((r) => ({ ...r })),
-        headerInfo: { ...headerInfo }
-      };
-      const fallbackSnapshot = serializeSheet(rows, headerInfo);
-      initialSnapshotRef.current = fallbackSnapshot;
-      lastSavedSnapshotRef.current = fallbackSnapshot;
       const errorMsg = error?.response?.data?.message || error?.response?.data?.error || error?.message || 'Could not save PDCA. Keep the form open and try again.';
       showToast(errorMsg);
-      setTimeout(() => {
-        isInternalUpdateRef.current = false;
-      }, 300);
       return false;
     } finally {
       setIsSaving(false);

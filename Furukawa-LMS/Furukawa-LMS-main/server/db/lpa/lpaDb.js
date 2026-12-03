@@ -77,16 +77,56 @@ export function readLpaStore() {
 }
 
 /**
- * Writes LPA persistent fallback store to disk atomically
+ * Writes LPA persistent fallback store to disk atomically with rolling backups
  */
-export function writeLpaStore(store) {
+export function writeLpaStore(store, { allowEmpty = false } = {}) {
     try {
         const dir = path.dirname(LPA_STORE_PATH);
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(LPA_STORE_PATH, JSON.stringify(store, null, 2), "utf-8");
+
+        // Guard: never overwrite a populated store with an empty records array unintentionally
+        const incomingCount = Array.isArray(store?.records) ? store.records.length : 0;
+        if (!allowEmpty && incomingCount === 0 && fs.existsSync(LPA_STORE_PATH)) {
+            try {
+                const existing = JSON.parse(fs.readFileSync(LPA_STORE_PATH, "utf-8"));
+                if (Array.isArray(existing?.records) && existing.records.length > 0) {
+                    logger.warn(`Blocked overwriting ${existing.records.length} LPA records with empty store.`);
+                    return;
+                }
+            } catch { /* if existing is unreadable, keep going only if backup is saved below */ }
+        }
+
+        // Create rolling timestamped backup before overwriting
+        if (fs.existsSync(LPA_STORE_PATH)) {
+            try {
+                const backupDir = path.join(dir, "backups");
+                if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
+                const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+                const backupPath = path.join(backupDir, `lpa_persistence_store.${stamp}.json`);
+                fs.copyFileSync(LPA_STORE_PATH, backupPath);
+
+                const backups = fs.readdirSync(backupDir)
+                    .filter(f => f.startsWith("lpa_persistence_store.") && f.endsWith(".json"))
+                    .sort();
+                while (backups.length > 10) {
+                    const oldest = backups.shift();
+                    try { fs.unlinkSync(path.join(backupDir, oldest)); } catch {}
+                }
+            } catch (bakErr) {
+                logger.warn("Creating LPA store backup failed:", bakErr.message);
+            }
+        }
+
+        const serialized = JSON.stringify(store, null, 2);
+        const tmpPath = `${LPA_STORE_PATH}.tmp`;
+        fs.writeFileSync(tmpPath, serialized, "utf-8");
+        fs.renameSync(tmpPath, LPA_STORE_PATH);
+
         if (fs.existsSync(LEGACY_STORE_PATH)) {
             try {
-                fs.writeFileSync(LEGACY_STORE_PATH, JSON.stringify(store, null, 2), "utf-8");
+                const legacyTmp = `${LEGACY_STORE_PATH}.tmp`;
+                fs.writeFileSync(legacyTmp, serialized, "utf-8");
+                fs.renameSync(legacyTmp, LEGACY_STORE_PATH);
             } catch (err) {
                 logger.warn("Syncing legacy LPA persistence store failed:", err.message);
             }

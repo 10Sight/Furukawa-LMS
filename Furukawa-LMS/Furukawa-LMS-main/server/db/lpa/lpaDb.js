@@ -128,14 +128,14 @@ export async function initLpaTables() {
                     id INT IDENTITY(1,1) PRIMARY KEY,
                     recordId NVARCHAR(100) NOT NULL UNIQUE,
                     section NVARCHAR(50) NOT NULL,
-                    name NVARCHAR(255) NOT NULL,
+                    name NVARCHAR(500) NOT NULL,
                     unit NVARCHAR(100) NOT NULL,
                     level NVARCHAR(50) DEFAULT 'L1',
                     auditDate DATE NOT NULL,
                     shift NVARCHAR(20) NOT NULL,
-                    department NVARCHAR(100) NOT NULL,
-                    sectionName NVARCHAR(100) NULL,
-                    line NVARCHAR(100) NULL,
+                    department NVARCHAR(255) NOT NULL,
+                    sectionName NVARCHAR(MAX) NULL,
+                    line NVARCHAR(MAX) NULL,
                     status NVARCHAR(50) DEFAULT 'Draft',
                     totalMarks INT DEFAULT 0,
                     totalScore INT DEFAULT 0,
@@ -158,6 +158,16 @@ export async function initLpaTables() {
                 'CREATE INDEX idx_lpa_records_unit_date ON lpa_records(unit, auditDate)');
             await migrationHelper.ensureIndexExists('lpa_records', 'idx_lpa_records_dept',
                 'CREATE INDEX idx_lpa_records_dept ON lpa_records(department)');
+        } else {
+            // Widen columns on existing lpa_records tables so multi-select section/line values never truncate
+            const widenStatements = [
+                "ALTER TABLE lpa_records ALTER COLUMN name NVARCHAR(500) NOT NULL",
+                "ALTER TABLE lpa_records ALTER COLUMN sectionName NVARCHAR(MAX) NULL",
+                "ALTER TABLE lpa_records ALTER COLUMN line NVARCHAR(MAX) NULL"
+            ];
+            for (const stmt of widenStatements) {
+                try { await executeQuery(stmt); } catch { /* ignore if already widened */ }
+            }
         }
 
         // 4. lpa_record_auditors

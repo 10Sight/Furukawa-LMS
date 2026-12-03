@@ -23,10 +23,97 @@ function formatDbDate(value) {
   return `${year}-${month}-${day}`;
 }
 
+function truncateStr(value, maxLen) {
+  const str = String(value ?? '');
+  return str.length > maxLen ? str.slice(0, maxLen) : str;
+}
+
 export class LpaRecord {
   static async init() {
     await initLpaTables();
     await this.seedDefaultTemplates();
+    await this.syncDiskStoreToSql();
+  }
+
+  static async syncDiskStoreToSql() {
+    try {
+      const dbActive = await isDbConnected();
+      if (!dbActive) return { synced: 0 };
+
+      const store = readLpaStore();
+      const diskRecords = Array.isArray(store?.records) ? store.records : [];
+      if (diskRecords.length === 0) return { synced: 0 };
+
+      const [existingRows] = await executeQuery("SELECT recordId FROM lpa_records");
+      const existingIds = new Set((existingRows || []).map(r => String(r.recordId || '').trim()));
+
+      let synced = 0;
+      for (const rec of diskRecords) {
+        const recId = truncateStr(rec?.id || rec?.recordId || '', 100).trim();
+        if (!recId || existingIds.has(recId)) continue;
+
+        const section = truncateStr((rec.section || 'assembly').toLowerCase(), 50);
+        const unit = truncateStr(rec.unit || 'Bawal', 100);
+        const level = truncateStr(rec.level || rec.targetLevel || 'L3', 50);
+        const auditDate = formatDbDate(rec.auditDate || rec.date || rec.sheets?.[0]?.date || new Date());
+        const shift = truncateStr((rec.shift || rec.sheets?.[0]?.shift || 'A').toUpperCase(), 20);
+        const department = truncateStr(rec.department || rec.sheets?.[0]?.department || (section === 'assembly' ? 'Assembly' : 'C&C'), 255);
+        const sectionName = String(rec.sectionName || rec.sheets?.[0]?.sectionName || '');
+        const line = String(rec.line || rec.sheets?.[0]?.line || '');
+        const status = truncateStr(rec.status || 'Draft', 50);
+        const defaultName = truncateStr(rec.name || `${section === 'assembly' ? 'Assembly LPA Check Sheet' : 'C&C LPA Check Sheet'} · ${auditDate}`, 500);
+        const totalMarks = Number(rec.totalMarks) || 0;
+        const totalScore = Number(rec.totalScore) || 0;
+        const percentage = truncateStr(rec.percentage || rec.scorePercentage || '0.00%', 50);
+        const numScorePct = Math.min(999.99, Math.max(0, parseFloat(percentage) || 0));
+        const version = Number(rec.version) || 1;
+        const ownerId = truncateStr(rec.ownerId || rec.createdById || 'current', 100);
+        const createdBy = truncateStr(rec.createdBy || 'System User', 255);
+        const createdById = truncateStr(rec.createdById || ownerId, 100);
+        const updatedBy = truncateStr(rec.updatedBy || createdBy, 255);
+        const updatedById = truncateStr(rec.updatedById || createdById, 100);
+
+        try {
+          const [insertResult] = await executeQuery(`
+            INSERT INTO lpa_records (
+              recordId, section, name, unit, level, auditDate, shift, department, sectionName, line,
+              status, totalMarks, totalScore, percentage, scorePercentage, version, ownerId,
+              createdBy, createdById, updatedBy, updatedById, fullWorkbookJson, createdAt, updatedAt
+            )
+            OUTPUT INSERTED.id
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, GETDATE(), GETDATE())
+          `, [
+            recId, section, defaultName, unit, level, auditDate, shift, department, sectionName, line,
+            status, totalMarks, totalScore, percentage, numScorePct, version, ownerId,
+            createdBy, createdById, updatedBy, updatedById, JSON.stringify(rec)
+          ]);
+          const dbId = insertResult?.[0]?.id;
+          if (dbId) {
+            const auditors = Array.isArray(rec.auditors) && rec.auditors.length > 0
+              ? rec.auditors.filter(Boolean)
+              : [createdBy];
+            for (let i = 0; i < auditors.length; i++) {
+              await executeQuery(
+                "INSERT INTO lpa_record_auditors (recordId, auditorIndex, auditorName) VALUES (?, ?, ?)",
+                [dbId, i, truncateStr(auditors[i], 255)]
+              );
+            }
+            existingIds.add(recId);
+            synced += 1;
+          }
+        } catch (insertErr) {
+          logger.warn(`Failed syncing disk LPA record ${recId} to SQL:`, insertErr.message);
+        }
+      }
+
+      if (synced > 0) {
+        logger.info(`✅ Synced ${synced} LPA record(s) from disk store to SQL Server.`);
+      }
+      return { synced };
+    } catch (err) {
+      logger.warn("LpaRecord disk-to-SQL sync note:", err.message);
+      return { synced: 0 };
+    }
   }
 
   static async seedDefaultTemplates() {
@@ -642,11 +729,15 @@ export class LpaRecord {
           OUTPUT INSERTED.id
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, GETDATE(), GETDATE())
         `;
-        const numScorePct = parseFloat(overallPercentage) || 0;
+        const numScorePct = Math.min(999.99, Math.max(0, parseFloat(overallPercentage) || 0));
         const [insertResult] = await executeQuery(insertRecordQuery, [
-          recordId, section, defaultName, unit, level, auditDate, shift, department, sectionName, line,
-          status, grandTotalMarks, grandTotalScore, overallPercentage, numScorePct, userId,
-          userName, userId, userName, userId, JSON.stringify(fullWorkbook)
+          truncateStr(recordId, 100), truncateStr(section, 50), truncateStr(defaultName, 500),
+          truncateStr(unit, 100), truncateStr(level, 50), formatDbDate(auditDate),
+          truncateStr(shift, 20), truncateStr(department, 255), String(sectionName || ''), String(line || ''),
+          truncateStr(status, 50), grandTotalMarks, grandTotalScore, truncateStr(overallPercentage, 50),
+          numScorePct, truncateStr(userId, 100),
+          truncateStr(userName, 255), truncateStr(userId, 100), truncateStr(userName, 255),
+          truncateStr(userId, 100), JSON.stringify(fullWorkbook)
         ]);
         const dbId = insertResult?.[0]?.id;
 
@@ -658,7 +749,7 @@ export class LpaRecord {
             await executeQuery(`
               INSERT INTO lpa_record_auditors (recordId, auditorIndex, auditorName)
               VALUES (?, ?, ?)
-            `, [dbId, i, auditors[i]]);
+            `, [dbId, i, truncateStr(auditors[i], 255)]);
           }
 
           // Save observations
@@ -670,8 +761,9 @@ export class LpaRecord {
               )
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `, [
-              dbId, item.sheetIndex, item.rowIndex, item.slNo, item.focus, item.checkPoint,
-              item.area, item.marks, item.observation, item.score, item.calculatedScore, item.isApplicable
+              dbId, item.sheetIndex, item.rowIndex, truncateStr(item.slNo, 50), truncateStr(item.focus, 255),
+              item.checkPoint, truncateStr(item.area, 255), item.marks, truncateStr(item.observation, 50),
+              truncateStr(item.score, 50), item.calculatedScore, item.isApplicable
             ]);
           }
 
@@ -679,7 +771,7 @@ export class LpaRecord {
           await executeQuery(`
             INSERT INTO lpa_record_revisions (recordId, version, changeType, changedBy, changedById, summary, snapshotJson)
             VALUES (?, 1, 'CREATE', ?, ?, 'Record created', ?)
-          `, [dbId, userName, userId, JSON.stringify(fullWorkbook)]);
+          `, [dbId, truncateStr(userName, 255), truncateStr(userId, 100), JSON.stringify(fullWorkbook)]);
         }
       } catch (err) {
         logger.error("Failed saving lpa_record to DB, saving to persistent store:", err.message);
@@ -874,51 +966,87 @@ export class LpaRecord {
     };
 
     const dbActive = await isDbConnected();
-    if (dbActive && existing.dbId) {
+    if (dbActive) {
       try {
-        const numScorePct = parseFloat(overallPercentage) || 0;
-        await executeQuery(`
-          UPDATE lpa_records SET
-            name = ?, unit = ?, level = ?, auditDate = ?, shift = ?, department = ?, sectionName = ?, line = ?,
-            status = ?, totalMarks = ?, totalScore = ?, percentage = ?, scorePercentage = ?, version = ?,
-            updatedBy = ?, updatedById = ?, fullWorkbookJson = ?, updatedAt = GETDATE()
-          WHERE id = ?
-        `, [
-          defaultName, unit, level, auditDate, shift, department, sectionName, line,
-          status, grandTotalMarks, grandTotalScore, overallPercentage, numScorePct, nextVersion,
-          userName, userId, JSON.stringify(updatedWorkbook), existing.dbId
-        ]);
-
-        // Refresh auditors
-        await executeQuery("DELETE FROM lpa_record_auditors WHERE recordId = ?", [existing.dbId]);
-        for (let i = 0; i < auditors.length; i++) {
-          await executeQuery(`
-            INSERT INTO lpa_record_auditors (recordId, auditorIndex, auditorName)
-            VALUES (?, ?, ?)
-          `, [existing.dbId, i, auditors[i]]);
+        let targetDbId = existing.dbId;
+        if (!targetDbId) {
+          const [foundRows] = await executeQuery(
+            "SELECT id FROM lpa_records WHERE recordId = ?",
+            [truncateStr(updatedWorkbook.id, 100)]
+          );
+          targetDbId = foundRows?.[0]?.id || null;
         }
-
-        // Refresh observations
-        await executeQuery("DELETE FROM lpa_record_observations WHERE recordId = ?", [existing.dbId]);
-        for (const item of extractedObservations) {
+        if (targetDbId) {
+          const numScorePct = Math.min(999.99, Math.max(0, parseFloat(overallPercentage) || 0));
           await executeQuery(`
-            INSERT INTO lpa_record_observations (
-              recordId, sheetIndex, rowIndex, slNo, focus, checkPoint, area, marks,
-              observation, score, calculatedScore, isApplicable
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            UPDATE lpa_records SET
+              name = ?, unit = ?, level = ?, auditDate = ?, shift = ?, department = ?, sectionName = ?, line = ?,
+              status = ?, totalMarks = ?, totalScore = ?, percentage = ?, scorePercentage = ?, version = ?,
+              updatedBy = ?, updatedById = ?, fullWorkbookJson = ?, updatedAt = GETDATE()
+            WHERE id = ?
           `, [
-            existing.dbId, item.sheetIndex, item.rowIndex, item.slNo, item.focus, item.checkPoint,
-            item.area, item.marks, item.observation, item.score, item.calculatedScore, item.isApplicable
+            truncateStr(defaultName, 500), truncateStr(unit, 100), truncateStr(level, 50), formatDbDate(auditDate),
+            truncateStr(shift, 20), truncateStr(department, 255), String(sectionName || ''), String(line || ''),
+            truncateStr(status, 50), grandTotalMarks, grandTotalScore, truncateStr(overallPercentage, 50),
+            numScorePct, nextVersion, truncateStr(userName, 255), truncateStr(userId, 100),
+            JSON.stringify(updatedWorkbook), targetDbId
           ]);
-        }
 
-        // Revision log
-        const changeType = status === 'Submitted' ? 'SUBMIT' : 'UPDATE';
-        await executeQuery(`
-          INSERT INTO lpa_record_revisions (recordId, version, changeType, changedBy, changedById, summary, snapshotJson)
-          VALUES (?, ?, ?, ?, ?, ?, ?)
-        `, [existing.dbId, nextVersion, changeType, userName, userId, `Version ${nextVersion} saved`, JSON.stringify(updatedWorkbook)]);
+          // Refresh auditors
+          await executeQuery("DELETE FROM lpa_record_auditors WHERE recordId = ?", [targetDbId]);
+          for (let i = 0; i < auditors.length; i++) {
+            await executeQuery(`
+              INSERT INTO lpa_record_auditors (recordId, auditorIndex, auditorName)
+              VALUES (?, ?, ?)
+            `, [targetDbId, i, truncateStr(auditors[i], 255)]);
+          }
+
+          // Refresh observations
+          await executeQuery("DELETE FROM lpa_record_observations WHERE recordId = ?", [targetDbId]);
+          for (const item of extractedObservations) {
+            await executeQuery(`
+              INSERT INTO lpa_record_observations (
+                recordId, sheetIndex, rowIndex, slNo, focus, checkPoint, area, marks,
+                observation, score, calculatedScore, isApplicable
+              )
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `, [
+              targetDbId, item.sheetIndex, item.rowIndex, truncateStr(item.slNo, 50), truncateStr(item.focus, 255),
+              item.checkPoint, truncateStr(item.area, 255), item.marks, truncateStr(item.observation, 50),
+              truncateStr(item.score, 50), item.calculatedScore, item.isApplicable
+            ]);
+          }
+
+          // Revision log
+          const changeType = status === 'Submitted' ? 'SUBMIT' : 'UPDATE';
+          await executeQuery(`
+            INSERT INTO lpa_record_revisions (recordId, version, changeType, changedBy, changedById, summary, snapshotJson)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+          `, [targetDbId, nextVersion, changeType, truncateStr(userName, 255), truncateStr(userId, 100), `Version ${nextVersion} saved`, JSON.stringify(updatedWorkbook)]);
+        } else {
+          // Record existed only in disk store; insert into SQL Server now
+          const numScorePct = Math.min(999.99, Math.max(0, parseFloat(overallPercentage) || 0));
+          const [insertRes] = await executeQuery(`
+            INSERT INTO lpa_records (
+              recordId, section, name, unit, level, auditDate, shift, department, sectionName, line,
+              status, totalMarks, totalScore, percentage, scorePercentage, version, ownerId,
+              createdBy, createdById, updatedBy, updatedById, fullWorkbookJson, createdAt, updatedAt
+            )
+            OUTPUT INSERTED.id
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, GETDATE(), GETDATE())
+          `, [
+            truncateStr(updatedWorkbook.id, 100), truncateStr(section, 50), truncateStr(defaultName, 500),
+            truncateStr(unit, 100), truncateStr(level, 50), formatDbDate(auditDate),
+            truncateStr(shift, 20), truncateStr(department, 255), String(sectionName || ''), String(line || ''),
+            truncateStr(status, 50), grandTotalMarks, grandTotalScore, truncateStr(overallPercentage, 50),
+            numScorePct, nextVersion, truncateStr(existing.ownerId || userId, 100),
+            truncateStr(existing.createdBy || userName, 255), truncateStr(existing.createdById || userId, 100),
+            truncateStr(userName, 255), truncateStr(userId, 100), JSON.stringify(updatedWorkbook)
+          ]);
+          if (insertRes?.[0]?.id) {
+            updatedWorkbook.dbId = insertRes[0].id;
+          }
+        }
       } catch (err) {
         logger.error("Failed updating lpa_record in DB:", err.message);
       }

@@ -104,6 +104,7 @@ import sheetRoutes from "./routes/ptm/sheetRoutes.js";
 import apqpRoutes from "./routes/ptm/apqpRoutes.js";
 import ptmAuthRoutes from "./routes/ptm/authRoutes.js";
 import { initDatabase as initPtmDatabase } from "./db/ptm/database.js";
+import PTMModel from "./models/ptm/ptm.model.js";
 import PDCAModel from "./models/pdca/pdca.model.js";
 import LpaRecord from "./models/lpa/lpaRecord.model.js";
 import SuggestionChecksheetModel from "./models/suggestionChecksheet/suggestionChecksheet.model.js";
@@ -651,6 +652,7 @@ const startServer = async () => {
                 await DojoStageHistory.init();
                 await LpaRecord.init().catch(err => logger.error("LPA table init error:", err));
                 await SuggestionChecksheetModel.init().catch(err => logger.error("Suggestion Checksheet table init error:", err));
+                await PTMModel.init().catch(err => logger.error("PTM MSSQL table init error:", err));
                 // Daily HR Meeting (Daily Manpower Report) tables
                 await import("./models/dailyManpowerConfig.model.js").then(m => m.default.init()).catch(err => logger.error("Daily HR Meeting config table init error:", err));
                 await import("./models/dailyManpowerManualEntry.model.js").then(m => m.default.init()).catch(err => logger.error("Daily HR Meeting manual entry table init error:", err));

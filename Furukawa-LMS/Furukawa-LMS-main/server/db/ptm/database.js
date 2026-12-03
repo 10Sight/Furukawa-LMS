@@ -122,10 +122,10 @@ export function initDatabase() {
   // Safe migration for existing databases that created ptm_phases before created_by / created_date
   try {
     db.exec(`ALTER TABLE ptm_phases ADD COLUMN created_by TEXT DEFAULT ''`);
-  } catch {}
+  } catch { }
   try {
     db.exec(`ALTER TABLE ptm_phases ADD COLUMN created_date TEXT DEFAULT ''`);
-  } catch {}
+  } catch { }
 
   seedInitialData();
   applyRecoveredSheetsMigration();

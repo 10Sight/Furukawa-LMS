@@ -711,7 +711,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
         deliverableRequired: tplRow.deliverableRequired || 'Yes',
         deliverable: tplRow.deliverable || '',
       };
-  });
+    });
     return renumberParentSerials(mapped);
   };
 
@@ -731,7 +731,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       entityName: template.templateName,
       details: `${actorName} added template "${template.templateName}" (${template.phaseLabel || 'Phase'}) to PTM Sheet "${sheetLabel}"`,
       performedBy: actorName,
-    }).catch(() => {});
+    }).catch(() => { });
   };
 
   const appendPhaseToHeader = (phaseLabel) => {
@@ -741,8 +741,8 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       const existingList = Array.isArray(prev?.phases) && prev.phases.length > 0
         ? prev.phases.map((p) => String(p || '').trim()).filter(Boolean)
         : (String(prev?.phase || '').trim()
-            ? String(prev.phase).split(',').map((s) => s.trim()).filter(Boolean)
-            : []);
+          ? String(prev.phase).split(',').map((s) => s.trim()).filter(Boolean)
+          : []);
       const nextPhases = existingList.includes(clean) ? existingList : [...existingList, clean];
       return {
         ...prev,
@@ -836,7 +836,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       entityName: template.templateName,
       details: `${actorName} added template "${template.templateName}" (${cleanPhase}) to PTM Sheet "${sheetLabel}"`,
       performedBy: actorName,
-    }).catch(() => {});
+    }).catch(() => { });
   };
 
   const undoFormChange = () => {
@@ -932,10 +932,10 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
         prev.map((it) =>
           it.id === selectedTopicItem.id
             ? {
-                ...it,
-                projectLeaders: updatedHeaderInfo.projectLeaders || [],
-                projectLeader: updatedHeaderInfo.projectLeader || '',
-              }
+              ...it,
+              projectLeaders: updatedHeaderInfo.projectLeaders || [],
+              projectLeader: updatedHeaderInfo.projectLeader || '',
+            }
             : it
         )
       );
@@ -1440,56 +1440,56 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
           <main className={`ptm-page-root ${isTemplateFullScreen ? 'p-3 md:p-4 flex-1 min-h-0 h-full w-full max-w-full flex flex-col overflow-hidden' : 'p-4 md:p-6 space-y-4 flex-1 w-full mx-auto max-w-[1600px]'}`}>
             {/* 1. Scope Tabs: Plant (with Dropdown), Department, Self PTM and Calendar Filter */}
             {!isTemplateFullScreen && (
-            <div className="flex flex-wrap items-center gap-3">
-              <PTMTabNavigation
-                activeTab={activeTab}
-                setActiveTab={(tab) => {
-                  setActiveTab(tab);
-                  setActivePtmSection('Ongoing');
-                  setCurrentPage(1);
-                }}
-                selectedUnit={selectedUnit}
-                setSelectedUnit={handleSelectUnit}
-              />
+              <div className="flex flex-wrap items-center gap-3">
+                <PTMTabNavigation
+                  activeTab={activeTab}
+                  setActiveTab={(tab) => {
+                    setActiveTab(tab);
+                    setActivePtmSection('Ongoing');
+                    setCurrentPage(1);
+                  }}
+                  selectedUnit={selectedUnit}
+                  setSelectedUnit={handleSelectUnit}
+                />
 
-              {/* Calendar Filter in the Green Marked Place */}
-              {activeTab !== 'Template' && (
-              <div id="ptm-date-filter-bar" className="flex flex-wrap items-center gap-2 bg-white rounded-2xl p-2 px-3 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3]">
-                <label className="flex items-center gap-1.5 text-sm font-semibold text-slate-600">
-                  <span className="text-xs sm:text-sm font-bold text-slate-500">From Date</span>
-                  <input
-                    type="date"
-                    value={fromDate}
-                    max={toDate || undefined}
-                    onChange={e => { setFromDate(e.target.value); setCurrentPage(1); }}
-                    className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                  />
-                </label>
-                <label className="flex items-center gap-1.5 text-sm font-semibold text-slate-600">
-                  <span className="text-xs sm:text-sm font-bold text-slate-500">To Date</span>
-                  <input
-                    type="date"
-                    value={toDate}
-                    min={fromDate || undefined}
-                    onChange={e => { setToDate(e.target.value); setCurrentPage(1); }}
-                    className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                  />
-                </label>
-                {(fromDate || toDate) && (
-                  <button
-                    type="button"
-                    onClick={() => { setFromDate(''); setToDate(''); setCurrentPage(1); }}
-                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
-                  >
-                    Clear dates
-                  </button>
-                )}
-                {fromDate && toDate && fromDate > toDate && (
-                  <span role="alert" className="text-xs text-red-600 font-medium">From Date must not be later than To Date.</span>
+                {/* Calendar Filter in the Green Marked Place */}
+                {activeTab !== 'Template' && (
+                  <div id="ptm-date-filter-bar" className="flex flex-wrap items-center gap-2 bg-white rounded-2xl p-2 px-3 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3]">
+                    <label className="flex items-center gap-1.5 text-sm font-semibold text-slate-600">
+                      <span className="text-xs sm:text-sm font-bold text-slate-500">From Date</span>
+                      <input
+                        type="date"
+                        value={fromDate}
+                        max={toDate || undefined}
+                        onChange={e => { setFromDate(e.target.value); setCurrentPage(1); }}
+                        className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1.5 text-sm font-semibold text-slate-600">
+                      <span className="text-xs sm:text-sm font-bold text-slate-500">To Date</span>
+                      <input
+                        type="date"
+                        value={toDate}
+                        min={fromDate || undefined}
+                        onChange={e => { setToDate(e.target.value); setCurrentPage(1); }}
+                        className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      />
+                    </label>
+                    {(fromDate || toDate) && (
+                      <button
+                        type="button"
+                        onClick={() => { setFromDate(''); setToDate(''); setCurrentPage(1); }}
+                        className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                      >
+                        Clear dates
+                      </button>
+                    )}
+                    {fromDate && toDate && fromDate > toDate && (
+                      <span role="alert" className="text-xs text-red-600 font-medium">From Date must not be later than To Date.</span>
+                    )}
+                  </div>
                 )}
               </div>
-              )}
-            </div>
             )}
 
             {activeTab === 'Template' ? (
@@ -1501,112 +1501,112 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
                 onTemplateOpenChange={setIsTemplateSheetOpen}
               />
             ) : (
-            <>
-            {/* 2. Section Navigation: Ongoing & Done (No sub-filter bar!) */}
-            <div className="bg-white rounded-2xl p-3 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3] flex items-center justify-between flex-wrap gap-2">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActivePtmSection('Ongoing');
-                    setCurrentPage(1);
-                  }}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm sm:text-base font-bold transition-all cursor-pointer ${activePtmSection === 'Ongoing'
-                    ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                >
-                  <Clock className="w-4 h-4" />
-                  <span>Ongoing</span>
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-xs sm:text-sm font-black ${activePtmSection === 'Ongoing'
-                      ? 'bg-white/20 text-white'
-                      : 'bg-slate-200 text-slate-700'
-                      }`}
-                  >
-                    {ptmSectionCounts.Ongoing}
-                  </span>
-                </button>
+              <>
+                {/* 2. Section Navigation: Ongoing & Done (No sub-filter bar!) */}
+                <div className="bg-white rounded-2xl p-3 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3] flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActivePtmSection('Ongoing');
+                        setCurrentPage(1);
+                      }}
+                      className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm sm:text-base font-bold transition-all cursor-pointer ${activePtmSection === 'Ongoing'
+                        ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                    >
+                      <Clock className="w-4 h-4" />
+                      <span>Ongoing</span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-xs sm:text-sm font-black ${activePtmSection === 'Ongoing'
+                          ? 'bg-white/20 text-white'
+                          : 'bg-slate-200 text-slate-700'
+                          }`}
+                      >
+                        {ptmSectionCounts.Ongoing}
+                      </span>
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActivePtmSection('Done');
-                    setCurrentPage(1);
-                  }}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm sm:text-base font-bold transition-all cursor-pointer ${activePtmSection === 'Done'
-                    ? 'bg-emerald-600 text-white shadow-md shadow-emerald-500/20'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Done</span>
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-xs sm:text-sm font-black ${activePtmSection === 'Done'
-                      ? 'bg-white/20 text-white'
-                      : 'bg-slate-200 text-slate-700'
-                      }`}
-                  >
-                    {ptmSectionCounts.Done}
-                  </span>
-                </button>
-              </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActivePtmSection('Done');
+                        setCurrentPage(1);
+                      }}
+                      className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm sm:text-base font-bold transition-all cursor-pointer ${activePtmSection === 'Done'
+                        ? 'bg-emerald-600 text-white shadow-md shadow-emerald-500/20'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Done</span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-xs sm:text-sm font-black ${activePtmSection === 'Done'
+                          ? 'bg-white/20 text-white'
+                          : 'bg-slate-200 text-slate-700'
+                          }`}
+                      >
+                        {ptmSectionCounts.Done}
+                      </span>
+                    </button>
+                  </div>
 
-              <div className="text-sm text-slate-600 font-medium">
-                Showing <strong>{filteredListItems.length}</strong> {activePtmSection.toLowerCase()} {filteredListItems.length === 1 ? 'sheet' : 'sheets'}
-              </div>
-            </div>
+                  <div className="text-sm text-slate-600 font-medium">
+                    Showing <strong>{filteredListItems.length}</strong> {activePtmSection.toLowerCase()} {filteredListItems.length === 1 ? 'sheet' : 'sheets'}
+                  </div>
+                </div>
 
-            {/* 2. Search and Action Row: Search input + Export Excel + Add PTM */}
-            <div className="sticky top-0 z-20 rounded-xl bg-[#F4F6F9] py-1">
-              <FilterToolbar
-                searchQuery={listSearch}
-                setSearchQuery={(q) => {
-                  setListSearch(q);
-                  setCurrentPage(1);
-                }}
-                onExport={handleExportList}
-                onOpenAddModal={() => {
-                  if (selectedUnit) {
-                    setEditingSheetItem(null);
-                    setIsAddModalOpen(true);
-                  } else {
-                    setUnitDropdownOpen(true);
-                  }
-                }}
-              />
-            </div>
+                {/* 2. Search and Action Row: Search input + Export Excel + Add PTM */}
+                <div className="sticky top-0 z-20 rounded-xl bg-[#F4F6F9] py-1">
+                  <FilterToolbar
+                    searchQuery={listSearch}
+                    setSearchQuery={(q) => {
+                      setListSearch(q);
+                      setCurrentPage(1);
+                    }}
+                    onExport={handleExportList}
+                    onOpenAddModal={() => {
+                      if (selectedUnit) {
+                        setEditingSheetItem(null);
+                        setIsAddModalOpen(true);
+                      } else {
+                        setUnitDropdownOpen(true);
+                      }
+                    }}
+                  />
+                </div>
 
-            {/* 3. Table matching user screenshot with BLUE clickable topic links */}
-            <div>
-              <PTMDashboardTable
-                items={paginatedItems}
-                unitSelected={Boolean(selectedUnit)}
-                onOpenForm={handleOpenForm}
-                onEdit={(row) => {
-                  setEditingSheetItem(row);
-                  setIsAddModalOpen(true);
-                }}
-                onCopy={handleCopyListItem}
-                onDelete={handleDeleteListItem}
-                onExportRow={handleExportList}
-                pageStartIndex={(currentPage - 1) * itemsPerPage}
-                canDelete={isAdmin}
-              />
-            </div>
+                {/* 3. Table matching user screenshot with BLUE clickable topic links */}
+                <div>
+                  <PTMDashboardTable
+                    items={paginatedItems}
+                    unitSelected={Boolean(selectedUnit)}
+                    onOpenForm={handleOpenForm}
+                    onEdit={(row) => {
+                      setEditingSheetItem(row);
+                      setIsAddModalOpen(true);
+                    }}
+                    onCopy={handleCopyListItem}
+                    onDelete={handleDeleteListItem}
+                    onExportRow={handleExportList}
+                    pageStartIndex={(currentPage - 1) * itemsPerPage}
+                    canDelete={isAdmin}
+                  />
+                </div>
 
-            {/* 4. Pagination */}
-            {selectedUnit && (
-              <div>
-                <Pagination
-                  totalItems={filteredListItems.length}
-                  itemsPerPage={itemsPerPage}
-                  currentPage={currentPage}
-                  onPageChange={(p) => setCurrentPage(p)}
-                />
-              </div>
-            )}
-            </>
+                {/* 4. Pagination */}
+                {selectedUnit && (
+                  <div>
+                    <Pagination
+                      totalItems={filteredListItems.length}
+                      itemsPerPage={itemsPerPage}
+                      currentPage={currentPage}
+                      onPageChange={(p) => setCurrentPage(p)}
+                    />
+                  </div>
+                )}
+              </>
             )}
           </main>
         )}

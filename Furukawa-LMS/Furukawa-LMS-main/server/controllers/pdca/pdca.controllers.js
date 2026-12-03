@@ -660,6 +660,270 @@ export const isUserInSameDepartmentAsRecord = (user, record) => {
 
 export const isUserInSameDepartmentAndSectionAsRecord = isUserInSameDepartmentAsRecord;
 
+// Helper to resolve department names/IDs from MSSQL for a user or creator identifier
+const resolveDepartmentTokensFromDb = async (person) => {
+    const tokens = new Set();
+    if (!person) return tokens;
+
+    const addToken = (v) => {
+        if (v === undefined || v === null || v === '') return;
+        if (Array.isArray(v)) { v.forEach(addToken); return; }
+        if (typeof v === 'object') {
+            addToken(v.name);
+            addToken(v.department);
+            addToken(v.deptName);
+            addToken(v.departmentName);
+            addToken(v.category);
+            if (v.id !== undefined && v.id !== null) tokens.add(`id:${v.id}`);
+            return;
+        }
+        String(v).split(/[,;]/).forEach(part => {
+            const trimmed = part.trim();
+            if (!trimmed) return;
+            if (/^\d+$/.test(trimmed)) {
+                tokens.add(`id:${trimmed}`);
+            }
+            const n = normalizeServerDepartment(trimmed);
+            if (n) tokens.add(n);
+        });
+    };
+
+    const deptIdsToLookup = new Set();
+    const collectNumericIds = (val) => {
+        if (val === undefined || val === null || val === '') return;
+        if (Array.isArray(val)) { val.forEach(collectNumericIds); return; }
+        if (typeof val === 'object') {
+            if (val.id !== undefined && val.id !== null && /^\d+$/.test(String(val.id).trim())) {
+                deptIdsToLookup.add(Number(val.id));
+            }
+            return;
+        }
+        if (typeof val === 'string' && val.trim().startsWith('[')) {
+            try {
+                const parsed = JSON.parse(val);
+                if (Array.isArray(parsed)) { parsed.forEach(collectNumericIds); return; }
+            } catch {}
+        }
+        if (/^\d+$/.test(String(val).trim())) {
+            deptIdsToLookup.add(Number(val));
+        }
+    };
+
+    try {
+        let numericId = null;
+        let codeCandidates = [];
+
+        if (typeof person === 'string' || typeof person === 'number') {
+            const raw = String(person).trim();
+            if (/^\d+$/.test(raw)) {
+                numericId = Number(raw);
+            } else if (raw) {
+                codeCandidates.push(raw.toUpperCase());
+            }
+        } else if (typeof person === 'object') {
+            addToken(person.deptName);
+            addToken(person.department);
+            addToken(person.departmentName);
+            addToken(person.departments);
+            collectNumericIds(person.departmentId);
+            collectNumericIds(person.deptId);
+            collectNumericIds(person.targetDeptId);
+            collectNumericIds(person.departments);
+
+            const idVal = person.id ?? person._id ?? person.userId;
+            if (idVal !== undefined && idVal !== null && /^\d+$/.test(String(idVal).trim())) {
+                numericId = Number(idVal);
+            }
+            [person.empId, person.employeeId, person.code, person.userName].forEach(c => {
+                if (c && String(c).trim()) codeCandidates.push(String(c).trim().toUpperCase());
+            });
+        }
+
+        let userRow = null;
+        if (numericId !== null) {
+            const [rows] = await executeQuery(`
+                SELECT TOP 1
+                    u.departmentId, u.department, u.departments, u.sectionId, u.lineId,
+                    d.name AS directDeptName,
+                    sd.name AS sectionDeptName,
+                    s.departmentId AS sectionDeptId,
+                    ld.name AS lineDeptName,
+                    l.department AS lineDeptId
+                FROM users u
+                LEFT JOIN departments d ON d.id = u.departmentId
+                LEFT JOIN [sections] s ON s.id = u.sectionId
+                LEFT JOIN departments sd ON sd.id = s.departmentId
+                LEFT JOIN [lines] l ON l.id = u.lineId
+                LEFT JOIN departments ld ON ld.id = l.department
+                WHERE u.id = ?
+            `, [numericId]);
+            if (rows && rows.length > 0) userRow = rows[0];
+        }
+
+        if (!userRow && codeCandidates.length > 0) {
+            const uniqueCodes = Array.from(new Set(codeCandidates));
+            for (const code of uniqueCodes) {
+                const [rows] = await executeQuery(`
+                    SELECT TOP 1
+                        u.departmentId, u.department, u.departments, u.sectionId, u.lineId,
+                        d.name AS directDeptName,
+                        sd.name AS sectionDeptName,
+                        s.departmentId AS sectionDeptId,
+                        ld.name AS lineDeptName,
+                        l.department AS lineDeptId
+                    FROM users u
+                    LEFT JOIN departments d ON d.id = u.departmentId
+                    LEFT JOIN [sections] s ON s.id = u.sectionId
+                    LEFT JOIN departments sd ON sd.id = s.departmentId
+                    LEFT JOIN [lines] l ON l.id = u.lineId
+                    LEFT JOIN departments ld ON ld.id = l.department
+                    WHERE UPPER(u.empId) = ? OR UPPER(u.userName) = ?
+                `, [code, code]);
+                if (rows && rows.length > 0) {
+                    userRow = rows[0];
+                    break;
+                }
+            }
+        }
+
+        if (userRow) {
+            addToken(userRow.directDeptName);
+            addToken(userRow.sectionDeptName);
+            addToken(userRow.lineDeptName);
+            addToken(userRow.department);
+            collectNumericIds(userRow.departmentId);
+            collectNumericIds(userRow.sectionDeptId);
+            collectNumericIds(userRow.lineDeptId);
+            collectNumericIds(userRow.departments);
+            if (typeof userRow.departments === 'string' && userRow.departments.trim().startsWith('[')) {
+                try {
+                    const parsed = JSON.parse(userRow.departments);
+                    if (Array.isArray(parsed)) parsed.forEach(addToken);
+                } catch {}
+            }
+        }
+
+        if (deptIdsToLookup.size > 0) {
+            const idList = Array.from(deptIdsToLookup);
+            idList.forEach(idNum => tokens.add(`id:${idNum}`));
+            const placeholders = idList.map(() => '?').join(', ');
+            const [deptRows] = await executeQuery(
+                `SELECT id, name FROM departments WHERE id IN (${placeholders})`,
+                idList
+            );
+            if (Array.isArray(deptRows)) {
+                deptRows.forEach(dr => {
+                    if (dr.id !== undefined && dr.id !== null) tokens.add(`id:${dr.id}`);
+                    if (dr.name) addToken(dr.name);
+                });
+            }
+        }
+    } catch {
+        // Gracefully ignore DB lookup failures when running offline/fallback
+    }
+
+    return tokens;
+};
+
+// Async DB-backed same-department check used by write endpoints
+export const resolveSameDepartmentAccess = async (user, record) => {
+    if (!user || !record) return false;
+    if (isUserInSameDepartmentAsRecord(user, record)) return true;
+
+    try {
+        const userDepts = await resolveDepartmentTokensFromDb(user);
+        if (userDepts.size === 0) return false;
+
+        const recordDepts = new Set();
+        const addRD = (v) => {
+            if (v === undefined || v === null || v === '') return;
+            if (Array.isArray(v)) { v.forEach(addRD); return; }
+            if (typeof v === 'object') {
+                addRD(v.name);
+                addRD(v.department);
+                addRD(v.deptName);
+                addRD(v.departmentName);
+                addRD(v.category);
+                if (v.id !== undefined && v.id !== null) recordDepts.add(`id:${v.id}`);
+                return;
+            }
+            String(v).split(/[,;]/).forEach(part => {
+                const trimmed = part.trim();
+                if (!trimmed) return;
+                if (/^\d+$/.test(trimmed)) recordDepts.add(`id:${trimmed}`);
+                const n = normalizeServerDepartment(trimmed);
+                if (n) recordDepts.add(n);
+            });
+        };
+
+        addRD(record.department);
+        addRD(record.departments);
+        addRD(record.dept);
+        addRD(record.deptName);
+        addRD(record.departmentName);
+        addRD(record.departmentId);
+        addRD(record.deptId);
+        addRD(record.sheet?.department);
+        addRD(record.sheet?.deptName);
+        addRD(record.sheet?.headerInfo?.department);
+
+        // Resolve record's sectionId -> department from DB if available
+        const secIdRaw = record.sectionId ?? record.sheet?.sectionId;
+        if (secIdRaw !== undefined && secIdRaw !== null && /^\d+$/.test(String(secIdRaw).trim())) {
+            try {
+                const [secRows] = await executeQuery(`
+                    SELECT TOP 1 s.departmentId, d.name AS deptName
+                    FROM [sections] s
+                    LEFT JOIN departments d ON d.id = s.departmentId
+                    WHERE s.id = ?
+                `, [Number(secIdRaw)]);
+                if (secRows && secRows.length > 0) {
+                    if (secRows[0].departmentId) recordDepts.add(`id:${secRows[0].departmentId}`);
+                    if (secRows[0].deptName) addRD(secRows[0].deptName);
+                }
+            } catch {}
+        }
+
+        // Resolve record creator's department(s) from DB
+        const createdBy = record.createdBy || record.sheet?.createdBy;
+        if (createdBy) {
+            const creatorDbDepts = await resolveDepartmentTokensFromDb(createdBy);
+            creatorDbDepts.forEach(t => recordDepts.add(t));
+        }
+        const createdById = record.createdById || record.sheet?.createdById;
+        if (createdById) {
+            const creatorIdDbDepts = await resolveDepartmentTokensFromDb(createdById);
+            creatorIdDbDepts.forEach(t => recordDepts.add(t));
+        }
+
+        const rows = record.sheet?.rows || record.rows;
+        if (Array.isArray(rows)) {
+            rows.forEach(r => {
+                if (r?.department) addRD(r.department);
+                if (r?.departments) addRD(r.departments);
+            });
+        }
+
+        if (recordDepts.size === 0) {
+            const idLower = String(record.id || record.recordId || '').toLowerCase();
+            const topicLower = String(record.topic || '').toLowerCase();
+            if (idLower.includes('pdca-lpa-assembly') || topicLower.includes('assembly')) {
+                recordDepts.add('assembly');
+            } else if (idLower.includes('pdca-lpa-cc') || topicLower.includes('c&c')) {
+                recordDepts.add('c&c');
+            }
+        }
+
+        for (const ud of userDepts) {
+            if (recordDepts.has(ud)) return true;
+        }
+    } catch {
+        // Fallback safely
+    }
+
+    return false;
+};
+
 // Helper to determine if an authenticated user is assigned as responsible staff in any PDCA row
 
 // Helper to determine if an authenticated user is authorized to view/access a PDCA record
@@ -843,7 +1107,7 @@ export const updatePDCARecord = asyncHandler(async (req, res) => {
     }
 
     const isCreator = isUserCreatorOfRecord(user, existing);
-    const isSameDept = isUserInSameDepartmentAsRecord(user, existing);
+    const isSameDept = await resolveSameDepartmentAccess(user, existing);
     const isAdmin = Boolean(user.isAdmin || user.role === 'ADMIN' || user.role === 'SUPERADMIN');
 
     if (!isCreator && !isSameDept && !isAdmin) {
@@ -937,31 +1201,34 @@ export const savePDCASheet = asyncHandler(async (req, res) => {
     let record = await PDCAModel.findByRecordId(id);
     if (record) {
         const isCreator = isUserCreatorOfRecord(user, record);
-        const isSameDepartment = isUserInSameDepartmentAsRecord(user, record);
+        const isSameDepartment = await resolveSameDepartmentAccess(user, record);
         const isAdmin = Boolean(user.isAdmin || user.role === 'ADMIN' || user.role === 'SUPERADMIN');
         const existingRows = record.sheet?.rows || record.rows || [];
         const incomingRows = Array.isArray(req.body?.rows) ? req.body.rows : (req.body?.sheetData || []);
         const isResponsible = isUserResponsibleStaff(user, existingRows) || isUserResponsibleStaff(user, incomingRows);
 
         if (!isCreator && !isSameDepartment && !isAdmin && !isResponsible) {
-            throw new ApiError("Forbidden: Only the employee who created this PDCA record or assigned responsible staff can edit its sheet", 403);
+            throw new ApiError("Forbidden: Only the employee who created this PDCA record, members of the same department, or assigned responsible staff can edit its sheet", 403);
         }
     } else {
         // Auto-create base record if saving sheet for newly initialized record
         const creatorCode = (user.empId || user.userName || String(user.id)).toUpperCase();
+        const creatorDepartment = user.department?.name || (typeof user.department === 'string' ? user.department : '') || user.deptName || lookupEmployeeDept(user) || req.body?.department || req.body?.headerInfo?.department || '';
         const creatorUser = {
             id: user.id || user._id,
             userId: user.id || user._id,
             empId: user.empId || user.userName || String(user.id),
             code: creatorCode,
             name: user.fullName || user.userName,
-            email: user.email || ''
+            email: user.email || '',
+            department: creatorDepartment
         };
         record = await PDCAModel.create({
             id,
             topic: req.body?.headerInfo?.topicName || "PDCA Audit Sheet",
             plant: req.body?.plant || "Bawal",
             scope: "Company",
+            department: creatorDepartment,
             createdBy: creatorUser,
             createdById: String(user.id || user._id || creatorCode)
         }, actor);
@@ -1202,12 +1469,13 @@ export const uploadAttachment = asyncHandler(async (req, res) => {
     }
 
     const isCreator = isUserCreatorOfRecord(user, record);
+    const isSameDepartment = await resolveSameDepartmentAccess(user, record);
     const isAdmin = Boolean(user.isAdmin || user.role === 'ADMIN' || user.role === 'SUPERADMIN');
     const existingRows = record.sheet?.rows || record.rows || [];
     const isResponsible = isUserResponsibleStaff(user, existingRows);
 
-    if (!isCreator && !isAdmin && !isResponsible) {
-        throw new ApiError("Forbidden: Only the employee who created this PDCA record or assigned responsible staff can upload attachments", 403);
+    if (!isCreator && !isSameDepartment && !isAdmin && !isResponsible) {
+        throw new ApiError("Forbidden: Only the employee who created this PDCA record, members of the same department, or assigned responsible staff can upload attachments", 403);
     }
 
     if (!req.file) {

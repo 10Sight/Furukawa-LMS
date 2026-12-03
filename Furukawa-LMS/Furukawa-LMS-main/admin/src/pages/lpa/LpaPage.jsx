@@ -1307,16 +1307,18 @@ function LpaPageContent({ viewContext }) {
     refreshData?.();
   };
 
-  const handleSavePDCA = async (sheetSnapshot) => {
+  const handleSavePDCA = async (sheetSnapshot, saveMeta = {}) => {
     if (!pdcaTopic?.id) return;
     const savedTopicId = pdcaTopic.id;
     saveLpaPdcaSnapshot(savedTopicId, sheetSnapshot);
-    let backendError = null;
-    try {
-      await pdcaApi.saveSheet(pdcaTopic.id, sheetSnapshot);
-    } catch (err) {
-      backendError = err;
-      console.warn('Backend saveSheet error:', err);
+    let backendError = saveMeta?.backendError || null;
+    if (!saveMeta?.alreadySyncedToBackend && !backendError) {
+      try {
+        await pdcaApi.saveSheet(pdcaTopic.id, sheetSnapshot);
+      } catch (err) {
+        backendError = err;
+        console.warn('Backend saveSheet error:', err);
+      }
     }
     if (customPdcaTopic) {
       setCustomPdcaTopic(prev => prev && String(prev.id) === String(savedTopicId) ? { ...prev, sheet: sheetSnapshot } : prev);

@@ -2322,9 +2322,9 @@ export default function PDCASheet({
     });
     return { rows: normalizedRows, headerInfo };
   }, [rows, headerInfo]);
-  const persistSheet = (sheet) => {
+  const persistSheet = (sheet, meta = {}) => {
     if (onSave) {
-      try { onSave(sheet); } catch (e) { console.error(e); }
+      try { onSave(sheet, meta); } catch (e) { console.error(e); }
     }
     if (topic?.id) {
       try {
@@ -2612,21 +2612,24 @@ export default function PDCASheet({
         }
       }
       isInternalUpdateRef.current = true;
-      persistSheet(snapshotToSave);
+      persistSheet(snapshotToSave, {
+        alreadySyncedToBackend: Boolean(targetId && !backendError),
+        backendError
+      });
       setRows(sanitizedRows);
-      isDirtyRef.current = false;
-      userHasEditedRef.current = false;
-      // Update baseline after successful save so subsequent navigation knows all edits are saved
-      initialStateRef.current = {
-        rows: sanitizedRows.map((r) => ({ ...r })),
-        headerInfo: { ...headerInfo }
-      };
-      const savedSnapshot = serializeSheet(sanitizedRows, headerInfo);
-      initialSnapshotRef.current = savedSnapshot;
-      lastSavedSnapshotRef.current = savedSnapshot;
       if (backendError) {
         showToast(`Saved locally, but server update failed: ${backendError?.response?.data?.message || backendError?.message || 'Check network connection'}`);
       } else {
+        isDirtyRef.current = false;
+        userHasEditedRef.current = false;
+        // Update baseline after successful save so subsequent navigation knows all edits are saved
+        initialStateRef.current = {
+          rows: sanitizedRows.map((r) => ({ ...r })),
+          headerInfo: { ...headerInfo }
+        };
+        const savedSnapshot = serializeSheet(sanitizedRows, headerInfo);
+        initialSnapshotRef.current = savedSnapshot;
+        lastSavedSnapshotRef.current = savedSnapshot;
         showToast('PDCA is saved successfully');
       }
       if (typeof refreshData === 'function') {
@@ -2635,7 +2638,7 @@ export default function PDCASheet({
       setTimeout(() => {
         isInternalUpdateRef.current = false;
       }, 300);
-      return true;
+      return !backendError;
     } catch (error) {
       isInternalUpdateRef.current = true;
       persistSheet(sheetSnapshot);

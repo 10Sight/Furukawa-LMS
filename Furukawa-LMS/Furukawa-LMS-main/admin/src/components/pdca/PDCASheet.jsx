@@ -1224,9 +1224,9 @@ export default function PDCASheet({
 
   const hasAnyRowResponsible = useMemo(() => isUserResponsibleForAnyRow(rows, effectiveUser), [rows, effectiveUser]);
   const isAssignedStaffAnywhere = useMemo(() => rows.some(r => isUserResponsibleForRow(r, effectiveUser)), [rows, effectiveUser]);
-  const isSheetManager = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere)));
+  const isSheetManager = Boolean(!readOnly && (isAdmin || isCreator || isSameDepartmentAsSheet));
   const canEditEntireSheet = isSheetManager;
-  const canAddRow = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere) || (!isAssignedStaffAnywhere && (hasPermission('pdca:add_row') || hasPermission('pdca:add_rows') || hasPermission('lpa:pdca_add_row')))));
+  const canAddRow = Boolean(!readOnly && (isAdmin || isCreator || isSameDepartmentAsSheet || (!isAssignedStaffAnywhere && (hasPermission('pdca:add_row') || hasPermission('pdca:add_rows') || hasPermission('lpa:pdca_add_row')))));
   const canConfirmDefault = isSheetManager;
   const canShowRowActions = Boolean(canEditEntireSheet || canAddRow || canDeleteRow);
   const hasEditAccess = Boolean(!readOnly && (isSheetManager || hasAnyRowResponsible));
@@ -6660,15 +6660,15 @@ export default function PDCASheet({
                     // Responsible Person (assigned from Staff Name) can ONLY edit the 6 action columns of THEIR OWN assigned row:
                     // Root cause, Corrective Action, Counter Measure, Image After, Std. Duration in Min, response Date.
                     // They CANNOT edit any other rows, the entire row/sheet, or Confirmation.
-                    const canEditEntireRow = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere && !isResponsiblePerson)));
+                    const canEditEntireRow = Boolean(!readOnly && (isAdmin || isCreator || isSameDepartmentAsSheet));
                     const unitSelected = usesCheckboxMultiSelects
                       ? (row.units || (row.unit ? [row.unit] : [])).some(unit => PDCA_UNITS.includes(unit))
                       : ['Bawal', 'Gujrat'].includes(row.unit);
                     const responsibleUnitSelected = usesCheckboxMultiSelects
                       ? (row.respUnits || (row.respUnit || row.responsiblePersonUnit ? [row.respUnit || row.responsiblePersonUnit] : [])).some(unit => PDCA_UNITS.includes(unit))
                       : ['Bawal', 'Gujrat'].includes(row.respUnit || row.responsiblePersonUnit);
-                    const canEditActionCols = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere) || isRowResponsible));
-                    const canConfirmThisRow = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere)) && !isResponsiblePerson);
+                    const canEditActionCols = Boolean(!readOnly && (isAdmin || isCreator || isSameDepartmentAsSheet || isRowResponsible));
+                    const canConfirmThisRow = Boolean(!readOnly && (isAdmin || isCreator || isSameDepartmentAsSheet) && !isResponsiblePerson);
 
                     return (
                       <tr

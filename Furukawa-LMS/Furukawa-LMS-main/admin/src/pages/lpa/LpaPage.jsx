@@ -976,6 +976,8 @@ function LpaPageContent({ viewContext }) {
         sectionId: rec.sectionId || (typeof rec.createdBy === 'object' ? rec.createdBy?.sectionId : ''),
         createdBy: rec.createdBy,
         createdById: rec.createdById,
+        isCreator: rec.isCreator,
+        isSameDepartment: rec.isSameDepartment,
         createdAt: rec.createdAt,
         isDefault: false,
         sheet: rec.sheet
@@ -1098,6 +1100,8 @@ function LpaPageContent({ viewContext }) {
       department: sheetItem.department || sheetData?.department || (typeof sheetItem.createdBy === 'object' ? (sheetItem.createdBy?.department || sheetItem.createdBy?.deptName) : '') || (typeof sheetData?.createdBy === 'object' ? (sheetData?.createdBy?.department || sheetData?.createdBy?.deptName) : '') || (activeSection === 'cc' ? 'C&C' : 'Assembly'),
       createdBy: sheetItem.createdBy || sheetData?.createdBy,
       createdById: sheetItem.createdById || sheetData?.createdById,
+      isCreator: sheetItem.isCreator,
+      isSameDepartment: sheetItem.isSameDepartment,
       sheet: sheetData
     });
     setIsPdcaSheetOpen(true);

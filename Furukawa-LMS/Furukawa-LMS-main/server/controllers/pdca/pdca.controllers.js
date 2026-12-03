@@ -167,13 +167,15 @@ export const normalizeServerDepartment = (dept) => {
     const trimmed = String(dept).trim().toLowerCase();
     if (!trimmed || trimmed === 'cft') return '';
     if (trimmed.includes('quality') || trimmed.includes('qa') || trimmed.includes('qc') || trimmed.includes('src quality')) return 'quality';
-    if (trimmed === 'c&c' || trimmed === 'cc' || trimmed.includes('c&c') || trimmed.includes('cutting')) return 'c&c';
+    if (trimmed === 'c&c' || trimmed === 'cc' || trimmed.includes('c&c') || trimmed.includes('cutting') || trimmed.includes('crimping')) return 'c&c';
     if (trimmed.includes('assembly')) return 'assembly';
     if (trimmed.includes('maintenance')) return 'maintenance';
     if (trimmed.includes('production') || trimmed.includes('prod')) return 'production';
     if (trimmed === 'it' || trimmed.includes('it & edp') || trimmed.includes('information tech')) return 'it';
     if (trimmed === 'hr' || trimmed.includes('human resource')) return 'hr';
     if (trimmed === 'pe' || trimmed.includes('process eng')) return 'pe';
+    if (trimmed === 'ppc' || trimmed.includes('ppc')) return 'ppc';
+    if (trimmed === 'src' || trimmed.startsWith('src')) return 'src';
     if (trimmed.includes('safety') || trimmed.includes('ehs')) return 'safety';
     if (trimmed.includes('store') || trimmed.includes('warehouse')) return 'store';
     if (trimmed.includes('d&d') || trimmed.includes('design')) return 'd&d';
@@ -698,11 +700,13 @@ export const resolveUserDepartmentNamesFromDb = async (userOrRef) => {
 
         if (uid && !isNaN(Number(uid))) {
             const [rows] = await executeQuery(
-                `SELECT u.department, u.departmentId, u.departments, u.sectionId, d.name AS deptName, sd.name AS secDeptName
+                `SELECT u.department, u.departmentId, u.departments, u.sectionId, d.name AS deptName, sd.name AS secDeptName, ld.name AS lineDeptName
                  FROM users u
                  LEFT JOIN departments d ON d.id = u.departmentId
                  LEFT JOIN [sections] s ON s.id = u.sectionId
                  LEFT JOIN departments sd ON sd.id = s.departmentId
+                 LEFT JOIN [lines] l ON l.id = u.lineId
+                 LEFT JOIN departments ld ON ld.id = l.department
                  WHERE u.id = ?`,
                 [Number(uid)]
             );
@@ -710,6 +714,7 @@ export const resolveUserDepartmentNamesFromDb = async (userOrRef) => {
                 const r = rows[0];
                 if (r.deptName) { const n = normalizeServerDepartment(r.deptName); if (n) names.add(n); }
                 if (r.secDeptName) { const n = normalizeServerDepartment(r.secDeptName); if (n) names.add(n); }
+                if (r.lineDeptName) { const n = normalizeServerDepartment(r.lineDeptName); if (n) names.add(n); }
                 if (r.department) { const n = normalizeServerDepartment(r.department); if (n) names.add(n); }
                 addDeptId(r.departmentId);
                 if (r.departments) {
@@ -718,11 +723,13 @@ export const resolveUserDepartmentNamesFromDb = async (userOrRef) => {
             }
         } else if (uCode) {
             const [rows] = await executeQuery(
-                `SELECT TOP 1 u.department, u.departmentId, u.departments, u.sectionId, d.name AS deptName, sd.name AS secDeptName
+                `SELECT TOP 1 u.department, u.departmentId, u.departments, u.sectionId, d.name AS deptName, sd.name AS secDeptName, ld.name AS lineDeptName
                  FROM users u
                  LEFT JOIN departments d ON d.id = u.departmentId
                  LEFT JOIN [sections] s ON s.id = u.sectionId
                  LEFT JOIN departments sd ON sd.id = s.departmentId
+                 LEFT JOIN [lines] l ON l.id = u.lineId
+                 LEFT JOIN departments ld ON ld.id = l.department
                  WHERE UPPER(u.empId) = UPPER(?) OR UPPER(u.userName) = UPPER(?)`,
                 [String(uCode).trim(), String(uCode).trim()]
             );
@@ -730,6 +737,7 @@ export const resolveUserDepartmentNamesFromDb = async (userOrRef) => {
                 const r = rows[0];
                 if (r.deptName) { const n = normalizeServerDepartment(r.deptName); if (n) names.add(n); }
                 if (r.secDeptName) { const n = normalizeServerDepartment(r.secDeptName); if (n) names.add(n); }
+                if (r.lineDeptName) { const n = normalizeServerDepartment(r.lineDeptName); if (n) names.add(n); }
                 if (r.department) { const n = normalizeServerDepartment(r.department); if (n) names.add(n); }
                 addDeptId(r.departmentId);
                 if (r.departments) {
@@ -931,9 +939,20 @@ export const getPDCARecords = asyncHandler(async (req, res) => {
 
 
 
-        result.records = result.records.map(rec => ({
-            ...rec,
-            isCreator: user ? isUserCreatorOfRecord(user, rec) : false
+        result.records = await Promise.all(result.records.map(async (rec) => {
+            const creator = user ? isUserCreatorOfRecord(user, rec) : false;
+            let sameDept = false;
+            if (user) {
+                sameDept = creator || isAdmin || isUserInSameDepartmentAsRecord(user, rec);
+                if (!sameDept) {
+                    sameDept = await isUserInSameDepartmentAsRecordAsync(user, rec);
+                }
+            }
+            return {
+                ...rec,
+                isCreator: creator,
+                isSameDepartment: sameDept
+            };
         }));
     }
 
@@ -959,9 +978,19 @@ export const getPDCARecordById = asyncHandler(async (req, res) => {
 
 
 
+    const isCreator = user ? isUserCreatorOfRecord(user, record) : false;
+    let isSameDepartment = false;
+    if (user) {
+        isSameDepartment = isCreator || isUserInSameDepartmentAsRecord(user, record);
+        if (!isSameDepartment) {
+            isSameDepartment = await isUserInSameDepartmentAsRecordAsync(user, record);
+        }
+    }
+
     const decorated = {
         ...record,
-        isCreator: user ? isUserCreatorOfRecord(user, record) : false
+        isCreator,
+        isSameDepartment
     };
 
     return res.status(200).json(new ApiResponse(200, decorated, "PDCA record retrieved successfully"));
@@ -981,8 +1010,11 @@ export const updatePDCARecord = asyncHandler(async (req, res) => {
     }
 
     const isCreator = isUserCreatorOfRecord(user, existing);
-    const isSameDept = isUserInSameDepartmentAsRecord(user, existing);
     const isAdmin = Boolean(user.isAdmin || user.role === 'ADMIN' || user.role === 'SUPERADMIN');
+    let isSameDept = isUserInSameDepartmentAsRecord(user, existing);
+    if (!isCreator && !isSameDept && !isAdmin) {
+        isSameDept = await isUserInSameDepartmentAsRecordAsync(user, existing);
+    }
 
     if (!isCreator && !isSameDept && !isAdmin) {
         throw new ApiError("Forbidden: Only the employee who created this PDCA record or members of the same department can edit it", 403);

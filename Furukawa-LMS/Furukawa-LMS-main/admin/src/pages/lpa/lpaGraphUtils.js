@@ -1,4 +1,5 @@
 import { getWorksheetScoresList } from './lpaPdcaUtils.js';
+import { normalizeLpaDate } from './lpaDateFilters.js';
 
 // Color Palette for shifts, levels, and scores
 export const COLORS = {
@@ -64,7 +65,22 @@ export function formatYearMonth(yearMonth) {
 }
 
 function getRecordDate(rec) {
-  return rec.auditDate || rec.date || (rec.createdAt ? String(rec.createdAt).slice(0, 10) : '');
+  const raw = rec?.sheets?.[0]?.auditDate || rec?.sheets?.[0]?.date || rec?.auditDate || rec?.date || (rec?.createdAt ? String(rec.createdAt).slice(0, 10) : '');
+  return normalizeLpaDate(raw) || String(raw || '').trim();
+}
+
+function normalizeGraphShift(value) {
+  const raw = String(value || 'A').trim().toUpperCase().replace(/^SHIFT\s+/i, '');
+  if (raw === 'A' || raw === 'B' || raw === 'C' || raw === 'G') return raw;
+  return raw;
+}
+
+function normalizeGraphLevel(value) {
+  const raw = String(value || 'L3').trim().toUpperCase();
+  if (raw === 'L3' || raw === 'LEVEL 3' || raw === '3') return 'L3';
+  if (raw === 'L2' || raw === 'LEVEL 2' || raw === '2') return 'L2';
+  if (raw === 'L1' || raw === 'LEVEL 1' || raw === '1') return 'L1';
+  return raw;
 }
 
 export const SHIFT_KEYS = ['A', 'B', 'C', 'G'];
@@ -149,7 +165,8 @@ export function formatShortDate(dateStr) {
  */
 export function aggregateSectionData(records, sectionKey, unitFilter, dateRangeFilter, customRange = {}, now = new Date(), groupBy = 'day') {
   const isSectionMatch = (rec) => {
-    const sec = String(rec.section || rec.sheets?.[0]?.section || 'assembly').toLowerCase();
+    const raw = String(rec.section || rec.sheets?.[0]?.section || 'assembly').trim().toLowerCase();
+    const sec = raw === 'c&c' ? 'cc' : raw;
     return sec === sectionKey;
   };
 
@@ -239,7 +256,7 @@ export function aggregateSectionData(records, sectionKey, unitFilter, dateRangeF
       dayEntry.scores.push(scorePct);
 
       // Extract shift
-      const shift = String(sheet.shift || record.shift || (record.shifts && record.shifts[0]) || 'A').toUpperCase();
+      const shift = normalizeGraphShift(sheet.shift || record.shift || (record.shifts && record.shifts[0]) || 'A');
       if (shift === 'A') {
         dayEntry.shiftA += 1;
         dayEntry.shiftAScores.push(scorePct);
@@ -257,7 +274,7 @@ export function aggregateSectionData(records, sectionKey, unitFilter, dateRangeF
       }
 
       // Extract level
-      const level = String(sheet.targetLevel || sheet.level || record.targetLevel || record.level || (record.levels && record.levels[0]) || 'L3').toUpperCase();
+      const level = normalizeGraphLevel(sheet.targetLevel || sheet.level || record.targetLevel || record.level || (record.levels && record.levels[0]) || 'L3');
       if (level === 'L3') {
         dayEntry.level3 += 1;
         dayEntry.level3Scores.push(scorePct);

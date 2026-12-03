@@ -760,6 +760,10 @@ function LpaPageContent({ viewContext }) {
   const totalSheetPages = Math.max(1, Math.ceil(totalSheetRows / itemsPerPage));
   const safeCurrentPage = Math.min(currentPage, totalSheetPages);
   const paginatedSheetRows = allSheetRows.slice((safeCurrentPage - 1) * itemsPerPage, safeCurrentPage * itemsPerPage);
+  const graphRecords = useMemo(
+    () => records.map(r => (normalizeSection(r.section) === 'assembly' ? upgradeAssemblyRecord(r) : (r.name === ccTemplate.name ? upgradeCcTemplateRecord(r) : r))),
+    [records]
+  );
 
   useEffect(() => {
     setCurrentPage(1);
@@ -1496,7 +1500,12 @@ function LpaPageContent({ viewContext }) {
           </div>
         </div>
       </div>
-      <LpaGraphSection records={records} loading={loading} selectedUnit={selectedUnit} isAdmin={isAdmin} />
+      <LpaGraphSection
+        records={graphRecords}
+        loading={loading}
+        selectedUnit={selectedUnit}
+        isAdmin={isAdmin}
+      />
       <input ref={fileInput} type="file" accept=".xlsx,.xls" onChange={selectFile} className="hidden" aria-label="Upload LPA Excel" />
       {loading ? <p role="status" className="text-sm text-slate-500">Loading saved LPA workbooks…</p> : <section className="space-y-5">
         {status}

@@ -417,21 +417,33 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       const localRecovered = recoverLocalStoragePtmItems(Array.isArray(localStored) ? localStored : []);
       const localOnlyItems = localRecovered.filter((item) => item?.id && !dbIds.has(item.id));
 
+      const migratedIds = new Set();
+      let migrationFailed = false;
       if (localOnlyItems.length > 0) {
         for (const localItem of localOnlyItems) {
           if (cancelled) break;
           try {
             const { _recoveredFromLocal, ...cleanItem } = localItem;
-            await ptmApi.create(cleanItem);
+            const createRes = await ptmApi.create(cleanItem);
+            if (!createRes?.success) {
+              migrationFailed = true;
+              continue;
+            }
             const localRows = getStoredJson(`ptm_rows_item_${localItem.id}`, null);
             const localHeader = getStoredJson(`ptm_header_info_item_${localItem.id}`, null);
             if (localRows || localHeader) {
-              await sheetApi.save(`item_${localItem.id}`, {
+              const saveRes = await sheetApi.save(`item_${localItem.id}`, {
                 headerInfo: localHeader || createBlankHeaderInfo(cleanItem, currentUser),
                 rows: Array.isArray(localRows) ? localRows : [],
               });
+              if (!saveRes?.success) {
+                migrationFailed = true;
+                continue;
+              }
             }
+            migratedIds.add(localItem.id);
           } catch (syncErr) {
+            migrationFailed = true;
             console.warn(`Could not migrate local PTM sheet ${localItem.id} to database:`, syncErr);
           }
         }
@@ -449,20 +461,26 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
         setListItems(dbItems);
       }
 
-      // Clear PTM sheet data from localStorage so database is the single source of truth
+      // Clear migrated PTM sheet data from localStorage only after confirming DB persistence
       try {
         const keysToRemove = [];
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
-          if (
-            k === 'ptm_dashboard_items' ||
-            k === 'ptm_legacy_data_owner' ||
-            k === 'ptm_rows_data' ||
-            k === 'ptm_header_info' ||
-            k?.startsWith('ptm_rows_item_') ||
-            k?.startsWith('ptm_header_info_item_') ||
-            k?.startsWith('ptm_rows_data_') ||
-            k?.startsWith('ptm_header_info_')
+          if (!k) continue;
+          if (k.startsWith('ptm_rows_item_')) {
+            const itemId = k.slice('ptm_rows_item_'.length);
+            if (dbIds.has(itemId) || migratedIds.has(itemId)) keysToRemove.push(k);
+          } else if (k.startsWith('ptm_header_info_item_')) {
+            const itemId = k.slice('ptm_header_info_item_'.length);
+            if (dbIds.has(itemId) || migratedIds.has(itemId)) keysToRemove.push(k);
+          } else if (
+            !migrationFailed &&
+            (k === 'ptm_dashboard_items' ||
+              k === 'ptm_legacy_data_owner' ||
+              k === 'ptm_rows_data' ||
+              k === 'ptm_header_info' ||
+              k.startsWith('ptm_rows_data_') ||
+              k.startsWith('ptm_header_info_'))
           ) {
             keysToRemove.push(k);
           }
@@ -923,10 +941,13 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       const hasTopicId = Boolean(selectedTopicItem?.id);
       const sheetKey = hasTopicId ? `item_${selectedTopicItem.id}` : `unit_${selectedUnit}`;
 
-      await sheetApi.save(sheetKey, {
+      const saveRes = await sheetApi.save(sheetKey, {
         headerInfo: updatedHeaderInfo,
         rows: currentRows,
       });
+      if (saveRes && saveRes.success === false) {
+        throw new Error(saveRes.message || 'Failed to save sheet data');
+      }
 
       savedSnapshotRef.current = JSON.stringify(formStateRef.current);
       if (!silent) showToast('Changes saved to database.');

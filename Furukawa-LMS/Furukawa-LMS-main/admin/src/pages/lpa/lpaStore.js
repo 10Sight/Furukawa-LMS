@@ -140,9 +140,23 @@ export async function listLPAWorkbooks(ownerId, filters = {}) {
   }
 
   try {
-    // Attempt backend API fetch
-    const response = await lpaApi.getRecords(queryParams);
-    const records = Array.isArray(response) ? response : response?.records || [];
+    // Attempt backend API fetch (fetch all pages so no Assembly or C&C sheets are truncated)
+    const pageSize = Number(queryParams.limit) > 0 ? Number(queryParams.limit) : 100;
+    const firstResponse = await lpaApi.getRecords({ ...queryParams, page: queryParams.page || 1, limit: pageSize });
+    let records = Array.isArray(firstResponse) ? firstResponse : firstResponse?.records || [];
+
+    const totalPages = Number(firstResponse?.totalPages || 1);
+    if (!queryParams.page && totalPages > 1) {
+      const remainingPages = [];
+      for (let p = 2; p <= totalPages; p += 1) {
+        remainingPages.push(lpaApi.getRecords({ ...queryParams, page: p, limit: pageSize }));
+      }
+      const restResponses = await Promise.all(remainingPages);
+      for (const res of restResponses) {
+        const pageRecords = Array.isArray(res) ? res : res?.records || [];
+        records = records.concat(pageRecords);
+      }
+    }
 
     // Background cache update
     syncToIndexedDB(records);

@@ -65,7 +65,13 @@ class MachineStatusRegistry {
         const nowIso = now.toISOString();
         const status = payload.status || "POWER_OFF";
         const calendarDate = formatYmd(now);
-        const { prodDate, shiftId } = getProductionDayAndShift(now);
+        const serverWindow = getProductionDayAndShift(now);
+        const payloadProdDate =
+            typeof payload.prod_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(payload.prod_date)
+                ? payload.prod_date
+                : null;
+        const prodDate = payloadProdDate || serverWindow.prodDate;
+        const shiftId = serverWindow.shiftId;
 
         const rawProdToday = Number.parseInt(payload.production_count_today, 10) || 0;
         const rawRuntimeToday = Number.parseFloat(payload.runtime_seconds_today) || 0;
@@ -271,10 +277,13 @@ class MachineStatusRegistry {
                 const ageSec = Math.round(((nowMs - rec._lastSeenMs) / 1000) * 10) / 10;
                 const status = nowMs - rec._lastSeenMs > this._offlineTimeoutMs ? "POWER_OFF" : rec.status;
                 const { _lastSeenMs, ...clean } = rec;
+                const isSameProdDay = clean.prod_date === prodDate;
                 return {
                     ...clean,
                     status,
                     pcs_per_hr: status === "POWER_OFF" ? 0 : clean.pcs_per_hr,
+                    production_count_today: isSameProdDay ? clean.production_count_today : 0,
+                    runtime_seconds_today: isSameProdDay ? clean.runtime_seconds_today : 0,
                     production_count_prod_day: prodDayTotal,
                     prod_date: prodDate,
                     seconds_since_update: ageSec,

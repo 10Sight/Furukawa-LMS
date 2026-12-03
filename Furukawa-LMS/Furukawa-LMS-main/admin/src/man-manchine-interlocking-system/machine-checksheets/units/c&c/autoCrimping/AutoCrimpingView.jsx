@@ -117,12 +117,7 @@ export default function AutoCrimpingView({
             statusKey = 'POWER_OFF';
           }
           const prodDay = Number(live.production_count_prod_day);
-          const prodToday = Number(live.production_count_today);
-          output = Number.isFinite(prodDay) && prodDay > 0
-            ? prodDay
-            : Number.isFinite(prodToday)
-              ? prodToday
-              : 0;
+          output = Number.isFinite(prodDay) && prodDay >= 0 ? prodDay : 0;
           stateName = live.state_name || 'Unknown';
         }
 

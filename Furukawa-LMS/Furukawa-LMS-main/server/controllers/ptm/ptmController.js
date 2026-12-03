@@ -1,4 +1,5 @@
-import db from '../../db/ptm/database.js';
+import db, { snapshotSheetRevision } from '../../db/ptm/database.js';
+import PTMModel from '../../models/ptm/ptm.model.js';
 import { isUserAdmin } from '../../utils/ptm/authCheck.js';
 
 const stripHeavyRowPayloads = (rows) => {
@@ -20,10 +21,10 @@ export function getAllPTM(req, res) {
       let parsedRows = [];
       try {
         if (s.header_info) parsedHeader = JSON.parse(s.header_info);
-      } catch {}
+      } catch { }
       try {
         if (s.rows_data) parsedRows = stripHeavyRowPayloads(JSON.parse(s.rows_data));
-      } catch {}
+      } catch { }
       sheetMap.set(s.sheet_key, { headerInfo: parsedHeader, rows: parsedRows });
     }
 
@@ -106,6 +107,23 @@ export function createPTM(req, res) {
       isSelf ? 1 : 0
     );
 
+    PTMModel.upsertItem({
+      id: itemId,
+      topic,
+      description,
+      plant,
+      scope,
+      department,
+      date,
+      time,
+      owner_name: ownerName,
+      owner_code: ownerCode,
+      avatar_bg: avatarBg,
+      initials,
+      is_blank_ptm: isBlankPTM ? 1 : 0,
+      is_self: isSelf ? 1 : 0,
+    });
+
     const createdItem = {
       id: itemId,
       topic,
@@ -175,6 +193,23 @@ export function updatePTM(req, res) {
       id
     );
 
+    PTMModel.upsertItem({
+      id,
+      topic,
+      description,
+      plant,
+      scope,
+      department,
+      date,
+      time,
+      owner_name: ownerName,
+      owner_code: ownerCode,
+      avatar_bg: avatarBg,
+      initials,
+      is_blank_ptm: 1,
+      is_self: isSelf ? 1 : 0,
+    });
+
     return res.json({
       success: true,
       data: {
@@ -210,8 +245,13 @@ export function deletePTM(req, res) {
       });
     }
     const { id } = req.params;
+    snapshotSheetRevision(`item_${id}`, {
+      savedBy: req.headers['x-user-name'] || '',
+      reason: 'delete',
+    });
     db.prepare('DELETE FROM ptm_items WHERE id = ?').run(id);
     db.prepare('DELETE FROM ptm_sheets WHERE sheet_key = ?').run(`item_${id}`);
+    PTMModel.deleteItem(id);
     return res.json({ success: true, message: 'PTM item deleted' });
   } catch (error) {
     console.error('Error deleting PTM item:', error);

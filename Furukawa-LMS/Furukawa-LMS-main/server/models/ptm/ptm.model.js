@@ -1,6 +1,7 @@
 import { executeQuery } from "../../db/mssqlHelper.js";
 import migrationHelper from "../../db/migrationHelper.js";
 import { isDbConnected } from "../../db/pdca/pdcaDb.js";
+import sqliteDb from "../../db/ptm/database.js";
 import logger from "../../logger/winston.logger.js";
 
 const PTM_MSSQL_TABLES = [
@@ -123,7 +124,7 @@ const PTM_MSSQL_TABLES = [
 
 export class PTMModel {
   /**
-   * Ensure all PTM tables exist in the MSSQL database when SQL Server is connected.
+   * Ensure all PTM tables exist in the MSSQL database and sync missing rows from SQLite.
    */
   static async init() {
     try {
@@ -136,10 +137,131 @@ export class PTMModel {
           logger.info(`Created MSSQL table: ${table.name}`);
         }
       }
+
+      await PTMModel.syncFromSqlite();
       return true;
     } catch (error) {
       logger.error("PTM MSSQL table initialization error:", error);
       return false;
+    }
+  }
+
+  static async upsertItem(item) {
+    try {
+      if (!(await isDbConnected())) return;
+      await executeQuery(
+        `
+        MERGE dbo.ptm_items AS target
+        USING (SELECT ? AS id) AS src
+        ON target.id = src.id
+        WHEN MATCHED THEN
+          UPDATE SET
+            topic = ?, description = ?, plant = ?, scope = ?, department = ?,
+            date = ?, time = ?, owner_name = ?, owner_code = ?, avatar_bg = ?,
+            initials = ?, is_blank_ptm = ?, is_self = ?, updated_at = GETDATE()
+        WHEN NOT MATCHED THEN
+          INSERT (id, topic, description, plant, scope, department, date, time, owner_name, owner_code, avatar_bg, initials, is_blank_ptm, is_self)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        `,
+        [
+          item.id,
+          item.topic,
+          item.description ?? "",
+          item.plant || "Bawal",
+          item.scope || "Company",
+          item.department ?? "",
+          item.date ?? "",
+          item.time ?? "",
+          item.owner_name ?? "",
+          item.owner_code ?? "",
+          item.avatar_bg ?? "bg-blue-100 text-blue-700",
+          item.initials ?? "NA",
+          item.is_blank_ptm ? 1 : 0,
+          item.is_self ? 1 : 0,
+          item.id,
+          item.topic,
+          item.description ?? "",
+          item.plant || "Bawal",
+          item.scope || "Company",
+          item.department ?? "",
+          item.date ?? "",
+          item.time ?? "",
+          item.owner_name ?? "",
+          item.owner_code ?? "",
+          item.avatar_bg ?? "bg-blue-100 text-blue-700",
+          item.initials ?? "NA",
+          item.is_blank_ptm ? 1 : 0,
+          item.is_self ? 1 : 0,
+        ]
+      );
+    } catch (err) {
+      logger.warn("PTMModel.upsertItem MSSQL sync warning:", err.message);
+    }
+  }
+
+  static async deleteItem(id) {
+    try {
+      if (!(await isDbConnected())) return;
+      await executeQuery("DELETE FROM dbo.ptm_items WHERE id = ?", [id]);
+      await executeQuery("DELETE FROM dbo.ptm_sheets WHERE sheet_key = ?", [`item_${id}`]);
+    } catch (err) {
+      logger.warn("PTMModel.deleteItem MSSQL sync warning:", err.message);
+    }
+  }
+
+  static async upsertSheet(sheetKey, headerInfoStr, rowsDataStr) {
+    try {
+      if (!(await isDbConnected())) return;
+      await executeQuery(
+        `
+        MERGE dbo.ptm_sheets AS target
+        USING (SELECT ? AS sheet_key) AS src
+        ON target.sheet_key = src.sheet_key
+        WHEN MATCHED THEN
+          UPDATE SET header_info = ?, rows_data = ?, updated_at = GETDATE()
+        WHEN NOT MATCHED THEN
+          INSERT (sheet_key, header_info, rows_data)
+          VALUES (?, ?, ?);
+        `,
+        [sheetKey, headerInfoStr ?? null, rowsDataStr ?? null, sheetKey, headerInfoStr ?? null, rowsDataStr ?? null]
+      );
+    } catch (err) {
+      logger.warn("PTMModel.upsertSheet MSSQL sync warning:", err.message);
+    }
+  }
+
+  static async insertRevision(sheetKey, headerInfoStr, rowsDataStr, rowCount = 0, savedBy = "", reason = "save") {
+    try {
+      if (!(await isDbConnected())) return;
+      await executeQuery(
+        `INSERT INTO dbo.ptm_sheet_revisions (sheet_key, header_info, rows_data, row_count, saved_by, reason)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [sheetKey, headerInfoStr ?? null, rowsDataStr ?? null, rowCount, String(savedBy || ""), String(reason || "save")]
+      );
+    } catch (err) {
+      logger.warn("PTMModel.insertRevision MSSQL sync warning:", err.message);
+    }
+  }
+
+  static async syncFromSqlite() {
+    try {
+      const items = sqliteDb.prepare("SELECT * FROM ptm_items").all();
+      for (const item of items) {
+        const [existing] = await executeQuery("SELECT id FROM dbo.ptm_items WHERE id = ?", [item.id]);
+        if (!existing || existing.length === 0) {
+          await PTMModel.upsertItem(item);
+        }
+      }
+
+      const sheets = sqliteDb.prepare("SELECT * FROM ptm_sheets").all();
+      for (const sh of sheets) {
+        const [existing] = await executeQuery("SELECT sheet_key FROM dbo.ptm_sheets WHERE sheet_key = ?", [sh.sheet_key]);
+        if (!existing || existing.length === 0) {
+          await PTMModel.upsertSheet(sh.sheet_key, sh.header_info, sh.rows_data);
+        }
+      }
+    } catch (err) {
+      logger.warn("PTMModel.syncFromSqlite warning:", err.message);
     }
   }
 }

@@ -365,6 +365,7 @@ export const PAGE_REGISTRY = [
     { layout: "cms", prefix: "/cms/calibration", key: "cms-calibration" },
     { layout: "cms", prefix: "/cms/ptm", key: "cms-ptm" },
     { layout: "cms", prefix: "/cms/man-machine-interlink", key: "cms-man-machine-interlink" },
+    { layout: "cms", prefix: "/cms/cost-saving-project", key: "cms-cost-saving-project" },
     { layout: "custom", prefix: "/portal/ptm", key: "cms-ptm" },
 
     // Trainer layout
@@ -417,6 +418,7 @@ export const PAGE_REGISTRY = [
     { key: "cms-suggestion-checksheet", label: "Suggestion Checksheet", labelKey: "nav.suggestionChecksheet", layout: "cms", link: "/cms/suggestion-checksheet", icon: "IconClipboardCheck" },
     { key: "cms-calibration", label: "Calibration", labelKey: "nav.calibration", layout: "cms", link: "/cms/calibration", icon: "IconGauge" },
     { key: "cms-man-machine-interlink", label: "Man-Machine Interlink", layout: "cms", link: "/cms/man-machine-interlink", icon: "IconSettings" },
+    { key: "cms-cost-saving-project", label: "Cost Saving Project", layout: "cms", link: "/cms/cost-saving-project", icon: "IconReportAnalytics" },
 
     // MIS Portal layout
     { key: MIS_PORTAL_KEY, label: "Management Information System", labelKey: "nav.dailyMeeting", layout: "daily-meeting", link: "/daily-meeting", icon: "IconCalendar" },

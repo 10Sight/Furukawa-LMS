@@ -111,6 +111,11 @@ export function initDatabase() {
       performed_by TEXT NOT NULL DEFAULT 'Admin',
       created_at TEXT DEFAULT CURRENT_TIMESTAMP
     );
+
+    CREATE TABLE IF NOT EXISTS ptm_migrations (
+      name TEXT PRIMARY KEY,
+      applied_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
   `);
 
   // Safe migration for existing databases that created ptm_phases before created_by / created_date
@@ -122,6 +127,7 @@ export function initDatabase() {
   } catch {}
 
   seedInitialData();
+  applyRecoveredSheetsMigration();
 }
 
 function seedInitialData() {
@@ -252,6 +258,64 @@ function seedInitialData() {
     for (const p of defaultPhases) {
       insertPhase.run(p.key, p.pageName, p.phaseNo, p.label, p.sortOrder);
     }
+  }
+}
+
+function applyRecoveredSheetsMigration() {
+  const migrationName = 'recover_ptm_sheets_2026_12_03';
+  try {
+    const existing = db.prepare('SELECT name FROM ptm_migrations WHERE name = ?').get(migrationName);
+    if (existing) return;
+
+    const seedPath = path.join(__dirname, 'recoveredSheetsSeed.json');
+    if (!fs.existsSync(seedPath)) return;
+
+    const seed = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
+    const insertItem = db.prepare(`
+      INSERT OR IGNORE INTO ptm_items (
+        id, topic, description, plant, scope, department, date, time,
+        owner_name, owner_code, avatar_bg, initials, is_blank_ptm, is_self,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    const insertSheet = db.prepare(`
+      INSERT OR IGNORE INTO ptm_sheets (sheet_key, header_info, rows_data, updated_at)
+      VALUES (?, ?, ?, ?)
+    `);
+
+    for (const item of seed.items || []) {
+      insertItem.run(
+        item.id,
+        item.topic,
+        item.description ?? '',
+        item.plant || 'Bawal',
+        item.scope || 'Company',
+        item.department ?? '',
+        item.date ?? '',
+        item.time ?? '',
+        item.owner_name ?? '',
+        item.owner_code ?? '',
+        item.avatar_bg ?? 'bg-blue-100 text-blue-700',
+        item.initials ?? 'NA',
+        item.is_blank_ptm ?? 1,
+        item.is_self ?? 0,
+        item.created_at ?? null,
+        item.updated_at ?? null
+      );
+    }
+
+    for (const sheet of seed.sheets || []) {
+      insertSheet.run(
+        sheet.sheet_key,
+        sheet.header_info ?? null,
+        sheet.rows_data ?? null,
+        sheet.updated_at ?? null
+      );
+    }
+
+    db.prepare('INSERT OR IGNORE INTO ptm_migrations (name) VALUES (?)').run(migrationName);
+  } catch (err) {
+    console.warn('Could not apply recovered PTM sheets migration:', err);
   }
 }
 

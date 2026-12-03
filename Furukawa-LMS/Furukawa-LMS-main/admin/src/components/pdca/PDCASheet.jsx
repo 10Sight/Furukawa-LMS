@@ -2612,7 +2612,7 @@ export default function PDCASheet({
           await pdcaApi.saveSheet(targetId, snapshotToSave);
         } catch (apiErr) {
           backendError = apiErr;
-          console.warn('Backend saveSheet error:', apiErr?.message || apiErr);
+          console.warn('Backend saveSheet error:', apiErr?.response?.data?.message || apiErr?.message || apiErr);
         }
       }
       isInternalUpdateRef.current = true;

@@ -574,17 +574,22 @@ export class PDCAModel {
             }
         }
 
-        // Save in store
-        const store = readFallbackStore();
-        store.sheets[recordId] = {
-            headerInfo,
-            rows
-        };
-        const rIdx = (store.records || []).findIndex(r => r.recordId === recordId || r.id === recordId);
-        if (rIdx >= 0) {
-            store.records[rIdx].sheet = { headerInfo, rows };
+        // Save in store (non-fatal if MSSQL already saved the sheet)
+        try {
+            const store = readFallbackStore();
+            store.sheets[recordId] = {
+                headerInfo,
+                rows
+            };
+            const rIdx = (store.records || []).findIndex(r => r.recordId === recordId || r.id === recordId);
+            if (rIdx >= 0) {
+                store.records[rIdx].sheet = { headerInfo, rows };
+            }
+            writeFallbackStore(store);
+        } catch (fallbackErr) {
+            if (!dbActive) throw fallbackErr;
+            logger.warn(`[PDCAModel.saveSheet] Fallback store write skipped for ${recordId}:`, fallbackErr?.message || fallbackErr);
         }
-        writeFallbackStore(store);
 
         await PDCAModel.logAudit(recordId, 'SAVE_SHEET', actor, `Saved sheet with ${rows.length} rows`);
         return { headerInfo, rows };

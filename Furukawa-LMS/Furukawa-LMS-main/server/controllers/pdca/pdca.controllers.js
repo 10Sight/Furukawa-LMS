@@ -439,8 +439,15 @@ export const isUserInSameDepartmentAsRecord = (user, record) => {
     addUD(user.actualDeptName);
     addUD(user.headerDepartment);
     addUD(user.departments);
-    if (Array.isArray(user.assignments)) {
-        user.assignments.forEach(a => {
+    const parsedUserAssignments = (() => {
+        if (Array.isArray(user.assignments)) return user.assignments;
+        if (typeof user.assignments === 'string' && user.assignments.trim().startsWith('[')) {
+            try { const p = JSON.parse(user.assignments); return Array.isArray(p) ? p : []; } catch { return []; }
+        }
+        return [];
+    })();
+    if (parsedUserAssignments.length > 0) {
+        parsedUserAssignments.forEach(a => {
             if (!a) return;
             addUD(a.deptName);
             addUD(a.department);
@@ -753,8 +760,15 @@ const resolveDepartmentTokensFromDb = async (person) => {
             addToken(person.departments);
             addToken(person.section);
             addToken(person.sectionName);
-            if (Array.isArray(person.assignments)) {
-                person.assignments.forEach(a => {
+            const parsedPersonAssignments = (() => {
+                if (Array.isArray(person.assignments)) return person.assignments;
+                if (typeof person.assignments === 'string' && person.assignments.trim().startsWith('[')) {
+                    try { const p = JSON.parse(person.assignments); return Array.isArray(p) ? p : []; } catch { return []; }
+                }
+                return [];
+            })();
+            if (parsedPersonAssignments.length > 0) {
+                parsedPersonAssignments.forEach(a => {
                     if (!a) return;
                     addToken(a.deptName);
                     addToken(a.department);
@@ -1251,6 +1265,19 @@ export const getPDCASheet = asyncHandler(async (req, res) => {
     return res.status(200).json(new ApiResponse(200, sheet, "PDCA sheet retrieved successfully"));
 });
 
+const hasCustomRoleSheetEditPermission = (user) => {
+    if (!user?.customRole?.permissions) return false;
+    let perms = user.customRole.permissions;
+    if (typeof perms === 'string') {
+        try { perms = JSON.parse(perms); } catch { perms = []; }
+    }
+    if (!Array.isArray(perms)) return false;
+    return perms.some(p => {
+        const key = typeof p === 'object' && p !== null ? (p.id || p.name || '') : String(p || '');
+        return key === 'pdca:manage' || key === 'pdca:full_access' || key === 'lpa:manage' || key === 'lpa:update';
+    });
+};
+
 /**
  * 7. Save the PDCA sheet
  * PUT /api/v1/pdca/:id/sheet
@@ -1265,11 +1292,12 @@ export const savePDCASheet = asyncHandler(async (req, res) => {
         const isCreator = isUserCreatorOfRecord(user, record);
         const isSameDepartment = await resolveSameDepartmentAccess(user, record);
         const isAdmin = Boolean(user.isAdmin || user.role === 'ADMIN' || user.role === 'SUPERADMIN');
+        const hasRolePerm = hasCustomRoleSheetEditPermission(user);
         const existingRows = record.sheet?.rows || record.rows || [];
         const incomingRows = Array.isArray(req.body?.rows) ? req.body.rows : (req.body?.sheetData || []);
         const isResponsible = isUserResponsibleStaff(user, existingRows) || isUserResponsibleStaff(user, incomingRows);
 
-        if (!isCreator && !isSameDepartment && !isAdmin && !isResponsible) {
+        if (!isCreator && !isSameDepartment && !isAdmin && !hasRolePerm && !isResponsible) {
             console.warn('[savePDCASheet] 403 Forbidden:', {
                 recordId: id,
                 recordDept: record.department,
@@ -1543,10 +1571,11 @@ export const uploadAttachment = asyncHandler(async (req, res) => {
     const isCreator = isUserCreatorOfRecord(user, record);
     const isSameDepartment = await resolveSameDepartmentAccess(user, record);
     const isAdmin = Boolean(user.isAdmin || user.role === 'ADMIN' || user.role === 'SUPERADMIN');
+    const hasRolePerm = hasCustomRoleSheetEditPermission(user);
     const existingRows = record.sheet?.rows || record.rows || [];
     const isResponsible = isUserResponsibleStaff(user, existingRows);
 
-    if (!isCreator && !isSameDepartment && !isAdmin && !isResponsible) {
+    if (!isCreator && !isSameDepartment && !isAdmin && !hasRolePerm && !isResponsible) {
         throw new ApiError("Forbidden: Only the employee who created this PDCA record, members of the same department, or assigned responsible staff can upload attachments", 403);
     }
 

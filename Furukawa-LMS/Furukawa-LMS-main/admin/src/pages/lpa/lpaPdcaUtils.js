@@ -460,7 +460,9 @@ export function saveLpaPdcaSnapshot(topicId, sheetSnapshot) {
   try {
     localStorage.setItem(localCacheKey, JSON.stringify(sheetSnapshot));
   } catch (err) {
-    console.error('Failed to save LPA PDCA sheet', err);
+    // Clear any stale cached snapshot so fresh backend data is always used instead of outdated local rows
+    try { localStorage.removeItem(localCacheKey); } catch {}
+    console.warn('LPA PDCA localStorage cache skipped (storage limit):', err?.message || err);
   }
 }
 

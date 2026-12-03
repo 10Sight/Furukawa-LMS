@@ -167,7 +167,7 @@ export const normalizeServerDepartment = (dept) => {
     const trimmed = String(dept).trim().toLowerCase();
     if (!trimmed || trimmed === 'cft') return '';
     if (trimmed.includes('quality') || trimmed.includes('qa') || trimmed.includes('qc') || trimmed.includes('src quality')) return 'quality';
-    if (trimmed === 'c&c' || trimmed === 'cc' || trimmed.includes('c&c') || trimmed.includes('cutting')) return 'c&c';
+    if (trimmed === 'c&c' || trimmed === 'cc' || trimmed.includes('c&c') || trimmed.includes('c & c') || trimmed.includes('c and c') || trimmed.includes('cutting') || trimmed.includes('crimping')) return 'c&c';
     if (trimmed.includes('assembly')) return 'assembly';
     if (trimmed.includes('maintenance')) return 'maintenance';
     if (trimmed.includes('production') || trimmed.includes('prod')) return 'production';
@@ -436,6 +436,7 @@ export const isUserInSameDepartmentAsRecord = (user, record) => {
     addUD(user.deptName);
     addUD(user.department);
     addUD(user.departmentName);
+    addUD(user.headerDepartment);
     addUD(user.departments);
     if (user.departmentId !== undefined && user.departmentId !== null) {
         addUD(`id:${user.departmentId}`);
@@ -724,6 +725,7 @@ const resolveDepartmentTokensFromDb = async (person) => {
             addToken(person.deptName);
             addToken(person.department);
             addToken(person.departmentName);
+            addToken(person.headerDepartment);
             addToken(person.departments);
             collectNumericIds(person.departmentId);
             collectNumericIds(person.deptId);
@@ -1208,6 +1210,16 @@ export const savePDCASheet = asyncHandler(async (req, res) => {
         const isResponsible = isUserResponsibleStaff(user, existingRows) || isUserResponsibleStaff(user, incomingRows);
 
         if (!isCreator && !isSameDepartment && !isAdmin && !isResponsible) {
+            console.warn('[savePDCASheet] 403 Forbidden:', {
+                recordId: id,
+                recordDept: record.department,
+                recordCreatedById: record.createdById,
+                userId: user.id,
+                userEmpId: user.empId || user.userName,
+                userDept: user.deptName || user.department || user.headerDepartment,
+                userDeptId: user.departmentId,
+                userSectionId: user.sectionId
+            });
             throw new ApiError("Forbidden: Only the employee who created this PDCA record, members of the same department, or assigned responsible staff can edit its sheet", 403);
         }
     } else {

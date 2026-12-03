@@ -26,9 +26,10 @@ export function extractSheetScore(sheet, record) {
   const scores = getWorksheetScoresList(sheet, record);
   if (!scores || scores.length === 0) return 0;
 
-  const targetLevel = record?.targetLevel || record?.level || sheet.targetLevel || sheet.level;
-  if (targetLevel) {
-    const matched = scores.find(s => s.level === targetLevel);
+  const rawTargetLevel = record?.targetLevel || record?.level || sheet.targetLevel || sheet.level;
+  if (rawTargetLevel) {
+    const normalizedTarget = normalizeGraphLevel(rawTargetLevel);
+    const matched = scores.find(s => normalizeGraphLevel(s.level) === normalizedTarget);
     if (matched && Number.isFinite(matched.rawPct)) return matched.rawPct;
   }
 

@@ -1504,6 +1504,7 @@ function LpaPageContent({ viewContext }) {
         records={graphRecords}
         loading={loading}
         selectedUnit={selectedUnit}
+        activeSection={activeSection}
         isAdmin={isAdmin}
       />
       <input ref={fileInput} type="file" accept=".xlsx,.xls" onChange={selectFile} className="hidden" aria-label="Upload LPA Excel" />

@@ -322,11 +322,11 @@ export async function deleteLPAWorkbook(ownerIdOrWorkbookId, maybeWorkbookId) {
 
   // Remove from local IndexedDB cache
   await transaction('readwrite', (store, done) => {
-    try { store.delete(workbookId); } catch {}
+    try { store.delete(workbookId); } catch { }
     if (!isNaN(Number(workbookId))) {
-      try { store.delete(Number(workbookId)); } catch {}
+      try { store.delete(Number(workbookId)); } catch { }
     }
-    try { store.delete(String(workbookId)); } catch {}
+    try { store.delete(String(workbookId)); } catch { }
     done(true);
   });
 
@@ -344,7 +344,7 @@ export async function deleteLPAWorkbook(ownerIdOrWorkbookId, maybeWorkbookId) {
         localStorage.setItem('fme_lpa_records_cache', JSON.stringify(filtered));
       }
     }
-  } catch {}
+  } catch { }
 
   return true;
 }

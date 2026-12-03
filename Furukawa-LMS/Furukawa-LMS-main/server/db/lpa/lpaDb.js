@@ -110,7 +110,7 @@ export function writeLpaStore(store, { allowEmpty = false } = {}) {
                     .sort();
                 while (backups.length > 10) {
                     const oldest = backups.shift();
-                    try { fs.unlinkSync(path.join(backupDir, oldest)); } catch {}
+                    try { fs.unlinkSync(path.join(backupDir, oldest)); } catch { }
                 }
             } catch (bakErr) {
                 logger.warn("Creating LPA store backup failed:", bakErr.message);

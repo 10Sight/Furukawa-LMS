@@ -279,7 +279,7 @@ export default function CreateLpaModal({
   const [section, setSection] = useState(initialSection);
   const [targetLevel, setTargetLevel] = useState('L3');
   const [selectedLevels, setSelectedLevels] = useState(['L3']);
-  const [date, setDate] = useState(initialDate);
+  const [date, setDate] = useState(() => getLocalIsoDate());
   const [shift, setShift] = useState('A');
   const [department, setDepartment] = useState(initialSection === 'cc' ? 'C&C' : 'Assembly');
   const [selectedSections, setSelectedSections] = useState([]);
@@ -299,7 +299,7 @@ export default function CreateLpaModal({
       setSection(sec);
       setTargetLevel('L3');
       setSelectedLevels(['L3']);
-      setDate(initialDate || getLocalIsoDate());
+      setDate(getLocalIsoDate());
       setShift('A');
       setDepartment(sec === 'cc' ? 'C&C' : 'Assembly');
       setSelectedSections([]);
@@ -307,7 +307,7 @@ export default function CreateLpaModal({
       setErrorMsg('');
       setSubmitting(false);
     }
-  }, [isOpen, initialSection, initialDate]);
+  }, [isOpen, initialSection]);
 
   useEffect(() => {
     let active = true;
@@ -425,7 +425,8 @@ export default function CreateLpaModal({
     }
 
     // 2. Date & Shift validation (Mandatory)
-    if (!date) {
+    const currentDate = getLocalIsoDate();
+    if (!currentDate) {
       setErrorMsg('Date is mandatory. Please select an audit date.');
       return;
     }
@@ -446,7 +447,7 @@ export default function CreateLpaModal({
       unit: initialUnit || 'Bawal',
       targetLevel,
       levels: selectedLevels,
-      date,
+      date: currentDate,
       shift,
       department,
       sectionName,
@@ -559,9 +560,10 @@ export default function CreateLpaModal({
                 <input
                   type="date"
                   value={date}
-                  onChange={(e) => setDate(e.target.value)}
+                  readOnly
+                  disabled
                   required
-                  className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-lg shadow-2xs focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-slate-800 font-medium"
+                  className="w-full h-9 px-3 text-xs bg-slate-50 border border-slate-300 rounded-lg shadow-2xs outline-none text-slate-800 font-medium cursor-not-allowed"
                 />
               </div>
               <div>

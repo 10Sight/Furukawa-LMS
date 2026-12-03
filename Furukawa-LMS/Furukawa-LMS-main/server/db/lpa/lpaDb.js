@@ -24,20 +24,49 @@ export async function isDbConnected() {
  * Reads LPA persistent fallback store from disk
  */
 export function readLpaStore() {
+    let primary = null;
+    let legacy = null;
+
     try {
         if (fs.existsSync(LPA_STORE_PATH)) {
-            const raw = fs.readFileSync(LPA_STORE_PATH, "utf-8");
-            return JSON.parse(raw);
-        }
-        if (fs.existsSync(LEGACY_STORE_PATH)) {
-            const raw = fs.readFileSync(LEGACY_STORE_PATH, "utf-8");
-            const parsed = JSON.parse(raw);
-            writeLpaStore(parsed);
-            return parsed;
+            primary = JSON.parse(fs.readFileSync(LPA_STORE_PATH, "utf-8"));
         }
     } catch (e) {
-        logger.warn("Failed reading LPA persistence store:", e.message);
+        logger.warn("Failed reading primary LPA persistence store:", e.message);
     }
+
+    try {
+        if (fs.existsSync(LEGACY_STORE_PATH)) {
+            legacy = JSON.parse(fs.readFileSync(LEGACY_STORE_PATH, "utf-8"));
+        }
+    } catch (e) {
+        logger.warn("Failed reading legacy LPA persistence store:", e.message);
+    }
+
+    if (primary && legacy) {
+        const mergedMap = new Map();
+        for (const rec of (primary.records || [])) {
+            const key = String(rec?.id || rec?.recordId || "").trim();
+            if (key) mergedMap.set(key, rec);
+        }
+        for (const rec of (legacy.records || [])) {
+            const key = String(rec?.id || rec?.recordId || "").trim();
+            if (key && !mergedMap.has(key)) mergedMap.set(key, rec);
+        }
+        return {
+            ...legacy,
+            ...primary,
+            records: Array.from(mergedMap.values()),
+            templates: (primary.templates && primary.templates.length > 0) ? primary.templates : (legacy.templates || [])
+        };
+    }
+
+    if (primary) return primary;
+    if (legacy) {
+        writeLpaStore(legacy);
+        return legacy;
+    }
+
     return {
         records: [],
         templates: [],

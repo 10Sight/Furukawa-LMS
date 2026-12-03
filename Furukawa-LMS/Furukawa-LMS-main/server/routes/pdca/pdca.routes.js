@@ -59,8 +59,16 @@ const optionalAuth = async (req, res, next) => {
                             empId: "ST080014"
                         };
                     } else {
-                        const user = await User.findByIdLight(decoded.id);
-                        if (user?.customRoleId) {
+                        let user = null;
+                        try {
+                            user = await User.findById(decoded.id);
+                        } catch {
+                            user = await User.findByIdLight(decoded.id);
+                        }
+                        if (!user) {
+                            user = await User.findByIdLight(decoded.id);
+                        }
+                        if (user?.customRoleId && !user.customRole) {
                             try {
                                 const { executeQuery } = await import("../../db/mssqlHelper.js");
                                 const [rows] = await executeQuery(
@@ -123,7 +131,15 @@ const optionalAuth = async (req, res, next) => {
                     };
                 } else if (userId) {
                     try {
-                        const user = await User.findByIdLight(userId);
+                        let user = null;
+                        try {
+                            user = await User.findById(userId);
+                        } catch {
+                            user = await User.findByIdLight(userId);
+                        }
+                        if (!user) {
+                            user = await User.findByIdLight(userId);
+                        }
                         if (user) {
                             if (userDept) {
                                 user.headerDepartment = userDept;
@@ -152,6 +168,8 @@ const optionalAuth = async (req, res, next) => {
                             code: normalizedCode || String(userId),
                             userName: req.headers['x-user-name'] || normalizedCode,
                             fullName: req.headers['x-user-name'] || normalizedCode,
+                            department: userDept || '',
+                            headerDepartment: userDept || '',
                             role: "EMPLOYEE",
                             isAdmin: false
                         };

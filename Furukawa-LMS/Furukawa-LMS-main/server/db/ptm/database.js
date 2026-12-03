@@ -263,7 +263,7 @@ function seedInitialData() {
 }
 
 function applyRecoveredSheetsMigration() {
-  const migrationName = 'recover_ptm_sheets_2026_12_03';
+  const migrationName = 'recover_ptm_sheets_real_2026_12_03';
   try {
     const existing = db.prepare('SELECT name FROM ptm_migrations WHERE name = ?').get(migrationName);
     if (existing) return;

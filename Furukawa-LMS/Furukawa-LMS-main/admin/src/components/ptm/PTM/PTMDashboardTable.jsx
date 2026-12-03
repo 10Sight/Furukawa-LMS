@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Download, Copy, Trash2, Building2, AlertTriangle } from 'lucide-react';
+import { Download, Copy, Trash2, Building2, AlertTriangle, Pencil } from 'lucide-react';
 
 export default function PTMDashboardTable({
   items,
   onOpenForm,
+  onEdit,
   onCopy,
   onDelete,
   onExportRow,
@@ -65,7 +66,7 @@ export default function PTMDashboardTable({
               <th className="py-4 px-4 text-xs sm:text-[13px] font-bold text-slate-700 uppercase tracking-wider min-w-[180px]">
                 CREATED BY
               </th>
-              <th className="py-4 px-6 text-xs sm:text-[13px] font-bold text-slate-700 uppercase tracking-wider text-center w-28">
+              <th className="py-4 px-6 text-xs sm:text-[13px] font-bold text-slate-700 uppercase tracking-wider text-center w-32">
                 ACTIONS
               </th>
             </tr>
@@ -141,9 +142,20 @@ export default function PTMDashboardTable({
                   </div>
                 </td>
 
-                {/* Actions: Download, Copy, Delete */}
+                {/* Actions: Edit, Download, Copy, Delete */}
                 <td className="py-5 px-6 whitespace-nowrap text-center">
                   <div className="flex items-center justify-center gap-2">
+                    {/* Edit Sheet Details */}
+                    <button
+                      type="button"
+                      onClick={() => onEdit && onEdit(row)}
+                      title="Edit Sheet Details"
+                      aria-label="Edit Sheet Details"
+                      className="p-1 rounded text-slate-400 hover:text-blue-600 transition-colors cursor-pointer"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+
                     {/* Download */}
                     <button
                       onClick={() => onExportRow && onExportRow(row)}

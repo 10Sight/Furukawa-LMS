@@ -514,6 +514,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 8;
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingSheetItem, setEditingSheetItem] = useState(null);
   const [unitDropdownOpen, setUnitDropdownOpen] = useState(false);
 
   /* ── 3. PTM Matrix Form Data State ── */
@@ -1125,6 +1126,18 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
     }
   };
 
+  const handleUpdateListItem = async (updatedItem) => {
+    if (!updatedItem?.id) return;
+    setListItems((prev) => prev.map((it) => (it.id === updatedItem.id ? updatedItem : it)));
+    try {
+      await ptmApi.update(updatedItem.id, updatedItem);
+      showToast('✓ PTM sheet details updated');
+    } catch (e) {
+      console.warn('Could not update PTM item in backend API', e);
+      showToast('❌ Could not update PTM sheet details in database');
+    }
+  };
+
   const handleCopyListItem = async (item) => {
     const newId = `PTM-${item.plant === 'Gujrat' ? 'GJ' : 'BW'}-${Math.floor(100 + Math.random() * 900)}`;
     const copied = {
@@ -1377,11 +1390,16 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
         </div>
       )}
 
-      {/* Add PTM Modal */}
+      {/* Add / Edit PTM Modal */}
       <AddPTMModal
         isOpen={isAddModalOpen}
-        onClose={() => setIsAddModalOpen(false)}
+        onClose={() => {
+          setIsAddModalOpen(false);
+          setEditingSheetItem(null);
+        }}
         onAdd={handleAddListItem}
+        editData={editingSheetItem}
+        onUpdate={handleUpdateListItem}
         defaultUnit={selectedUnit}
         currentUser={currentUser}
       />
@@ -1549,8 +1567,12 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
                 }}
                 onExport={handleExportList}
                 onOpenAddModal={() => {
-                  if (selectedUnit) setIsAddModalOpen(true);
-                  else setUnitDropdownOpen(true);
+                  if (selectedUnit) {
+                    setEditingSheetItem(null);
+                    setIsAddModalOpen(true);
+                  } else {
+                    setUnitDropdownOpen(true);
+                  }
                 }}
               />
             </div>
@@ -1561,6 +1583,10 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
                 items={paginatedItems}
                 unitSelected={Boolean(selectedUnit)}
                 onOpenForm={handleOpenForm}
+                onEdit={(row) => {
+                  setEditingSheetItem(row);
+                  setIsAddModalOpen(true);
+                }}
                 onCopy={handleCopyListItem}
                 onDelete={handleDeleteListItem}
                 onExportRow={handleExportList}

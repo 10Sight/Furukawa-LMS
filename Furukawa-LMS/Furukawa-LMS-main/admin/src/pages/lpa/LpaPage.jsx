@@ -736,14 +736,19 @@ function LpaPageContent({ viewContext }) {
     await openSheet(savedRecord || newRecord, 0);
   };
   const sheet = editor?.sheets?.[sheetIndex];
-  const scopedRecords = records.filter(record => record.unit === selectedUnit);
-  const sectionRecords = scopedRecords.filter(record => record.section === activeSection);
+  const normalizeUnit = (u) => String(u || '').trim().toLowerCase();
+  const normalizeSection = (s) => {
+    const raw = String(s || '').trim().toLowerCase();
+    return raw === 'c&c' ? 'cc' : raw;
+  };
+  const scopedRecords = records.filter(record => normalizeUnit(record.unit) === normalizeUnit(selectedUnit));
+  const sectionRecords = scopedRecords.filter(record => normalizeSection(record.section) === normalizeSection(activeSection));
   const displayRecords = !selectedUnit ? [] : activeSection === 'assembly'
     ? sectionRecords.map(upgradeAssemblyRecord)
     : sectionRecords.map(record => (record.name === ccTemplate.name ? upgradeCcTemplateRecord(record) : record));
   const visibleRecords = displayRecords.filter(record =>
-    record.unit === selectedUnit &&
-    record.section === activeSection &&
+    normalizeUnit(record.unit) === normalizeUnit(selectedUnit) &&
+    normalizeSection(record.section) === normalizeSection(activeSection) &&
     matchesLpaDateRange(record.auditDate || record.date, fromDate, toDate) &&
     `${record.name} ${record.sheets?.map(item => item.name).join(' ') || ''}`.toLowerCase().includes(searchQuery.toLowerCase())
   );

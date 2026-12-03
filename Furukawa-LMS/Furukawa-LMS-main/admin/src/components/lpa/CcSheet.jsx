@@ -37,7 +37,11 @@ export default function CcSheet({
   const isAdmin = propIsAdmin !== undefined ? propIsAdmin : isUserAdmin;
 
   // Header State
-  const initialDate = rawSheet?.date || editor?.date || editor?.auditDate || new Date().toISOString().slice(0, 10);
+  const getLocalIso = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  };
+  const initialDate = rawSheet?.date || editor?.date || editor?.auditDate || getLocalIso();
   const [formDate, setFormDate] = useState(initialDate);
   const [formShift, setFormShift] = useState(rawSheet?.shift || editor?.shift || '');
   const [formDepartment, setFormDepartment] = useState(rawSheet?.department || editor?.department || 'C&C');

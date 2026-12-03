@@ -141,7 +141,7 @@ export async function listLPAWorkbooks(ownerId, filters = {}) {
 
   try {
     // Attempt backend API fetch (fetch all pages so no Assembly or C&C sheets are truncated)
-    const pageSize = Number(queryParams.limit) > 0 ? Number(queryParams.limit) : 100;
+    const pageSize = Number(queryParams.limit) > 0 ? Number(queryParams.limit) : 500;
     const firstResponse = await lpaApi.getRecords({ ...queryParams, page: queryParams.page || 1, limit: pageSize });
     let records = Array.isArray(firstResponse) ? firstResponse : firstResponse?.records || [];
 

@@ -130,7 +130,7 @@ export class LpaRecord {
     } = filters;
 
     const page = Math.max(1, parseInt(pagination.page) || 1);
-    const limit = Math.min(100, Math.max(1, parseInt(pagination.limit) || 50));
+    const limit = Math.min(1000, Math.max(1, parseInt(pagination.limit) || 50));
     const offset = (page - 1) * limit;
 
     const dbActive = await isDbConnected();

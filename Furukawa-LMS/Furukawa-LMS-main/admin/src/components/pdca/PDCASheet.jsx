@@ -1608,6 +1608,8 @@ export default function PDCASheet({
 
   // Baseline snapshot ref to detect unsaved edits during the current editing session
   const initialSnapshotRef = useRef(serializeSheet(initialRows, initialHeaderInfo));
+  const latestSnapshotRef = useRef(serializeSheet(rows, headerInfo));
+  latestSnapshotRef.current = serializeSheet(rows, headerInfo);
   const initialStateRef = useRef({
     rows: initialRows.map((r) => ({ ...r })),
     headerInfo: { ...initialHeaderInfo }
@@ -2322,9 +2324,9 @@ export default function PDCASheet({
     });
     return { rows: normalizedRows, headerInfo };
   }, [rows, headerInfo]);
-  const persistSheet = (sheet) => {
+  const persistSheet = async (sheet) => {
     if (onSave) {
-      try { onSave(sheet); } catch (e) { console.error(e); }
+      await onSave(sheet);
     }
     if (topic?.id) {
       try {
@@ -2606,18 +2608,20 @@ export default function PDCASheet({
         await pdcaApi.saveSheet(targetId, snapshotToSave);
       }
       isInternalUpdateRef.current = true;
-      // Update baseline before triggering state/parent updates so subsequent Back navigation knows all edits are saved
+      // Track the exact server-accepted snapshot. If the user edited while the request
+      // was in flight, keep those newer edits dirty instead of marking them saved.
       const savedSnapshot = serializeSheet(sanitizedRows, headerInfo);
+      await persistSheet(snapshotToSave);
       initialStateRef.current = {
         rows: sanitizedRows.map((r) => ({ ...r })),
         headerInfo: { ...headerInfo }
       };
       initialSnapshotRef.current = savedSnapshot;
       lastSavedSnapshotRef.current = savedSnapshot;
-      isDirtyRef.current = false;
-      userHasEditedRef.current = false;
-      persistSheet(snapshotToSave);
-      setRows(sanitizedRows);
+      const hasNewerEdits = latestSnapshotRef.current !== savedSnapshot;
+      isDirtyRef.current = hasNewerEdits;
+      userHasEditedRef.current = hasNewerEdits;
+      if (!hasNewerEdits) setRows(sanitizedRows);
       showToast('PDCA is saved successfully');
       if (typeof refreshData === 'function') {
         refreshData();
@@ -4659,7 +4663,7 @@ export default function PDCASheet({
 
     // 2. Persist to local cache / parent snapshot
     const nextSnapshot = { rows: nextRows, headerInfo };
-    persistSheet(nextSnapshot);
+    void persistSheet(nextSnapshot).catch((error) => console.error('Could not update the parent PDCA snapshot:', error));
     initialStateRef.current = {
       rows: nextRows.map((row) => ({ ...row })),
       headerInfo: { ...headerInfo }

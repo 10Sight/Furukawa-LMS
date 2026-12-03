@@ -3,6 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import recoveredSheetsSeed from './recoveredSheetsSeed.js';
+import peActivitiesSeed from './peActivitiesSeed.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -141,6 +142,7 @@ export function initDatabase() {
   seedInitialData();
   applyRecoveredSheetsMigration();
   applyLegacyRuntimeSheetsMigration();
+  applyPeActivitiesSeedMigration();
 }
 
 function seedInitialData() {
@@ -392,6 +394,53 @@ function applyLegacyRuntimeSheetsMigration() {
     db.prepare('INSERT OR IGNORE INTO ptm_migrations (name) VALUES (?)').run(migrationName);
   } catch (err) {
     console.warn('Could not apply legacy runtime PTM sheets migration:', err);
+  }
+}
+
+function applyPeActivitiesSeedMigration() {
+  const migrationName = 'seed_pe_activities_status_2026_12_03';
+  try {
+    const existing = db.prepare('SELECT name FROM ptm_migrations WHERE name = ?').get(migrationName);
+    if (existing) return;
+
+    const item = peActivitiesSeed?.item;
+    const sheet = peActivitiesSeed?.sheet;
+    if (!item || !sheet) return;
+
+    db.prepare(`
+      INSERT OR IGNORE INTO ptm_items (
+        id, topic, description, plant, scope, department, date, time,
+        owner_name, owner_code, avatar_bg, initials, is_blank_ptm, is_self
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      item.id,
+      item.topic,
+      item.description ?? '',
+      item.plant || 'Bawal',
+      item.scope || 'Company',
+      item.department ?? '',
+      item.date ?? '',
+      item.time ?? '',
+      item.owner_name ?? '',
+      item.owner_code ?? '',
+      item.avatar_bg ?? 'bg-blue-100 text-blue-700',
+      item.initials ?? 'PE',
+      item.is_blank_ptm ?? 1,
+      item.is_self ?? 0
+    );
+
+    db.prepare(`
+      INSERT OR IGNORE INTO ptm_sheets (sheet_key, header_info, rows_data)
+      VALUES (?, ?, ?)
+    `).run(
+      sheet.sheet_key,
+      sheet.header_info ?? null,
+      sheet.rows_data ?? null
+    );
+
+    db.prepare('INSERT OR IGNORE INTO ptm_migrations (name) VALUES (?)').run(migrationName);
+  } catch (err) {
+    console.warn('Could not apply PE-Activities Status PTM sheet migration:', err);
   }
 }
 

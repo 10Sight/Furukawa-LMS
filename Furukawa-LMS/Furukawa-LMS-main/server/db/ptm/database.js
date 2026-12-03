@@ -67,6 +67,17 @@ export function initDatabase() {
       updated_at TEXT DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS ptm_sheet_revisions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sheet_key TEXT NOT NULL,
+      header_info TEXT,
+      rows_data TEXT,
+      row_count INTEGER DEFAULT 0,
+      saved_by TEXT DEFAULT '',
+      reason TEXT DEFAULT 'save',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+
     CREATE TABLE IF NOT EXISTS apqp_suggestions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       value TEXT UNIQUE NOT NULL,
@@ -129,6 +140,7 @@ export function initDatabase() {
 
   seedInitialData();
   applyRecoveredSheetsMigration();
+  applyLegacyRuntimeSheetsMigration();
 }
 
 function seedInitialData() {
@@ -315,6 +327,101 @@ function applyRecoveredSheetsMigration() {
     db.prepare('INSERT OR IGNORE INTO ptm_migrations (name) VALUES (?)').run(migrationName);
   } catch (err) {
     console.warn('Could not apply recovered PTM sheets migration:', err);
+  }
+}
+
+function applyLegacyRuntimeSheetsMigration() {
+  const migrationName = 'recover_legacy_ptm_runtime_2026_12_03';
+  try {
+    const existing = db.prepare('SELECT name FROM ptm_migrations WHERE name = ?').get(migrationName);
+    if (existing) return;
+
+    const legacyRuntimeDbPath = path.resolve(__dirname, '..', '..', 'ptm', 'data', 'ptm_runtime.db');
+    if (!fs.existsSync(legacyRuntimeDbPath)) return;
+
+    const legacyDb = new DatabaseSync(legacyRuntimeDbPath, { readOnly: true });
+    try {
+      const legacyItems = legacyDb.prepare('SELECT * FROM ptm_items').all();
+      const legacySheets = legacyDb.prepare('SELECT * FROM ptm_sheets').all();
+
+      const insertItem = db.prepare(`
+        INSERT OR IGNORE INTO ptm_items (
+          id, topic, description, plant, scope, department, date, time,
+          owner_name, owner_code, avatar_bg, initials, is_blank_ptm, is_self,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      const insertSheet = db.prepare(`
+        INSERT OR IGNORE INTO ptm_sheets (sheet_key, header_info, rows_data, updated_at)
+        VALUES (?, ?, ?, ?)
+      `);
+
+      for (const item of legacyItems) {
+        insertItem.run(
+          item.id,
+          item.topic,
+          item.description ?? '',
+          item.plant || 'Bawal',
+          item.scope || 'Company',
+          item.department ?? '',
+          item.date ?? '',
+          item.time ?? '',
+          item.owner_name ?? '',
+          item.owner_code ?? '',
+          item.avatar_bg ?? 'bg-blue-100 text-blue-700',
+          item.initials ?? 'NA',
+          item.is_blank_ptm ?? 1,
+          item.is_self ?? 0,
+          item.created_at ?? null,
+          item.updated_at ?? null
+        );
+      }
+
+      for (const sheet of legacySheets) {
+        insertSheet.run(
+          sheet.sheet_key,
+          sheet.header_info ?? null,
+          sheet.rows_data ?? null,
+          sheet.updated_at ?? null
+        );
+      }
+    } finally {
+      legacyDb.close();
+    }
+
+    db.prepare('INSERT OR IGNORE INTO ptm_migrations (name) VALUES (?)').run(migrationName);
+  } catch (err) {
+    console.warn('Could not apply legacy runtime PTM sheets migration:', err);
+  }
+}
+
+export function snapshotSheetRevision(sheetKey, { savedBy = '', reason = 'save' } = {}) {
+  try {
+    if (!sheetKey) return;
+    const existing = db
+      .prepare('SELECT header_info, rows_data FROM ptm_sheets WHERE sheet_key = ?')
+      .get(sheetKey);
+    if (!existing) return;
+
+    let rowCount = 0;
+    try {
+      const parsed = existing.rows_data ? JSON.parse(existing.rows_data) : [];
+      if (Array.isArray(parsed)) rowCount = parsed.length;
+    } catch { }
+
+    db.prepare(`
+      INSERT INTO ptm_sheet_revisions (sheet_key, header_info, rows_data, row_count, saved_by, reason)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(
+      sheetKey,
+      existing.header_info ?? null,
+      existing.rows_data ?? null,
+      rowCount,
+      String(savedBy || ''),
+      String(reason || 'save')
+    );
+  } catch (err) {
+    console.warn('Could not snapshot PTM sheet revision:', err);
   }
 }
 

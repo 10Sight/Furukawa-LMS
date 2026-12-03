@@ -3169,15 +3169,11 @@ export default function PTMTable({
                         {/* 10–18. Departments: F&A, HR, MKT, D&D, PE, PPC, PROD, SCM, Quality */}
                         {DEPARTMENTS.map((dept) => {
                           const val = row.departments?.[dept.key];
-                          const isHighlighted = row.highlight && row.highlight[dept.key];
                           return (
                             <td
                               key={dept.key}
                               onClick={() => cycleDept(originalIndex, dept.key)}
-                              className={`py-1.5 px-1.5 w-auto ${dept.key === 'Quality' ? 'min-w-[54px]' : 'min-w-[42px]'} text-center whitespace-nowrap cursor-pointer select-none transition-colors ${!canEditCell(row, 'departments') ? 'pointer-events-none opacity-75' : ''} ${isHighlighted
-                                ? 'bg-[#FFFF00] hover:bg-[#FACC15]'
-                                : 'hover:bg-emerald-50/50'
-                                }`}
+                              className={`py-1.5 px-1.5 w-auto ${dept.key === 'Quality' ? 'min-w-[54px]' : 'min-w-[42px]'} text-center whitespace-nowrap cursor-pointer select-none transition-colors hover:bg-emerald-50/50 ${!canEditCell(row, 'departments') ? 'pointer-events-none opacity-75' : ''}`}
                               title={`${dept.label}: Click to toggle ● Owner / ○ Support / Clear`}
                             >
                               <span className="text-[26px] font-bold text-slate-900 leading-none inline-flex items-center justify-center">

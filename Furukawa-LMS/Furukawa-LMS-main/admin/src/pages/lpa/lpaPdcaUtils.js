@@ -54,7 +54,8 @@ export function getWorksheetScoresList(sheet, record = null) {
     return [{ label: 'L3', percentage: '0%', rawPct: 0 }];
   }
 
-  const isCc = String(record?.section || sheet.section || '').toLowerCase() === 'cc';
+  const rawSection = String(record?.section || sheet.section || '').trim().toLowerCase();
+  const isCc = rawSection === 'cc' || rawSection === 'c&c';
   const startRow = isCc ? 4 : 3;
   const marksCol = isCc ? 6 : 4;
   const startAuditCol = isCc ? 7 : 5;

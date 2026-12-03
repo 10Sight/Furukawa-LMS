@@ -224,7 +224,8 @@ function recoverLocalStoragePtmItems(existingItems = []) {
       if (/^PTM-(?:GJ|BW)-(?:101|102|103|104|105|106|107|108|109|110|111|112|246|962)$/i.test(id)) continue;
 
       const header = getStoredJson(`ptm_header_info_item_${id}`, null);
-      const rows = getStoredJson(`ptm_rows_item_${id}`, null);
+      const rawRows = getStoredJson(`ptm_rows_item_${id}`, null);
+      const rows = Array.isArray(rawRows) ? rawRows : (Array.isArray(rawRows?.rows) ? rawRows.rows : null);
       if (!header && !Array.isArray(rows)) continue;
 
       const inferredPlant = id.startsWith('PTM-GJ-')
@@ -400,77 +401,97 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
     else if (activeSection === 'ptm' && currentView === 'process-audit') setCurrentView('list');
   }, [activeSection]);
 
-  /* ── 2. PTM Dashboard List State (Database-backed) ── */
-  const [listItems, setListItems] = useState([]);
+  /* ── 2. PTM Dashboard List State (Database-backed with localStorage recovery) ── */
+  const [listItems, setListItems] = useState(() =>
+    recoverLocalStoragePtmItems(getStoredJson('ptm_dashboard_items', []))
+  );
 
   // Sync PTM items from SQLite backend API on mount and when user context updates.
-  // Any remaining legacy localStorage-only sheets are migrated to the database once and then cleared from localStorage.
+  // Any localStorage-only or newer localStorage sheets are preserved and synced up to the database.
   useEffect(() => {
     let cancelled = false;
     ptmApi.getAll().then(async (res) => {
       if (cancelled || !res || !res.success || !Array.isArray(res.data)) return;
 
       const dbItems = res.data;
-      const dbIds = new Set(dbItems.map((item) => item.id));
+      const dbById = new Map(dbItems.map((item) => [item.id, item]));
 
       const localStored = getStoredJson('ptm_dashboard_items', []);
       const localRecovered = recoverLocalStoragePtmItems(Array.isArray(localStored) ? localStored : []);
-      const localOnlyItems = localRecovered.filter((item) => item?.id && !dbIds.has(item.id));
+      const localOnlyItems = localRecovered.filter((item) => item?.id && !dbById.has(item.id));
 
-      if (localOnlyItems.length > 0) {
-        for (const localItem of localOnlyItems) {
-          if (cancelled) break;
-          try {
-            const { _recoveredFromLocal, ...cleanItem } = localItem;
-            await ptmApi.create(cleanItem);
-            const localRows = getStoredJson(`ptm_rows_item_${localItem.id}`, null);
-            const localHeader = getStoredJson(`ptm_header_info_item_${localItem.id}`, null);
-            if (localRows || localHeader) {
-              await sheetApi.save(`item_${localItem.id}`, {
-                headerInfo: localHeader || createBlankHeaderInfo(cleanItem, currentUser),
-                rows: Array.isArray(localRows) ? localRows : [],
-              });
-            }
-          } catch (syncErr) {
-            console.warn(`Could not migrate local PTM sheet ${localItem.id} to database:`, syncErr);
+      if (!cancelled) {
+        setListItems(localOnlyItems.length > 0 ? [...dbItems, ...localOnlyItems] : dbItems);
+      }
+
+      let syncedAny = false;
+
+      // 1) Migrate any localStorage-only sheets to the database
+      for (const localItem of localOnlyItems) {
+        if (cancelled) break;
+        try {
+          const { _recoveredFromLocal, ...cleanItem } = localItem;
+          const createRes = await ptmApi.create(cleanItem);
+          if (!createRes?.success) continue;
+          const rawLocalRows = getStoredJson(`ptm_rows_item_${localItem.id}`, null);
+          const localRows = Array.isArray(rawLocalRows) ? rawLocalRows : (Array.isArray(rawLocalRows?.rows) ? rawLocalRows.rows : null);
+          const localHeader = getStoredJson(`ptm_header_info_item_${localItem.id}`, null);
+          if (localRows || localHeader) {
+            await sheetApi.save(`item_${localItem.id}`, {
+              headerInfo: localHeader || createBlankHeaderInfo(cleanItem, currentUser),
+              rows: Array.isArray(localRows) ? localRows : [],
+            });
           }
+          syncedAny = true;
+        } catch (syncErr) {
+          console.warn(`Could not migrate local PTM sheet ${localItem.id} to database:`, syncErr);
         }
+      }
+
+      // 2) For sheets in both DB and localStorage, sync localStorage up if newer or larger
+      for (const dbItem of dbItems) {
+        if (cancelled || !dbItem?.id) continue;
+        try {
+          const rawLocalRows = getStoredJson(`ptm_rows_item_${dbItem.id}`, null);
+          const localRows = Array.isArray(rawLocalRows) ? rawLocalRows : (Array.isArray(rawLocalRows?.rows) ? rawLocalRows.rows : null);
+          const localHeader = getStoredJson(`ptm_header_info_item_${dbItem.id}`, null);
+          if (!localRows && !localHeader) continue;
+
+          const dbRows = Array.isArray(dbItem.sheet?.rows) ? dbItem.sheet.rows : [];
+          const dbSavedAt = Number(dbItem.sheet?.headerInfo?.savedAt || 0);
+          const localSavedAt = Number(localHeader?.savedAt || 0);
+          const localHasMoreRows = Array.isArray(localRows) && localRows.length > dbRows.length;
+          const localIsNewer = localSavedAt > 0 && localSavedAt > dbSavedAt;
+
+          if (localHasMoreRows || localIsNewer) {
+            await sheetApi.save(`item_${dbItem.id}`, {
+              headerInfo: localHeader || dbItem.sheet?.headerInfo || createBlankHeaderInfo(dbItem, currentUser),
+              rows: Array.isArray(localRows) ? localRows : dbRows,
+            });
+            syncedAny = true;
+          }
+        } catch (syncErr) {
+          console.warn(`Could not sync newer local data for ${dbItem.id}:`, syncErr);
+        }
+      }
+
+      if (syncedAny && !cancelled) {
         try {
           const refreshed = await ptmApi.getAll();
           if (!cancelled && refreshed?.success && Array.isArray(refreshed.data)) {
-            setListItems(refreshed.data);
-          } else if (!cancelled) {
-            setListItems([...dbItems, ...localOnlyItems]);
+            const refreshedIds = new Set(refreshed.data.map((i) => i.id));
+            const stillLocalOnly = localOnlyItems.filter((i) => !refreshedIds.has(i.id));
+            setListItems(stillLocalOnly.length > 0 ? [...refreshed.data, ...stillLocalOnly] : refreshed.data);
           }
-        } catch {
-          if (!cancelled) setListItems([...dbItems, ...localOnlyItems]);
-        }
-      } else if (!cancelled) {
-        setListItems(dbItems);
+        } catch { }
       }
-
-      // Clear PTM sheet data from localStorage so database is the single source of truth
-      try {
-        const keysToRemove = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (
-            k === 'ptm_dashboard_items' ||
-            k === 'ptm_legacy_data_owner' ||
-            k === 'ptm_rows_data' ||
-            k === 'ptm_header_info' ||
-            k?.startsWith('ptm_rows_item_') ||
-            k?.startsWith('ptm_header_info_item_') ||
-            k?.startsWith('ptm_rows_data_') ||
-            k?.startsWith('ptm_header_info_')
-          ) {
-            keysToRemove.push(k);
-          }
-        }
-        keysToRemove.forEach((k) => localStorage.removeItem(k));
-      } catch { }
     }).catch((err) => {
-      console.warn('Could not load PTM items from backend API', err);
+      console.warn('Could not load PTM items from backend API, using localStorage recovery', err);
+      if (!cancelled) {
+        const localStored = getStoredJson('ptm_dashboard_items', []);
+        const recovered = recoverLocalStoragePtmItems(Array.isArray(localStored) ? localStored : []);
+        if (recovered.length > 0) setListItems(recovered);
+      }
     });
     return () => {
       cancelled = true;
@@ -493,6 +514,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 8;
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingSheetItem, setEditingSheetItem] = useState(null);
   const [unitDropdownOpen, setUnitDropdownOpen] = useState(false);
 
   /* ── 3. PTM Matrix Form Data State ── */
@@ -689,7 +711,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
         deliverableRequired: tplRow.deliverableRequired || 'Yes',
         deliverable: tplRow.deliverable || '',
       };
-  });
+    });
     return renumberParentSerials(mapped);
   };
 
@@ -709,7 +731,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       entityName: template.templateName,
       details: `${actorName} added template "${template.templateName}" (${template.phaseLabel || 'Phase'}) to PTM Sheet "${sheetLabel}"`,
       performedBy: actorName,
-    }).catch(() => {});
+    }).catch(() => { });
   };
 
   const appendPhaseToHeader = (phaseLabel) => {
@@ -719,8 +741,8 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       const existingList = Array.isArray(prev?.phases) && prev.phases.length > 0
         ? prev.phases.map((p) => String(p || '').trim()).filter(Boolean)
         : (String(prev?.phase || '').trim()
-            ? String(prev.phase).split(',').map((s) => s.trim()).filter(Boolean)
-            : []);
+          ? String(prev.phase).split(',').map((s) => s.trim()).filter(Boolean)
+          : []);
       const nextPhases = existingList.includes(clean) ? existingList : [...existingList, clean];
       return {
         ...prev,
@@ -814,7 +836,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       entityName: template.templateName,
       details: `${actorName} added template "${template.templateName}" (${cleanPhase}) to PTM Sheet "${sheetLabel}"`,
       performedBy: actorName,
-    }).catch(() => {});
+    }).catch(() => { });
   };
 
   const undoFormChange = () => {
@@ -910,10 +932,10 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
         prev.map((it) =>
           it.id === selectedTopicItem.id
             ? {
-                ...it,
-                projectLeaders: updatedHeaderInfo.projectLeaders || [],
-                projectLeader: updatedHeaderInfo.projectLeader || '',
-              }
+              ...it,
+              projectLeaders: updatedHeaderInfo.projectLeaders || [],
+              projectLeader: updatedHeaderInfo.projectLeader || '',
+            }
             : it
         )
       );
@@ -923,10 +945,13 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       const hasTopicId = Boolean(selectedTopicItem?.id);
       const sheetKey = hasTopicId ? `item_${selectedTopicItem.id}` : `unit_${selectedUnit}`;
 
-      await sheetApi.save(sheetKey, {
+      const saveRes = await sheetApi.save(sheetKey, {
         headerInfo: updatedHeaderInfo,
         rows: currentRows,
       });
+      if (saveRes && saveRes.success === false) {
+        throw new Error(saveRes.message || 'Failed to save sheet data');
+      }
 
       savedSnapshotRef.current = JSON.stringify(formStateRef.current);
       if (!silent) showToast('Changes saved to database.');
@@ -1098,6 +1123,18 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       } catch (e) {
         console.warn('Could not sync created PTM item to backend API', e);
       }
+    }
+  };
+
+  const handleUpdateListItem = async (updatedItem) => {
+    if (!updatedItem?.id) return;
+    setListItems((prev) => prev.map((it) => (it.id === updatedItem.id ? updatedItem : it)));
+    try {
+      await ptmApi.update(updatedItem.id, updatedItem);
+      showToast('✓ PTM sheet details updated');
+    } catch (e) {
+      console.warn('Could not update PTM item in backend API', e);
+      showToast('❌ Could not update PTM sheet details in database');
     }
   };
 
@@ -1353,11 +1390,16 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
         </div>
       )}
 
-      {/* Add PTM Modal */}
+      {/* Add / Edit PTM Modal */}
       <AddPTMModal
         isOpen={isAddModalOpen}
-        onClose={() => setIsAddModalOpen(false)}
+        onClose={() => {
+          setIsAddModalOpen(false);
+          setEditingSheetItem(null);
+        }}
         onAdd={handleAddListItem}
+        editData={editingSheetItem}
+        onUpdate={handleUpdateListItem}
         defaultUnit={selectedUnit}
         currentUser={currentUser}
       />
@@ -1398,56 +1440,56 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
           <main className={`ptm-page-root ${isTemplateFullScreen ? 'p-3 md:p-4 flex-1 min-h-0 h-full w-full max-w-full flex flex-col overflow-hidden' : 'p-4 md:p-6 space-y-4 flex-1 w-full mx-auto max-w-[1600px]'}`}>
             {/* 1. Scope Tabs: Plant (with Dropdown), Department, Self PTM and Calendar Filter */}
             {!isTemplateFullScreen && (
-            <div className="flex flex-wrap items-center gap-3">
-              <PTMTabNavigation
-                activeTab={activeTab}
-                setActiveTab={(tab) => {
-                  setActiveTab(tab);
-                  setActivePtmSection('Ongoing');
-                  setCurrentPage(1);
-                }}
-                selectedUnit={selectedUnit}
-                setSelectedUnit={handleSelectUnit}
-              />
+              <div className="flex flex-wrap items-center gap-3">
+                <PTMTabNavigation
+                  activeTab={activeTab}
+                  setActiveTab={(tab) => {
+                    setActiveTab(tab);
+                    setActivePtmSection('Ongoing');
+                    setCurrentPage(1);
+                  }}
+                  selectedUnit={selectedUnit}
+                  setSelectedUnit={handleSelectUnit}
+                />
 
-              {/* Calendar Filter in the Green Marked Place */}
-              {activeTab !== 'Template' && (
-              <div id="ptm-date-filter-bar" className="flex flex-wrap items-center gap-2 bg-white rounded-2xl p-2 px-3 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3]">
-                <label className="flex items-center gap-1.5 text-sm font-semibold text-slate-600">
-                  <span className="text-xs sm:text-sm font-bold text-slate-500">From Date</span>
-                  <input
-                    type="date"
-                    value={fromDate}
-                    max={toDate || undefined}
-                    onChange={e => { setFromDate(e.target.value); setCurrentPage(1); }}
-                    className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                  />
-                </label>
-                <label className="flex items-center gap-1.5 text-sm font-semibold text-slate-600">
-                  <span className="text-xs sm:text-sm font-bold text-slate-500">To Date</span>
-                  <input
-                    type="date"
-                    value={toDate}
-                    min={fromDate || undefined}
-                    onChange={e => { setToDate(e.target.value); setCurrentPage(1); }}
-                    className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                  />
-                </label>
-                {(fromDate || toDate) && (
-                  <button
-                    type="button"
-                    onClick={() => { setFromDate(''); setToDate(''); setCurrentPage(1); }}
-                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
-                  >
-                    Clear dates
-                  </button>
-                )}
-                {fromDate && toDate && fromDate > toDate && (
-                  <span role="alert" className="text-xs text-red-600 font-medium">From Date must not be later than To Date.</span>
+                {/* Calendar Filter in the Green Marked Place */}
+                {activeTab !== 'Template' && (
+                  <div id="ptm-date-filter-bar" className="flex flex-wrap items-center gap-2 bg-white rounded-2xl p-2 px-3 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3]">
+                    <label className="flex items-center gap-1.5 text-sm font-semibold text-slate-600">
+                      <span className="text-xs sm:text-sm font-bold text-slate-500">From Date</span>
+                      <input
+                        type="date"
+                        value={fromDate}
+                        max={toDate || undefined}
+                        onChange={e => { setFromDate(e.target.value); setCurrentPage(1); }}
+                        className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1.5 text-sm font-semibold text-slate-600">
+                      <span className="text-xs sm:text-sm font-bold text-slate-500">To Date</span>
+                      <input
+                        type="date"
+                        value={toDate}
+                        min={fromDate || undefined}
+                        onChange={e => { setToDate(e.target.value); setCurrentPage(1); }}
+                        className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      />
+                    </label>
+                    {(fromDate || toDate) && (
+                      <button
+                        type="button"
+                        onClick={() => { setFromDate(''); setToDate(''); setCurrentPage(1); }}
+                        className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                      >
+                        Clear dates
+                      </button>
+                    )}
+                    {fromDate && toDate && fromDate > toDate && (
+                      <span role="alert" className="text-xs text-red-600 font-medium">From Date must not be later than To Date.</span>
+                    )}
+                  </div>
                 )}
               </div>
-              )}
-            </div>
             )}
 
             {activeTab === 'Template' ? (
@@ -1459,104 +1501,112 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
                 onTemplateOpenChange={setIsTemplateSheetOpen}
               />
             ) : (
-            <>
-            {/* 2. Section Navigation: Ongoing & Done (No sub-filter bar!) */}
-            <div className="bg-white rounded-2xl p-3 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3] flex items-center justify-between flex-wrap gap-2">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActivePtmSection('Ongoing');
-                    setCurrentPage(1);
-                  }}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm sm:text-base font-bold transition-all cursor-pointer ${activePtmSection === 'Ongoing'
-                    ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                >
-                  <Clock className="w-4 h-4" />
-                  <span>Ongoing</span>
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-xs sm:text-sm font-black ${activePtmSection === 'Ongoing'
-                      ? 'bg-white/20 text-white'
-                      : 'bg-slate-200 text-slate-700'
-                      }`}
-                  >
-                    {ptmSectionCounts.Ongoing}
-                  </span>
-                </button>
+              <>
+                {/* 2. Section Navigation: Ongoing & Done (No sub-filter bar!) */}
+                <div className="bg-white rounded-2xl p-3 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3] flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActivePtmSection('Ongoing');
+                        setCurrentPage(1);
+                      }}
+                      className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm sm:text-base font-bold transition-all cursor-pointer ${activePtmSection === 'Ongoing'
+                        ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                    >
+                      <Clock className="w-4 h-4" />
+                      <span>Ongoing</span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-xs sm:text-sm font-black ${activePtmSection === 'Ongoing'
+                          ? 'bg-white/20 text-white'
+                          : 'bg-slate-200 text-slate-700'
+                          }`}
+                      >
+                        {ptmSectionCounts.Ongoing}
+                      </span>
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActivePtmSection('Done');
-                    setCurrentPage(1);
-                  }}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm sm:text-base font-bold transition-all cursor-pointer ${activePtmSection === 'Done'
-                    ? 'bg-emerald-600 text-white shadow-md shadow-emerald-500/20'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Done</span>
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-xs sm:text-sm font-black ${activePtmSection === 'Done'
-                      ? 'bg-white/20 text-white'
-                      : 'bg-slate-200 text-slate-700'
-                      }`}
-                  >
-                    {ptmSectionCounts.Done}
-                  </span>
-                </button>
-              </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActivePtmSection('Done');
+                        setCurrentPage(1);
+                      }}
+                      className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm sm:text-base font-bold transition-all cursor-pointer ${activePtmSection === 'Done'
+                        ? 'bg-emerald-600 text-white shadow-md shadow-emerald-500/20'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Done</span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-xs sm:text-sm font-black ${activePtmSection === 'Done'
+                          ? 'bg-white/20 text-white'
+                          : 'bg-slate-200 text-slate-700'
+                          }`}
+                      >
+                        {ptmSectionCounts.Done}
+                      </span>
+                    </button>
+                  </div>
 
-              <div className="text-sm text-slate-600 font-medium">
-                Showing <strong>{filteredListItems.length}</strong> {activePtmSection.toLowerCase()} {filteredListItems.length === 1 ? 'sheet' : 'sheets'}
-              </div>
-            </div>
+                  <div className="text-sm text-slate-600 font-medium">
+                    Showing <strong>{filteredListItems.length}</strong> {activePtmSection.toLowerCase()} {filteredListItems.length === 1 ? 'sheet' : 'sheets'}
+                  </div>
+                </div>
 
-            {/* 2. Search and Action Row: Search input + Export Excel + Add PTM */}
-            <div className="sticky top-0 z-20 rounded-xl bg-[#F4F6F9] py-1">
-              <FilterToolbar
-                searchQuery={listSearch}
-                setSearchQuery={(q) => {
-                  setListSearch(q);
-                  setCurrentPage(1);
-                }}
-                onExport={handleExportList}
-                onOpenAddModal={() => {
-                  if (selectedUnit) setIsAddModalOpen(true);
-                  else setUnitDropdownOpen(true);
-                }}
-              />
-            </div>
+                {/* 2. Search and Action Row: Search input + Export Excel + Add PTM */}
+                <div className="sticky top-0 z-20 rounded-xl bg-[#F4F6F9] py-1">
+                  <FilterToolbar
+                    searchQuery={listSearch}
+                    setSearchQuery={(q) => {
+                      setListSearch(q);
+                      setCurrentPage(1);
+                    }}
+                    onExport={handleExportList}
+                    onOpenAddModal={() => {
+                      if (selectedUnit) {
+                        setEditingSheetItem(null);
+                        setIsAddModalOpen(true);
+                      } else {
+                        setUnitDropdownOpen(true);
+                      }
+                    }}
+                  />
+                </div>
 
-            {/* 3. Table matching user screenshot with BLUE clickable topic links */}
-            <div>
-              <PTMDashboardTable
-                items={paginatedItems}
-                unitSelected={Boolean(selectedUnit)}
-                onOpenForm={handleOpenForm}
-                onCopy={handleCopyListItem}
-                onDelete={handleDeleteListItem}
-                onExportRow={handleExportList}
-                pageStartIndex={(currentPage - 1) * itemsPerPage}
-                canDelete={isAdmin}
-              />
-            </div>
+                {/* 3. Table matching user screenshot with BLUE clickable topic links */}
+                <div>
+                  <PTMDashboardTable
+                    items={paginatedItems}
+                    unitSelected={Boolean(selectedUnit)}
+                    onOpenForm={handleOpenForm}
+                    onEdit={(row) => {
+                      setEditingSheetItem(row);
+                      setIsAddModalOpen(true);
+                    }}
+                    onCopy={handleCopyListItem}
+                    onDelete={handleDeleteListItem}
+                    onExportRow={handleExportList}
+                    pageStartIndex={(currentPage - 1) * itemsPerPage}
+                    canDelete={isAdmin}
+                  />
+                </div>
 
-            {/* 4. Pagination */}
-            {selectedUnit && (
-              <div>
-                <Pagination
-                  totalItems={filteredListItems.length}
-                  itemsPerPage={itemsPerPage}
-                  currentPage={currentPage}
-                  onPageChange={(p) => setCurrentPage(p)}
-                />
-              </div>
-            )}
-            </>
+                {/* 4. Pagination */}
+                {selectedUnit && (
+                  <div>
+                    <Pagination
+                      totalItems={filteredListItems.length}
+                      itemsPerPage={itemsPerPage}
+                      currentPage={currentPage}
+                      onPageChange={(p) => setCurrentPage(p)}
+                    />
+                  </div>
+                )}
+              </>
             )}
           </main>
         )}

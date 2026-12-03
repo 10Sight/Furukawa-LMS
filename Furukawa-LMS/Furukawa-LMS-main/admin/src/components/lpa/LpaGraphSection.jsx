@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 
 import {
   aggregateSectionData,
@@ -28,10 +28,16 @@ const TARGET_STORAGE_KEYS = {
  * LPA Analytics & Performance Graph shown inline on the LPA page.
  * Uses the page's already-loaded workbooks and its Unit dropdown; always visible.
  */
-export default function LpaGraphSection({ records = [], loading = false, selectedUnit, isAdmin = false }) {
+export default function LpaGraphSection({ records = [], loading = false, selectedUnit, activeSection, isAdmin = false }) {
   const [period, setPeriod] = useState(DEFAULT_PERIOD); // 'daily' | 'monthly' | 'yearly'
-  const [activeTab, setActiveTab] = useState(DEFAULT_TAB); // 'both' | 'assembly' | 'cc'
+  const [activeTab, setActiveTab] = useState(activeSection || DEFAULT_TAB); // 'both' | 'assembly' | 'cc'
   const [customRange, setCustomRange] = useState(EMPTY_RANGE); // optional From / To window
+
+  useEffect(() => {
+    if (activeSection === 'assembly' || activeSection === 'cc') {
+      setActiveTab(activeSection);
+    }
+  }, [activeSection]);
 
   const { range: periodRange, groupBy } = PERIODS[period] || PERIODS[DEFAULT_PERIOD];
   const hasCustomRange = Boolean(customRange.from || customRange.to);
@@ -90,7 +96,7 @@ export default function LpaGraphSection({ records = [], loading = false, selecte
 
   const handleResetFilters = () => {
     setPeriod(DEFAULT_PERIOD);
-    setActiveTab(DEFAULT_TAB);
+    setActiveTab(activeSection || DEFAULT_TAB);
     setCustomRange(EMPTY_RANGE);
   };
 

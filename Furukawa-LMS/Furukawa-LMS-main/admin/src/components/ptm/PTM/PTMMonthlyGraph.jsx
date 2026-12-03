@@ -668,7 +668,7 @@ export default function PTMMonthlyGraph({
   const slotCount = currentDataset.length;
   const safeSlotCount = Math.max(1, slotCount);
   const minSlotWidth = staffMode ? 145 : viewTimeframe === 'daily' ? 118 : viewTimeframe === 'monthly' ? 124 : 180;
-  const padding = { top: 34, right: 25, bottom: 70, left: 52 };
+  const padding = { top: 34, right: 25, bottom: 70, left: 56 };
   // Size chart to natural content width when there are only a few data-wise slots
   const isCompactChart = (!staffMode && viewTimeframe === 'yearly') || safeSlotCount * minSlotWidth < 880;
   const graphWidth = isCompactChart
@@ -684,8 +684,11 @@ export default function PTMMonthlyGraph({
   const getXCenter = (idx) => padding.left + idx * slotWidth + slotWidth / 2;
 
   const yTicks = useMemo(() => {
+    if (maxChartValue <= 5) {
+      return Array.from({ length: maxChartValue + 1 }, (_, i) => i);
+    }
+    const count = maxChartValue % 5 === 0 && maxChartValue % 4 !== 0 ? 5 : 4;
     const ticks = [];
-    const count = 4;
     for (let i = 0; i <= count; i++) ticks.push(Math.round((maxChartValue / count) * i));
     return ticks;
   }, [maxChartValue]);
@@ -1071,7 +1074,7 @@ export default function PTMMonthlyGraph({
                 <div ref={scrollContainerRef} className="w-full overflow-x-auto pb-3.5 pt-1 flex-1 flex flex-col justify-end">
                   <div
                     style={isCompactChart ? { width: `${svgWidth}px` } : { minWidth: `${Math.max(680, svgWidth)}px` }}
-                    className={`flex flex-col mb-1.5 ${isCompactChart ? 'shrink-0' : 'flex-1'}`}
+                    className={`flex flex-col mb-1.5 ${isCompactChart ? 'mx-auto shrink-0' : 'flex-1'}`}
                   >
                     <svg
                       viewBox={`0 0 ${svgWidth} ${svgHeight}`}
@@ -1118,8 +1121,8 @@ export default function PTMMonthlyGraph({
                               strokeWidth="1"
                             />
                             <text
-                              x={padding.left - 10}
-                              y={y + 5}
+                              x={padding.left - 12}
+                              y={y + 4}
                               textAnchor="end"
                               className="text-[13px] fill-slate-500 font-mono font-semibold"
                             >

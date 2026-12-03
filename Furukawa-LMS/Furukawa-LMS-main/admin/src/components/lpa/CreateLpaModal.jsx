@@ -263,13 +263,18 @@ function MultiSelectCheckboxDropdown({
   );
 }
 
+const getLocalIsoDate = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
+
 export default function CreateLpaModal({
   isOpen,
   onClose,
   onCreate,
   initialSection = 'assembly',
   initialUnit = 'Bawal',
-  initialDate = new Date().toISOString().slice(0, 10)
+  initialDate = getLocalIsoDate()
 }) {
   const [section, setSection] = useState(initialSection);
   const [targetLevel, setTargetLevel] = useState('L3');
@@ -294,7 +299,7 @@ export default function CreateLpaModal({
       setSection(sec);
       setTargetLevel('L3');
       setSelectedLevels(['L3']);
-      setDate(initialDate || new Date().toISOString().slice(0, 10));
+      setDate(initialDate || getLocalIsoDate());
       setShift('A');
       setDepartment(sec === 'cc' ? 'C&C' : 'Assembly');
       setSelectedSections([]);

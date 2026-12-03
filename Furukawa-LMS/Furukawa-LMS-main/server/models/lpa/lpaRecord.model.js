@@ -206,6 +206,7 @@ export class LpaRecord {
             try { parsedWorkbook = JSON.parse(r.fullWorkbookJson); } catch { }
           }
           const auditors = auditorsMap[r.id] || (parsedWorkbook?.sheets?.[0]?.auditors) || [r.createdBy || ''];
+          const resolvedDate = formatDbDate(parsedWorkbook?.sheets?.[0]?.auditDate || parsedWorkbook?.sheets?.[0]?.date || parsedWorkbook?.auditDate || r.auditDate);
           return {
             id: r.recordId || String(r.id),
             dbId: r.id,
@@ -215,8 +216,8 @@ export class LpaRecord {
             level: r.level,
             levels: parsedWorkbook?.levels || (r.level ? [r.level] : ['L3']),
             shifts: parsedWorkbook?.shifts || (r.shift ? [r.shift] : ['A']),
-            auditDate: formatDbDate(r.auditDate),
-            date: formatDbDate(r.auditDate),
+            auditDate: resolvedDate,
+            date: resolvedDate,
             shift: r.shift,
             department: r.department,
             sectionName: r.sectionName,
@@ -317,6 +318,7 @@ export class LpaRecord {
 
           const auditorNames = auditors.map(a => a.auditorName);
 
+          const resolvedDate = formatDbDate(parsedWorkbook?.sheets?.[0]?.auditDate || parsedWorkbook?.sheets?.[0]?.date || parsedWorkbook?.auditDate || r.auditDate);
           return {
             id: r.recordId,
             dbId: r.id,
@@ -326,8 +328,8 @@ export class LpaRecord {
             level: r.level,
             levels: parsedWorkbook?.levels || (r.level ? [r.level] : ['L3']),
             shifts: parsedWorkbook?.shifts || (r.shift ? [r.shift] : ['A']),
-            auditDate: formatDbDate(r.auditDate),
-            date: formatDbDate(r.auditDate),
+            auditDate: resolvedDate,
+            date: resolvedDate,
             shift: r.shift,
             department: r.department,
             sectionName: r.sectionName,

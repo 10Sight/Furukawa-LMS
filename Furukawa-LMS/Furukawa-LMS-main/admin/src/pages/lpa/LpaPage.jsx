@@ -749,7 +749,7 @@ function LpaPageContent({ viewContext }) {
   const visibleRecords = displayRecords.filter(record =>
     normalizeUnit(record.unit) === normalizeUnit(selectedUnit) &&
     normalizeSection(record.section) === normalizeSection(activeSection) &&
-    matchesLpaDateRange(record.auditDate || record.date, fromDate, toDate) &&
+    matchesLpaDateRange(record.sheets?.[0]?.auditDate || record.sheets?.[0]?.date || record.auditDate || record.date, fromDate, toDate) &&
     `${record.name} ${record.sheets?.map(item => item.name).join(' ') || ''}`.toLowerCase().includes(searchQuery.toLowerCase())
   );
   const allSheetRows = useMemo(
@@ -1821,7 +1821,7 @@ function LpaPageContent({ viewContext }) {
                       {paginatedSheetRows.map(({ record, current, index }, rowIndex) => {
                         const serialNo = (safeCurrentPage - 1) * itemsPerPage + rowIndex + 1;
                         const unitVal = record.unit || selectedUnit || 'Bawal';
-                        const dateVal = formatLpaDate(record.auditDate || record.date || current.auditDate || current.date);
+                        const dateVal = formatLpaDate(current.auditDate || current.date || record.auditDate || record.date);
                         const scoresList = getWorksheetScoresList(current, record);
                         const deptVal = current.department || record.department || '-';
                         const secVal = current.sectionName || current.section || record.sectionName || record.section || '-';

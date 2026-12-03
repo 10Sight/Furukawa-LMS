@@ -1893,42 +1893,6 @@ test('41. PDCA Page Sheet: Graph-first scroll chaining (matching LPA Observation
   assert.match(indexCssCode, /background:\s*#334155\s*!important/);
 });
 
-test('42. Same-Department Save Persistence & Zero False-Positive Unsaved Alert on PDCA / LPA Observation PDCA', () => {
-  const routesPath = path.resolve(process.cwd(), 'Furukawa-LMS/Furukawa-LMS-main/server/routes/pdca/pdca.routes.js');
-  const controllerPath = path.resolve(process.cwd(), 'Furukawa-LMS/Furukawa-LMS-main/server/controllers/pdca/pdca.controllers.js');
-  const pdcaSheetPath = path.resolve(process.cwd(), 'Furukawa-LMS/Furukawa-LMS-main/admin/src/components/pdca/PDCASheet.jsx');
-  const lpaPagePath = path.resolve(process.cwd(), 'Furukawa-LMS/Furukawa-LMS-main/admin/src/pages/lpa/LpaPage.jsx');
-
-  const routesCode = fs.readFileSync(routesPath, 'utf8');
-  const controllerCode = fs.readFileSync(controllerPath, 'utf8');
-  const pdcaSheetCode = fs.readFileSync(pdcaSheetPath, 'utf8');
-  const lpaPageCode = fs.readFileSync(lpaPagePath, 'utf8');
-
-  // 1. Backend optionalAuth preserves X-User-Department when User.findByIdLight omits department
-  assert.match(routesCode, /const headerDept = req\.headers\['x-user-department'\] \|\| req\.query\?\.userDepartment \|\| '';/);
-  assert.match(routesCode, /if \(headerDept && !user\.deptName && !user\.department\)/);
-
-  // 2. Backend savePDCASheet uses DB-backed same-department fallback and persists department on auto-create
-  assert.match(controllerCode, /export const isUserInSameDepartmentAsRecordAsync = async/);
-  assert.match(controllerCode, /isSameDepartment = await isUserInSameDepartmentAsRecordAsync\(user, record\);/);
-  assert.match(controllerCode, /department: req\.body\?\.department \|\| creatorDept,/);
-
-  // 3. Frontend PDCASheet awaits pdcaApi.saveSheet and updates saved baseline refs before persistSheet/setRows
-  const saveBlockMatch = pdcaSheetCode.match(/const snapshotToSave = \{ rows: sanitizedRows, headerInfo \};[\s\S]*?return true;/);
-  assert.ok(saveBlockMatch, 'saveSheet block must exist in PDCASheet.jsx');
-  const saveBlock = saveBlockMatch[0];
-  assert.ok(saveBlock.includes('await pdcaApi.saveSheet(targetId, snapshotToSave);'), 'saveSheet must await backend save');
-  assert.ok(
-    saveBlock.indexOf('lastSavedSnapshotRef.current = savedSnapshot;') < saveBlock.indexOf('persistSheet(snapshotToSave);'),
-    'saveSheet must update lastSavedSnapshotRef before persistSheet/setRows'
-  );
-
-  // 4. LpaPage handleSavePDCA does not make a duplicate pdcaApi.saveSheet call
-  const handleSaveMatch = lpaPageCode.match(/const handleSavePDCA = async \(sheetSnapshot\) => \{[\s\S]*?\};/);
-  assert.ok(handleSaveMatch, 'handleSavePDCA must exist in LpaPage.jsx');
-  assert.ok(!handleSaveMatch[0].includes('pdcaApi.saveSheet'), 'handleSavePDCA must not duplicate pdcaApi.saveSheet');
-});
-
 
 
 

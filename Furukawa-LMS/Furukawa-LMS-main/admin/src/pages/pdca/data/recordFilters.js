@@ -181,15 +181,13 @@ function normalizeDepartmentName(dept) {
   const trimmed = String(dept).trim().toLowerCase();
   if (!trimmed || trimmed === 'cft') return '';
   if (trimmed.includes('quality') || trimmed.includes('qa') || trimmed.includes('qc')) return 'quality';
-  if (trimmed === 'c&c' || trimmed === 'cc' || trimmed.includes('c&c') || trimmed.includes('cutting') || trimmed.includes('crimping')) return 'c&c';
+  if (trimmed === 'c&c' || trimmed === 'cc' || trimmed.includes('c&c') || trimmed.includes('cutting')) return 'c&c';
   if (trimmed.includes('assembly')) return 'assembly';
   if (trimmed.includes('maintenance')) return 'maintenance';
   if (trimmed.includes('production') || trimmed.includes('prod')) return 'production';
   if (trimmed === 'it' || trimmed.includes('it & edp') || trimmed.includes('information tech')) return 'it';
   if (trimmed === 'hr' || trimmed.includes('human resource')) return 'hr';
   if (trimmed === 'pe' || trimmed.includes('process eng')) return 'pe';
-  if (trimmed === 'ppc' || trimmed.includes('ppc')) return 'ppc';
-  if (trimmed === 'src' || trimmed.startsWith('src')) return 'src';
   if (trimmed.includes('safety') || trimmed.includes('ehs')) return 'safety';
   if (trimmed.includes('store') || trimmed.includes('warehouse')) return 'store';
   if (trimmed.includes('d&d') || trimmed.includes('design')) return 'd&d';
@@ -210,9 +208,7 @@ export function getUserDepartments(user, employeeDatabase = VERIFIED_EMPLOYEE_MA
       return;
     }
     String(val).split(/[,;]/).forEach(part => {
-      const trimmedPart = String(part).trim();
-      if (!trimmedPart || /^\d+$/.test(trimmedPart)) return;
-      const norm = normalizeDepartmentName(trimmedPart);
+      const norm = normalizeDepartmentName(part);
       if (norm) depts.add(norm);
     });
   };
@@ -282,9 +278,7 @@ export function getRecordDepartments(record, employeeDatabase = VERIFIED_EMPLOYE
       return;
     }
     String(val).split(/[,;]/).forEach(part => {
-      const trimmedPart = String(part).trim();
-      if (!trimmedPart || /^\d+$/.test(trimmedPart)) return;
-      const norm = normalizeDepartmentName(trimmedPart);
+      const norm = normalizeDepartmentName(part);
       if (norm) depts.add(norm);
     });
   };
@@ -585,7 +579,6 @@ export function areSectionsMatching(userSecs, recordSecs, userDepts = [], record
 
 export function isUserInSameDepartmentAsRecord(record, currentUser, employeeDatabase = VERIFIED_EMPLOYEE_MASTER) {
   if (!record || !currentUser) return false;
-  if (record.isSameDepartment === true) return true;
   if (isRecordCreator(record, currentUser)) return true;
 
   // Administrators have full unrestricted access across all sheets

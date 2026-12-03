@@ -77,11 +77,6 @@ const optionalAuth = async (req, res, next) => {
                             } catch {}
                         }
                         if (user) {
-                            const headerDept = req.headers['x-user-department'] || req.query?.userDepartment || '';
-                            if (headerDept && !user.deptName && !user.department) {
-                                user.department = headerDept;
-                                user.deptName = headerDept;
-                            }
                             req.user = user;
                         } else if (decoded && (decoded.userName || decoded.empId || decoded.id)) {
                             req.user = {
@@ -122,10 +117,6 @@ const optionalAuth = async (req, res, next) => {
                     try {
                         const user = await User.findByIdLight(userId);
                         if (user) {
-                            if (userDept && !user.deptName && !user.department) {
-                                user.department = userDept;
-                                user.deptName = userDept;
-                            }
                             req.user = user;
                         } else {
                             req.user = {
@@ -146,7 +137,6 @@ const optionalAuth = async (req, res, next) => {
                             code: normalizedCode || String(userId),
                             userName: req.headers['x-user-name'] || normalizedCode,
                             fullName: req.headers['x-user-name'] || normalizedCode,
-                            department: userDept || '',
                             role: "EMPLOYEE",
                             isAdmin: false
                         };

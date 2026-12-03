@@ -598,13 +598,9 @@ export class PDCAModel {
             if (dbActive) {
                 let sql = `
                     SELECT u.id, u.fullName, u.userName, u.empId, u.email,
-                           COALESCE(d.name, sd.name, ld.name, u.department) as department
+                           COALESCE(d.name, u.department) as department
                     FROM users u
                     LEFT JOIN departments d ON u.departmentId = d.id
-                    LEFT JOIN [sections] s ON u.sectionId = s.id
-                    LEFT JOIN departments sd ON s.departmentId = sd.id
-                    LEFT JOIN [lines] l ON u.lineId = l.id
-                    LEFT JOIN departments ld ON l.department = ld.id
                     WHERE (u.isDeleted = 0 OR u.isDeleted IS NULL)
                 `;
                 const params = [];

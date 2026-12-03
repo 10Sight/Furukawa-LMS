@@ -1224,9 +1224,9 @@ export default function PDCASheet({
 
   const hasAnyRowResponsible = useMemo(() => isUserResponsibleForAnyRow(rows, effectiveUser), [rows, effectiveUser]);
   const isAssignedStaffAnywhere = useMemo(() => rows.some(r => isUserResponsibleForRow(r, effectiveUser)), [rows, effectiveUser]);
-  const isSheetManager = Boolean(!readOnly && (isAdmin || isCreator || isSameDepartmentAsSheet));
+  const isSheetManager = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere)));
   const canEditEntireSheet = isSheetManager;
-  const canAddRow = Boolean(!readOnly && (isAdmin || isCreator || isSameDepartmentAsSheet || (!isAssignedStaffAnywhere && (hasPermission('pdca:add_row') || hasPermission('pdca:add_rows') || hasPermission('lpa:pdca_add_row')))));
+  const canAddRow = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere) || (!isAssignedStaffAnywhere && (hasPermission('pdca:add_row') || hasPermission('pdca:add_rows') || hasPermission('lpa:pdca_add_row')))));
   const canConfirmDefault = isSheetManager;
   const canShowRowActions = Boolean(canEditEntireSheet || canAddRow || canDeleteRow);
   const hasEditAccess = Boolean(!readOnly && (isSheetManager || hasAnyRowResponsible));
@@ -1608,8 +1608,6 @@ export default function PDCASheet({
 
   // Baseline snapshot ref to detect unsaved edits during the current editing session
   const initialSnapshotRef = useRef(serializeSheet(initialRows, initialHeaderInfo));
-  const latestSnapshotRef = useRef(serializeSheet(rows, headerInfo));
-  latestSnapshotRef.current = serializeSheet(rows, headerInfo);
   const initialStateRef = useRef({
     rows: initialRows.map((r) => ({ ...r })),
     headerInfo: { ...initialHeaderInfo }
@@ -2324,9 +2322,9 @@ export default function PDCASheet({
     });
     return { rows: normalizedRows, headerInfo };
   }, [rows, headerInfo]);
-  const persistSheet = async (sheet) => {
+  const persistSheet = (sheet) => {
     if (onSave) {
-      await onSave(sheet);
+      try { onSave(sheet); } catch (e) { console.error(e); }
     }
     if (topic?.id) {
       try {
@@ -2604,25 +2602,33 @@ export default function PDCASheet({
         return r;
       });
       const snapshotToSave = { rows: sanitizedRows, headerInfo };
+      let backendError = null;
       if (targetId) {
-        await pdcaApi.saveSheet(targetId, snapshotToSave);
+        try {
+          await pdcaApi.saveSheet(targetId, snapshotToSave);
+        } catch (apiErr) {
+          backendError = apiErr;
+          console.warn('Backend saveSheet error:', apiErr?.message || apiErr);
+        }
       }
       isInternalUpdateRef.current = true;
-      // Track the exact server-accepted snapshot. If the user edited while the request
-      // was in flight, keep those newer edits dirty instead of marking them saved.
-      const savedSnapshot = serializeSheet(sanitizedRows, headerInfo);
-      await persistSheet(snapshotToSave);
+      persistSheet(snapshotToSave);
+      setRows(sanitizedRows);
+      isDirtyRef.current = false;
+      userHasEditedRef.current = false;
+      // Update baseline after successful save so subsequent navigation knows all edits are saved
       initialStateRef.current = {
         rows: sanitizedRows.map((r) => ({ ...r })),
         headerInfo: { ...headerInfo }
       };
+      const savedSnapshot = serializeSheet(sanitizedRows, headerInfo);
       initialSnapshotRef.current = savedSnapshot;
       lastSavedSnapshotRef.current = savedSnapshot;
-      const hasNewerEdits = latestSnapshotRef.current !== savedSnapshot;
-      isDirtyRef.current = hasNewerEdits;
-      userHasEditedRef.current = hasNewerEdits;
-      if (!hasNewerEdits) setRows(sanitizedRows);
-      showToast('PDCA is saved successfully');
+      if (backendError) {
+        showToast(`Saved locally, but server update failed: ${backendError?.response?.data?.message || backendError?.message || 'Check network connection'}`);
+      } else {
+        showToast('PDCA is saved successfully');
+      }
       if (typeof refreshData === 'function') {
         refreshData();
       }
@@ -2631,8 +2637,22 @@ export default function PDCASheet({
       }, 300);
       return true;
     } catch (error) {
+      isInternalUpdateRef.current = true;
+      persistSheet(sheetSnapshot);
+      isDirtyRef.current = false;
+      userHasEditedRef.current = false;
+      initialStateRef.current = {
+        rows: rows.map((r) => ({ ...r })),
+        headerInfo: { ...headerInfo }
+      };
+      const fallbackSnapshot = serializeSheet(rows, headerInfo);
+      initialSnapshotRef.current = fallbackSnapshot;
+      lastSavedSnapshotRef.current = fallbackSnapshot;
       const errorMsg = error?.response?.data?.message || error?.response?.data?.error || error?.message || 'Could not save PDCA. Keep the form open and try again.';
       showToast(errorMsg);
+      setTimeout(() => {
+        isInternalUpdateRef.current = false;
+      }, 300);
       return false;
     } finally {
       setIsSaving(false);
@@ -4663,7 +4683,7 @@ export default function PDCASheet({
 
     // 2. Persist to local cache / parent snapshot
     const nextSnapshot = { rows: nextRows, headerInfo };
-    void persistSheet(nextSnapshot).catch((error) => console.error('Could not update the parent PDCA snapshot:', error));
+    persistSheet(nextSnapshot);
     initialStateRef.current = {
       rows: nextRows.map((row) => ({ ...row })),
       headerInfo: { ...headerInfo }
@@ -6664,15 +6684,15 @@ export default function PDCASheet({
                     // Responsible Person (assigned from Staff Name) can ONLY edit the 6 action columns of THEIR OWN assigned row:
                     // Root cause, Corrective Action, Counter Measure, Image After, Std. Duration in Min, response Date.
                     // They CANNOT edit any other rows, the entire row/sheet, or Confirmation.
-                    const canEditEntireRow = Boolean(!readOnly && (isAdmin || isCreator || isSameDepartmentAsSheet));
+                    const canEditEntireRow = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere && !isResponsiblePerson)));
                     const unitSelected = usesCheckboxMultiSelects
                       ? (row.units || (row.unit ? [row.unit] : [])).some(unit => PDCA_UNITS.includes(unit))
                       : ['Bawal', 'Gujrat'].includes(row.unit);
                     const responsibleUnitSelected = usesCheckboxMultiSelects
                       ? (row.respUnits || (row.respUnit || row.responsiblePersonUnit ? [row.respUnit || row.responsiblePersonUnit] : [])).some(unit => PDCA_UNITS.includes(unit))
                       : ['Bawal', 'Gujrat'].includes(row.respUnit || row.responsiblePersonUnit);
-                    const canEditActionCols = Boolean(!readOnly && (isAdmin || isCreator || isSameDepartmentAsSheet || isRowResponsible));
-                    const canConfirmThisRow = Boolean(!readOnly && (isAdmin || isCreator || isSameDepartmentAsSheet) && !isResponsiblePerson);
+                    const canEditActionCols = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere) || isRowResponsible));
+                    const canConfirmThisRow = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere)) && !isResponsiblePerson);
 
                     return (
                       <tr

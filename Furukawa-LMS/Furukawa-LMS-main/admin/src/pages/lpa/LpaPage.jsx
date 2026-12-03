@@ -976,8 +976,6 @@ function LpaPageContent({ viewContext }) {
         sectionId: rec.sectionId || (typeof rec.createdBy === 'object' ? rec.createdBy?.sectionId : ''),
         createdBy: rec.createdBy,
         createdById: rec.createdById,
-        isCreator: rec.isCreator,
-        isSameDepartment: rec.isSameDepartment,
         createdAt: rec.createdAt,
         isDefault: false,
         sheet: rec.sheet
@@ -1100,8 +1098,6 @@ function LpaPageContent({ viewContext }) {
       department: sheetItem.department || sheetData?.department || (typeof sheetItem.createdBy === 'object' ? (sheetItem.createdBy?.department || sheetItem.createdBy?.deptName) : '') || (typeof sheetData?.createdBy === 'object' ? (sheetData?.createdBy?.department || sheetData?.createdBy?.deptName) : '') || (activeSection === 'cc' ? 'C&C' : 'Assembly'),
       createdBy: sheetItem.createdBy || sheetData?.createdBy,
       createdById: sheetItem.createdById || sheetData?.createdById,
-      isCreator: sheetItem.isCreator,
-      isSameDepartment: sheetItem.isSameDepartment,
       sheet: sheetData
     });
     setIsPdcaSheetOpen(true);
@@ -1315,12 +1311,24 @@ function LpaPageContent({ viewContext }) {
     if (!pdcaTopic?.id) return;
     const savedTopicId = pdcaTopic.id;
     saveLpaPdcaSnapshot(savedTopicId, sheetSnapshot);
+    let backendError = null;
+    try {
+      await pdcaApi.saveSheet(pdcaTopic.id, sheetSnapshot);
+    } catch (err) {
+      backendError = err;
+      console.warn('Backend saveSheet error:', err);
+    }
     if (customPdcaTopic) {
       setCustomPdcaTopic(prev => prev && String(prev.id) === String(savedTopicId) ? { ...prev, sheet: sheetSnapshot } : prev);
     }
+    initialSnapshotRef.current = JSON.stringify({ ...pdcaTopic, sheet: sheetSnapshot });
     setPdcaSaveVersion(v => v + 1);
     await loadBackendPdcaSheets();
-    setMessage({ text: 'PDCA form saved successfully.' });
+    if (backendError) {
+      setMessage({ error: true, text: `PDCA saved locally, but server update failed: ${backendError?.response?.data?.message || backendError?.message || 'Check network connection'}` });
+    } else {
+      setMessage({ text: 'PDCA form saved successfully.' });
+    }
   };
 
   const openRecordPDCA = (record, worksheetIndex) => {

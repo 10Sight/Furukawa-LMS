@@ -22,6 +22,8 @@ import { Label } from "@/components/forms/primitives/label.jsx";
 import { useGetSectionsByDepartmentQuery } from "@/services/api/SectionApi.js";
 import RejectedReasonsCell from "./components/RejectedReasonsCell.jsx";
 import RowStatusCell from "./components/RowStatusCell.jsx";
+import { countCompletedDimChecks } from "../../../../../shared/daily5mDimensionCheck.js";
+import { DAILY_5M_MAX_ROWS } from "../../../../../shared/daily5mRowStatus.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/common/ui/popover.jsx";
 import { Calendar } from "@/components/forms/primitives/calendar.jsx";
 import {
@@ -98,27 +100,23 @@ const parseLocalDate = (dateStr) => {
 // Assembly/SRC capture a single free-text value per check (rec_i_Cont_Dim_1/2/3).
 const ORDINALS = ["1st", "2nd", "3rd"];
 
+// A check counts as filled when at least one row has it complete, by the same rule the sheet uses to
+// open the next check (Crimping: all four C/H and Length fields).
 const getDimensionChecksStatus = (record) => {
     const recordData = record?.recordData;
     if (!recordData || typeof recordData !== 'object') return null;
 
-    const anyKeyFilled = (fragment) =>
-        Object.entries(recordData).some(([key, val]) => key.includes(fragment) && val && String(val).trim() !== "");
-
-    const isCrimping = record.formType === 'crimping';
+    let mostCompleted = 0;
+    for (let i = 0; i < DAILY_5M_MAX_ROWS; i++) {
+        mostCompleted = Math.max(mostCompleted, countCompletedDimChecks(recordData, i, record.formType));
+    }
 
     return {
-        checks: ORDINALS.map((label, i) => {
-            const n = i + 1;
-            return {
-                label,
-                title: `${label} Check`,
-                filled: isCrimping
-                    ? anyKeyFilled(`Cont_CH_Std${n}`) || anyKeyFilled(`Cont_CH_Obs${n}`) ||
-                        anyKeyFilled(`Cont_Len_Std${n}`) || anyKeyFilled(`Cont_Len_Obs${n}`)
-                    : anyKeyFilled(`Cont_Dim_${n}`)
-            };
-        })
+        checks: ORDINALS.map((label, i) => ({
+            label,
+            title: `${label} Check`,
+            filled: mostCompleted > i
+        }))
     };
 };
 

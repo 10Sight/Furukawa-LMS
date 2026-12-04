@@ -92,6 +92,16 @@ export function matchesDaily5MRouting(user, department, section) {
     return Boolean(user && routing) && routingMismatchReason(user, routing) === null;
 }
 
+// Full admins for the approval queue: system ADMIN / SUPERADMIN users, and legacy accounts carrying
+// the isAdmin flag without a custom role. A custom role whose layout is "admin" also stores
+// isAdmin = 1 (role = 'CUSTOM'); those users are limited to their own departments plus the ones
+// routed to them, instead of seeing every department.
+export function isDaily5MQueueAdmin(user) {
+    const role = String(user?.role || '').toUpperCase();
+    if (role === 'ADMIN' || role === 'SUPERADMIN') return true;
+    return Boolean(user?.isAdmin) && role !== 'CUSTOM';
+}
+
 // Which source departments/sections `user` can approve sheets of, for the approval queue.
 // A source is approvable when the user could both open the sheet for editing and pass canActOnRow:
 //   - routing configured -> the user is in the routed target (admins, `user.isAdmin`, bypass routing
@@ -106,9 +116,14 @@ export function matchesDaily5MRouting(user, department, section) {
 // approvableDepartments }: wholeDeptIds are departments approvable in full, deptExclusions
 // [{ deptId, sectionIds }] departments approvable except some sections, deptInclusions
 // [{ deptId, sectionIds }] departments where only those sections are approvable.
-// approvableDepartments [{ id, name, isRouted, sections: [{ id, name }] }] feeds the filters.
-export function resolveApprovableSources(user, departments, sections, ownScope) {
+// approvableDepartments [{ id, name, isRouted, sections: [{ id, name, isRouted }] }] feeds the filters;
+// isRouted is true for every department the user isn't assigned to, so own and routed never overlap.
+// A section is the user's own when its department is and they either have no section assignments
+// or are assigned to it (as canView5MRecord); any other approvable section was routed to them.
+// `options.bypassRouting` (default `user.isAdmin`, as canActOnRow) lets the user skip routing.
+export function resolveApprovableSources(user, departments, sections, ownScope, options = {}) {
     const sets = userAssignmentSets(user);
+    const bypassRouting = options.bypassRouting ?? Boolean(user?.isAdmin);
     const sectionsByDept = new Map();
     for (const section of sections || []) {
         const key = String(section.departmentId);
@@ -118,7 +133,7 @@ export function resolveApprovableSources(user, departments, sections, ownScope) 
 
     const isApprovable = (department, section) => {
         const routing = resolveDaily5MRouting(department, section);
-        if (routing) return Boolean(user?.isAdmin) || mismatchReasonForSets(sets, routing) === null;
+        if (routing) return bypassRouting || mismatchReasonForSets(sets, routing) === null;
         return Boolean(ownScope(String(department.id), section ? String(section.id) : null));
     };
 
@@ -138,11 +153,16 @@ export function resolveApprovableSources(user, departments, sections, ownScope) 
         if (!wholeDept || denied.length > 0) everything = false;
         if (!wholeDept && allowed.length === 0) continue;
 
+        const isRouted = !sets.depts.has(deptId);
         result.approvableDepartments.push({
             id: deptId,
             name: department.name,
-            isRouted: !sets.depts.has(deptId),
-            sections: allowed.map(s => ({ id: String(s.id), name: s.name })),
+            isRouted,
+            sections: allowed.map(s => ({
+                id: String(s.id),
+                name: s.name,
+                isRouted: isRouted || (sets.sections.size > 0 && !sets.sections.has(String(s.id))),
+            })),
         });
     }
 
@@ -150,4 +170,49 @@ export function resolveApprovableSources(user, departments, sections, ownScope) 
     // Every known source is approvable: no filter needed (also covers sheets of unknown departments)
     if (everything) return { ...result, mode: 'ALL' };
     return result;
+}
+
+const APPROVAL_COUNT_KEYS = ['pending', 'approved', 'rejected'];
+const zeroCounts = () => ({ pending: 0, approved: 0, rejected: 0 });
+
+const addCounts = (target, counts) => { for (const key of APPROVAL_COUNT_KEYS) target[key] += counts[key]; };
+const sourceKey = (departmentId, sectionId) => `${departmentId}|${sectionId ?? ''}`;
+
+// Adds per-tab sheet counts to each approvable department and section, and totals them per group.
+// `countsBySource` is [{ departmentId, sectionId, pending, approved, rejected }], one row per
+// source department + section (sectionId null for sheets without one); rows without sectionId
+// count for the department only.
+// Department counts include all their sheets, also those without a (known) section, so a
+// department's sections may add up to less than its own count. Own and routed departments are
+// disjoint (see isRouted), so own + routed = all of them; `all` also counts sheets of departments
+// missing from the list (full admins only).
+// O(D + S + R): two Maps built from the rows in one pass, one pass over departments and sections.
+export function summarizeApprovalGroups(approvableDepartments, countsBySource) {
+    const byDept = new Map();
+    const bySection = new Map();
+    const all = zeroCounts();
+    for (const row of countsBySource || []) {
+        const counts = zeroCounts();
+        for (const key of APPROVAL_COUNT_KEYS) counts[key] = Number(row?.[key]) || 0;
+        addCounts(all, counts);
+        const deptId = String(row?.departmentId);
+        if (!byDept.has(deptId)) byDept.set(deptId, zeroCounts());
+        addCounts(byDept.get(deptId), counts);
+        if (row?.sectionId !== null && row?.sectionId !== undefined && row?.sectionId !== '') {
+            const key = sourceKey(deptId, String(row.sectionId));
+            if (!bySection.has(key)) bySection.set(key, zeroCounts());
+            addCounts(bySection.get(key), counts);
+        }
+    }
+    const groupTotals = { own: zeroCounts(), routed: zeroCounts(), all };
+    const departments = (approvableDepartments || []).map((department) => {
+        const counts = byDept.get(String(department.id)) || zeroCounts();
+        addCounts(department.isRouted ? groupTotals.routed : groupTotals.own, counts);
+        const sections = (department.sections || []).map((section) => ({
+            ...section,
+            counts: bySection.get(sourceKey(String(department.id), String(section.id))) || zeroCounts(),
+        }));
+        return { ...department, counts, sections };
+    });
+    return { departments, groupTotals };
 }

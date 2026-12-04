@@ -303,31 +303,33 @@ class Daily5MRecord {
 
     // Approval queue: the latest version of every sheet inside `approvalScope`, excluding the
     // sheets `excludeSubmittedBy` submitted (no self-approval), filtered to one tab and paged.
-    // Also returns how many sheets each tab holds under the same filters.
+    // Also returns how many sheets each tab holds under the same filters, and per source
+    // department + section (countsBySource) under every filter except the department/section
+    // ones, so the dropdowns' numbers don't change when a department or section is picked.
     static async findApprovalQueue({ approvalScope, excludeSubmittedBy, tab = 'pending', departmentId, sectionId, startDate, endDate, search, limit = 20, offset = 0 }) {
-        const empty = { records: [], totalCount: 0, counts: { pending: 0, approved: 0, rejected: 0 } };
+        const empty = { records: [], totalCount: 0, counts: { pending: 0, approved: 0, rejected: 0 }, countsBySource: [] };
         if (!approvalScope || approvalScope.mode === 'NONE') return empty;
         const tabSql = this.APPROVAL_TAB_SQL[tab];
         if (!tabSql) throw new Error(`Unknown approval queue tab: ${tab}`);
 
         const scopeClause = this.buildApprovalScopeClause("r.", approvalScope);
-        let where = scopeClause.sql;
-        const params = [...scopeClause.params];
-        if (departmentId) { where += " AND r.departmentId = ?"; params.push(String(departmentId)); }
-        if (sectionId) { where += " AND r.sectionId = ?"; params.push(String(sectionId)); }
+        let filterWhere = "";
+        const filterParams = [];
+        if (departmentId) { filterWhere += " AND r.departmentId = ?"; filterParams.push(String(departmentId)); }
+        if (sectionId) { filterWhere += " AND r.sectionId = ?"; filterParams.push(String(sectionId)); }
 
         // Date range, self-submission and search are judged on each session's latest version
         let latestWhere = " WHERE rn = 1 AND (submittedBy IS NULL OR submittedBy <> ?)";
-        params.push(String(excludeSubmittedBy));
-        if (startDate) { latestWhere += " AND date >= ?"; params.push(startDate); }
-        if (endDate) { latestWhere += " AND date <= ?"; params.push(endDate); }
+        const latestParams = [String(excludeSubmittedBy)];
+        if (startDate) { latestWhere += " AND date >= ?"; latestParams.push(startDate); }
+        if (endDate) { latestWhere += " AND date <= ?"; latestParams.push(endDate); }
         if (search) {
             latestWhere += " AND (line LIKE ? OR sectionName LIKE ? OR departmentName LIKE ? OR CAST(id AS NVARCHAR) LIKE ? OR submittedByName LIKE ?)";
             const term = `%${search}%`;
-            params.push(term, term, term, term, term);
+            latestParams.push(term, term, term, term, term);
         }
 
-        const cte = `
+        const buildCte = (where) => `
             WITH LatestSessions AS (
                 SELECT r.*, u.fullName as submittedByName, s.name as sectionName, d.name as departmentName,
                        ROW_NUMBER() OVER (PARTITION BY COALESCE(r.sessionId, -r.id) ORDER BY r.createdAt DESC, r.id DESC) as rn
@@ -339,8 +341,12 @@ class Daily5MRecord {
             ),
             Scoped AS (SELECT * FROM LatestSessions${latestWhere})
         `;
+        const cte = buildCte(scopeClause.sql + filterWhere);
+        const params = [...scopeClause.params, ...filterParams, ...latestParams];
+        const unfilteredCte = buildCte(scopeClause.sql);
+        const unfilteredParams = [...scopeClause.params, ...latestParams];
         const tabs = this.APPROVAL_TAB_SQL;
-        const [[countRows], [rows]] = await Promise.all([
+        const [[countRows], [rows], [deptRows]] = await Promise.all([
             executeQuery(`${cte}
                 SELECT SUM(CASE WHEN ${tabs.pending} THEN 1 ELSE 0 END) as pending,
                        SUM(CASE WHEN ${tabs.approved} THEN 1 ELSE 0 END) as approved,
@@ -348,13 +354,26 @@ class Daily5MRecord {
                 FROM Scoped`, params),
             executeQuery(`${cte}
                 SELECT *, COUNT(*) OVER() as totalCount FROM Scoped WHERE ${tabSql}
-                ORDER BY date DESC, createdAt DESC, id DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`, [...params, offset, limit])
+                ORDER BY date DESC, createdAt DESC, id DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`, [...params, offset, limit]),
+            executeQuery(`${unfilteredCte}
+                SELECT departmentId, NULLIF(sectionId, '') as sectionId,
+                       SUM(CASE WHEN ${tabs.pending} THEN 1 ELSE 0 END) as pending,
+                       SUM(CASE WHEN ${tabs.approved} THEN 1 ELSE 0 END) as approved,
+                       SUM(CASE WHEN ${tabs.rejected} THEN 1 ELSE 0 END) as rejected
+                FROM Scoped GROUP BY departmentId, NULLIF(sectionId, '')`, unfilteredParams)
         ]);
         const counts = countRows?.[0] || {};
         return {
             records: rows.map(row => new Daily5MRecord(row)),
             totalCount: rows.length > 0 ? rows[0].totalCount : 0,
-            counts: { pending: counts.pending || 0, approved: counts.approved || 0, rejected: counts.rejected || 0 }
+            counts: { pending: counts.pending || 0, approved: counts.approved || 0, rejected: counts.rejected || 0 },
+            countsBySource: (deptRows || []).map(row => ({
+                departmentId: row.departmentId == null ? null : String(row.departmentId),
+                sectionId: row.sectionId == null ? null : String(row.sectionId),
+                pending: Number(row.pending) || 0,
+                approved: Number(row.approved) || 0,
+                rejected: Number(row.rejected) || 0
+            }))
         };
     }
 
@@ -596,6 +615,16 @@ class Daily5MRecord {
         const [rows] = await executeQuery(query, [id]);
         if (rows.length === 0) return null;
         return new Daily5MRecord(rows[0]);
+    }
+
+    // Rewrites the data of an existing version in place (used to stamp Dimension Check locks when the
+    // latest version is submitted). Row decisions are not changed here, so the row-count columns stay valid.
+    static async updateRecordData(id, recordData) {
+        await executeQuery(
+            `UPDATE daily_5m_records SET recordData = ?, updatedAt = GETDATE() WHERE id = ?`,
+            [JSON.stringify(recordData), id]
+        );
+        return true;
     }
 
     static async updateStatus(id, status, userId) {

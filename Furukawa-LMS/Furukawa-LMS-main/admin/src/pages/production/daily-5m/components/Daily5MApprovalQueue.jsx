@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { format } from "date-fns";
 import { Loader2, Search, ChevronLeft, ChevronRight, X } from "lucide-react";
 import axiosInstance from "@/services/requests/axiosInstance.js";
@@ -6,7 +6,7 @@ import { Button } from "@/components/common/ui/button.jsx";
 import { Badge } from "@/components/common/ui/badge.jsx";
 import { Input } from "@/components/forms/primitives/input.jsx";
 import { Label } from "@/components/forms/primitives/label.jsx";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/forms/primitives/select.jsx";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@/components/forms/primitives/select.jsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/tables/primitives/table.jsx";
 import RowStatusCell from "./RowStatusCell.jsx";
 import RejectedReasonsCell from "./RejectedReasonsCell.jsx";
@@ -27,6 +27,8 @@ const Daily5MApprovalQueue = ({ tab, refreshKey, onOpenRecord, onCounts }) => {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
     const [approvableDepartments, setApprovableDepartments] = useState([]);
+    const [groupTotals, setGroupTotals] = useState(null);
+    const [scopeMode, setScopeMode] = useState(null);
     const [deptFilter, setDeptFilter] = useState('all');
     const [sectionFilter, setSectionFilter] = useState('all');
     const [startDate, setStartDate] = useState('');
@@ -71,6 +73,8 @@ const Daily5MApprovalQueue = ({ tab, refreshKey, onOpenRecord, onCounts }) => {
                 setRecords(body.data || []);
                 setTotal(body.pagination?.total || 0);
                 setApprovableDepartments(body.approvableDepartments || []);
+                setGroupTotals(body.groupTotals || null);
+                setScopeMode(body.scopeMode || null);
                 if (body.counts) onCounts?.(body.counts);
             })
             .catch((err) => {
@@ -87,8 +91,41 @@ const Daily5MApprovalQueue = ({ tab, refreshKey, onOpenRecord, onCounts }) => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [tab, deptFilter, sectionFilter, startDate, endDate, search, page, pageSize, refreshKey]);
 
+    // One pass: split a list into the user's own items and the routed ones, keeping their order
+    const splitByRouting = (list) => {
+        const own = [];
+        const routed = [];
+        for (const item of list) (item.isRouted ? routed : own).push(item);
+        return { own, routed };
+    };
+    const { own: ownDepartments, routed: routedDepartments } = useMemo(
+        () => splitByRouting(approvableDepartments), [approvableDepartments]);
+    const countFor = (counts) => (counts ? ` (${counts[tab] ?? 0})` : '');
+    const sumCounts = (list) => (list.some(item => item.counts)
+        ? { [tab]: list.reduce((sum, item) => sum + (item.counts?.[tab] ?? 0), 0) }
+        : null);
+    // Full admins see every department: the ones they aren't assigned to aren't necessarily routed
+    const otherDeptLabel = scopeMode === 'ALL' ? 'Other Departments' : 'Routed to Me';
+    const otherSectionLabel = scopeMode === 'ALL' ? 'Other Sections' : 'Routed to Me';
+    const renderItems = (list) => list.map(item => (
+        <SelectItem key={item.id} value={item.id}>{item.name}{countFor(item.counts)}</SelectItem>
+    ));
+    // Own and routed groups with their totals; a group with no items is left out
+    const renderGroups = (own, routed, ownLabel, routedLabel) => [[own, ownLabel], [routed, routedLabel]]
+        .filter(([list]) => list.length > 0)
+        .map(([list, label]) => (
+            <React.Fragment key={label}>
+                <SelectSeparator />
+                <SelectGroup>
+                    <SelectLabel>{label}{countFor(sumCounts(list))}</SelectLabel>
+                    {renderItems(list)}
+                </SelectGroup>
+            </React.Fragment>
+        ));
+
     const selectedDept = approvableDepartments.find(d => d.id === deptFilter);
-    const sectionOptions = selectedDept?.sections || [];
+    const { own: ownSections, routed: routedSections } = useMemo(
+        () => splitByRouting(selectedDept?.sections || []), [selectedDept]);
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
     const hasFilters = deptFilter !== 'all' || sectionFilter !== 'all' || startDate || endDate || searchInput;
     const clearFilters = () => {
@@ -107,10 +144,8 @@ const Daily5MApprovalQueue = ({ tab, refreshKey, onOpenRecord, onCounts }) => {
                     <Select value={deptFilter} onValueChange={(value) => { setDeptFilter(value); setSectionFilter('all'); }}>
                         <SelectTrigger className="h-10"><SelectValue placeholder="All departments" /></SelectTrigger>
                         <SelectContent>
-                            <SelectItem value="all">All departments</SelectItem>
-                            {approvableDepartments.map(d => (
-                                <SelectItem key={d.id} value={d.id}>{d.name}{d.isRouted ? ' (Routed)' : ''}</SelectItem>
-                            ))}
+                            <SelectItem value="all">All departments{countFor(groupTotals?.all)}</SelectItem>
+                            {renderGroups(ownDepartments, routedDepartments, 'My Departments', otherDeptLabel)}
                         </SelectContent>
                     </Select>
                 </div>
@@ -119,8 +154,8 @@ const Daily5MApprovalQueue = ({ tab, refreshKey, onOpenRecord, onCounts }) => {
                     <Select value={sectionFilter} onValueChange={setSectionFilter} disabled={deptFilter === 'all'}>
                         <SelectTrigger className="h-10"><SelectValue placeholder="All sections" /></SelectTrigger>
                         <SelectContent>
-                            <SelectItem value="all">All sections</SelectItem>
-                            {sectionOptions.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
+                            <SelectItem value="all">All sections{countFor(selectedDept?.counts)}</SelectItem>
+                            {renderGroups(ownSections, routedSections, 'My Sections', otherSectionLabel)}
                         </SelectContent>
                     </Select>
                 </div>

@@ -5,11 +5,15 @@ import { ApiError } from "../utils/ApiError.js";
 import NotificationService from "../services/notification.service.js";
 import { executeQuery } from "../db/mssqlHelper.js";
 import logAudit from "../utils/auditLogger.js";
-import { canActOnRow, matchesDaily5MRouting, resolveApprovableSources } from "../../shared/daily5mRouting.js";
+import { canActOnRow, matchesDaily5MRouting, resolveApprovableSources, isDaily5MQueueAdmin, summarizeApprovalGroups } from "../../shared/daily5mRouting.js";
 import {
     enforceRejectReasons, rowKey, rowStateOf, ROW_STATE, ROW_STATUS_FILTERS,
     DAILY_5M_MAX_ROWS, isRowActive, removeRowsFromRecordData, getRowFields
 } from "../../shared/daily5mRowStatus.js";
+import {
+    applyDimCheckLocks, findChangedLockedRows, findDimCheckSequenceError, isRowDimCheckFinalized,
+    isLegacyDimLockStatus, lockCompletedRows
+} from "../../shared/daily5mDimensionCheck.js";
 import { scope5MRequestFor, canView5MRecord, canViewAll5MRecords } from "../utils/daily5mScope.util.js";
 import { hasAnyPermission } from "../middlewares/roleAuth.middleware.js";
 import { formatLocalDate } from "../utils/istDate.util.js";
@@ -170,7 +174,7 @@ const load5MRecordForWrite = async (req, next, action) => {
 // Create a new record
 export const create5MRecord = async (req, res, next) => {
     try {
-        const { departmentId, sectionId, date, shift, line, recordData, formType, sessionId, adminRemarks, deletedRowIndices, baseRecordId } = req.body;
+        const { departmentId, sectionId, date, shift, line, recordData, formType, sessionId, adminRemarks, deletedRowIndices, baseRecordId, finalizeDimChecks } = req.body;
         const userId = req.user.id; // From auth middleware
 
         if (!departmentId || !date) {
@@ -272,6 +276,11 @@ export const create5MRecord = async (req, res, next) => {
                 const was = rowStateOf(decided.status) === ROW_STATE.APPROVED ? 'approved' : 'rejected';
                 return next(new ApiError(`Row ${decided.rowNo} is already ${was}. Only an admin can delete it.`, 403));
             }
+            const lockedRemoved = deletedIndices.find(i =>
+                isRowDimCheckFinalized(previousRecordData, i, formType, { legacyLock: isLegacyDimLockStatus(previous?.status) }));
+            if (lockedRemoved !== undefined && !is5MAdmin(req.user)) {
+                return next(new ApiError(`Row ${lockedRemoved + 1} is locked because its three Dimension Checks were completed and saved. Only an admin can delete it.`, 403));
+            }
             // Indices only mean something against the version the sheet loaded: if another save came
             // in since, they could point at different rows.
             if (removedRows.length > 0 && !baseRecordId) {
@@ -325,6 +334,33 @@ export const create5MRecord = async (req, res, next) => {
             }
         }
 
+        // Dimension Checks (Every 2 hours): filled in order, and a row is locked once its 3rd check
+        // is complete and the sheet is saved/submitted. Only an admin, with a remark, changes a locked row.
+        const legacyDimLock = isLegacyDimLockStatus(previous?.status);
+        const sequenceError = findDimCheckSequenceError(recordData, alignedPreviousRecordData, formType);
+        if (sequenceError) {
+            return next(new ApiError(sequenceError.message, 400));
+        }
+        const changedLockedRows = findChangedLockedRows(recordData, alignedPreviousRecordData, formType, { legacyLock: legacyDimLock });
+        if (changedLockedRows.length > 0) {
+            if (!is5MAdmin(req.user)) {
+                return next(new ApiError(`Row ${changedLockedRows[0].rowNo} is locked because its three Dimension Checks were completed and saved. Only an admin can change it. If someone else changed this sheet after you opened it, reload it and try again.`, 403));
+            }
+            if (String(adminRemarks || "").trim().length < 10) {
+                return next(new ApiError(`Row ${changedLockedRows[0].rowNo} is locked. A remark of at least 10 characters is required to change it.`, 400));
+            }
+        }
+        const dimLocks = applyDimCheckLocks({
+            recordData,
+            previousRecordData: alignedPreviousRecordData,
+            formType,
+            // "Save Daily 5M" locks completed rows; the save that only opens the submit preview does not
+            finalize: finalizeDimChecks !== false,
+            user: req.user,
+            nowIso: new Date().toISOString(),
+            legacyLock: legacyDimLock
+        });
+
         const newRecord = await Daily5MRecord.upsert({
             departmentId,
             sectionId,
@@ -347,6 +383,29 @@ export const create5MRecord = async (req, res, next) => {
                 clearedRows
             }, { resourceType: "DAILY_5M_RECORD", resourceId: newRecord.id, req })
                 .catch(err => console.error("logAudit(DELETE_DAILY_5M_ROW) failed:", err.message));
+        }
+        if (dimLocks.lockedRows.length > 0) {
+            logAudit(userId, "LOCK_DAILY_5M_ROW_DIM_CHECK", {
+                sessionId: newRecord.sessionId,
+                rows: dimLocks.lockedRows.map(i => i + 1)
+            }, { resourceType: "DAILY_5M_RECORD", resourceId: newRecord.id, req })
+                .catch(err => console.error("logAudit(LOCK_DAILY_5M_ROW_DIM_CHECK) failed:", err.message));
+        }
+        if (changedLockedRows.length > 0) {
+            logAudit(userId, "EDIT_LOCKED_DAILY_5M_ROW", {
+                sessionId: newRecord.sessionId,
+                rows: changedLockedRows.map(r => ({
+                    rowNo: r.rowNo,
+                    changes: r.fields.map(f => ({
+                        field: f,
+                        from: alignedPreviousRecordData?.[rowKey(r.rowIndex, f)] ?? null,
+                        to: recordData?.[rowKey(r.rowIndex, f)] ?? null
+                    }))
+                })),
+                reopenedRows: dimLocks.reopenedRows.map(i => i + 1),
+                remark: String(adminRemarks).trim()
+            }, { resourceType: "DAILY_5M_RECORD", resourceId: newRecord.id, req })
+                .catch(err => console.error("logAudit(EDIT_LOCKED_DAILY_5M_ROW) failed:", err.message));
         }
         if (dateCheck.approvedDateChanges.length > 0) {
             logAudit(userId, "UPDATE_DAILY_5M_APPROVED_DATE", {
@@ -640,12 +699,39 @@ export const delete5MRecord = async (req, res, next) => {
     }
 };
 
+// Submitting (Save or Submit & Send Email in the preview) locks every row whose three Dimension
+// Checks are complete. Only the session's latest version can be submitted, so the lock lands on what
+// the sheet shows. Returns { recordData } or { error }.
+const lockDimChecksOnSubmit = async (record, req) => {
+    const [latest] = await executeQuery(
+        `SELECT TOP 1 id FROM daily_5m_records WHERE sessionId = ? ORDER BY createdAt DESC, id DESC`,
+        [record.sessionId]
+    );
+    if (latest && latest.length > 0 && String(latest[0].id) !== String(record.id)) {
+        return { error: new ApiError("This sheet was saved again after you opened it. Reload it and submit the latest version.", 409) };
+    }
+    const recordData = { ...(record.recordData || {}) };
+    const lockedRows = lockCompletedRows(recordData, record.formType, req.user, new Date().toISOString());
+    if (lockedRows.length > 0) {
+        await Daily5MRecord.updateRecordData(record.id, recordData);
+        logAudit(req.user?.id, "LOCK_DAILY_5M_ROW_DIM_CHECK", {
+            sessionId: record.sessionId,
+            rows: lockedRows.map(i => i + 1)
+        }, { resourceType: "DAILY_5M_RECORD", resourceId: record.id, req })
+            .catch(err => console.error("logAudit(LOCK_DAILY_5M_ROW_DIM_CHECK) failed:", err.message));
+    }
+    return { recordData };
+};
+
 // Submit record (Update status to SUBMITTED)
 export const submit5MRecord = async (req, res, next) => {
     try {
         const { id } = req.params;
         const loaded = await load5MRecordForWrite(req, next, "submit5MRecord");
         if (!loaded) return;
+
+        const locked = await lockDimChecksOnSubmit(loaded.record, req);
+        if (locked.error) return next(locked.error);
 
         // Update record status to 'SUBMITTED' in database
         await Daily5MRecord.updateStatus(id, 'SUBMITTED', req.user.id);
@@ -655,7 +741,8 @@ export const submit5MRecord = async (req, res, next) => {
 
         res.status(200).json({
             success: true,
-            message: "Record submitted successfully"
+            message: "Record submitted successfully",
+            data: { recordData: locked.recordData }
         });
     } catch (error) {
         return next(new ApiError(error.message, 500));
@@ -669,6 +756,10 @@ export const send5MEmail = async (req, res, next) => {
         const loaded = await load5MRecordForWrite(req, next, "send5MEmail");
         if (!loaded) return;
         const { record } = loaded;
+
+        const locked = await lockDimChecksOnSubmit(record, req);
+        if (locked.error) return next(locked.error);
+        record.recordData = locked.recordData;
 
         // Trigger Notification Service
         await NotificationService.sendFormReport("Daily 5M Recording Sheet", record.departmentId, {
@@ -687,7 +778,8 @@ export const send5MEmail = async (req, res, next) => {
 
         res.status(200).json({
             success: true,
-            message: "Email notification sent successfully"
+            message: "Email notification sent successfully",
+            data: { recordData: locked.recordData }
         });
     } catch (error) {
         return next(new ApiError(error.message, 500));
@@ -792,17 +884,27 @@ export const getApprovalQueue5MRecords = async (req, res, next) => {
             executeQuery("SELECT id, name, daily5mApproverDeptId, daily5mApproverSectionId, daily5mApproverLineId FROM departments"),
             executeQuery("SELECT id, name, departmentId, daily5mApproverDeptId, daily5mApproverSectionId, daily5mApproverLineId FROM [sections]")
         ]);
+        // Custom-role users (role 'CUSTOM', even with an "admin" layout that sets isAdmin) see only
+        // their own departments plus those routed to them; only full admins see every department.
+        const queueAdmin = isDaily5MQueueAdmin(req.user);
+        const scopeUser = queueAdmin ? req.user : { ...req.user, isAdmin: false };
         const scope = resolveApprovableSources(req.user, departments, sections,
-            (deptId, secId) => canView5MRecord(req.user, { departmentId: deptId, sectionId: secId }));
+            (deptId, secId) => canView5MRecord(scopeUser, { departmentId: deptId, sectionId: secId }),
+            { bypassRouting: queueAdmin });
 
         const pageOf = (total) => ({ total, pages: Math.ceil(total / limit), currentPage: Math.floor(offset / limit) + 1, pageSize: limit });
-        const respond = (records, totalCount, counts) => res.status(200).json({
-            success: true,
-            data: records,
-            counts,
-            approvableDepartments: scope.approvableDepartments,
-            pagination: pageOf(totalCount)
-        });
+        const respond = (records, totalCount, counts, countsBySource = []) => {
+            const { departments: approvableDepartments, groupTotals } = summarizeApprovalGroups(scope.approvableDepartments, countsBySource);
+            res.status(200).json({
+                success: true,
+                data: records,
+                counts,
+                approvableDepartments,
+                groupTotals,
+                scopeMode: scope.mode,
+                pagination: pageOf(totalCount)
+            });
+        };
 
         // A department filter outside the user's scope simply matches nothing
         const knownDept = !departmentId || scope.mode === 'ALL' || scope.approvableDepartments.some(d => d.id === departmentId);
@@ -817,7 +919,7 @@ export const getApprovalQueue5MRecords = async (req, res, next) => {
         });
         const routedDeptIds = new Set(scope.approvableDepartments.filter(d => d.isRouted).map(d => d.id));
         const records = result.records.map(record => ({ ...record, isRouted: routedDeptIds.has(String(record.departmentId)) }));
-        respond(records, result.totalCount, result.counts);
+        respond(records, result.totalCount, result.counts, result.countsBySource);
     } catch (error) {
         return next(new ApiError(error.message, 500));
     }

@@ -4,7 +4,10 @@ import DatePickerInput from './DatePickerInput';
 import TimePickerInput from './TimePickerInput';
 import AutoResizeCell from './AutoResizeCell';
 import SignatureCell from './SignatureCell';
-import { RECEIVED_BY_OPTIONS } from '../../utils/requisition/topicStore';
+import ApprovedByCell from './ApprovedByCell';
+import AcceptUnacceptedCell from './AcceptUnacceptedCell';
+import ChecksheetStatusCell from './ChecksheetStatusCell';
+import { RECEIVED_BY_OPTIONS, RECEIVED_BY_NAME_OPTIONS } from '../../utils/requisition/topicStore';
 
 export default function GeneralTestTable({
     sheetType = 'Sheet 1',
@@ -17,14 +20,31 @@ export default function GeneralTestTable({
     onDeleteRow,
     searchQuery = '',
     hasCompanyHeader = false,
+    approverName = 'Authorized User',
+    canApprove = false,
+    canAccept,
+    readOnly = false,
+    receiverNames = [],
 }) {
-    // Dropdown list for Received By
+    const resolvedCanAccept = canAccept !== undefined ? canAccept : !canApprove;
+    // Dropdown list for Received By (Fixed Role / Designation)
     const receivedByList = React.useMemo(() => {
         return Array.from(new Set([
             ...RECEIVED_BY_OPTIONS,
             ...(formData.receivedBy ? [formData.receivedBy] : [])
         ]));
     }, [formData.receivedBy]);
+
+    // Dropdown list for Received By Name (portal users + defaults)
+    const receivedByNameList = React.useMemo(() => {
+        const dynamicNames = Array.isArray(receiverNames) && receiverNames.length > 0
+            ? receiverNames
+            : RECEIVED_BY_NAME_OPTIONS;
+        return Array.from(new Set([
+            ...dynamicNames,
+            ...(formData.receivedByName ? [formData.receivedByName] : [])
+        ]));
+    }, [receiverNames, formData.receivedByName]);
 
     // S.No. table displays active rows, defaulting to 5 rows
     const displayRows = React.useMemo(() => {
@@ -43,6 +63,7 @@ export default function GeneralTestTable({
                     specified: '',
                     actual: '',
                     status: '',
+                    machineName: '',
                     remarks: '',
                 }));
             }
@@ -69,17 +90,20 @@ export default function GeneralTestTable({
             specified: '',
             actual: '',
             status: '',
+            machineName: '',
             remarks: '',
         }));
     }, [rows]);
 
     const handleAdd = (idx) => {
+        if (readOnly) return;
         if (onAddRow) {
             onAddRow(idx);
         }
     };
 
     const handleDelete = (idx) => {
+        if (readOnly) return;
         if (onDeleteRow) {
             onDeleteRow(idx);
         }
@@ -94,47 +118,41 @@ export default function GeneralTestTable({
             (row.specified && row.specified.toLowerCase().includes(q)) ||
             (row.actual && row.actual.toLowerCase().includes(q)) ||
             (row.status && row.status.toLowerCase().includes(q)) ||
+            (row.machineName && row.machineName.toLowerCase().includes(q)) ||
             (row.remarks && row.remarks.toLowerCase().includes(q))
         );
     };
 
     const handleCellClick = (e) => {
-        const el = e.currentTarget.querySelector('textarea, input');
+        if (readOnly) return;
+        const el = e.currentTarget.querySelector('textarea, input, select');
         if (el && document.activeElement !== el) {
             el.focus();
         }
+    };
+
+    const safeFormChange = (field, val) => {
+        if (!readOnly && onFormChange) onFormChange(field, val);
     };
 
     return (
         <table
             className="w-full border-collapse border-0 table-fixed text-[13.5px] leading-tight select-text"
             style={{
+                width: '100%',
                 borderCollapse: 'collapse',
                 fontFamily: "Arial, 'Segoe UI', Helvetica, sans-serif",
             }}
         >
-            {/* 10 Columns:
-                Col 1: S. No. (~6.5%)
-                Col 2: Characteristics 1 (~11%)
-                Col 3: Characteristics 2 (~14%)
-                Col 4: Specified 1 (~9%)
-                Col 5: Specified 2 (~9%)
-                Col 6: Actual 1 (~9%)
-                Col 7: Actual 2 (~9%)
-                Col 8: Status (~13%)
-                Col 9: Remarks (~14%)
-                Col 10: Actions (~5.5%)
-            */}
+            {/* 8 Columns: S.No, Characteristics, Specified, Actual, Status, Machine Name, Remarks, Actions */}
             <colgroup>
-                <col style={{ width: '6.5%' }} />
-                <col style={{ width: '11%' }} />
-                <col style={{ width: '14%' }} />
-                <col style={{ width: '9%' }} />
-                <col style={{ width: '9%' }} />
-                <col style={{ width: '9%' }} />
-                <col style={{ width: '9%' }} />
-                <col style={{ width: '13%' }} />
-                <col style={{ width: '14%' }} />
+                <col style={{ width: '5%' }} />
+                <col style={{ width: '24%' }} />
+                <col style={{ width: '16%' }} />
+                <col style={{ width: '16%' }} />
+                <col style={{ width: '10%' }} />
+                <col style={{ width: '12%' }} />
+                <col style={{ width: '11.5%' }} />
                 <col style={{ width: '5.5%' }} />
             </colgroup>
 
@@ -142,7 +160,7 @@ export default function GeneralTestTable({
                 {/* TOP HEADER ROW: FURUKAWA MINDA ELECTRIC PVT. LTD. */}
                 <tr style={{ height: '26px' }}>
                     <td
-                        colSpan={10}
+                        colSpan={8}
                         className="border-b border-black px-3 py-1 text-right align-middle font-bold text-[14px] sm:text-[15px] uppercase tracking-wide text-black bg-white"
                     >
                         FURUKAWA MINDA ELECTRIC PVT. LTD.
@@ -151,9 +169,9 @@ export default function GeneralTestTable({
 
                 {/* ROW 1 & 2: Header Title + Date / Time Box */}
                 <tr style={{ height: '24px' }}>
-                    {/* Main Slip Title - spans 8 columns and 2 rows */}
+                    {/* Main Slip Title - spans 6 columns and 2 rows */}
                     <td
-                        colSpan={8}
+                        colSpan={6}
                         rowSpan={2}
                         className="border-b border-r border-black p-1 text-center align-middle font-bold text-[18px] sm:text-[20px] tracking-wide text-black bg-white"
                     >
@@ -171,7 +189,8 @@ export default function GeneralTestTable({
                             </span>
                             <DatePickerInput
                                 value={formData.date || ''}
-                                onChange={(val) => onFormChange('date', val)}
+                                onChange={(val) => safeFormChange('date', val)}
+                                disabled={readOnly}
                             />
                         </div>
                     </td>
@@ -189,7 +208,8 @@ export default function GeneralTestTable({
                             </span>
                             <TimePickerInput
                                 value={formData.time || ''}
-                                onChange={(val) => onFormChange('time', val)}
+                                onChange={(val) => safeFormChange('time', val)}
+                                disabled={readOnly}
                             />
                         </div>
                     </td>
@@ -207,14 +227,15 @@ export default function GeneralTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.projectName || ''}
-                                onChange={(e) => onFormChange('projectName', e.target.value)}
+                                onChange={(e) => safeFormChange('projectName', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
                     </td>
                     <td
-                        colSpan={5}
+                        colSpan={3}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -223,8 +244,9 @@ export default function GeneralTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.submissionFrequency || ''}
-                                onChange={(e) => onFormChange('submissionFrequency', e.target.value)}
+                                onChange={(e) => safeFormChange('submissionFrequency', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
@@ -243,14 +265,15 @@ export default function GeneralTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.partName || ''}
-                                onChange={(e) => onFormChange('partName', e.target.value)}
+                                onChange={(e) => safeFormChange('partName', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
                     </td>
                     <td
-                        colSpan={5}
+                        colSpan={3}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -259,18 +282,19 @@ export default function GeneralTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.partNo || ''}
-                                onChange={(e) => onFormChange('partNo', e.target.value)}
+                                onChange={(e) => safeFormChange('partNo', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
                     </td>
                 </tr>
 
-                {/* ROW 5: Product Type */}
+                {/* ROW 5: Product Type : */}
                 <tr style={{ height: '28px' }}>
                     <td
-                        colSpan={10}
+                        colSpan={8}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -279,15 +303,16 @@ export default function GeneralTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.productType || ''}
-                                onChange={(e) => onFormChange('productType', e.target.value)}
+                                onChange={(e) => safeFormChange('productType', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
                     </td>
                 </tr>
 
-                {/* ROW 6: Lot No & Nos. of Sample */}
+                {/* ROW 6: Lot No : & Nos. of Sample : */}
                 <tr style={{ height: '28px' }}>
                     <td
                         colSpan={5}
@@ -299,14 +324,15 @@ export default function GeneralTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.lotNo || ''}
-                                onChange={(e) => onFormChange('lotNo', e.target.value)}
+                                onChange={(e) => safeFormChange('lotNo', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
                     </td>
                     <td
-                        colSpan={5}
+                        colSpan={3}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -315,18 +341,19 @@ export default function GeneralTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.nosOfSample || ''}
-                                onChange={(e) => onFormChange('nosOfSample', e.target.value)}
+                                onChange={(e) => safeFormChange('nosOfSample', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
                     </td>
                 </tr>
 
-                {/* ROW 7: Requested Name & Received By */}
+                {/* ROW 7: Requested Name : & Received By : */}
                 <tr style={{ height: '28px' }}>
                     <td
-                        colSpan={5}
+                        colSpan={4}
                         className="border-b border-r border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -335,32 +362,52 @@ export default function GeneralTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.requestedName || ''}
-                                onChange={(e) => onFormChange('requestedName', e.target.value)}
+                                onChange={(e) => safeFormChange('requestedName', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
                     </td>
                     <td
-                        colSpan={5}
+                        colSpan={4}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
-                        <div className="flex items-center h-full px-1.5">
-                            <span className="font-normal text-black whitespace-nowrap select-none mr-1">
+                        <div className="flex items-center h-full px-1.5 gap-1.5">
+                            <span className="font-normal text-black whitespace-nowrap select-none">
                                 Received By :
                             </span>
                             <select
+                                disabled={readOnly}
                                 value={formData.receivedBy || ''}
-                                onChange={(e) => onFormChange('receivedBy', e.target.value)}
-                                className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50 cursor-pointer"
+                                onChange={(e) => safeFormChange('receivedBy', e.target.value)}
+                                aria-label="Received By Role"
+                                className="flex-1 min-w-0 h-[22px] bg-transparent border border-slate-300/80 rounded px-1 text-black font-normal text-[12.5px] focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed print:hidden"
                             >
-                                <option value="">-- Select Received By --</option>
-                                {receivedByList.map((name) => (
+                                <option value="">Select Role</option>
+                                {receivedByList.map((role) => (
+                                    <option key={role} value={role}>
+                                        {role}
+                                    </option>
+                                ))}
+                            </select>
+                            <select
+                                disabled={readOnly}
+                                value={formData.receivedByName || ''}
+                                onChange={(e) => safeFormChange('receivedByName', e.target.value)}
+                                aria-label="Received By Name"
+                                className="flex-1 min-w-0 h-[22px] bg-transparent border border-slate-300/80 rounded px-1 text-black font-normal text-[12.5px] focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed print:hidden"
+                            >
+                                <option value="">Select Name</option>
+                                {receivedByNameList.map((name) => (
                                     <option key={name} value={name}>
                                         {name}
                                     </option>
                                 ))}
                             </select>
+                            <span className="hidden print:inline text-[13px] text-black">
+                                {[formData.receivedBy, formData.receivedByName].filter(Boolean).join(' - ')}
+                            </span>
                         </div>
                     </td>
                 </tr>
@@ -368,7 +415,7 @@ export default function GeneralTestTable({
                 {/* ROW 8: Purpose:- */}
                 <tr style={{ height: '28px' }}>
                     <td
-                        colSpan={10}
+                        colSpan={8}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -377,8 +424,9 @@ export default function GeneralTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.purpose || ''}
-                                onChange={(e) => onFormChange('purpose', e.target.value)}
+                                onChange={(e) => safeFormChange('purpose', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
@@ -390,17 +438,20 @@ export default function GeneralTestTable({
                     <td className="border-b border-r border-black p-1 text-center align-middle font-normal select-none">
                         S. No.
                     </td>
-                    <td colSpan={2} className="border-b border-r border-black p-1 text-center align-middle font-normal select-none">
+                    <td className="border-b border-r border-black p-1 text-center align-middle font-normal select-none">
                         Characteristics
                     </td>
-                    <td colSpan={2} className="border-b border-r border-black p-1 text-center align-middle font-normal select-none">
+                    <td className="border-b border-r border-black p-1 text-center align-middle font-normal select-none">
                         Specified
                     </td>
-                    <td colSpan={2} className="border-b border-r border-black p-1 text-center align-middle font-normal select-none">
+                    <td className="border-b border-r border-black p-1 text-center align-middle font-normal select-none">
                         Actual
                     </td>
                     <td className="border-b border-r border-black p-1 text-center align-middle font-normal select-none">
                         Status
+                    </td>
+                    <td className="border-b border-r border-black p-1 text-center align-middle font-normal select-none">
+                        Machine Name
                     </td>
                     <td className="border-b border-r border-black p-1 text-center align-middle font-normal select-none">
                         Remarks
@@ -414,19 +465,21 @@ export default function GeneralTestTable({
                 {displayRows.length === 0 ? (
                     <tr>
                         <td
-                            colSpan={10}
+                            colSpan={8}
                             className="border-b border-black py-5 text-center text-slate-500 bg-slate-50/40"
                         >
                             <div className="flex flex-col items-center justify-center gap-1.5 py-1">
                                 <span className="text-xs text-slate-500 font-medium">No rows in table.</span>
-                                <button
-                                    type="button"
-                                    onClick={() => handleAdd(0)}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md transition-colors cursor-pointer shadow-2xs"
-                                >
-                                    <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                                    <span>Add Row</span>
-                                </button>
+                                {!readOnly && (
+                                    <button
+                                        type="button"
+                                        onClick={() => handleAdd(0)}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md transition-colors cursor-pointer shadow-2xs"
+                                    >
+                                        <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                                        <span>Add Row</span>
+                                    </button>
+                                )}
                             </div>
                         </td>
                     </tr>
@@ -447,7 +500,8 @@ export default function GeneralTestTable({
                                     <AutoResizeCell
                                         value={row.sNo || `${idx + 1}`}
                                         placeholder={`${idx + 1}`}
-                                        onChange={(e) => onRowChange(idx, 'sNo', e.target.value)}
+                                        disabled={readOnly}
+                                        onChange={(e) => !readOnly && onRowChange(idx, 'sNo', e.target.value)}
                                         textAlign="center"
                                         className="text-[14.5px] font-medium"
                                         style={{ fontSize: '14.5px', fontWeight: 500 }}
@@ -455,69 +509,81 @@ export default function GeneralTestTable({
                                     />
                                 </td>
 
-                                {/* Characteristics (spans 2 cols) */}
+                                {/* Characteristics */}
                                 <td
-                                    colSpan={2}
                                     onClick={handleCellClick}
                                     className="border-b border-r border-black p-0 align-top cursor-text"
                                 >
                                     <AutoResizeCell
                                         value={row.characteristics || ''}
-                                        onChange={(e) => onRowChange(idx, 'characteristics', e.target.value)}
+                                        disabled={readOnly}
+                                        onChange={(e) => !readOnly && onRowChange(idx, 'characteristics', e.target.value)}
                                         textAlign="left"
                                         ariaLabel={`Row ${idx + 1} characteristics`}
                                     />
                                 </td>
 
-                                {/* Specified (spans 2 cols) */}
+                                {/* Specified */}
                                 <td
-                                    colSpan={2}
                                     onClick={handleCellClick}
                                     className="border-b border-r border-black p-0 align-top cursor-text"
                                 >
                                     <AutoResizeCell
                                         value={row.specified || ''}
-                                        onChange={(e) => onRowChange(idx, 'specified', e.target.value)}
+                                        disabled={readOnly}
+                                        onChange={(e) => !readOnly && onRowChange(idx, 'specified', e.target.value)}
                                         textAlign="left"
                                         ariaLabel={`Row ${idx + 1} specified`}
                                     />
                                 </td>
 
-                                {/* Actual (spans 2 cols) */}
+                                {/* Actual */}
                                 <td
-                                    colSpan={2}
                                     onClick={handleCellClick}
                                     className="border-b border-r border-black p-0 align-top cursor-text"
                                 >
                                     <AutoResizeCell
                                         value={row.actual || ''}
-                                        onChange={(e) => onRowChange(idx, 'actual', e.target.value)}
+                                        disabled={readOnly}
+                                        onChange={(e) => !readOnly && onRowChange(idx, 'actual', e.target.value)}
                                         textAlign="left"
                                         ariaLabel={`Row ${idx + 1} actual`}
                                     />
                                 </td>
 
-                                {/* Status (1 col) */}
+                                {/* Status */}
+                                <td className="border-b border-r border-black p-1 align-middle text-center">
+                                    <ChecksheetStatusCell
+                                        row={row}
+                                        rowIndex={idx}
+                                        readOnly={readOnly}
+                                        onRowChange={onRowChange}
+                                    />
+                                </td>
+
+                                {/* Machine Name */}
                                 <td
                                     onClick={handleCellClick}
                                     className="border-b border-r border-black p-0 align-top cursor-text"
                                 >
                                     <AutoResizeCell
-                                        value={row.status || ''}
-                                        onChange={(e) => onRowChange(idx, 'status', e.target.value)}
+                                        value={row.machineName || ''}
+                                        disabled={readOnly}
+                                        onChange={(e) => !readOnly && onRowChange(idx, 'machineName', e.target.value)}
                                         textAlign="left"
-                                        ariaLabel={`Row ${idx + 1} status`}
+                                        ariaLabel={`Row ${idx + 1} machine name`}
                                     />
                                 </td>
 
-                                {/* Remarks (1 col) */}
+                                {/* Remarks */}
                                 <td
                                     onClick={handleCellClick}
                                     className="border-b border-r border-black p-0 align-top cursor-text"
                                 >
                                     <AutoResizeCell
                                         value={row.remarks || ''}
-                                        onChange={(e) => onRowChange(idx, 'remarks', e.target.value)}
+                                        disabled={readOnly}
+                                        onChange={(e) => !readOnly && onRowChange(idx, 'remarks', e.target.value)}
                                         textAlign="left"
                                         ariaLabel={`Row ${idx + 1} remarks`}
                                     />
@@ -525,112 +591,131 @@ export default function GeneralTestTable({
 
                                 {/* Actions Column */}
                                 <td className="border-b border-black p-1 align-top text-center bg-white">
-                                    <div className="flex flex-col items-center justify-center gap-1 py-1">
-                                        <button
-                                            type="button"
-                                            onClick={() => handleAdd(idx)}
-                                            className="w-6 h-6 rounded-md border border-slate-300 bg-white hover:bg-blue-50 hover:border-blue-400 text-slate-500 hover:text-blue-600 flex items-center justify-center transition-colors cursor-pointer shadow-2xs group focus:outline-none"
-                                            title="Insert row below"
-                                            aria-label={`Insert row below row ${idx + 1}`}
-                                        >
-                                            <Plus className="w-3.5 h-3.5 stroke-[2] text-slate-500 group-hover:text-blue-600 transition-colors" />
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => handleDelete(idx)}
-                                            className="w-6 h-6 rounded-md border border-slate-300 bg-white hover:bg-rose-50 hover:border-rose-400 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer shadow-2xs group focus:outline-none"
-                                            title="Delete row"
-                                            aria-label={`Delete row ${idx + 1}`}
-                                        >
-                                            <Trash2 className="w-3.5 h-3.5 stroke-[1.8] text-slate-500 group-hover:text-rose-600 transition-colors" />
-                                        </button>
-                                    </div>
+                                    {readOnly ? (
+                                        <span className="text-[10px] text-slate-400 font-medium select-none">Locked</span>
+                                    ) : (
+                                        <div className="flex flex-col items-center justify-center gap-1 py-1">
+                                            <button
+                                                type="button"
+                                                onClick={() => handleAdd(idx)}
+                                                className="w-6 h-6 rounded border border-slate-300 bg-white hover:bg-blue-50 hover:border-blue-400 text-slate-500 hover:text-blue-600 flex items-center justify-center transition-colors cursor-pointer shadow-2xs group focus:outline-none"
+                                                title="Insert row below"
+                                                aria-label={`Insert row below row ${idx + 1}`}
+                                            >
+                                                <Plus className="w-3.5 h-3.5 stroke-[2] text-slate-500 group-hover:text-blue-600 transition-colors" />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleDelete(idx)}
+                                                className="w-6 h-6 rounded border border-slate-300 bg-white hover:bg-rose-50 hover:border-rose-400 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer shadow-2xs group focus:outline-none"
+                                                title="Delete row"
+                                                aria-label={`Delete row ${idx + 1}`}
+                                            >
+                                                <Trash2 className="w-3.5 h-3.5 stroke-[1.8] text-slate-500 group-hover:text-rose-600 transition-colors" />
+                                            </button>
+                                        </div>
+                                    )}
                                 </td>
                             </tr>
                         );
                     })
                 )}
 
-                {/* FOOTER ROW 1: Headers (Deptt:, REQUEST BY:, APPROVED BY:) */}
-                <tr style={{ height: '26px' }} className="text-[12.5px] sm:text-[13px] font-medium bg-slate-50/40">
-                    <td
-                        colSpan={2}
-                        className="border-b border-r border-black p-1 text-center align-middle font-normal"
-                    >
-                        Deptt:
-                    </td>
-                    <td
-                        colSpan={4}
-                        className="border-b border-r border-black p-1 text-center align-middle font-normal tracking-wide"
-                    >
-                        REQUEST BY:
-                    </td>
-                    <td
-                        colSpan={4}
-                        className="border-b border-black p-1 text-center align-middle font-normal tracking-wide"
-                    >
-                        APPROVED BY:
-                    </td>
-                </tr>
+                {/* FOOTER SECTION: 4 Distinct Columns (Deptt:, REQUEST BY:, APPROVED BY:, ACCEPTATION:) */}
+                <tr className="p-0 border-0">
+                    <td colSpan={8} className="p-0 border-0" style={{ padding: 0 }}>
+                        <table
+                            className="w-full border-collapse border-0 table-fixed text-[13.5px] leading-tight select-text text-black m-0"
+                            style={{
+                                borderCollapse: 'collapse',
+                                fontFamily: "Arial, 'Segoe UI', Helvetica, sans-serif",
+                            }}
+                        >
+                            <colgroup>
+                                <col style={{ width: '18%' }} />
+                                <col style={{ width: '22%' }} />
+                                <col style={{ width: '36%' }} />
+                                <col style={{ width: '24%' }} />
+                            </colgroup>
+                            <tbody>
+                                {/* FOOTER ROW 1: Headers */}
+                                <tr style={{ height: '26px' }} className="text-[12.5px] sm:text-[13px] font-medium bg-slate-50/40">
+                                    <td className="border-b border-r border-black p-1 text-center align-middle font-normal">
+                                        Deptt:
+                                    </td>
+                                    <td className="border-b border-r border-black p-1 text-center align-middle font-normal tracking-wide">
+                                        REQUEST BY:
+                                    </td>
+                                    <td className="border-b border-r border-black p-1 text-center align-middle font-normal tracking-wide">
+                                        APPROVED BY:
+                                    </td>
+                                    <td className="border-b border-black p-1 text-center align-middle font-normal tracking-wide">
+                                        ACCEPTATION:
+                                    </td>
+                                </tr>
 
-                {/* FOOTER ROW 2: Signature Space (Deptt, Request By, Approved By) */}
-                <tr style={{ height: '48px' }}>
-                    <td
-                        colSpan={2}
-                        onClick={handleCellClick}
-                        className="border-b border-r border-black p-0 align-bottom cursor-text"
-                    >
-                        <SignatureCell
-                            value={formData.deptt || ''}
-                            onChange={(e) => onFormChange('deptt', e.target.value)}
-                            minHeight={46}
-                            ariaLabel="Department"
-                        />
-                    </td>
-                    <td
-                        colSpan={4}
-                        onClick={handleCellClick}
-                        className="border-b border-r border-black p-0 align-bottom cursor-text"
-                    >
-                        <SignatureCell
-                            value={formData.requestBy || ''}
-                            onChange={(e) => onFormChange('requestBy', e.target.value)}
-                            minHeight={46}
-                            ariaLabel="Requested by"
-                        />
-                    </td>
-                    <td
-                        colSpan={4}
-                        onClick={handleCellClick}
-                        className="border-b border-black p-0 align-bottom cursor-text"
-                    >
-                        <SignatureCell
-                            value={formData.approvedBy && formData.approvedBy !== 'Yadvendar Yadav' ? formData.approvedBy : ''}
-                            onChange={(e) => onFormChange('approvedBy', e.target.value)}
-                            minHeight={46}
-                            ariaLabel="Approved by"
-                        />
-                    </td>
-                </tr>
+                                {/* FOOTER ROW 2: Cells underneath Deptt, Request By, Approved By, and Acceptation */}
+                                <tr style={{ height: '48px' }}>
+                                    <td
+                                        onClick={handleCellClick}
+                                        className="border-b border-r border-black p-0 align-bottom cursor-text"
+                                    >
+                                        <SignatureCell
+                                            value={formData.deptt || ''}
+                                            disabled={readOnly}
+                                            onChange={(e) => safeFormChange('deptt', e.target.value)}
+                                            minHeight={46}
+                                            ariaLabel="Department"
+                                        />
+                                    </td>
+                                    <td
+                                        onClick={handleCellClick}
+                                        className="border-b border-r border-black p-0 align-bottom cursor-text"
+                                    >
+                                        <SignatureCell
+                                            value={formData.requestBy || ''}
+                                            disabled={readOnly}
+                                            onChange={(e) => safeFormChange('requestBy', e.target.value)}
+                                            minHeight={46}
+                                            ariaLabel="Requested by"
+                                        />
+                                    </td>
+                                    <td className="border-b border-r border-black p-0 align-middle">
+                                        <ApprovedByCell
+                                            formData={formData}
+                                            approverName={approverName}
+                                            onFormChange={onFormChange}
+                                            minHeight={46}
+                                            canApprove={canApprove}
+                                            readOnly={readOnly}
+                                        />
+                                    </td>
+                                    <td className="border-b border-black p-0 align-middle">
+                                        <AcceptUnacceptedCell
+                                            formData={formData}
+                                            actorName={approverName}
+                                            onFormChange={onFormChange}
+                                            canAccept={resolvedCanAccept}
+                                            readOnly={readOnly}
+                                        />
+                                    </td>
+                                </tr>
 
-                {/* FOOTER ROW 3: Document Control Metadata */}
-                <tr style={{ height: '24px' }} className="text-[11px] sm:text-[12px] bg-white">
-                    <td className="border-r border-black px-1.5 py-0.5 align-middle text-left font-normal select-none">
-                        FRM/QA/087
+                                {/* FOOTER ROW 3: Document Control Metadata */}
+                                <tr style={{ height: '24px' }} className="text-[11px] sm:text-[12px] bg-white">
+                                    <td className="border-r border-black px-1.5 py-0.5 align-middle text-left font-normal select-none">
+                                        FRM/QA/087
+                                    </td>
+                                    <td className="border-r border-black px-0.5 py-0.5 align-middle text-center font-normal select-none">
+                                        REV.NO.:00
+                                    </td>
+                                    <td colSpan={2} className="px-0.5 py-0.5 align-middle text-center font-normal select-none whitespace-nowrap">
+                                        Rev. Date 19.1.11
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
                     </td>
-                    <td className="border-r border-black p-0"></td>
-                    <td className="border-r border-black p-0"></td>
-                    <td className="border-r border-black p-0"></td>
-                    <td className="border-r border-black p-0"></td>
-                    <td className="border-r border-black px-0.5 py-0.5 align-middle text-center font-normal select-none">
-                        REV.NO.:00
-                    </td>
-                    <td className="border-r border-black p-0"></td>
-                    <td className="border-r border-black p-0"></td>
-                    <td className="border-r border-black px-0.5 py-0.5 align-middle text-center font-normal select-none whitespace-nowrap">
-                        Rev. Date 19.1.11
-                    </td>
-                    <td className="p-0"></td>
                 </tr>
             </tbody>
         </table>

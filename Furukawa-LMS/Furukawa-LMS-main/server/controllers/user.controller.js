@@ -1,5 +1,6 @@
 import { executeQuery } from "../db/mssqlHelper.js";
 import { poolPromise } from "../db/connectDB.js";
+import { createLocalUser, listLocalUsers, deriveRoleFlags, findLocalUserById, updateLocalUser, attachLocalCustomRole } from "../db/localUserStore.js";
 
 import CourseLevelConfig from "../models/courseLevelConfig.model.js";
 import Department from "../models/department.model.js";
@@ -624,7 +625,31 @@ export const getAllUsers = asyncHandler(async (req, res) => {
   const offset = (page - 1) * limit;
 
   const dbPool = await poolPromise;
-  if (!dbPool) { return res.status(503).json({ success: false, message: "Database unavailable. Please try again later." }); }
+  if (!dbPool) {
+    const { users, totalUsers } = listLocalUsers({
+      search: req.query.search,
+      role: req.query.role,
+      unit: req.query.unit,
+      customRoleId: req.query.customRoleId,
+      page,
+      limit,
+    });
+    return res.json(new ApiResponse(200, {
+      users: users.map(formatUser),
+      totalUsers,
+      presentCount: users.filter(u => u.status === "PRESENT" || !u.status).length,
+      absentCount: 0,
+      leftCount: 0,
+      notCountedPresentCount: 0,
+      notCountedPresent: [],
+      presentEfficiency: 100,
+      overallEfficiency: 100,
+      systemEfficiency: 100,
+      totalPages: Math.max(Math.ceil(totalUsers / limit), 1),
+      currentPage: page,
+      limit
+    }, "Users fetched successfully"));
+  }
 
   let whereClauses = [];
   if (req.query.includeDeleted !== "true") {
@@ -1078,6 +1103,7 @@ export const getUserById = asyncHandler(async (req, res) => {
            d.id as actualDeptId, d.deptName, d.deptInstructor,
            s_res.sectionName, l_res.lineName, ss_res.subSectionName, st.stationName, ma.assignments,
            cr.name as customRoleName, cr.color as customRoleColor, cr.allowedPages as customRoleAllowedPages,
+           cr.permissions as customRolePermissions, cr.targetLayout as customRoleTargetLayout,
            c_res.contractorName,
            (
              SELECT MIN(hs.[date])
@@ -1109,6 +1135,8 @@ export const getUserById = asyncHandler(async (req, res) => {
     name: rows[0].customRoleName,
     color: rows[0].customRoleColor,
     allowedPages: parseJSON(rows[0].customRoleAllowedPages, []),
+    permissions: parseJSON(rows[0].customRolePermissions, []),
+    targetLayout: rows[0].customRoleTargetLayout || null,
   } : null;
 
   res.json(new ApiResponse(200, user, "User fetched successfully!"));
@@ -1119,8 +1147,25 @@ export const getUserById = asyncHandler(async (req, res) => {
  */
 export const createUser = asyncHandler(async (req, res) => {
   const data = req.body;
+  data.userName = typeof data.userName === "string" ? data.userName.trim() : data.userName;
   if (!data.fullName || !data.userName || !data.password || !data.unit) {
     throw new ApiError("Missing required fields (fullName, userName, password, unit)", 400);
+  }
+
+  const roleFlags = deriveRoleFlags(data);
+  data.role = roleFlags.role;
+  data.isAdmin = roleFlags.isAdmin;
+  data.isTrainer = roleFlags.isTrainer;
+  data.isEmployee = roleFlags.isEmployee;
+
+  const dbPool = await poolPromise;
+  if (!dbPool) {
+    assertJoiningNotAfterLeaving(data.joiningDate, data.leavingDate);
+    const localUser = await createLocalUser({
+      ...data,
+      empId: normalizeEmpId(data.empId) || data.userName,
+    });
+    return res.status(201).json(new ApiResponse(201, formatUser(localUser), "User created successfully"));
   }
 
   // Operator records opt in to the 12 mandatory employee fields; this endpoint also creates
@@ -1194,7 +1239,7 @@ export const createUser = asyncHandler(async (req, res) => {
   }
 
   const fields = [
-    "fullName", "userName", "slug", "email", "phoneNumber", "role", "password", "unit", "status",
+    "fullName", "userName", "slug", "email", "phoneNumber", "role", "customRoleId", "password", "unit", "status",
     "empId", "isEmployee", "isAdmin", "isTrainer", "shift", "idCard", "privileges", "joiningDate", "leavingDate",
     "sectionId", "subSectionId", "lineId", "stationId", "departmentId", "department",
     "targetDeptId", "targetSectionId", "targetLineId", "targetSubSectionId", "targetStationId",
@@ -1324,6 +1369,30 @@ export const createUser = asyncHandler(async (req, res) => {
 export const updateUser = asyncHandler(async (req, res) => {
   const userId = req.params.id;
   const data = req.body;
+
+  const dbPool = await poolPromise;
+  if (!dbPool) {
+    const existingLocal = findLocalUserById(userId);
+    if (!existingLocal) throw new ApiError("User not found", 404);
+    const patch = { ...data };
+    if (typeof patch.userName === "string") patch.userName = patch.userName.trim().toLowerCase();
+    if (patch.password) {
+      const bcrypt = (await import("bcryptjs")).default;
+      patch.password = await bcrypt.hash(String(patch.password), 10);
+    } else {
+      delete patch.password;
+    }
+    if (patch.role !== undefined || patch.isAdmin !== undefined || patch.isTrainer !== undefined) {
+      const flags = deriveRoleFlags({ ...existingLocal, ...patch });
+      patch.role = flags.role;
+      patch.isAdmin = flags.isAdmin;
+      patch.isSuperAdmin = flags.isSuperAdmin;
+      patch.isTrainer = flags.isTrainer;
+      patch.isEmployee = flags.isEmployee;
+    }
+    const updatedLocal = updateLocalUser(userId, patch);
+    return res.json(new ApiResponse(200, formatUser(attachLocalCustomRole(updatedLocal)), "User updated successfully"));
+  }
 
   const [rows] = await executeQuery("SELECT * FROM users WHERE id = ?", [userId]);
   if (rows.length === 0) throw new ApiError("User not found", 404);
@@ -1876,6 +1945,16 @@ export const adminChangePassword = asyncHandler(async (req, res) => {
   }
   if (newPassword !== confirmPassword) {
     throw new ApiError("New password and confirm password do not match", 400);
+  }
+
+  const dbPool = await poolPromise;
+  if (!dbPool) {
+    const existingLocal = findLocalUserById(req.params.id);
+    if (!existingLocal) throw new ApiError("User not found", 404);
+    const bcrypt = (await import("bcryptjs")).default;
+    const hashedPassword = await bcrypt.hash(String(newPassword), 10);
+    updateLocalUser(req.params.id, { password: hashedPassword, refreshToken: null });
+    return res.json(new ApiResponse(200, null, "Password reset successfully"));
   }
 
   const User = (await import("../models/auth.model.js")).default;

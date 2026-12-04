@@ -39,7 +39,7 @@ const Login = () => {
 
   const onSubmit = async (data) => {
     const loginData = {
-      userName: data.userName.toLowerCase(),
+      userName: data.userName.trim().toLowerCase(),
       password: data.password
     };
     dispatch(login(loginData));

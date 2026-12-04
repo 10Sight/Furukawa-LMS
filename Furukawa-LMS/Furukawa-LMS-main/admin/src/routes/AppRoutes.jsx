@@ -724,6 +724,7 @@ const AppRoutes = () => {
             <Route path="calibration" element={<CalibrationPage />} />
             <Route path="calibration/:tab" element={<CalibrationPage />} />
             <Route path="calibration/:tab/:checksheetId" element={<CalibrationPage />} />
+            <Route path="requisition/*" element={<RequisitionApp />} />
 
           </Route>
 

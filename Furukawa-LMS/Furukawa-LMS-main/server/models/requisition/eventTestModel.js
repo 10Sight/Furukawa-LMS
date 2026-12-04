@@ -5,6 +5,11 @@
  */
 
 import { query } from '../../db/requisition/db.js';
+import {
+    parseApprovalDetails,
+    resolvePersistedApproval,
+    resolveCompletionStatus,
+} from './approvalHelpers.js';
 
 export const EventTestModel = {
     /**
@@ -17,9 +22,9 @@ export const EventTestModel = {
         if (plant_id) {
             whereClauses.push('e.plant_id = @plant_id');
             params.plant_id = parseInt(plant_id, 10);
-        } else if (plant_name && plant_name !== 'All Units') {
-            whereClauses.push('p.name = @plant_name');
-            params.plant_name = plant_name;
+        } else if (plant_name && plant_name !== 'All Units' && plant_name.toLowerCase() !== 'all') {
+            whereClauses.push('(LOWER(p.name) = LOWER(@plant_name) OR LOWER(p.code) = LOWER(@plant_name))');
+            params.plant_name = plant_name.trim();
         }
 
         if (department && department !== 'All Departments') {
@@ -52,24 +57,56 @@ export const EventTestModel = {
         const result = await query(sqlText, params);
         const records = result.recordset || [];
 
-        return records.map((r) => {
+        return records.map((r, idx) => {
             let rows = [];
             if (r.rows_data) {
                 try {
                     rows = JSON.parse(r.rows_data);
                 } catch (e) {
                     rows = [];
-                } 4
+                }
             }
+
+            const isNewDev = Boolean(r.new_development);
+            const isCarv = Boolean(r.carv);
+            const isRunningPart = Boolean(r.running_part);
+            const isNewApplicator = Boolean(r.new_applicator);
+            const parsedApproval = parseApprovalDetails(r.approved_by, r.status);
+            const completionStatus = resolveCompletionStatus({ payload: r });
+
+            let eventTrigger = 'New Development';
+            if (isNewApplicator) eventTrigger = 'New Applicator';
+            else if (isCarv) eventTrigger = 'CARV';
+            else if (isRunningPart) eventTrigger = 'Running Part';
+
             return {
                 ...r,
-                new_development: Boolean(r.new_development),
-                carv: Boolean(r.carv),
-                running_part: Boolean(r.running_part),
-                new_applicator: Boolean(r.new_applicator),
+                sNo: idx + 1,
+                topic: r.requisition_name,
+                requisitionName: r.requisition_name,
+                unit: r.plant_name,
+                plantName: r.plant_name,
+                plantCode: r.plant_code,
+                requisitionType: 'Event Test Requisition',
+                eventTrigger,
+                completionStatus,
+                approvedBy: r.approved_by || '',
+                approvalStatus: parsedApproval.approvalStatus || 'Pending',
+                approvalName: parsedApproval.approvalName,
+                approvalDate: parsedApproval.approvalDate,
+                rejectionReason: parsedApproval.rejectionReason,
+                date: r.slip_date || (r.created_at ? new Date(r.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : ''),
+                time: r.slip_time || '',
+                createdByName: r.created_by,
+                createdById: r.created_by_id,
+                avatarText: r.avatar_text || (r.created_by ? r.created_by.slice(0, 2).toUpperCase() : 'ET'),
+                avatarBg: r.avatar_bg || 'bg-violet-100 text-violet-700 border-violet-200',
+                new_development: isNewDev,
+                carv: isCarv,
+                running_part: isRunningPart,
+                new_applicator: isNewApplicator,
                 rows,
             };
-
         });
     },
 
@@ -100,22 +137,126 @@ export const EventTestModel = {
             { id }
         );
 
-        let rows = rowsResult.recordset || [];
-        if (rows.length === 0 && record.rows_data) {
+        let parsedJsonRows = [];
+        if (record.rows_data) {
             try {
-                rows = JSON.parse(record.rows_data);
+                parsedJsonRows = JSON.parse(record.rows_data);
             } catch (e) {
-                rows = [];
+                parsedJsonRows = [];
             }
         }
 
+        let rows = rowsResult.recordset || [];
+        if (rows.length === 0 && parsedJsonRows.length > 0) {
+            rows = parsedJsonRows;
+        }
+
+        const testRows = rows.map((row, idx) => ({
+            id: row.id,
+            sNo: String(row.s_no || row.sNo || (idx + 1)),
+            requiredTest: row.required_test !== undefined ? row.required_test : (row.requiredTest || ''),
+            standardName: row.standard_name !== undefined ? row.standard_name : (row.standardName || ''),
+            actual: row.actual !== undefined ? row.actual : '',
+            status: row.status !== undefined ? row.status : '',
+            machineName: row.machineName !== undefined ? row.machineName : (parsedJsonRows[idx]?.machineName || ''),
+            remarks: row.remarks !== undefined ? row.remarks : '',
+        }));
+
+        while (testRows.length < 5) {
+            const nextIdx = testRows.length + 1;
+            testRows.push({
+                sNo: `${nextIdx}`,
+                requiredTest: '',
+                standardName: '',
+                actual: '',
+                status: '',
+                machineName: '',
+                remarks: '',
+            });
+        }
+
+        const isNewDev = Boolean(record.new_development);
+        const isCarv = Boolean(record.carv);
+        const isRunningPart = Boolean(record.running_part);
+        const isNewApplicator = Boolean(record.new_applicator);
+
+        let eventTrigger = 'New Development';
+        if (isNewApplicator) eventTrigger = 'New Applicator';
+        else if (isCarv) eventTrigger = 'CARV';
+        else if (isRunningPart) eventTrigger = 'Running Part';
+
+        const parsedApproval = parseApprovalDetails(record.approved_by, record.status);
+        const completionStatus = resolveCompletionStatus({ payload: record });
+
+        const formData = {
+            date: record.slip_date || '',
+            time: record.slip_time || '',
+            newDevelopment: isNewDev,
+            carv: isCarv,
+            runningPart: isRunningPart,
+            newApplicator: isNewApplicator,
+            projectName: record.project_name || '',
+            submissionFrequency: record.submission_frequency || '',
+            partName: record.part_name || '',
+            partNo: record.part_no || '',
+            productType: record.product_type || '',
+            noOfCavity: record.no_of_cavity || '',
+            lotNo: record.lot_no || '',
+            nosOfSample: record.nos_of_sample || '',
+            lotDate: record.lot_date || '',
+            manufacturingLocation: record.manufacturing_location || '',
+            materialName: record.material_name || '',
+            materialGradeClass: record.material_grade_class || '',
+            fmeUniquePart: record.fme_unique_part || '',
+            fasUniquePart: record.fas_unique_part || '',
+            customerDirectedPart: record.customer_directed_part || '',
+            supplierInspectionReport: record.supplier_inspection_report || '',
+            mtcReceived: record.mtc_received || '',
+            partApplicabilityMatrixReceived: record.part_applicability_matrix_received || '',
+            testingStandardReceived: record.testing_standard_received || '',
+            testingMethod: record.testing_method || '',
+            jigFixtureRequirement: record.jig_fixture_requirement || '',
+            ppapDocApplicable: record.ppap_doc_applicable || '',
+            ppapDocReceived: record.ppap_doc_received || '',
+            requestedName: record.requested_name || '',
+            receivedBy: record.received_by || 'Rakesh Sharma',
+            purposeForTesting: record.purpose_for_testing || '',
+            deptt: record.dept || record.department || '',
+            requestBy: record.request_by || '',
+            checkedBy: record.checked_by || '',
+            verifiedBy: record.verified_by || '',
+            approvedBy: record.approved_by || '',
+            approvalStatus: parsedApproval.approvalStatus,
+            approvalName: parsedApproval.approvalName,
+            approvalDate: parsedApproval.approvalDate,
+            rejectionReason: parsedApproval.rejectionReason,
+            completionStatus,
+            revDocNo: record.rev_doc_no || 'FRM/QA/087',
+            revNo: record.rev_no || '00',
+            revDate: record.rev_date || '19.1.11',
+        };
+
         return {
             ...record,
-            new_development: Boolean(record.new_development),
-            carv: Boolean(record.carv),
-            running_part: Boolean(record.running_part),
-            new_applicator: Boolean(record.new_applicator),
-            rows,
+            topic: record.requisition_name,
+            requisitionName: record.requisition_name,
+            unit: record.plant_name,
+            plantName: record.plant_name,
+            plantCode: record.plant_code,
+            requisitionType: 'Event Test Requisition',
+            completionStatus,
+            eventTrigger,
+            date: record.slip_date || '',
+            createdByName: record.created_by,
+            createdById: record.created_by_id,
+            avatarText: record.avatar_text || 'ET',
+            avatarBg: record.avatar_bg || 'bg-violet-100 text-violet-700 border-violet-200',
+            new_development: isNewDev,
+            carv: isCarv,
+            running_part: isRunningPart,
+            new_applicator: isNewApplicator,
+            formData,
+            rows: testRows,
         };
     },
 
@@ -124,13 +265,16 @@ export const EventTestModel = {
      */
     async create(data) {
         const id = data.id || `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+        const formData = data.formData || {};
         const rows = Array.isArray(data.rows) ? data.rows : [];
         const rowsJson = JSON.stringify(rows);
+        const { approvedBy: resolvedCreateApprovedBy, status: resolvedCreateStatus } = resolvePersistedApproval({ payload: data, formData });
 
         // Resolve plant_id
-        let plantId = data.plant_id;
-        if (!plantId && data.plant_name) {
-            const plantRes = await query(`SELECT id FROM plants WHERE UPPER(name) = UPPER(@name);`, { name: data.plant_name });
+        let plantId = data.plant_id || data.plantId;
+        const pName = data.plant_name || data.plantName || data.plant || data.unit;
+        if (!plantId && pName) {
+            const plantRes = await query(`SELECT id FROM plants WHERE UPPER(name) = UPPER(@name);`, { name: pName });
             if (plantRes.recordset && plantRes.recordset[0]) {
                 plantId = plantRes.recordset[0].id;
             }
@@ -177,55 +321,55 @@ export const EventTestModel = {
         await query(sqlText, {
             id,
             plant_id: plantId,
-            requisition_name: data.requisition_name || data.topic || 'Event Test Requisition',
+            requisition_name: data.requisition_name || data.requisitionName || data.topic || 'Event Test Requisition',
             description: data.description || '',
-            department: data.department || data.deptt || 'Quality Assurance (QA)',
-            section: data.section || 'QA Testing Lab',
-            status: data.status || 'Active',
-            created_by: data.created_by || data.createdByName || 'System',
-            created_by_id: data.created_by_id || data.createdById || '',
-            avatar_text: data.avatar_text || data.avatarText || 'ET',
+            department: data.department || formData.deptt || data.deptt || '',
+            section: data.section || '',
+            status: resolvedCreateStatus,
+            created_by: data.created_by || data.createdByName || 'Authorized User',
+            created_by_id: data.created_by_id || data.createdById || 'USER',
+            avatar_text: data.avatar_text || data.avatarText || ((data.created_by || data.createdByName || 'ET').slice(0, 2).toUpperCase()),
             avatar_bg: data.avatar_bg || data.avatarBg || 'bg-violet-100 text-violet-700 border-violet-200',
-            new_development: data.new_development || data.newDevelopment ? 1 : 0,
-            carv: data.carv ? 1 : 0,
-            running_part: data.running_part || data.runningPart ? 1 : 0,
-            new_applicator: data.new_applicator || data.newApplicator ? 1 : 0,
-            slip_date: data.slip_date || data.date || '',
-            slip_time: data.slip_time || data.time || '',
-            project_name: data.project_name || data.projectName || '',
-            submission_frequency: data.submission_frequency || data.submissionFrequency || '',
-            part_name: data.part_name || data.partName || '',
-            part_no: data.part_no || data.partNo || '',
-            product_type: data.product_type || data.productType || '',
-            no_of_cavity: data.no_of_cavity || data.noOfCavity || '',
-            lot_no: data.lot_no || data.lotNo || '',
-            nos_of_sample: data.nos_of_sample || data.nosOfSample || '',
-            lot_date: data.lot_date || data.lotDate || '',
-            manufacturing_location: data.manufacturing_location || data.manufacturingLocation || '',
-            material_name: data.material_name || data.materialName || '',
-            material_grade_class: data.material_grade_class || data.materialGradeClass || '',
-            fme_unique_part: data.fme_unique_part || data.fmeUniquePart || '',
-            fas_unique_part: data.fas_unique_part || data.fasUniquePart || '',
-            customer_directed_part: data.customer_directed_part || data.customerDirectedPart || '',
-            supplier_inspection_report: data.supplier_inspection_report || data.supplierInspectionReport || '',
-            mtc_received: data.mtc_received || data.mtcReceived || '',
-            part_applicability_matrix_received: data.part_applicability_matrix_received || data.partApplicabilityMatrixReceived || '',
-            testing_standard_received: data.testing_standard_received || data.testingStandardReceived || '',
-            testing_method: data.testing_method || data.testingMethod || '',
-            jig_fixture_requirement: data.jig_fixture_requirement || data.jigFixtureRequirement || '',
-            ppap_doc_applicable: data.ppap_doc_applicable || data.ppapDocApplicable || '',
-            ppap_doc_received: data.ppap_doc_received || data.ppapDocReceived || '',
-            requested_name: data.requested_name || data.requestedName || '',
-            received_by: data.received_by || data.receivedBy || 'Rakesh Sharma',
-            purpose_for_testing: data.purpose_for_testing || data.purposeForTesting || '',
-            dept: data.dept || data.deptt || data.department || 'Quality Assurance (QA)',
-            request_by: data.request_by || data.requestBy || '',
-            checked_by: data.checked_by || data.checkedBy || '',
-            verified_by: data.verified_by || data.verifiedBy || '',
-            approved_by: data.approved_by || data.approvedBy || '',
-            rev_doc_no: data.rev_doc_no || 'FRM/QA/087',
-            rev_no: data.rev_no || '00',
-            rev_date: data.rev_date || '19.1.11',
+            new_development: (formData.newDevelopment !== undefined ? formData.newDevelopment : (data.new_development || data.newDevelopment)) ? 1 : 0,
+            carv: (formData.carv !== undefined ? formData.carv : data.carv) ? 1 : 0,
+            running_part: (formData.runningPart !== undefined ? formData.runningPart : (data.running_part || data.runningPart)) ? 1 : 0,
+            new_applicator: (formData.newApplicator !== undefined ? formData.newApplicator : (data.new_applicator || data.newApplicator)) ? 1 : 0,
+            slip_date: formData.date || data.slip_date || data.date || '',
+            slip_time: formData.time || data.slip_time || data.time || '',
+            project_name: formData.projectName || data.project_name || data.projectName || '',
+            submission_frequency: formData.submissionFrequency || data.submission_frequency || data.submissionFrequency || '',
+            part_name: formData.partName || data.part_name || data.partName || '',
+            part_no: formData.partNo || data.part_no || data.partNo || '',
+            product_type: formData.productType || data.product_type || data.productType || '',
+            no_of_cavity: formData.noOfCavity || data.no_of_cavity || data.noOfCavity || '',
+            lot_no: formData.lotNo || data.lot_no || data.lotNo || '',
+            nos_of_sample: formData.nosOfSample || data.nos_of_sample || data.nosOfSample || '',
+            lot_date: formData.lotDate || data.lot_date || data.lotDate || '',
+            manufacturing_location: formData.manufacturingLocation || data.manufacturing_location || data.manufacturingLocation || '',
+            material_name: formData.materialName || data.material_name || data.materialName || '',
+            material_grade_class: formData.materialGradeClass || data.material_grade_class || data.materialGradeClass || '',
+            fme_unique_part: formData.fmeUniquePart || data.fme_unique_part || data.fmeUniquePart || '',
+            fas_unique_part: formData.fasUniquePart || data.fas_unique_part || data.fasUniquePart || '',
+            customer_directed_part: formData.customerDirectedPart || data.customer_directed_part || data.customerDirectedPart || '',
+            supplier_inspection_report: formData.supplierInspectionReport || data.supplier_inspection_report || data.supplierInspectionReport || '',
+            mtc_received: formData.mtcReceived || data.mtc_received || data.mtcReceived || '',
+            part_applicability_matrix_received: formData.partApplicabilityMatrixReceived || data.part_applicability_matrix_received || data.partApplicabilityMatrixReceived || '',
+            testing_standard_received: formData.testingStandardReceived || data.testing_standard_received || data.testingStandardReceived || '',
+            testing_method: formData.testingMethod || data.testing_method || data.testingMethod || '',
+            jig_fixture_requirement: formData.jigFixtureRequirement || data.jig_fixture_requirement || data.jigFixtureRequirement || '',
+            ppap_doc_applicable: formData.ppapDocApplicable || data.ppap_doc_applicable || data.ppapDocApplicable || '',
+            ppap_doc_received: formData.ppapDocReceived || data.ppap_doc_received || data.ppapDocReceived || '',
+            requested_name: formData.requestedName || data.requested_name || data.requestedName || '',
+            received_by: formData.receivedBy || data.received_by || data.receivedBy || 'Rakesh Sharma',
+            purpose_for_testing: formData.purposeForTesting || data.purpose_for_testing || data.purposeForTesting || '',
+            dept: formData.deptt || data.dept || data.deptt || data.department || 'Quality Assurance (QA)',
+            request_by: formData.requestBy || data.request_by || data.requestBy || '',
+            checked_by: formData.checkedBy || data.checked_by || data.checkedBy || '',
+            verified_by: formData.verifiedBy || data.verified_by || data.verifiedBy || '',
+            approved_by: resolvedCreateApprovedBy,
+            rev_doc_no: formData.revDocNo || data.rev_doc_no || 'FRM/QA/087',
+            rev_no: formData.revNo || data.rev_no || '00',
+            rev_date: formData.revDate || data.rev_date || '19.1.11',
             rows_data: rowsJson,
         });
 
@@ -238,9 +382,9 @@ export const EventTestModel = {
                     VALUES (@req_id, @s_no, @required_test, @standard_name, @actual, @status, @remarks, GETDATE());
                 `, {
                     req_id: id,
-                    s_no: parseInt(r.sNo || (i + 1), 10),
-                    required_test: r.requiredTest || '',
-                    standard_name: r.standardName || '',
+                    s_no: parseInt(r.sNo || r.s_no || (i + 1), 10),
+                    required_test: r.requiredTest || r.required_test || '',
+                    standard_name: r.standardName || r.standard_name || '',
                     actual: r.actual || '',
                     status: r.status || '',
                     remarks: r.remarks || '',
@@ -257,9 +401,14 @@ export const EventTestModel = {
     async update(id, data) {
         const existing = await this.getById(id);
         if (!existing) return null;
+        if (resolveCompletionStatus({ payload: existing, formData: existing.formData }) === 'Complete') {
+            return { blockedComplete: true };
+        }
 
+        const formData = data.formData || {};
         const rows = Array.isArray(data.rows) ? data.rows : existing.rows || [];
         const rowsJson = JSON.stringify(rows);
+        const { approvedBy: resolvedUpdateApprovedBy, status: resolvedUpdateStatus } = resolvePersistedApproval({ payload: data, formData, existing });
 
         const sqlText = `
             UPDATE event_test_requisitions
@@ -316,50 +465,50 @@ export const EventTestModel = {
 
         await query(sqlText, {
             id,
-            requisition_name: data.requisition_name !== undefined ? data.requisition_name : existing.requisition_name,
+            requisition_name: data.requisition_name !== undefined ? data.requisition_name : (data.requisitionName || data.topic || existing.requisition_name),
             description: data.description !== undefined ? data.description : existing.description,
-            department: data.department !== undefined ? data.department : existing.department,
+            department: data.department || formData.deptt || existing.department,
             section: data.section !== undefined ? data.section : existing.section,
-            status: data.status !== undefined ? data.status : existing.status,
-            new_development: data.new_development !== undefined ? (data.new_development ? 1 : 0) : existing.new_development,
-            carv: data.carv !== undefined ? (data.carv ? 1 : 0) : existing.carv,
-            running_part: data.running_part !== undefined ? (data.running_part ? 1 : 0) : existing.running_part,
-            new_applicator: data.new_applicator !== undefined ? (data.new_applicator ? 1 : 0) : existing.new_applicator,
-            slip_date: data.slip_date !== undefined ? data.slip_date : existing.slip_date,
-            slip_time: data.slip_time !== undefined ? data.slip_time : existing.slip_time,
-            project_name: data.project_name !== undefined ? data.project_name : existing.project_name,
-            submission_frequency: data.submission_frequency !== undefined ? data.submission_frequency : existing.submission_frequency,
-            part_name: data.part_name !== undefined ? data.part_name : existing.part_name,
-            part_no: data.part_no !== undefined ? data.part_no : existing.part_no,
-            product_type: data.product_type !== undefined ? data.product_type : existing.product_type,
-            no_of_cavity: data.no_of_cavity !== undefined ? data.no_of_cavity : existing.no_of_cavity,
-            lot_no: data.lot_no !== undefined ? data.lot_no : existing.lot_no,
-            nos_of_sample: data.nos_of_sample !== undefined ? data.nos_of_sample : existing.nos_of_sample,
-            lot_date: data.lot_date !== undefined ? data.lot_date : existing.lot_date,
-            manufacturing_location: data.manufacturing_location !== undefined ? data.manufacturing_location : existing.manufacturing_location,
-            material_name: data.material_name !== undefined ? data.material_name : existing.material_name,
-            material_grade_class: data.material_grade_class !== undefined ? data.material_grade_class : existing.material_grade_class,
-            fme_unique_part: data.fme_unique_part !== undefined ? data.fme_unique_part : existing.fme_unique_part,
-            fas_unique_part: data.fas_unique_part !== undefined ? data.fas_unique_part : existing.fas_unique_part,
-            customer_directed_part: data.customer_directed_part !== undefined ? data.customer_directed_part : existing.customer_directed_part,
-            supplier_inspection_report: data.supplier_inspection_report !== undefined ? data.supplier_inspection_report : existing.supplier_inspection_report,
-            mtc_received: data.mtc_received !== undefined ? data.mtc_received : existing.mtc_received,
-            part_applicability_matrix_received: data.part_applicability_matrix_received !== undefined ? data.part_applicability_matrix_received : existing.part_applicability_matrix_received,
-            testing_standard_received: data.testing_standard_received !== undefined ? data.testing_standard_received : existing.testing_standard_received,
-            testing_method: data.testing_method !== undefined ? data.testing_method : existing.testing_method,
-            jig_fixture_requirement: data.jig_fixture_requirement !== undefined ? data.jig_fixture_requirement : existing.jig_fixture_requirement,
-            ppap_doc_applicable: data.ppap_doc_applicable !== undefined ? data.ppap_doc_applicable : existing.ppap_doc_applicable,
-            ppap_doc_received: data.ppap_doc_received !== undefined ? data.ppap_doc_received : existing.ppap_doc_received,
-            requested_name: data.requested_name !== undefined ? data.requested_name : existing.requested_name,
-            received_by: data.received_by !== undefined ? data.received_by : existing.received_by,
-            purpose_for_testing: data.purpose_for_testing !== undefined ? data.purpose_for_testing : existing.purpose_for_testing,
-            dept: data.dept !== undefined ? data.dept : existing.dept,
-            request_by: data.request_by !== undefined ? data.request_by : existing.request_by,
-            checked_by: data.checked_by !== undefined ? data.checked_by : existing.checked_by,
-            verified_by: data.verified_by !== undefined ? data.verified_by : existing.verified_by,
-            approved_by: data.approved_by !== undefined ? data.approved_by : existing.approved_by,
+            status: resolvedUpdateStatus,
+            new_development: formData.newDevelopment !== undefined ? (formData.newDevelopment ? 1 : 0) : (data.new_development !== undefined ? (data.new_development ? 1 : 0) : existing.new_development),
+            carv: formData.carv !== undefined ? (formData.carv ? 1 : 0) : (data.carv !== undefined ? (data.carv ? 1 : 0) : existing.carv),
+            running_part: formData.runningPart !== undefined ? (formData.runningPart ? 1 : 0) : (data.running_part !== undefined ? (data.running_part ? 1 : 0) : existing.running_part),
+            new_applicator: formData.newApplicator !== undefined ? (formData.newApplicator ? 1 : 0) : (data.new_applicator !== undefined ? (data.new_applicator ? 1 : 0) : existing.new_applicator),
+            slip_date: formData.date !== undefined ? formData.date : (data.slip_date !== undefined ? data.slip_date : existing.slip_date),
+            slip_time: formData.time !== undefined ? formData.time : (data.slip_time !== undefined ? data.slip_time : existing.slip_time),
+            project_name: formData.projectName !== undefined ? formData.projectName : (data.project_name !== undefined ? data.project_name : existing.project_name),
+            submission_frequency: formData.submissionFrequency !== undefined ? formData.submissionFrequency : (data.submission_frequency !== undefined ? data.submission_frequency : existing.submission_frequency),
+            part_name: formData.partName !== undefined ? formData.partName : (data.part_name !== undefined ? data.part_name : existing.part_name),
+            part_no: formData.partNo !== undefined ? formData.partNo : (data.part_no !== undefined ? data.part_no : existing.part_no),
+            product_type: formData.productType !== undefined ? formData.productType : (data.product_type !== undefined ? data.product_type : existing.product_type),
+            no_of_cavity: formData.noOfCavity !== undefined ? formData.noOfCavity : (data.no_of_cavity !== undefined ? data.no_of_cavity : existing.no_of_cavity),
+            lot_no: formData.lotNo !== undefined ? formData.lotNo : (data.lot_no !== undefined ? data.lot_no : existing.lot_no),
+            nos_of_sample: formData.nosOfSample !== undefined ? formData.nosOfSample : (data.nos_of_sample !== undefined ? data.nos_of_sample : existing.nos_of_sample),
+            lot_date: formData.lotDate !== undefined ? formData.lotDate : (data.lot_date !== undefined ? data.lot_date : existing.lot_date),
+            manufacturing_location: formData.manufacturingLocation !== undefined ? formData.manufacturingLocation : (data.manufacturing_location !== undefined ? data.manufacturing_location : existing.manufacturing_location),
+            material_name: formData.materialName !== undefined ? formData.materialName : (data.material_name !== undefined ? data.material_name : existing.material_name),
+            material_grade_class: formData.materialGradeClass !== undefined ? formData.materialGradeClass : (data.material_grade_class !== undefined ? data.material_grade_class : existing.material_grade_class),
+            fme_unique_part: formData.fmeUniquePart !== undefined ? formData.fmeUniquePart : (data.fme_unique_part !== undefined ? data.fme_unique_part : existing.fme_unique_part),
+            fas_unique_part: formData.fasUniquePart !== undefined ? formData.fasUniquePart : (data.fas_unique_part !== undefined ? data.fas_unique_part : existing.fas_unique_part),
+            customer_directed_part: formData.customerDirectedPart !== undefined ? formData.customerDirectedPart : (data.customer_directed_part !== undefined ? data.customer_directed_part : existing.customer_directed_part),
+            supplier_inspection_report: formData.supplierInspectionReport !== undefined ? formData.supplierInspectionReport : (data.supplier_inspection_report !== undefined ? data.supplier_inspection_report : existing.supplier_inspection_report),
+            mtc_received: formData.mtcReceived !== undefined ? formData.mtcReceived : (data.mtc_received !== undefined ? data.mtc_received : existing.mtc_received),
+            part_applicability_matrix_received: formData.partApplicabilityMatrixReceived !== undefined ? formData.partApplicabilityMatrixReceived : (data.part_applicability_matrix_received !== undefined ? data.part_applicability_matrix_received : existing.part_applicability_matrix_received),
+            testing_standard_received: formData.testingStandardReceived !== undefined ? formData.testingStandardReceived : (data.testing_standard_received !== undefined ? data.testing_standard_received : existing.testing_standard_received),
+            testing_method: formData.testingMethod !== undefined ? formData.testingMethod : (data.testing_method !== undefined ? data.testing_method : existing.testing_method),
+            jig_fixture_requirement: formData.jigFixtureRequirement !== undefined ? formData.jigFixtureRequirement : (data.jig_fixture_requirement !== undefined ? data.jig_fixture_requirement : existing.jig_fixture_requirement),
+            ppap_doc_applicable: formData.ppapDocApplicable !== undefined ? formData.ppapDocApplicable : (data.ppap_doc_applicable !== undefined ? data.ppap_doc_applicable : existing.ppap_doc_applicable),
+            ppap_doc_received: formData.ppapDocReceived !== undefined ? formData.ppapDocReceived : (data.ppap_doc_received !== undefined ? data.ppap_doc_received : existing.ppap_doc_received),
+            requested_name: formData.requestedName !== undefined ? formData.requestedName : (data.requested_name !== undefined ? data.requested_name : existing.requested_name),
+            received_by: formData.receivedBy !== undefined ? formData.receivedBy : (data.received_by !== undefined ? data.received_by : existing.received_by),
+            purpose_for_testing: formData.purposeForTesting !== undefined ? formData.purposeForTesting : (data.purpose_for_testing !== undefined ? data.purpose_for_testing : existing.purpose_for_testing),
+            dept: formData.deptt !== undefined ? formData.deptt : (data.dept !== undefined ? data.dept : (data.deptt !== undefined ? data.deptt : (data.department !== undefined ? data.department : existing.dept))),
+            request_by: formData.requestBy !== undefined ? formData.requestBy : (data.request_by !== undefined ? data.request_by : existing.request_by),
+            checked_by: formData.checkedBy !== undefined ? formData.checkedBy : (data.checked_by !== undefined ? data.checked_by : existing.checked_by),
+            verified_by: formData.verifiedBy !== undefined ? formData.verifiedBy : (data.verified_by !== undefined ? data.verified_by : existing.verified_by),
+            approved_by: resolvedUpdateApprovedBy,
             rows_data: rowsJson,
-            updated_by: data.updated_by || data.created_by || 'System',
+            updated_by: data.updated_by || data.updatedBy || data.created_by || 'System',
         });
 
         // Re-sync child rows if rows were provided
@@ -372,9 +521,9 @@ export const EventTestModel = {
                     VALUES (@req_id, @s_no, @required_test, @standard_name, @actual, @status, @remarks, GETDATE());
                 `, {
                     req_id: id,
-                    s_no: parseInt(r.sNo || (i + 1), 10),
-                    required_test: r.requiredTest || '',
-                    standard_name: r.standardName || '',
+                    s_no: parseInt(r.sNo || r.s_no || (i + 1), 10),
+                    required_test: r.requiredTest || r.required_test || '',
+                    standard_name: r.standardName || r.standard_name || '',
                     actual: r.actual || '',
                     status: r.status || '',
                     remarks: r.remarks || '',
@@ -391,6 +540,9 @@ export const EventTestModel = {
     async delete(id, deletedBy = 'System') {
         const existing = await this.getById(id);
         if (!existing) return false;
+        if (resolveCompletionStatus({ payload: existing, formData: existing.formData }) === 'Complete') {
+            return { blockedComplete: true };
+        }
 
         await query(`DELETE FROM event_test_requisitions WHERE id = @id;`, { id });
         await query(`

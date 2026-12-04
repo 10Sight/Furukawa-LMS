@@ -39,6 +39,7 @@ export default function TimePickerInput({
     onChange,
     placeholder = 'HH:MM AM/PM',
     className = '',
+    disabled = false,
 }) {
     const [isOpen, setIsOpen] = useState(false);
     const containerRef = useRef(null);
@@ -47,7 +48,7 @@ export default function TimePickerInput({
 
     // Close on click outside
     useEffect(() => {
-        if (!isOpen) return;
+        if (!isOpen || disabled) return;
         const handleClickOutside = (e) => {
             if (containerRef.current && !containerRef.current.contains(e.target)) {
                 setIsOpen(false);
@@ -64,9 +65,14 @@ export default function TimePickerInput({
             document.removeEventListener('mousedown', handleClickOutside);
             document.removeEventListener('keydown', handleKeyDown);
         };
-    }, [isOpen]);
+    }, [isOpen, disabled]);
+
+    useEffect(() => {
+        if (disabled) setIsOpen(false);
+    }, [disabled]);
 
     const updateTime = (newH, newM, newP) => {
+        if (disabled) return;
         const formatted = `${newH}:${newM} ${newP}`;
         if (onChange) {
             onChange(formatted);
@@ -87,6 +93,7 @@ export default function TimePickerInput({
 
     const handleSetNow = (e) => {
         e.stopPropagation();
+        if (disabled) return;
         const now = new Date();
         let h = now.getHours();
         const m = String(now.getMinutes()).padStart(2, '0');
@@ -98,6 +105,7 @@ export default function TimePickerInput({
 
     const handleClear = (e) => {
         e.stopPropagation();
+        if (disabled) return;
         if (onChange) {
             onChange('');
         }
@@ -107,16 +115,16 @@ export default function TimePickerInput({
         <div ref={containerRef} className={`relative flex items-center h-full w-full select-none ${className}`}>
             {/* Cell Display / Trigger */}
             <div
-                onClick={() => setIsOpen(!isOpen)}
-                className="flex items-center justify-between w-full h-full px-1 cursor-pointer group"
-                title="Click to select time"
+                onClick={() => !disabled && setIsOpen(!isOpen)}
+                className={`flex items-center justify-between w-full h-full px-1 ${disabled ? 'cursor-default' : 'cursor-pointer group'}`}
+                title={disabled ? 'Read-only (Complete checksheet)' : 'Click to select time'}
             >
                 <span className={`text-[13.5px] font-normal truncate ${value ? 'text-black' : 'text-slate-400'}`}>
                     {value || placeholder}
                 </span>
 
                 <div className="flex items-center gap-1 flex-shrink-0">
-                    {value && (
+                    {value && !disabled && (
                         <button
                             type="button"
                             onClick={handleClear}
@@ -135,7 +143,7 @@ export default function TimePickerInput({
             </div>
 
             {/* Dropdown Popover */}
-            {isOpen && (
+            {isOpen && !disabled && (
                 <div
                     className="absolute right-0 top-full mt-1.5 z-50 bg-white border border-slate-200 rounded-xl shadow-xl p-3 w-[260px] text-xs font-sans text-slate-800 animate-in fade-in zoom-in-95 duration-150"
                     onClick={(e) => e.stopPropagation()}

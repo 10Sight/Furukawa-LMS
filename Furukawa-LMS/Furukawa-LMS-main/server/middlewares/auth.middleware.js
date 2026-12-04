@@ -4,6 +4,8 @@ import { ApiError } from "../utils/ApiError.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import ENV from "../configs/env.config.js";
 import { readAccessToken } from "../utils/accessToken.js";
+import { poolPromise } from "../db/connectDB.js";
+import { findLocalUserById } from "../db/localUserStore.js";
 
 const verifyJWT = asyncHandler(async (req, res, next) => {
 
@@ -51,6 +53,22 @@ const verifyJWT = asyncHandler(async (req, res, next) => {
                 status: "PRESENT",
                 isVerified: true
             };
+            return next();
+        }
+
+        const dbPool = await poolPromise;
+        if (!dbPool) {
+            const localUser = findLocalUserById(decodedToken?.id);
+            if (!localUser) {
+                throw new ApiError("Invalid Access Token!", 401);
+            }
+            if (['LEFT', 'SUSPENDED', 'BANNED'].includes(localUser.status)) {
+                throw new ApiError("Your account has been deactivated. Please contact HR.", 403);
+            }
+            const safeLocal = { ...localUser };
+            delete safeLocal.password;
+            delete safeLocal.refreshToken;
+            req.user = safeLocal;
             return next();
         }
 

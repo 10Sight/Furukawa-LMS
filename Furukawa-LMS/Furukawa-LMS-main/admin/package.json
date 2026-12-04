@@ -60,6 +60,7 @@
     "highcharts-react-official": "^3.2.3",
     "html-to-image": "^1.11.13",
     "jspdf": "^4.2.0",
+    "lightningcss-win32-x64-msvc": "^1.33.0",
     "lucide-react": "^0.542.0",
     "react": "^19.1.1",
     "react-day-picker": "^9.10.0",

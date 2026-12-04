@@ -1,7 +1,11 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useSelector } from 'react-redux';
 import GeneralTestTable from '../../components/requisition/GeneralTestTable';
 import EventTestTable from '../../components/requisition/EventTestTable';
+import requisitionApi from '../../utils/requisition/requisitionApi';
+import { hasRequisitionAdminAuthority } from '../../utils/requisition/topicStore';
+import { usePrivileges } from '../../hooks/usePrivileges.jsx';
 import {
     Building2,
     ChevronDown,
@@ -27,6 +31,10 @@ const createEmptyFormData = () => ({
     deptt: '',
     requestBy: '',
     approvedBy: '',
+    approvalStatus: '',
+    approvalName: '',
+    approvalDate: '',
+    rejectionReason: '',
 });
 
 const createEmptyRows = (count = 5) =>
@@ -78,6 +86,10 @@ const createEmptySheet3FormData = () => ({
     checkedBy: '',
     verifiedBy: '',
     approvedBy: '',
+    approvalStatus: '',
+    approvalName: '',
+    approvalDate: '',
+    rejectionReason: '',
 });
 
 const createEmptySheet3Rows = (count = 5) =>
@@ -141,10 +153,34 @@ const getInitialUnitData = () => ({
 export default function QARequisitionPage({ defaultTab = 'General Test Requisition' }) {
     const location = useLocation();
     const navigate = useNavigate();
+    const requisitionBasePath = location.pathname.startsWith('/portal') ? '/portal/requisition' : '/cms/requisition';
+    const authUser = useSelector((state) => state.auth?.user);
+    const { hasPrivilege } = usePrivileges();
+    const canApproveRequisition = hasRequisitionAdminAuthority(authUser) || hasPrivilege('requisition:approve');
+    const sessionUserName = authUser?.fullName || authUser?.name || authUser?.userName || 'Authorized User';
 
     // 1. Unit Dropdown: options 'Bawal', 'Gujrat'. Default is 'Bawal'
     const [selectedUnit, setSelectedUnit] = useState('Bawal');
     const [unitDropdownOpen, setUnitDropdownOpen] = useState(false);
+    const [plants, setPlants] = useState([]);
+
+    useEffect(() => {
+        let isMounted = true;
+        async function fetchPlants() {
+            try {
+                const list = await requisitionApi.getPlants();
+                if (isMounted && Array.isArray(list) && list.length > 0) {
+                    setPlants(list);
+                    const defPlant = list.find((p) => p.is_default);
+                    if (defPlant) setSelectedUnit(defPlant.name);
+                }
+            } catch (e) {
+                console.warn('[QARequisitionPage] Failed to fetch plants:', e);
+            }
+        }
+        fetchPlants();
+        return () => { isMounted = false; };
+    }, []);
 
     // 2. Requisition Tabs: 'General Test Requisition' placed first on far left, 'Event Test Requisition' directly to its right
     const REQUISITION_TABS = [
@@ -171,8 +207,11 @@ export default function QARequisitionPage({ defaultTab = 'General Test Requisiti
     const [unitData, setUnitData] = useState(getInitialUnitData());
 
     // Handlers for active sheet form & row changes
-    const handleFormChange = (field, value) => {
+    const handleFormChange = (fieldOrPatch, value) => {
         if (!selectedUnit) return;
+        const patch = (typeof fieldOrPatch === 'object' && fieldOrPatch !== null)
+            ? fieldOrPatch
+            : { [fieldOrPatch]: value };
         setUnitData((prev) => ({
             ...prev,
             [selectedUnit]: {
@@ -181,7 +220,7 @@ export default function QARequisitionPage({ defaultTab = 'General Test Requisiti
                     ...prev[selectedUnit][activeTab],
                     formData: {
                         ...prev[selectedUnit][activeTab].formData,
-                        [field]: value,
+                        ...patch,
                     },
                 },
             },
@@ -212,10 +251,10 @@ export default function QARequisitionPage({ defaultTab = 'General Test Requisiti
 
     const _handleTabChange = (tab) => {
         setActiveTab(tab);
-        if (tab === 'Sheet 3' && location.pathname !== '/cms/requisition/qasheet3') {
-            navigate('/cms/requisition/qasheet3', { replace: true });
-        } else if (tab === 'Sheet 2' && location.pathname !== '/cms/requisition/qasheet2') {
-            navigate('/cms/requisition/qasheet2', { replace: true });
+        if (tab === 'Sheet 3' && location.pathname !== `${requisitionBasePath}/qasheet3`) {
+            navigate(`${requisitionBasePath}/qasheet3`, { replace: true });
+        } else if (tab === 'Sheet 2' && location.pathname !== `${requisitionBasePath}/qasheet2`) {
+            navigate(`${requisitionBasePath}/qasheet2`, { replace: true });
         }
     };
 
@@ -382,9 +421,9 @@ export default function QARequisitionPage({ defaultTab = 'General Test Requisiti
         selectedUnit && unitData[selectedUnit] ? unitData[selectedUnit][activeTab] : null;
 
     return (
-        <div className="min-h-screen bg-[#F8FAFC] text-black">
+        <div className="h-screen h-dvh overflow-y-auto bg-[#F8FAFC] text-black">
             {/* Content Area with soft light-gray background */}
-            <main className="min-h-screen w-full p-3 sm:p-5 md:p-6 bg-[#F8FAFC]">
+            <main className="min-h-full w-full p-3 sm:p-5 md:p-6 bg-[#F8FAFC]">
                 {/* Toast Notification */}
                 {toastMessage && (
                     <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2 text-xs sm:text-sm font-medium animate-in fade-in slide-in-from-bottom-2 duration-200">
@@ -402,7 +441,7 @@ export default function QARequisitionPage({ defaultTab = 'General Test Requisiti
                 {/* Main Page Content Card matching reference design */}
                 <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-6 flex flex-col gap-4">
                     {/* 1. TOP CONTROL BAR: Unit Dropdown */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 no-print">
+                    <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-xs flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 no-print">
                         {/* Left: Unit Dropdown Selector */}
                         <div className="relative">
                             <button
@@ -441,7 +480,7 @@ export default function QARequisitionPage({ defaultTab = 'General Test Requisiti
                                         <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
                                             Select Plant / Unit
                                         </div>
-                                        {['Bawal', 'Gujrat'].map((unit) => {
+                                        {(plants.length > 0 ? plants.map((p) => p.name) : ['Bawal', 'Gujrat']).map((unit) => {
                                             const isSelected = selectedUnit === unit;
                                             return (
                                                 <button
@@ -578,9 +617,9 @@ export default function QARequisitionPage({ defaultTab = 'General Test Requisiti
                             </div>
                         </div>
                     ) : (
-                        /* Active checksheet table covering full width */
-                        <div className="w-full overflow-x-auto pb-4 pt-1">
-                            <div className="w-full min-w-[760px] bg-white border-2 border-black shadow-md select-text text-black print:shadow-none print:border-2 print:border-black print:w-full">
+                        /* Active checksheet table covering full width with responsive scrollbar */
+                        <div className="w-full overflow-x-auto pb-6 pt-1 touch-pan-x">
+                            <div className="w-full min-w-[900px] bg-white border-2 border-black shadow-xs select-text text-black print:shadow-none print:border-2 print:border-black print:w-full">
                                 {activeTab === 'Event Test Requisition' || activeTab === 'Sheet 3' ? (
                                     <EventTestTable
                                         unit={selectedUnit}
@@ -590,6 +629,9 @@ export default function QARequisitionPage({ defaultTab = 'General Test Requisiti
                                         onRowChange={handleRowChange}
                                         onAddRow={handleAddRow}
                                         onDeleteRow={handleDeleteRow}
+                                        approverName={sessionUserName}
+                                        canApprove={canApproveRequisition}
+                                        canAccept={!canApproveRequisition}
                                     />
                                 ) : (
                                     <GeneralTestTable
@@ -602,6 +644,9 @@ export default function QARequisitionPage({ defaultTab = 'General Test Requisiti
                                         onAddRow={handleAddRow}
                                         onDeleteRow={handleDeleteRow}
                                         hasCompanyHeader={generalSubSheet === 'Sheet 2'}
+                                        approverName={sessionUserName}
+                                        canApprove={canApproveRequisition}
+                                        canAccept={!canApproveRequisition}
                                     />
                                 )}
                             </div>

@@ -1,6 +1,16 @@
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
 import { executeQuery } from "../db/mssqlHelper.js";
+import { poolPromise } from "../db/connectDB.js";
+import {
+  findLocalUserByUsername,
+  findLocalUserById,
+  createLocalUser,
+  updateLocalUser,
+  deriveRoleFlags,
+  attachLocalCustomRole,
+} from "../db/localUserStore.js";
 
 import User from "../models/auth.model.js";
 import { ApiError } from "../utils/ApiError.js";
@@ -59,6 +69,37 @@ const sanitizeUser = (user) => {
   delete formatted.resetPasswordToken;
   delete formatted.resetPasswordExpiry;
   return formatted;
+};
+
+// Allow login for temporary candidates, non-STUDENT roles, or users carrying staff/custom-role flags
+const assertLoginPortalAccess = (user) => {
+  const hasNonStudentPortalAccess = Boolean(
+    user.isTemporary ||
+    user.isAdmin ||
+    user.isSuperAdmin ||
+    user.isTrainer ||
+    user.isMentor ||
+    user.isSupervisor ||
+    user.isIncharge ||
+    user.customRoleId
+  );
+  if (user.role === 'STUDENT' && !hasNonStudentPortalAccess) {
+    throw new ApiError("Access restricted. Only temporary candidates can access the student portal.", 403);
+  }
+};
+
+const signLocalJwtTokens = (user) => {
+  const accessToken = jwt.sign(
+    { id: user.id, userName: user.userName, role: user.role, email: user.email || "" },
+    ENV.JWT_ACCESS_SECRET,
+    { expiresIn: ENV.JWT_ACCESS_EXPIRES_IN || "15m" }
+  );
+  const refreshToken = jwt.sign(
+    { id: user.id, userName: user.userName },
+    ENV.JWT_REFRESH_SECRET,
+    { expiresIn: ENV.JWT_REFRESH_EXPIRES_IN || "7d" }
+  );
+  return { accessToken, refreshToken };
 };
 
 // Attach customRole payload (allowedPages) if assigned
@@ -148,6 +189,9 @@ export const register = asyncHandler(async (req, res) => {
     throw new ApiError("All fields are required (Name, Username, Password, Unit)", 400);
   }
 
+  userName = String(userName).trim().toLowerCase();
+  email = email ? String(email).trim().toLowerCase() : null;
+
   // Operator registrations (Students page) opt in to the 12 mandatory employee fields; other
   // callers of this endpoint (trainers, role-based users) don't collect them.
   if (requireEmployeeFields === true) {
@@ -166,18 +210,7 @@ export const register = asyncHandler(async (req, res) => {
     throw new ApiError("Username must be 3-20 characters long", 400);
   }
 
-  email = email.toLowerCase();
-  userName = userName.toLowerCase();
   empId = normalizeEmpId(empId);
-  await assertEmpIdAvailable(empId);
-
-  if (idCard) {
-    const idCardExists = await User.findOne({ idCard });
-    if (idCardExists) throw new ApiError(`Card No. ${idCard} is already in use by employee ${idCardExists.userName}`, 400);
-  }
-
-  const usernameExists = await User.findOne({ userName });
-  if (usernameExists) throw new ApiError("Username already in use", 400);
 
   // Validate role
   if (!AvailableUserRoles.includes(role)) {
@@ -191,18 +224,46 @@ export const register = asyncHandler(async (req, res) => {
 
   assertJoiningNotAfterLeaving(joiningDate, leavingDate);
 
+  const derivedFlags = deriveRoleFlags({ role, customRoleId, isAdmin, isTrainer, isEmployee });
+  role = derivedFlags.role;
+  isAdmin = derivedFlags.isAdmin ? 1 : 0;
+  isTrainer = derivedFlags.isTrainer ? 1 : 0;
+  isEmployee = derivedFlags.isEmployee ? 1 : 0;
+
+  const dbPool = await poolPromise;
+  if (!dbPool) {
+    const localUser = await createLocalUser({
+      fullName, userName, email, phoneNumber, password, role, unit,
+      empId, isEmployee, isAdmin, isTrainer, shift, idCard, privileges, joiningDate, leavingDate,
+      sectionId, subSectionId, lineId, stationId, departmentId,
+      fatherHusbandName, gender, dob, education, district, state, pin, busRoute, reasonOfLeaving, mentor, designation,
+      customRoleId, isMentor, isSupervisor, isIncharge, mentorLimit,
+      ...(requireEmployeeFields === true ? { contractor, contractorId, status } : {})
+    });
+    const safeLocal = sanitizeUser(localUser);
+    return res
+      .status(201)
+      .json(new ApiResponse(201, { user: safeLocal }, "User registered successfully!"));
+  }
+
+  await assertEmpIdAvailable(empId);
+
+  if (idCard) {
+    const idCardExists = await User.findOne({ idCard });
+    if (idCardExists) throw new ApiError(`Card No. ${idCard} is already in use by employee ${idCardExists.userName}`, 400);
+  }
+
+  const usernameExists = await User.findOne({ userName });
+  if (usernameExists) throw new ApiError("Username already in use", 400);
+
   // If setAsPrimary is true, update flags based on custom role's targetLayout
   if (setAsPrimary && customRoleId) {
-    const { executeQuery } = await import("../db/mssqlHelper.js");
     const [roleRows] = await executeQuery("SELECT targetLayout FROM custom_roles WHERE id = ?", [customRoleId]);
     if (roleRows.length && roleRows[0].targetLayout) {
       const layout = roleRows[0].targetLayout.toLowerCase();
       isAdmin = (layout === 'admin' || layout === 'superadmin') ? 1 : 0;
       isTrainer = (layout === 'trainer' || layout === 'instructor') ? 1 : 0;
       isEmployee = (layout === 'student' || layout === 'employee') ? 1 : 0;
-      // In register controller, role is already used to set the initial role, 
-      // but we might want to force "CUSTOM" if it's set as primary.
-      // role = "CUSTOM"; 
     }
   }
 
@@ -273,9 +334,9 @@ export const login = asyncHandler(async (req, res) => {
         let loggedInUser = sanitizeUser(user);
         try {
           loggedInUser = await attachCustomRole(user, loggedInUser);
-        } catch (roleErr) {}
+        } catch (roleErr) { }
 
-        logAudit(user.id, "LOGIN", {}, { req }).catch(() => {});
+        logAudit(user.id, "LOGIN", {}, { req }).catch(() => { });
 
         return res
           .status(200)
@@ -348,8 +409,44 @@ export const login = asyncHandler(async (req, res) => {
       );
   }
 
+  const dbPool = await poolPromise;
+  if (!dbPool) {
+    const localUser = findLocalUserByUsername(lowerUser);
+    if (!localUser) {
+      throw new ApiError("User not found", 404);
+    }
+    if (['LEFT', 'SUSPENDED', 'BANNED'].includes(localUser.status)) {
+      throw new ApiError("Your account has been deactivated. Please contact HR.", 403);
+    }
+    const isLocalPassValid = await bcrypt.compare(password, localUser.password);
+    if (!isLocalPassValid) {
+      throw new ApiError("Invalid user credentials", 401);
+    }
+    assertLoginPortalAccess(localUser);
+
+    const { accessToken, refreshToken } = signLocalJwtTokens(localUser);
+    updateLocalUser(localUser.id, { refreshToken });
+    const loggedInLocal = sanitizeUser(attachLocalCustomRole(localUser));
+
+    return res
+      .status(200)
+      .cookie("accessToken", accessToken, accessTokenOptions)
+      .cookie("refreshToken", refreshToken, refreshTokenOptions)
+      .json(
+        new ApiResponse(
+          200,
+          {
+            user: loggedInLocal,
+            accessToken,
+            refreshToken
+          },
+          "User logged in Successfully"
+        )
+      );
+  }
+
   // 1. Find User by Username
-  const user = await User.findOne({ userName: userName.toLowerCase() });
+  const user = await User.findOne({ userName: lowerUser });
 
   if (!user) {
     throw new ApiError("User not found", 404);
@@ -362,10 +459,8 @@ export const login = asyncHandler(async (req, res) => {
     throw new ApiError("Invalid user credentials", 401);
   }
 
-  // 2.1 Enforce Student Portal restriction (Only Temporary candidates)
-  if (user.role === 'STUDENT' && !user.isTemporary) {
-    throw new ApiError("Access restricted. Only temporary candidates can access the student portal.", 403);
-  }
+  // 2.1 Enforce Student Portal restriction (Only Temporary candidates / non-staff)
+  assertLoginPortalAccess(user);
 
   // 3. Generate Tokens
   const { accessToken, refreshToken } = await generateAuthTokens(user);
@@ -400,18 +495,19 @@ export const logout = asyncHandler(async (req, res) => {
   let user = req.user;
 
   if (user) {
-    // Ensure we have a fresh instance or active record pattern if needed, 
-    // but usually req.user from middleware is sufficient if it's the User instance.
-    // If req.user is just data, we might need to fetch. 
-    // Based on previous code, it checked instance.
-    if (!(user instanceof User)) {
-      user = await User.findByIdLight(user.id || user._id);
-    }
+    const dbPool = await poolPromise;
+    if (!dbPool) {
+      updateLocalUser(user.id || user._id, { refreshToken: null });
+    } else {
+      if (!(user instanceof User)) {
+        user = await User.findByIdLight(user.id || user._id);
+      }
 
-    if (user) {
-      user.refreshToken = null; // Clean logout
-      await user.save();
-      logAudit(user.id, "LOGOUT", {}, { req }).catch(err => console.error("logAudit(LOGOUT) failed:", err));
+      if (user) {
+        user.refreshToken = null; // Clean logout
+        await user.save();
+        logAudit(user.id, "LOGOUT", {}, { req }).catch(err => console.error("logAudit(LOGOUT) failed:", err));
+      }
     }
   }
 
@@ -428,6 +524,12 @@ export const profile = asyncHandler(async (req, res) => {
 
   if (req.user.id === 14 || req.user.userName === "st080014") {
     return res.status(200).json(new ApiResponse(200, req.user, "User profile fetched successfully!"));
+  }
+
+  const dbPool = await poolPromise;
+  if (!dbPool) {
+    const localUser = findLocalUserById(req.user.id) || req.user;
+    return res.status(200).json(new ApiResponse(200, sanitizeUser(attachLocalCustomRole(localUser)), "User profile fetched successfully!"));
   }
 
   await checkAndProcessLevelUpgrades(req.user.id);
@@ -479,6 +581,26 @@ export const refreshAccessAndRefreshToken = asyncHandler(async (req, res) => {
   if (!incomingRefreshToken) throw new ApiError("You are not logged in!", 401);
 
   const decodedToken = jwt.verify(incomingRefreshToken, ENV.JWT_REFRESH_SECRET);
+  const dbPool = await poolPromise;
+
+  if (!dbPool) {
+    const localUser = findLocalUserById(decodedToken?.id);
+    if (!localUser || localUser.refreshToken !== incomingRefreshToken) {
+      throw new ApiError("Invalid token!", 401);
+    }
+
+    const { accessToken, refreshToken: newRefreshToken } = signLocalJwtTokens(localUser);
+    updateLocalUser(localUser.id, { refreshToken: newRefreshToken });
+
+    return res
+      .status(200)
+      .cookie("accessToken", accessToken, accessTokenOptions)
+      .cookie("refreshToken", newRefreshToken, refreshTokenOptions)
+      .json(
+        new ApiResponse(200, { accessToken, refreshToken: newRefreshToken }, "Token refreshed successfully!")
+      );
+  }
+
   const user = await User.findById(decodedToken?.id);
 
   if (!user || user.refreshToken !== incomingRefreshToken) {

@@ -1,8 +1,18 @@
 import { executeQuery } from "../db/mssqlHelper.js";
+import { poolPromise } from "../db/connectDB.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import CustomRole from "../models/customRole.model.js";
+import {
+  listLocalCustomRoles,
+  findLocalCustomRoleById,
+  findLocalCustomRoleByName,
+  createLocalCustomRole,
+  updateLocalCustomRole,
+  deleteLocalCustomRole,
+} from "../db/customRolesLocalStore.js";
+import { findLocalUserById, updateLocalUser, listLocalUsers } from "../db/localUserStore.js";
 
 // Define system permissions
 const SYSTEM_PERMISSIONS = {
@@ -331,6 +341,11 @@ const SYSTEM_PERMISSIONS = {
   LPA_OBSERVATION_PDCA: "lpa:observation_pdca",
   LPA_PDCA_ADD_ROW: "lpa:pdca_add_row",
   LPA_PDCA_CONFIRM: "lpa:pdca_confirm",
+
+  // Requisition Management
+  REQUISITION_READ: "requisition:read",
+  REQUISITION_CREATE: "requisition:create",
+  REQUISITION_APPROVE: "requisition:approve",
 };
 
 // Define default role permissions
@@ -537,6 +552,7 @@ const ASSIGNABLE_PORTALS = [
       { key: "cms-recording", name: "Daily 5M Recording", description: "Daily 5M recording and verification", requires: SYSTEM_PERMISSIONS.DAILY_5M_READ },
       { key: "abnormal-condition", name: "Abnormal Condition", description: "Abnormal condition reporting and management", requires: SYSTEM_PERMISSIONS.ABNORMAL_CONDITION_READ },
       { key: "cms-pdca", name: "PDCA", description: "Plan-Do-Check-Act Sheets and Countermeasure Tracking", requires: SYSTEM_PERMISSIONS.PDCA_READ },
+      { key: "cms-requisition", name: "QA-LAB", description: "General Test and Event Test requisition checksheets (Add, Save, Submit & Email)", requires: SYSTEM_PERMISSIONS.REQUISITION_READ },
       { key: "cms-lpa", name: "LPA", description: "Layered Process Audit Sheets and Reports", requires: SYSTEM_PERMISSIONS.LPA_READ }
     ]
   }
@@ -892,6 +908,11 @@ export const getRolesAndPermissions = asyncHandler(async (req, res) => {
         { id: SYSTEM_PERMISSIONS.LPA_OBSERVATION_PDCA, name: "Access LPA Observation (PDCA) Tab", description: "View LPA Observation PDCA sheets and observation records" },
         { id: SYSTEM_PERMISSIONS.LPA_PDCA_ADD_ROW, name: "LPA PDCA Add Rows", description: "Add or insert rows in LPA Observation (PDCA) sheets" },
         { id: SYSTEM_PERMISSIONS.LPA_PDCA_CONFIRM, name: "LPA PDCA Responsible Confirmation", description: "Confirm or mark Not-Confirmed in LPA Observation (PDCA) sheets" }
+      ],
+      "Requisition Management": [
+        { id: SYSTEM_PERMISSIONS.REQUISITION_READ, name: "View Requisitions", description: "Access General Test & Event Test Requisition checksheets in CMS Portal" },
+        { id: SYSTEM_PERMISSIONS.REQUISITION_CREATE, name: "Create, Submit & Email Requisitions", description: "Add new requisitions, save, submit, and email checksheets to Admin" },
+        { id: SYSTEM_PERMISSIONS.REQUISITION_APPROVE, name: "Approve / Reject Requisitions (Admin Authority)", description: "Access Approved, Pending, and Rejected pages and Approve or Reject requisition checksheets" }
       ]
     };
 
@@ -906,8 +927,9 @@ export const getRolesAndPermissions = asyncHandler(async (req, res) => {
       userCount: 0
     }));
 
-    // Get custom roles from DB
-    const customRoles = await CustomRole.findAll();
+    const dbPool = await poolPromise;
+    // Get custom roles from DB or offline fallback store
+    const customRoles = dbPool ? await CustomRole.findAll() : listLocalCustomRoles();
     const dbRoles = customRoles.map(r => ({
       id: r.id,
       name: r.name,
@@ -923,16 +945,27 @@ export const getRolesAndPermissions = asyncHandler(async (req, res) => {
 
     const allRoles = [...roles, ...dbRoles];
 
-    // Get user count for each role via SQL
-    for (const role of allRoles) {
-      if (typeof role.id === 'string') {
-        // System role
-        const [rows] = await executeQuery("SELECT COUNT(*) as cnt FROM users WHERE role = ?", [role.id]);
-        role.userCount = rows[0].cnt;
-      } else {
-        // DB Role (id is INT)
-        const [rows] = await executeQuery("SELECT COUNT(*) as cnt FROM users WHERE customRoleId = ?", [role.id]);
-        role.userCount = rows[0].cnt;
+    if (!dbPool) {
+      const { users: localUsers } = listLocalUsers({ page: 1, limit: 10000 });
+      for (const role of allRoles) {
+        if (typeof role.id === 'string') {
+          role.userCount = localUsers.filter(u => u.role === role.id).length;
+        } else {
+          role.userCount = localUsers.filter(u => String(u.customRoleId) === String(role.id)).length;
+        }
+      }
+    } else {
+      // Get user count for each role via SQL
+      for (const role of allRoles) {
+        if (typeof role.id === 'string') {
+          // System role
+          const [rows] = await executeQuery("SELECT COUNT(*) as cnt FROM users WHERE role = ?", [role.id]);
+          role.userCount = rows?.[0]?.cnt || 0;
+        } else {
+          // DB Role (id is INT)
+          const [rows] = await executeQuery("SELECT COUNT(*) as cnt FROM users WHERE customRoleId = ?", [role.id]);
+          role.userCount = rows?.[0]?.cnt || 0;
+        }
       }
     }
 
@@ -961,12 +994,23 @@ export const createCustomRole = asyncHandler(async (req, res) => {
     const systemKey = name.toUpperCase().replace(/\s+/g, '_');
     if (DEFAULT_ROLES[systemKey]) throw new ApiError("A system role with this name already exists", 400);
 
-    const existing = await CustomRole.findByName(name);
-    if (existing) throw new ApiError("A role with this name already exists", 409);
-
     const validPermissions = Object.values(SYSTEM_PERMISSIONS);
     const invalidPermissions = permissions.filter(p => !validPermissions.includes(p));
     if (invalidPermissions.length > 0) throw new ApiError(`Invalid permissions: ${invalidPermissions.join(", ")}`, 400);
+
+    const dbPool = await poolPromise;
+    if (!dbPool) {
+      const existingLocal = findLocalCustomRoleByName(name);
+      if (existingLocal) throw new ApiError("A role with this name already exists", 409);
+      const localRole = createLocalCustomRole({
+        name, description, color, allowedPages, generateManagementPage, targetLayout,
+        permissions: withPortalPagePermissions(allowedPages, permissions)
+      });
+      return res.status(201).json(new ApiResponse(201, localRole, "Role created successfully"));
+    }
+
+    const existing = await CustomRole.findByName(name);
+    if (existing) throw new ApiError("A role with this name already exists", 409);
 
     const newRole = await CustomRole.create({
       name, description, color, allowedPages, generateManagementPage, targetLayout,
@@ -994,14 +1038,27 @@ export const updateRolePermissions = asyncHandler(async (req, res) => {
 
     if (DEFAULT_ROLES[roleId]) throw new ApiError("System roles cannot be modified", 403);
 
-    const customRole = await CustomRole.findById(roleId);
-    if (!customRole) throw new ApiError("Role not found", 404);
-
     if (permissions !== undefined) {
       const validPermissions = Object.values(SYSTEM_PERMISSIONS);
       const invalid = permissions.filter(p => !validPermissions.includes(p));
       if (invalid.length > 0) throw new ApiError(`Invalid permissions: ${invalid.join(", ")}`, 400);
     }
+
+    const dbPool = await poolPromise;
+    if (!dbPool) {
+      const localRole = findLocalCustomRoleById(roleId);
+      if (!localRole) throw new ApiError("Role not found", 404);
+      const pagePermissions = (permissions !== undefined || allowedPages !== undefined)
+        ? withPortalPagePermissions(allowedPages ?? localRole.allowedPages, permissions ?? localRole.permissions)
+        : undefined;
+      const updatedLocal = updateLocalCustomRole(roleId, {
+        name, description, color, permissions: pagePermissions, targetLayout, allowedPages, generateManagementPage
+      });
+      return res.json(new ApiResponse(200, updatedLocal, "Role updated successfully"));
+    }
+
+    const customRole = await CustomRole.findById(roleId);
+    if (!customRole) throw new ApiError("Role not found", 404);
 
     // Whichever of pages / permissions changed, the two are kept consistent.
     const pagePermissions = (permissions !== undefined || allowedPages !== undefined)
@@ -1031,6 +1088,13 @@ export const deleteCustomRole = asyncHandler(async (req, res) => {
 
     if (DEFAULT_ROLES[roleId]) throw new ApiError("System roles cannot be deleted", 403);
 
+    const dbPool = await poolPromise;
+    if (!dbPool) {
+      const deleted = deleteLocalCustomRole(roleId);
+      if (!deleted) throw new ApiError("Role not found", 404);
+      return res.json(new ApiResponse(200, {}, "Role deleted successfully"));
+    }
+
     const customRole = await CustomRole.findById(roleId);
     if (!customRole) throw new ApiError("Role not found", 404);
 
@@ -1053,6 +1117,45 @@ export const assignRoleToUser = asyncHandler(async (req, res) => {
   try {
     const { userId, roleId } = req.body;
     if (!userId || !roleId) throw new ApiError("User ID and Role ID are required", 400);
+
+    const dbPool = await poolPromise;
+    if (!dbPool) {
+      const localUser = findLocalUserById(userId);
+      if (!localUser) throw new ApiError("User not found", 404);
+      const oldRole = localUser.role;
+      let roleName;
+      if (DEFAULT_ROLES[roleId]) {
+        if (roleId === 'SUPERADMIN' && req.user.role !== 'SUPERADMIN') {
+          throw new ApiError("Insufficient permissions to assign SuperAdmin role", 403);
+        }
+        updateLocalUser(userId, {
+          role: roleId,
+          customRoleId: null,
+          customRole: null,
+          isAdmin: ['ADMIN', 'SUPERADMIN'].includes(roleId),
+          isSuperAdmin: roleId === 'SUPERADMIN',
+          isTrainer: roleId === 'INSTRUCTOR',
+          isEmployee: roleId === 'STUDENT',
+        });
+        roleName = DEFAULT_ROLES[roleId].name;
+      } else {
+        const localRole = findLocalCustomRoleById(roleId);
+        if (!localRole) throw new ApiError("Role not found", 404);
+        const layout = (localRole.targetLayout || '').toLowerCase();
+        updateLocalUser(userId, {
+          role: 'CUSTOM',
+          customRoleId: localRole.id,
+          customRole: localRole,
+          isAdmin: layout === 'admin' || layout === 'superadmin',
+          isTrainer: layout === 'trainer' || layout === 'instructor',
+          isEmployee: layout === 'student' || layout === 'employee',
+        });
+        roleName = localRole.name;
+      }
+      return res.json(new ApiResponse(200, {
+        userId, userEmail: localUser.email, userName: localUser.fullName, oldRole, newRole: roleId, roleName
+      }, "Role assigned successfully"));
+    }
 
     const [users] = await executeQuery("SELECT * FROM users WHERE id = ?", [userId]);
     if (users.length === 0) throw new ApiError("User not found", 404);

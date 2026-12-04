@@ -194,7 +194,7 @@ const DEFAULT_STANDARD_CONFIG = {
     // The columns definition is strictly for data mapping if we were generating rows dynamically from DB records.
     // However, since the sheet is "empty rows to be filled", we mainly just define the structure for the *User Interface* to render inputs.
     // We will assume a fixed number of rows (e.g., 5) or dynamic rows, where each cell maps to the column index/id.
-    bodyRows: 5, // Default rows
+    bodyRows: 1, // Sheets always open with 1 row; kept for older saved layouts
 
     // Editable "5M Change Type" footer table (matches the legacy hardcoded layout)
     changeTypeTable: DEFAULT_CHANGE_TYPE_TABLE
@@ -278,7 +278,7 @@ const DEFAULT_CRIMPING_CONFIG = {
             { text: "1st Check" }, { text: "2nd Check" }, { text: "3rd Check" }
         ]
     ],
-    bodyRows: 5,
+    bodyRows: 1,
     changeTypeTable: DEFAULT_CHANGE_TYPE_TABLE
 };
 

@@ -5,8 +5,11 @@ import { ApiError } from "../utils/ApiError.js";
 import NotificationService from "../services/notification.service.js";
 import { executeQuery } from "../db/mssqlHelper.js";
 import logAudit from "../utils/auditLogger.js";
-import { canActOnRow, matchesDaily5MRouting } from "../../shared/daily5mRouting.js";
-import { enforceRejectReasons, rowKey, rowStateOf, ROW_STATE, ROW_STATUS_FILTERS } from "../../shared/daily5mRowStatus.js";
+import { canActOnRow, matchesDaily5MRouting, resolveApprovableSources } from "../../shared/daily5mRouting.js";
+import {
+    enforceRejectReasons, rowKey, rowStateOf, ROW_STATE, ROW_STATUS_FILTERS,
+    DAILY_5M_MAX_ROWS, isRowActive, removeRowsFromRecordData, getRowFields
+} from "../../shared/daily5mRowStatus.js";
 import { scope5MRequestFor, canView5MRecord, canViewAll5MRecords } from "../utils/daily5mScope.util.js";
 import { hasAnyPermission } from "../middlewares/roleAuth.middleware.js";
 import { formatLocalDate } from "../utils/istDate.util.js";
@@ -39,14 +42,33 @@ export const canChange5MRowDecision = (user) =>
     !!(user?.isAdmin || user?.role === 'ADMIN' || user?.role === 'SUPERADMIN') ||
     hasAnyPermission(user, ['daily5m:change_row_status']);
 
+const is5MAdmin = (user) => !!(user?.isAdmin || user?.role === 'ADMIN' || user?.role === 'SUPERADMIN');
+
+// Deleting rows inside a sheet needs admin or daily5m:delete_row; an approved or rejected row
+// can only be deleted by an admin (see create5MRecord).
+export const canDelete5MRow = (user) => is5MAdmin(user) || hasAnyPermission(user, ['daily5m:delete_row']);
+
+// `deletedRowIndices` from a save request: row indices of the version the client loaded.
+// Returns { indices } (sorted, unique) or { error }.
+const parseDeletedRowIndices = (value) => {
+    if (value === undefined || value === null) return { indices: [] };
+    if (!Array.isArray(value)) return { error: "deletedRowIndices must be a list of row numbers." };
+    const indices = [...new Set(value.map(Number))].sort((a, b) => a - b);
+    if (indices.some(i => !Number.isInteger(i) || i < 0 || i >= DAILY_5M_MAX_ROWS)) {
+        return { error: `deletedRowIndices must be whole numbers from 0 to ${DAILY_5M_MAX_ROWS - 1}.` };
+    }
+    return { indices };
+};
+
 const toDateStr = (value) => value instanceof Date ? (formatLocalDate(value) || "") : String(value || "").split('T')[0];
 
 // Row dates must be today unless the user holds daily5m:select_past_date, and the date of an
 // approved row is frozen unless they hold daily5m:edit_approved_date (which also requires a remark).
 // Only dates that are new or changed are checked, so previously saved rows never block a re-save.
 // Returns the date to store on the session: it follows row 0, and on an existing session it only
-// moves when row 0's date was changed by this save (the client-sent date is ignored).
-const check5MDates = ({ user, recordData, date, previous, adminRemarks }) => {
+// moves when row 0's date was changed by this save, or row 0 was deleted (the client-sent date is ignored).
+// `previous` must already have this save's deleted rows removed, so rows are compared like for like.
+const check5MDates = ({ user, recordData, date, previous, adminRemarks, rowZeroDeleted = false }) => {
     const isAdmin = user?.isAdmin || user?.role === 'ADMIN' || user?.role === 'SUPERADMIN';
     const canSelectPastDate = isAdmin || hasAnyPermission(user, ['daily5m:select_past_date']);
     const canEditApprovedDate = isAdmin || hasAnyPermission(user, ['daily5m:edit_approved_date']);
@@ -90,7 +112,7 @@ const check5MDates = ({ user, recordData, date, previous, adminRemarks }) => {
     const row0Date = toDateStr(recordData?.rec_0_Date);
     let sessionDate;
     if (previous) {
-        const row0Changed = row0Date && row0Date !== toDateStr(previous.recordData?.rec_0_Date);
+        const row0Changed = row0Date && (rowZeroDeleted || row0Date !== toDateStr(previous.recordData?.rec_0_Date));
         sessionDate = row0Changed ? row0Date : (toDateStr(previous.date) || toDateStr(date));
     } else if (row0Date) {
         sessionDate = row0Date;
@@ -148,11 +170,15 @@ const load5MRecordForWrite = async (req, next, action) => {
 // Create a new record
 export const create5MRecord = async (req, res, next) => {
     try {
-        const { departmentId, sectionId, date, shift, line, recordData, formType, sessionId, adminRemarks } = req.body;
+        const { departmentId, sectionId, date, shift, line, recordData, formType, sessionId, adminRemarks, deletedRowIndices, baseRecordId } = req.body;
         const userId = req.user.id; // From auth middleware
 
         if (!departmentId || !date) {
             return next(new ApiError("Department and Date are required", 400));
+        }
+        const deletion = parseDeletedRowIndices(deletedRowIndices);
+        if (deletion.error) {
+            return next(new ApiError(deletion.error, 400));
         }
 
         // Fetch the previous state of this session (if any) so we can detect row-level
@@ -160,11 +186,13 @@ export const create5MRecord = async (req, res, next) => {
         let previousRecordData = null;
         let previousSubmittedBy = null;
         let previous = null;
+        let latestVersionId = null;
         if (sessionId) {
             const [existingRows] = await executeQuery(
-                `SELECT TOP 1 recordData, submittedBy, date, status, departmentId, sectionId FROM daily_5m_records WHERE sessionId = ? ORDER BY createdAt DESC`,
+                `SELECT TOP 1 id, recordData, submittedBy, date, status, departmentId, sectionId FROM daily_5m_records WHERE sessionId = ? ORDER BY createdAt DESC, id DESC`,
                 [sessionId]
             );
+            if (existingRows && existingRows.length > 0) latestVersionId = existingRows[0].id;
             if (existingRows && existingRows.length > 0 && existingRows[0].recordData) {
                 previousRecordData = typeof existingRows[0].recordData === 'string'
                     ? JSON.parse(existingRows[0].recordData)
@@ -203,21 +231,72 @@ export const create5MRecord = async (req, res, next) => {
             }
         }
 
-        const dateCheck = check5MDates({ user: req.user, recordData, date, previous, adminRemarks });
+        // Row deletion. The sheet sends the indices (in the version it loaded) of the saved rows it
+        // deleted, and the rows after them move up. The saved version gets the same rows removed
+        // before any row-by-row comparison below, so a moved row is not mistaken for a changed one.
+        // A saved row that comes back blank counts as deleted too, so the rules can't be dodged by
+        // clearing a row instead.
+        const deletedIndices = previous ? deletion.indices : [];
+        const alignedPreviousRecordData = previousRecordData && deletedIndices.length > 0
+            ? removeRowsFromRecordData(previousRecordData, deletedIndices)
+            : previousRecordData;
+        const alignedPrevious = previous && { ...previous, recordData: alignedPreviousRecordData || {} };
+
+        const removedRows = deletedIndices.map(i => ({
+            rowNo: i + 1,
+            status: previousRecordData?.[rowKey(i, 'RowStatus')] || null,
+            data: getRowFields(previousRecordData, i)
+        }));
+        const clearedRows = [];
+        if (alignedPreviousRecordData && recordData) {
+            for (let i = 0; i < DAILY_5M_MAX_ROWS; i++) {
+                if (isRowActive(alignedPreviousRecordData, i) && !isRowActive(recordData, i)) {
+                    clearedRows.push({
+                        rowNo: i + 1,
+                        status: alignedPreviousRecordData[rowKey(i, 'RowStatus')] || null,
+                        data: getRowFields(alignedPreviousRecordData, i)
+                    });
+                }
+            }
+        }
+
+        if (removedRows.length > 0 || clearedRows.length > 0) {
+            if (!canDelete5MRow(req.user)) {
+                if (removedRows.length > 0) {
+                    return next(new ApiError("You do not have permission to delete rows from a Daily 5M sheet.", 403));
+                }
+                return next(new ApiError(`Row ${clearedRows[0].rowNo} would be removed by this save, and you do not have permission to delete rows. If someone else changed this sheet after you opened it, reload it and try again.`, 403));
+            }
+            const decided = [...removedRows, ...clearedRows].find(r => rowStateOf(r.status) !== ROW_STATE.PENDING);
+            if (decided && !is5MAdmin(req.user)) {
+                const was = rowStateOf(decided.status) === ROW_STATE.APPROVED ? 'approved' : 'rejected';
+                return next(new ApiError(`Row ${decided.rowNo} is already ${was}. Only an admin can delete it.`, 403));
+            }
+            // Indices only mean something against the version the sheet loaded: if another save came
+            // in since, they could point at different rows.
+            if (removedRows.length > 0 && !baseRecordId) {
+                return next(new ApiError("baseRecordId is required when deleting rows.", 400));
+            }
+            if (baseRecordId && latestVersionId !== null && String(baseRecordId) !== String(latestVersionId)) {
+                return next(new ApiError("This sheet was changed by someone else after you opened it, so no rows were deleted. Go back to the list, open the sheet again and redo the deletion.", 409));
+            }
+        }
+
+        const dateCheck = check5MDates({ user: req.user, recordData, date, previous: alignedPrevious, adminRemarks, rowZeroDeleted: deletedIndices.includes(0) });
         if (dateCheck.error) {
             return next(dateCheck.error);
         }
 
         // Every rejected row must say why; a saved reason is frozen and approved rows carry none.
         // Runs on first saves too, so a sheet can't be created with an unexplained rejection.
-        const decisionChanges = findChangedRowDecisions(previousRecordData, recordData);
+        const decisionChanges = findChangedRowDecisions(alignedPreviousRecordData, recordData);
         if (decisionChanges.length > 0 && !canChange5MRowDecision(req.user)) {
             const first = decisionChanges[0];
             const was = rowStateOf(first.fromStatus) === ROW_STATE.APPROVED ? 'approved' : 'rejected';
             return next(new ApiError(`Row ${first.rowIndex + 1}: You do not have permission to change an already ${was} row.`, 403));
         }
 
-        const reasonCheck = enforceRejectReasons(recordData, previousRecordData);
+        const reasonCheck = enforceRejectReasons(recordData, alignedPreviousRecordData);
         if (reasonCheck.error) {
             return next(new ApiError(`Row ${reasonCheck.error.rowNo}: ${reasonCheck.error.message}`, 400));
         }
@@ -229,13 +308,13 @@ export const create5MRecord = async (req, res, next) => {
         // APPROVED/REJECTED against the source department's configured approval routing.
         // Self-approval is blocked for everyone, including admins; the routing check alone
         // is bypassable by admins (see canActOnRow).
-        if (previousRecordData && recordData) {
+        if (alignedPreviousRecordData && recordData) {
             const [sourceDepartment, sourceSection] = await Promise.all([
                 Department.findById(departmentId),
                 sectionId ? Section.findById(sectionId) : Promise.resolve(null)
             ]);
             for (let i = 0; i < 20; i++) {
-                const prevStatus = previousRecordData[`rec_${i}_RowStatus`];
+                const prevStatus = alignedPreviousRecordData[`rec_${i}_RowStatus`];
                 const newStatus = recordData[`rec_${i}_RowStatus`];
                 if (newStatus && newStatus !== prevStatus && (newStatus === 'APPROVED' || newStatus === 'REJECTED')) {
                     const { allowed, reason } = canActOnRow(req.user, previousSubmittedBy, sourceDepartment, sourceSection);
@@ -259,6 +338,16 @@ export const create5MRecord = async (req, res, next) => {
             submittedBy: userId
         });
 
+        if (removedRows.length > 0 || clearedRows.length > 0) {
+            // Full row content, so a deleted row can be traced (or typed back in) later.
+            logAudit(userId, "DELETE_DAILY_5M_ROW", {
+                sessionId: newRecord.sessionId,
+                previousVersionId: latestVersionId,
+                deletedRows: removedRows,
+                clearedRows
+            }, { resourceType: "DAILY_5M_RECORD", resourceId: newRecord.id, req })
+                .catch(err => console.error("logAudit(DELETE_DAILY_5M_ROW) failed:", err.message));
+        }
         if (dateCheck.approvedDateChanges.length > 0) {
             logAudit(userId, "UPDATE_DAILY_5M_APPROVED_DATE", {
                 sessionId: newRecord.sessionId,
@@ -276,9 +365,9 @@ export const create5MRecord = async (req, res, next) => {
                 .catch(err => console.error("logAudit(BACKDATE_DAILY_5M) failed:", err.message));
         }
 
-        if (previousRecordData && recordData) {
+        if (alignedPreviousRecordData && recordData) {
             for (let i = 0; i < 20; i++) {
-                const prevStatus = previousRecordData[`rec_${i}_RowStatus`];
+                const prevStatus = alignedPreviousRecordData[`rec_${i}_RowStatus`];
                 const newStatus = recordData[`rec_${i}_RowStatus`];
                 if (newStatus && newStatus !== prevStatus && (newStatus === 'APPROVED' || newStatus === 'REJECTED')) {
                     logAudit(userId, "ROW_CHECK_DAILY_5M", {
@@ -513,28 +602,38 @@ export const delete5MRecord = async (req, res, next) => {
         // daily5m:dashboard_manage only covers the departments/sections the user is assigned to;
         // admins and daily5m:delete holders may delete any record.
         const isAdmin = req.user?.isAdmin || req.user?.role === 'ADMIN' || req.user?.role === 'SUPERADMIN';
-        if (!isAdmin && !hasAnyPermission(req.user, ['daily5m:delete'])) {
-            const record = await Daily5MRecord.findById(id);
-            if (!record) {
-                return next(new ApiError("Record not found or could not be deleted", 404));
-            }
-            if (!canView5MRecord(req.user, record)) {
-                return next(new ApiError("You can only delete 5M records of the departments you are assigned to", 403));
-            }
+        const record = await Daily5MRecord.findById(id);
+        if (!record) {
+            return next(new ApiError("Record not found or could not be deleted", 404));
+        }
+        if (!isAdmin && !hasAnyPermission(req.user, ['daily5m:delete']) && !canView5MRecord(req.user, record)) {
+            return next(new ApiError("You can only delete 5M records of the departments you are assigned to", 403));
         }
 
-        const success = await Daily5MRecord.delete(id);
+        // Removes every saved version of the session, so the audit entry keeps the latest content.
+        const result = await Daily5MRecord.delete(record.id, record.sessionId ?? null);
 
-        if (!success) {
+        if (!result.deleted) {
             return next(new ApiError("Record not found or could not be deleted", 404));
         }
 
-        logAudit(req.user?.id, "DELETE_DAILY_5M_RECORD", { recordId: id }, { resourceType: "DAILY_5M_RECORD", resourceId: id, req })
+        logAudit(req.user?.id, "DELETE_DAILY_5M_RECORD", {
+            recordId: record.id,
+            sessionId: result.sessionId,
+            deletedCount: result.deletedCount,
+            departmentId: record.departmentId,
+            sectionId: record.sectionId,
+            formType: record.formType,
+            date: record.date,
+            status: record.status,
+            recordData: record.recordData
+        }, { resourceType: "DAILY_5M_RECORD", resourceId: record.id, req })
             .catch(err => console.error("logAudit(DELETE_DAILY_5M_RECORD) failed:", err.message));
 
         res.status(200).json({
             success: true,
-            message: "Record deleted successfully"
+            message: "Record deleted successfully",
+            data: { deletedCount: result.deletedCount }
         });
     } catch (error) {
         return next(new ApiError(error.message, 500));
@@ -668,6 +767,62 @@ export const decline5MRecord = async (req, res, next) => {
 };
 
 // Get Approval status summary
+const APPROVAL_QUEUE_TABS = ['pending', 'approved', 'rejected'];
+
+// Approval queue for the Pending / Approved / Rejected tabs of the recording page: the sheets
+// whose rows this user may approve (own departments, plus departments/sections routed to them
+// under Daily 5M Approver Routing), never their own submissions.
+export const getApprovalQueue5MRecords = async (req, res, next) => {
+    try {
+        const tab = req.query.tab || 'pending';
+        if (!APPROVAL_QUEUE_TABS.includes(tab)) {
+            return next(new ApiError(`tab must be one of: ${APPROVAL_QUEUE_TABS.join(', ')}`, 400));
+        }
+        const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
+        const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
+        const departmentId = req.query.departmentId && req.query.departmentId !== 'all' ? String(req.query.departmentId) : null;
+        const sectionId = req.query.sectionId && req.query.sectionId !== 'all' ? String(req.query.sectionId) : null;
+        const isDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+        const startDate = isDate(req.query.startDate) ? req.query.startDate : null;
+        const endDate = isDate(req.query.endDate) ? req.query.endDate : null;
+        const search = String(req.query.search || '').trim().slice(0, 100);
+
+        // Every department and section (deleted/inactive ones too: their routing still applies to old sheets)
+        const [[departments], [sections]] = await Promise.all([
+            executeQuery("SELECT id, name, daily5mApproverDeptId, daily5mApproverSectionId, daily5mApproverLineId FROM departments"),
+            executeQuery("SELECT id, name, departmentId, daily5mApproverDeptId, daily5mApproverSectionId, daily5mApproverLineId FROM [sections]")
+        ]);
+        const scope = resolveApprovableSources(req.user, departments, sections,
+            (deptId, secId) => canView5MRecord(req.user, { departmentId: deptId, sectionId: secId }));
+
+        const pageOf = (total) => ({ total, pages: Math.ceil(total / limit), currentPage: Math.floor(offset / limit) + 1, pageSize: limit });
+        const respond = (records, totalCount, counts) => res.status(200).json({
+            success: true,
+            data: records,
+            counts,
+            approvableDepartments: scope.approvableDepartments,
+            pagination: pageOf(totalCount)
+        });
+
+        // A department filter outside the user's scope simply matches nothing
+        const knownDept = !departmentId || scope.mode === 'ALL' || scope.approvableDepartments.some(d => d.id === departmentId);
+        if (scope.mode === 'NONE' || !knownDept) {
+            return respond([], 0, { pending: 0, approved: 0, rejected: 0 });
+        }
+
+        const result = await Daily5MRecord.findApprovalQueue({
+            approvalScope: scope,
+            excludeSubmittedBy: req.user.id,
+            tab, departmentId, sectionId, startDate, endDate, search, limit, offset
+        });
+        const routedDeptIds = new Set(scope.approvableDepartments.filter(d => d.isRouted).map(d => d.id));
+        const records = result.records.map(record => ({ ...record, isRouted: routedDeptIds.has(String(record.departmentId)) }));
+        respond(records, result.totalCount, result.counts);
+    } catch (error) {
+        return next(new ApiError(error.message, 500));
+    }
+};
+
 export const getApprovalStatus = async (req, res, next) => {
     try {
         const query = `

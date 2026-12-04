@@ -23,7 +23,7 @@ import { useLazyGetAllUsersQuery } from "@/services/api/UserApi.js";
 import { useGetSubSectionsQuery } from "@/services/api/SubSectionApi.js";
 import { useLogActionMutation } from "@/services/api/AuditApi.js";
 import { canActOnRow as canActOnRowShared } from "../../../../../shared/daily5mRouting.js";
-import { ROW_STATUS, rowKey, isRejectedStatus, normalizeRejectReason } from "../../../../../shared/daily5mRowStatus.js";
+import { ROW_STATUS, rowKey, isRejectedStatus, normalizeRejectReason, removeRowsFromRecordData, DAILY_5M_MAX_ROWS } from "../../../../../shared/daily5mRowStatus.js";
 import RejectReasonDialog from "./components/RejectReasonDialog.jsx";
 import RejectReasonRow from "./components/RejectReasonRow.jsx";
 import RejectedReasonsCell from "./components/RejectedReasonsCell.jsx";
@@ -49,8 +49,10 @@ import {
     IconMail,
     IconPhoto,
     IconDownload,
-    IconMinus
+    IconMinus,
+    IconClock
 } from "@tabler/icons-react";
+import Daily5MApprovalQueue from "./components/Daily5MApprovalQueue.jsx";
 import AssignmentSelect from "@/components/forms/filters/AssignmentSelect.jsx";
 import { Badge } from "@/components/common/ui/badge.jsx";
 import {
@@ -1088,7 +1090,25 @@ const ChangeRowDecisionButton = ({ recIndex, rowStatus, handleActionRow }) => {
     );
 };
 
-const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange, departmentId, sectionId, canApprove, canChangeRowDecision, authUser, isLocked, isSubmitter, handleActionRow, skillLevels, canEditSubmitted5M, hasEditPermission, isReview, selectedDate, recordStatus, canEditApprovedDate, dateMin, dateMax }) => {
+// Sr. No. cell content: the row number, plus a delete button when `onDeleteRow` is given.
+const RowNumberCell = ({ recIndex, onDeleteRow }) => (
+    <div className="flex flex-col items-center justify-center gap-1">
+        <span>{recIndex + 1}</span>
+        {onDeleteRow && (
+            <button
+                type="button"
+                onClick={() => onDeleteRow(recIndex)}
+                className="flex items-center justify-center h-6 w-6 rounded text-red-500 hover:text-red-700 hover:bg-red-50 print:hidden"
+                title={`Delete row ${recIndex + 1}`}
+                aria-label={`Delete row ${recIndex + 1}`}
+            >
+                <IconTrash size={14} />
+            </button>
+        )}
+    </div>
+);
+
+const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange, departmentId, sectionId, canApprove, canChangeRowDecision, authUser, isLocked, isSubmitter, handleActionRow, skillLevels, canEditSubmitted5M, hasEditPermission, isReview, selectedDate, recordStatus, canEditApprovedDate, dateMin, dateMax, onDeleteRow }) => {
     const params = ['C/H', 'I/H', 'Strength', 'Length', 'Visual'];
     const rowStatus = formData[`rec_${recIndex}_RowStatus`];
     // The Date of an approved row is governed by its own permission, independent of the row lock
@@ -1110,7 +1130,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
         <>
             {/* Row 1: Common fields and first parameter */}
             <tr className="hover:bg-slate-50">
-                <td rowSpan="5" className="border border-black py-0.5 px-0 text-center w-10 min-w-[36px] max-w-[48px]">{recIndex + 1}</td>
+                <td rowSpan="5" className="border border-black py-0.5 px-0 text-center w-10 min-w-[36px] max-w-[48px]"><RowNumberCell recIndex={recIndex} onDeleteRow={onDeleteRow} /></td>
                 <td rowSpan="5" className="border border-black py-0.5 px-0"><input type="date" disabled={isDateLocked} className="w-full text-center bg-transparent h-7 text-[16px]" placeholder="Date" value={formData[`rec_${recIndex}_Date`] || ""} onChange={(e) => handleInputChange(recIndex, 'Date', e.target.value)} min={dateMin} max={dateMax} /></td>
                 <td rowSpan="5" className="border border-black py-0.5 px-0 text-center align-middle">
                     <SubSectionSelect
@@ -1559,6 +1579,8 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
     );
 };
 
+const APPROVAL_TABS = ['pending', 'approved', 'rejected'];
+
 const Daily5MRecording = () => {
     const [savedRevisionInfo, setSavedRevisionInfo] = useState(null);
     const [selectedDepartment, setSelectedDepartment] = useState(() => '');
@@ -1585,7 +1607,30 @@ const Daily5MRecording = () => {
     // Config State
     const [loadingConfig, setLoadingConfig] = useState(false);
     const [tableConfig, setTableConfig] = useState(null);
-    const [rowCount, setRowCount] = useState(5);
+    const [rowCount, setRowCount] = useState(1);
+    // One entry per row, kept in step with rowCount. `key` is a stable React key, so a row's own
+    // component state moves with it when a row above is deleted. `origin` is the row's index in the
+    // saved version this sheet was loaded from (null for rows added since); deletedOrigins collects
+    // those indices for deleted rows until the next save sends them to the server.
+    const rowKeySeq = React.useRef(0);
+    const newRowMeta = (origin = null) => ({ key: `row-${rowKeySeq.current++}`, origin });
+    const [rowMeta, setRowMeta] = useState(() => [newRowMeta()]);
+    const [deletedOrigins, setDeletedOrigins] = useState([]);
+    // True while a save request is in flight; rows can't be deleted then, since the save's
+    // response resets the row bookkeeping above.
+    const [isSavingRecord, setIsSavingRecord] = useState(false);
+    const resetRows = (count, fromSaved) => {
+        setRowCount(count);
+        setRowMeta(Array.from({ length: count }, (_, i) => newRowMeta(fromSaved ? i : null)));
+        setDeletedOrigins([]);
+    };
+    useEffect(() => {
+        setRowMeta(prev => {
+            if (prev.length === rowCount) return prev;
+            if (prev.length > rowCount) return prev.slice(0, rowCount);
+            return [...prev, ...Array.from({ length: rowCount - prev.length }, () => newRowMeta())];
+        });
+    }, [rowCount]);
     const [configError, setConfigError] = useState(null);
     const { data: activeConfigData } = useGetActiveConfigQuery();
     const skillLevels = activeConfigData?.data?.levels || [];
@@ -1666,6 +1711,33 @@ const Daily5MRecording = () => {
     // re-checks it, plus routing and self-approval, at save time).
     const canChangeRowDecision = isAdmin || authUser?.role === 'ADMIN' || authUser?.role === 'SUPERADMIN'
         || authUser?.customRole?.permissions?.includes('daily5m:change_row_status');
+    // Deleting rows needs admin or daily5m:delete_row; approved/rejected rows only admins can delete
+    // (the server enforces both when the sheet is saved).
+    const isFullAdmin = isAdmin || authUser?.role === 'ADMIN' || authUser?.role === 'SUPERADMIN';
+    const canDeleteRows = isFullAdmin || authUser?.customRole?.permissions?.includes('daily5m:delete_row');
+
+    // Pending / Approved / Rejected approval tabs (?tab=), for approvers only. 'records' is the
+    // recording view. The tab stays in the URL while a sheet is open, so going back returns to it.
+    const canUseApprovalQueue = isFullAdmin || authUser?.customRole?.permissions?.includes('daily5m:approve');
+    const requestedTab = searchParams.get('tab');
+    const activeTab = canUseApprovalQueue && APPROVAL_TABS.includes(requestedTab) ? requestedTab : 'records';
+    const listPath = activeTab === 'records' ? location.pathname : `${location.pathname}?tab=${activeTab}`;
+    const [approvalCounts, setApprovalCounts] = useState(null);
+    const [approvalRefreshKey, setApprovalRefreshKey] = useState(0);
+    const selectTab = (tab) => {
+        if (tab === activeTab) return;
+        navigate(tab === 'records' ? location.pathname : `${location.pathname}?tab=${tab}`);
+    };
+    const openApprovalRecord = (record) => {
+        navigate(`${location.pathname}?recordId=${record.id}&tab=${activeTab}`);
+    };
+    // Tab badges: refreshed on load and whenever the list comes back into view
+    const refreshApprovalCounts = () => {
+        if (!canUseApprovalQueue) return;
+        axiosInstance.get('/api/daily-5m/approvals/queue?tab=pending&limit=1')
+            .then(response => { if (response.data?.counts) setApprovalCounts(response.data.counts); })
+            .catch(() => { });
+    };
 
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
     const [isManagePeopleOpen, setIsManagePeopleOpen] = useState(false);
@@ -1749,6 +1821,15 @@ const Daily5MRecording = () => {
         }
     }, [isRestricted, assignableDepartments, assignableSections, selectedDepartment, selectedSection]);
 
+    // Approval queue and tab badges reload whenever the list is in view again (a sheet that was
+    // just approved moves from Pending to Approved).
+    useEffect(() => {
+        if (!showFormList || !canUseApprovalQueue) return;
+        refreshApprovalCounts();
+        setApprovalRefreshKey(key => key + 1);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [showFormList, canUseApprovalQueue]);
+
     // Back on the list after a routed (cross-department) sheet: the source department isn't one
     // this user can list records for, so return the filters to their own scope.
     useEffect(() => {
@@ -1816,7 +1897,6 @@ const Daily5MRecording = () => {
             if (response.data.success) {
                 const config = response.data.data.config;
                 setTableConfig(config);
-                if (config?.[formType]?.bodyRows) setRowCount(config[formType].bodyRows);
             } else {
                 setConfigError("Failed to load configuration.");
             }
@@ -2029,6 +2109,7 @@ const Daily5MRecording = () => {
             if (data.recordData) {
                 setFormData(data.recordData);
                 setInitialFormData(data.recordData);
+                updateRowCountFromData(data.recordData);
             }
             if (data.formType) {
                 setFormType(data.formType);
@@ -2145,8 +2226,8 @@ const Daily5MRecording = () => {
             setRecordStatus('PENDING');
             setSavedRevisionInfo(null);
 
-            // Load the new record configuration (handles row counts etc)
-            if (tableConfig?.[activeType]?.bodyRows) setRowCount(tableConfig[activeType].bodyRows);
+            // A new sheet starts with one row; more are added with "Add New Row"
+            resetRows(1, false);
 
             // Clear any stale recordId from the URL so the fetch-by-id effect
             // doesn't overwrite this fresh, not-yet-saved session.
@@ -2266,7 +2347,7 @@ const Daily5MRecording = () => {
                 setShowFormList(false);
 
                 // Determine rowCount from existing data keys
-                updateRowCountFromData(recordData, record.formType || 'standard');
+                updateRowCountFromData(recordData);
                 return true;
             }
             toast.error("Unable to load the requested 5M sheet.");
@@ -2275,22 +2356,62 @@ const Daily5MRecording = () => {
             toast.error(error.response?.data?.message || "Unable to load the requested 5M sheet.");
         }
         // Drop the unusable recordId (URL or navigation state) and fall back to the list view.
-        navigate(location.pathname, { replace: true });
+        navigate(listPath, { replace: true });
         setShowFormList(true);
         return false;
     };
 
-    const updateRowCountFromData = (recordData, type = formType) => {
-        const keys = Object.keys(recordData);
-        let maxIndex = tableConfig?.[type]?.bodyRows ? tableConfig[type].bodyRows - 1 : 4;
-        keys.forEach(key => {
+    // A loaded sheet shows rows up to its last row with any value (at least one row).
+    const updateRowCountFromData = (recordData) => {
+        let maxIndex = 0;
+        Object.entries(recordData || {}).forEach(([key, value]) => {
             const match = key.match(/^rec_(\d+)_/);
-            if (match) {
-                const idx = parseInt(match[1]);
-                if (idx > maxIndex) maxIndex = idx;
-            }
+            if (!match || value === '' || value === null || value === undefined) return;
+            maxIndex = Math.max(maxIndex, parseInt(match[1], 10));
         });
-        setRowCount(maxIndex + 1);
+        resetRows(maxIndex + 1, true);
+    };
+
+    const handleAddRow = () => {
+        if (rowCount >= DAILY_5M_MAX_ROWS) return;
+        setRowCount(rowCount + 1);
+        setRowMeta(prev => [...prev, newRowMeta()]);
+    };
+
+    // A pending row can be deleted by admins and daily5m:delete_row holders; an approved or
+    // rejected one only by admins. The last remaining row can't be deleted.
+    const canDeleteRowAt = (recIndex) => {
+        if (!canDeleteRows || !hasEditPermission || rowCount <= 1 || isSavingRecord) return false;
+        const status = formData[rowKey(recIndex, 'RowStatus')];
+        const decided = status === ROW_STATUS.APPROVED || isRejectedStatus(status);
+        return !decided || isFullAdmin;
+    };
+
+    // Removes the row on screen and moves the rows below it up. A saved row is only removed for
+    // good when the sheet is saved (the server re-checks permissions then).
+    const handleDeleteRow = (recIndex) => {
+        if (!canDeleteRowAt(recIndex)) return;
+        const rowNo = recIndex + 1;
+        const status = formData[rowKey(recIndex, 'RowStatus')];
+        const decided = status === ROW_STATUS.APPROVED || isRejectedStatus(status);
+        const prefix = `rec_${recIndex}_`;
+        const hasData = Object.entries(formData).some(([key, value]) =>
+            key.startsWith(prefix) && value !== '' && value !== null && value !== undefined);
+        const message = decided
+            ? `Row ${rowNo} is already ${isRejectedStatus(status) ? 'rejected' : 'approved'}. Delete it permanently?`
+            : `Delete Row ${rowNo}? The rows below it move up.`;
+        if ((hasData || decided) && !window.confirm(message)) return;
+
+        const origin = rowMeta[recIndex]?.origin;
+        setFormData(prev => removeRowsFromRecordData(prev, [recIndex]));
+        setInitialFormData(prev => removeRowsFromRecordData(prev, [recIndex]));
+        if (origin !== null && origin !== undefined) setDeletedOrigins(prev => [...prev, origin]);
+        setRowMeta(prev => prev.filter((_, i) => i !== recIndex));
+        setRowCount(prev => Math.max(1, prev - 1));
+        setRejectTargetRow(null);
+        toast.success(sessionId
+            ? `Row ${rowNo} removed. Save the sheet to apply the change.`
+            : `Row ${rowNo} removed.`);
     };
 
     const getOwnerField = (type) => type === 'crimping' ? 'Process_Owner' : 'Owner_Sign';
@@ -2500,10 +2621,15 @@ const Daily5MRecording = () => {
                 formType: formType,
                 recordData: dataToSave,
                 sessionId: sessionId,
-                adminRemarks: options.adminRemarks || null
+                adminRemarks: options.adminRemarks || null,
+                // The version this sheet was loaded from: the server refuses (409) to apply row
+                // deletions to a newer version saved by someone else in the meantime.
+                baseRecordId: sessionId ? currentRecordId : null,
+                deletedRowIndices: sessionId ? deletedOrigins : []
             };
 
-            const response = await axiosInstance.post('/api/daily-5m/record/create', payload);
+            setIsSavingRecord(true);
+            const response = await axiosInstance.post('/api/daily-5m/record/create', payload).finally(() => setIsSavingRecord(false));
             // The server decides the session date (it follows row 0's date), so list under what was saved
             let listDate = selectedDate;
             if (response.data.success && response.data.data) {
@@ -2514,9 +2640,12 @@ const Daily5MRecording = () => {
                 }
                 setCurrentRecordId(saved.id);
                 setSessionId(saved.sessionId);
+                // The rows on screen are now the saved version
+                setDeletedOrigins([]);
+                setRowMeta(prev => prev.map((meta, i) => ({ ...meta, origin: i })));
                 setSavedRevisionInfo({ docNo: saved.docNo, revNo: saved.revNo, revDate: saved.revDate });
                 if (String(urlRecordId) !== String(saved.id)) justSavedRecordIdRef.current = String(saved.id);
-                navigate(`${location.pathname}?recordId=${saved.id}`, { replace: true });
+                navigate(`${location.pathname}?recordId=${saved.id}${activeTab !== "records" ? `&tab=${activeTab}` : ""}`, { replace: true });
             }
 
             toast.success("Record saved successfully!");
@@ -2524,7 +2653,7 @@ const Daily5MRecording = () => {
             if (showPreview) {
                 setIsPreviewOpen(true);
             } else if (!skipNavigate) {
-                navigate(location.pathname, { replace: true });
+                navigate(listPath, { replace: true });
                 setShowFormList(true);
                 fetchTodayRecords(selectedDepartment, selectedSection, listDate);
             } else {
@@ -2595,7 +2724,7 @@ const Daily5MRecording = () => {
                 setRecordStatus('SUBMITTED'); // Update local state immediately
                 setIsPreviewOpen(false);
                 // Redirect back to list after successful submission
-                navigate(location.pathname, { replace: true });
+                navigate(listPath, { replace: true });
                 setShowFormList(true);
                 fetchTodayRecords(selectedDepartment, selectedSection, selectedDate);
             }
@@ -2616,7 +2745,7 @@ const Daily5MRecording = () => {
                 toast.success("Email notification sent successfully!");
                 setIsPreviewOpen(false);
                 // Return to list view
-                navigate(location.pathname, { replace: true });
+                navigate(listPath, { replace: true });
                 setShowFormList(true);
                 fetchTodayRecords(selectedDepartment, selectedSection, selectedDate);
             }
@@ -2715,7 +2844,7 @@ const Daily5MRecording = () => {
                         </thead>
                         <tbody>
                             {[...Array(rowCount)].map((_, recIndex) =>
-                                <React.Fragment key={recIndex}>
+                                <React.Fragment key={rowMeta[recIndex]?.key ?? `row-index-${recIndex}`}>
                                 {formType === 'crimping' ? (
                                     <CrimpingRecord
                                         recIndex={recIndex}
@@ -2739,6 +2868,7 @@ const Daily5MRecording = () => {
                                         canEditApprovedDate={canEditApprovedDate}
                                         dateMin={dateMin}
                                         dateMax={todayStr}
+                                        onDeleteRow={!isReview && canDeleteRowAt(recIndex) ? handleDeleteRow : null}
                                     />
                                 ) : (
                                         (() => {
@@ -2755,7 +2885,7 @@ const Daily5MRecording = () => {
                                                 <>
                                                     {/* Row 1 of Record */}
                                                     <tr className="hover:bg-slate-50">
-                                                        <td rowSpan="3" className="border border-black py-0.5 px-0 text-center w-10 min-w-[36px] max-w-[48px]">{recIndex + 1}</td>
+                                                        <td rowSpan="3" className="border border-black py-0.5 px-0 text-center w-10 min-w-[36px] max-w-[48px]"><RowNumberCell recIndex={recIndex} onDeleteRow={!isReview && canDeleteRowAt(recIndex) ? handleDeleteRow : null} /></td>
                                                         <td rowSpan="3" className="border border-black py-0.5 px-0"><input type="date" disabled={isDateLocked} className="w-full text-center bg-transparent h-7 text-[16px]" placeholder="Date" value={formData[`rec_${recIndex}_Date`] || ""} onChange={(e) => handleInputChange(recIndex, 'Date', e.target.value)} min={dateMin} max={todayStr} /></td>
                                                         <td rowSpan="3" className="border border-black py-0.5 px-0 text-center align-middle">
                                                             <Daily5MLineSelect
@@ -3153,17 +3283,19 @@ const Daily5MRecording = () => {
                 </div>
                 <div className="h-[3px] bg-blue-700 w-full mt-0.5" />
 
-                {/* Add Row Button - Hidden in Print and Review */}
-                {!isReview && (
+                {/* Add Row Button - Hidden in Print and Review, and for users who can't edit */}
+                {!isReview && hasEditPermission && (
                     <div className="mt-4 flex justify-center print:hidden">
                         <Button
                             variant="outline"
                             size="sm"
                             className="flex items-center gap-2 border-dashed border-2 hover:border-solid"
-                            onClick={() => setRowCount(prev => prev + 1)}
+                            onClick={handleAddRow}
+                            disabled={rowCount >= DAILY_5M_MAX_ROWS}
+                            title={rowCount >= DAILY_5M_MAX_ROWS ? `A sheet can have at most ${DAILY_5M_MAX_ROWS} rows` : undefined}
                         >
                             <IconPlus className="w-4 h-4" />
-                            Add New Row
+                            {rowCount >= DAILY_5M_MAX_ROWS ? `Row limit reached (${DAILY_5M_MAX_ROWS})` : 'Add New Row'}
                         </Button>
                     </div>
                 )}
@@ -3187,7 +3319,7 @@ const Daily5MRecording = () => {
         if (location.state?.fromDashboard) {
             navigate(location.pathname.startsWith('/portal') ? '/portal/daily-5m-dashboard' : '/cms');
         } else {
-            navigate(location.pathname);
+            navigate(listPath);
             setShowFormList(true);
         }
     };
@@ -3476,6 +3608,44 @@ const Daily5MRecording = () => {
                 </div>
             </div>
 
+            {/* Recording / approval-queue tabs (approvers only). Above the department filters, so an
+                approver doesn't have to pick a department of their own to see sheets routed to them. */}
+            {canUseApprovalQueue && (
+                <div className="flex flex-wrap gap-2 bg-white p-1.5 rounded-xl border-2 shadow-sm w-fit print:hidden" role="tablist">
+                    {[
+                        { key: 'records', label: 'Recording', icon: IconClipboardList },
+                        { key: 'pending', label: 'Pending', icon: IconClock, badge: 'bg-amber-100 text-amber-800' },
+                        { key: 'approved', label: 'Approved', icon: IconCheck, badge: 'bg-emerald-100 text-emerald-800' },
+                        { key: 'rejected', label: 'Rejected', icon: IconX, badge: 'bg-red-100 text-red-800' },
+                    ].map(({ key, label, icon: Icon, badge }) => (
+                        <button
+                            key={key}
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === key}
+                            onClick={() => selectTab(key)}
+                            className={`flex items-center gap-2 px-4 h-9 rounded-lg text-sm font-semibold transition-colors ${activeTab === key ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}
+                        >
+                            <Icon size={16} />
+                            {label}
+                            {badge && approvalCounts && (
+                                <span className={`min-w-[22px] px-1.5 rounded-full text-[11px] font-bold ${activeTab === key ? 'bg-white/25 text-white' : badge}`}>
+                                    {approvalCounts[key] ?? 0}
+                                </span>
+                            )}
+                        </button>
+                    ))}
+                </div>
+            )}
+
+            {activeTab !== 'records' ? (
+                <Daily5MApprovalQueue
+                    tab={activeTab}
+                    refreshKey={approvalRefreshKey}
+                    onOpenRecord={openApprovalRecord}
+                    onCounts={setApprovalCounts}
+                />
+            ) : (<>
             {/* Content Area Switching */}
             <div className="bg-white p-4 rounded-xl border-2 shadow-sm flex flex-wrap items-end gap-6 print:hidden">
                 <div className="space-y-2 flex-1 min-w-[200px]">
@@ -3789,6 +3959,7 @@ const Daily5MRecording = () => {
                     </Dialog>
                 </div>
             ) : null /* State 5: an open recording sheet — rendered full-screen, portaled below */}
+            </>)}
 
             {/* Full-screen recording sheet — portaled to <body> so it escapes the layout's stacking
                 contexts and covers the sidebar and top navbar; Radix dialogs (print, preview,

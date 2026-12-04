@@ -2,8 +2,38 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     validateRejectReason, normalizeRejectReason, getRejectedRows, enforceRejectReasons, summarizeRowStatuses,
-    REJECT_REASON_MAX,
+    removeRowsFromRecordData, getRowFields, REJECT_REASON_MAX,
 } from './daily5mRowStatus.js';
+
+test('removing row 0 moves the later rows up', () => {
+    const data = { rec_0_Line: 'A', rec_1_Line: 'B', rec_2_Line: 'C', rec_2_RowStatus: 'REJECTED', rec_2_RejectReason: 'Bad dim' };
+    assert.deepEqual(removeRowsFromRecordData(data, [0]), {
+        rec_0_Line: 'B', rec_1_Line: 'C', rec_1_RowStatus: 'REJECTED', rec_1_RejectReason: 'Bad dim'
+    });
+});
+
+test('removing a middle row leaves earlier rows alone', () => {
+    const data = { rec_0_Line: 'A', rec_1_Line: 'B', rec_2_Line: 'C', rec_10_Line: 'K' };
+    assert.deepEqual(removeRowsFromRecordData(data, [1]), { rec_0_Line: 'A', rec_1_Line: 'C', rec_9_Line: 'K' });
+});
+
+test('removing several rows at once never collides', () => {
+    const data = { rec_0_Line: 'A', rec_1_Line: 'B', rec_2_Line: 'C', rec_3_Line: 'D' };
+    assert.deepEqual(removeRowsFromRecordData(data, [2, 0, 2]), { rec_0_Line: 'B', rec_1_Line: 'D' });
+    assert.deepEqual(removeRowsFromRecordData(data, new Set([3])), { rec_0_Line: 'A', rec_1_Line: 'B', rec_2_Line: 'C' });
+});
+
+test('row removal keeps other keys, does not mutate its input and tolerates empty input', () => {
+    const data = { title: 'x', rec_0_Line: 'A', rec_1_Line: 'B' };
+    assert.deepEqual(removeRowsFromRecordData(data, [0]), { title: 'x', rec_0_Line: 'B' });
+    assert.deepEqual(data, { title: 'x', rec_0_Line: 'A', rec_1_Line: 'B' });
+    assert.deepEqual(removeRowsFromRecordData(null, [0]), {});
+    assert.deepEqual(removeRowsFromRecordData(data, null), data);
+});
+
+test('getRowFields returns one row without its prefix', () => {
+    assert.deepEqual(getRowFields({ rec_1_Line: 'B', rec_11_Line: 'K', rec_1_Date: '2026-12-01' }, 1), { Line: 'B', Date: '2026-12-01' });
+});
 
 test('reject reason is normalized and length-checked', () => {
     assert.equal(normalizeRejectReason('  wrong \n  operator  '), 'wrong operator');

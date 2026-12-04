@@ -15,7 +15,7 @@ import { format } from "date-fns";
 import { Loader2, Edit, Trash2, Plus, History, Search, Calendar as CalendarIcon, Filter, ChevronLeft, ChevronRight, MessageSquare } from "lucide-react";
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/common/ui/dialog.jsx";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/common/ui/dialog.jsx";
 import { cn } from "@/utils/classNames.js";
 import { Input } from "@/components/forms/primitives/input.jsx";
 import { Label } from "@/components/forms/primitives/label.jsx";
@@ -164,6 +164,8 @@ const Daily5MDashboard = () => {
     const [totalPages, setTotalPages] = useState(1);
     const [totalRecords, setTotalRecords] = useState(0);
     const [pageSize, setPageSize] = useState(10);
+    const [deleteTarget, setDeleteTarget] = useState(null); // record awaiting delete confirmation
+    const [deletingId, setDeletingId] = useState(null);
     const chartScrollRef = useRef(null);
 
     // Fetch sections if department is selected
@@ -177,9 +179,11 @@ const Daily5MDashboard = () => {
     const authUser = useSelector(state => state.auth.user);
     const isAdmin = authUser?.isAdmin || authUser?.role === 'ADMIN' || authUser?.role === 'SUPERADMIN';
     // Edit/Delete in the Records List: admins on every record; daily5m:dashboard_manage holders only on
-    // records of the departments/sections they are assigned to (the server enforces the same scope).
+    // records of the departments/sections they are assigned to; daily5m:delete holders may delete any
+    // record (the server enforces the same rules).
     const hasDashboardManage = authUser?.customRole?.permissions?.includes('daily5m:dashboard_manage');
-    const canManageRecords = isAdmin || hasDashboardManage;
+    const hasDeletePermission = authUser?.customRole?.permissions?.includes('daily5m:delete');
+    const canManageRecords = isAdmin || hasDashboardManage || hasDeletePermission;
     const canViewLayoutHistory = isAdmin || hasDashboardManage;
     const toIds = (single, many) => [single, ...(Array.isArray(many) ? many : [])]
         .map((v) => (v && typeof v === 'object' ? (v.id ?? v._id) : v))
@@ -187,12 +191,13 @@ const Daily5MDashboard = () => {
         .map(String);
     const myDepartmentIds = toIds(authUser?.departmentId, authUser?.departments);
     const mySectionIds = toIds(authUser?.sectionId, authUser?.sections);
-    const canManageRecord = (record) => {
+    const canEditRecord = (record) => {
         if (isAdmin) return true;
         if (!hasDashboardManage) return false;
         if (!myDepartmentIds.includes(String(record?.departmentId))) return false;
         return mySectionIds.length === 0 || mySectionIds.includes(String(record?.sectionId));
     };
+    const canDeleteRecord = (record) => isAdmin || hasDeletePermission || canEditRecord(record);
 
     // The dashboard (charts and Records List) reads every department, not just the user's
     // assigned ones; the server allows this read-only scope for daily5m:read and
@@ -467,19 +472,28 @@ const Daily5MDashboard = () => {
         }
     };
 
-    const handleDelete = async (id) => {
-        if (!confirm("Are you sure you want to delete this record?")) return;
+    // Runs after the user confirms in the delete dialog (deleteTarget). The server removes every saved
+    // version of the record's session, so it can't reappear from an older version.
+    const handleConfirmDelete = async () => {
+        const record = deleteTarget;
+        if (!record || deletingId) return;
+        setDeletingId(record.id);
         try {
-            await axiosInstance.delete(`/api/daily-5m/record/${id}`);
+            await axiosInstance.delete(`/api/daily-5m/record/${record.id}`);
             toast.success("Record deleted");
-            await Promise.all([
-                fetchRecords(),
-                fetchChartData(),
-                fetchRowStats()
-            ]);
+            setDeleteTarget(null);
+            // The last record on a later page: go back a page (that refetches the list)
+            if (records.length === 1 && currentPage > 1) {
+                setCurrentPage(page => page - 1);
+                await Promise.all([fetchChartData(), fetchRowStats()]);
+            } else {
+                await Promise.all([fetchRecords(), fetchChartData(), fetchRowStats()]);
+            }
         } catch (error) {
             console.error("Delete error:", error);
-            toast.error("Failed to delete record");
+            toast.error(error.response?.data?.message || "Failed to delete record");
+        } finally {
+            setDeletingId(null);
         }
     };
 
@@ -1090,16 +1104,28 @@ const Daily5MDashboard = () => {
                                             {format(new Date(record.updatedAt || record.createdAt), "PP p")}
                                         </TableCell>
                                         {canManageRecords && (
-                                            <TableCell className="text-right space-x-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                                {canManageRecord(record) && (
-                                                    <>
-                                                        <Button variant="ghost" size="sm" onClick={(e) => handleEdit(e, record)}>
-                                                            <Edit className="w-4 h-4 text-blue-600" />
-                                                        </Button>
-                                                        <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); handleDelete(record.id); }}>
-                                                            <Trash2 className="w-4 h-4 text-red-600" />
-                                                        </Button>
-                                                    </>
+                                            <TableCell
+                                                className="text-right space-x-1 opacity-80 group-hover:opacity-100 transition-opacity whitespace-nowrap"
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                {canEditRecord(record) && (
+                                                    <Button type="button" variant="ghost" size="sm" title="Edit record" onClick={(e) => handleEdit(e, record)}>
+                                                        <Edit className="w-4 h-4 text-blue-600" />
+                                                    </Button>
+                                                )}
+                                                {canDeleteRecord(record) && (
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        title="Delete record"
+                                                        disabled={deletingId === record.id}
+                                                        onClick={(e) => { e.stopPropagation(); setDeleteTarget(record); }}
+                                                    >
+                                                        {deletingId === record.id
+                                                            ? <Loader2 className="w-4 h-4 animate-spin text-red-600" />
+                                                            : <Trash2 className="w-4 h-4 text-red-600" />}
+                                                    </Button>
                                                 )}
                                             </TableCell>
                                         )}
@@ -1173,6 +1199,29 @@ const Daily5MDashboard = () => {
                     </div>
                 )}
             </Card>
+
+            {/* Delete Record Confirmation */}
+            <Dialog open={!!deleteTarget} onOpenChange={(open) => { if (!open && !deletingId) setDeleteTarget(null); }}>
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Delete record #{deleteTarget?.id}?</DialogTitle>
+                        <DialogDescription>
+                            This permanently deletes the {deleteTarget?.departmentName ? `${deleteTarget.departmentName} ` : ''}5M sheet
+                            {deleteTarget?.date ? ` of ${format(new Date(deleteTarget.date), "PP")}` : ''}, including every saved
+                            version of it. This cannot be undone.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                        <Button type="button" variant="outline" onClick={() => setDeleteTarget(null)} disabled={!!deletingId}>
+                            Cancel
+                        </Button>
+                        <Button type="button" variant="destructive" onClick={handleConfirmDelete} disabled={!!deletingId}>
+                            {deletingId ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Trash2 className="w-4 h-4 mr-2" />}
+                            Delete
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
 
             {/* Global History Dialog */}
             <Dialog open={isHistoryOpen} onOpenChange={setIsHistoryOpen}>

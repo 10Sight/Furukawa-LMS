@@ -2605,7 +2605,14 @@ export default function PDCASheet({
         }
         return r;
       });
-      const snapshotToSave = { rows: sanitizedRows, headerInfo };
+      const snapshotToSave = {
+        rows: sanitizedRows,
+        headerInfo,
+        ...(topic?.department ? { department: topic.department } : {}),
+        ...(topic?.category ? { category: topic.category } : {}),
+        ...(topic?.lpaCategory ? { lpaCategory: topic.lpaCategory } : {}),
+        ...(topic?.topic ? { topic: topic.topic } : {})
+      };
       let backendError = null;
       if (targetId) {
         try {

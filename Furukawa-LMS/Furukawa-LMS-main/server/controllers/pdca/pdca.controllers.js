@@ -167,7 +167,7 @@ export const normalizeServerDepartment = (dept) => {
     const trimmed = String(dept).trim().toLowerCase();
     if (!trimmed || trimmed === 'cft') return '';
     if (trimmed.includes('quality') || trimmed.includes('qa') || trimmed.includes('qc') || trimmed.includes('src quality')) return 'quality';
-    if (trimmed === 'c&c' || trimmed === 'cc' || trimmed.includes('c&c') || trimmed.includes('c & c') || trimmed.includes('c and c') || trimmed.includes('cutting') || trimmed.includes('crimping')) return 'c&c';
+    if (trimmed === 'c&c' || trimmed === 'cc' || trimmed === 'c-c' || trimmed === 'c/c' || trimmed.includes('c&c') || trimmed.includes('c & c') || trimmed.includes('c and c') || trimmed.includes('c-c') || trimmed.includes('c/c') || trimmed.includes('cutting') || trimmed.includes('crimping')) return 'c&c';
     if (trimmed.includes('assembly')) return 'assembly';
     if (trimmed.includes('maintenance')) return 'maintenance';
     if (trimmed.includes('production') || trimmed.includes('prod')) return 'production';
@@ -624,17 +624,29 @@ export const isUserInSameDepartmentAsRecord = (user, record) => {
 
     // Always include LPA section department for LPA Observation PDCA records
     const idLowerAlways = String(record.id || record.recordId || '').toLowerCase();
-    const topicLowerAlways = String(record.topic || '').toLowerCase();
-    if (idLowerAlways.includes('pdca-lpa-assembly') || record.category === 'assembly' || record.lpaCategory === 'assembly' || record.lpaSource?.category === 'assembly') {
+    const topicLowerAlways = `${String(record.topic || '')} ${String(record.sheet?.headerInfo?.topicName || '')}`.toLowerCase();
+    if (
+        idLowerAlways.includes('pdca-lpa-assembly') ||
+        record.category === 'assembly' ||
+        record.lpaCategory === 'assembly' ||
+        record.lpaSource?.category === 'assembly' ||
+        (topicLowerAlways.includes('lpa') && topicLowerAlways.includes('assembly'))
+    ) {
         recordDepts.add('assembly');
-    } else if (idLowerAlways.includes('pdca-lpa-cc') || record.category === 'cc' || record.lpaCategory === 'cc' || record.lpaSource?.category === 'cc') {
+    } else if (
+        idLowerAlways.includes('pdca-lpa-cc') ||
+        record.category === 'cc' ||
+        record.lpaCategory === 'cc' ||
+        record.lpaSource?.category === 'cc' ||
+        (topicLowerAlways.includes('lpa') && (topicLowerAlways.includes('c&c') || topicLowerAlways.includes('c & c') || topicLowerAlways.includes('crimping')))
+    ) {
         recordDepts.add('c&c');
     }
 
     if (recordDepts.size === 0) {
         if (topicLowerAlways.includes('assembly')) {
             recordDepts.add('assembly');
-        } else if (topicLowerAlways.includes('c&c')) {
+        } else if (topicLowerAlways.includes('c&c') || topicLowerAlways.includes('c & c') || topicLowerAlways.includes('crimping')) {
             recordDepts.add('c&c');
         }
     }
@@ -735,6 +747,10 @@ const resolveDepartmentTokensFromDb = async (person) => {
                 if (Array.isArray(parsed)) { parsed.forEach(collectNumericIds); return; }
             } catch {}
         }
+        if (typeof val === 'string' && /[,;]/.test(val)) {
+            val.split(/[,;]/).forEach(part => collectNumericIds(part));
+            return;
+        }
         if (/^\d+$/.test(String(val).trim())) {
             deptIdsToLookup.add(Number(val));
         }
@@ -794,12 +810,16 @@ const resolveDepartmentTokensFromDb = async (person) => {
         if (numericId !== null) {
             const [rows] = await executeQuery(`
                 SELECT TOP 1
-                    u.departmentId, u.department, u.departments, u.section, u.sectionId, u.lineId, u.targetDeptId,
+                    u.departmentId, u.department, u.departments, u.section, u.sectionId, u.lineId, u.targetDeptId, u.targetSectionId,
                     d.name AS directDeptName,
                     sd.name AS sectionDeptName,
                     s.name AS sectionName,
                     s.category AS sectionCategory,
                     s.departmentId AS sectionDeptId,
+                    tsd.name AS targetSectionDeptName,
+                    ts.name AS targetSectionName,
+                    ts.category AS targetSectionCategory,
+                    ts.departmentId AS targetSectionDeptId,
                     ld.name AS lineDeptName,
                     l.department AS lineDeptId,
                     td.name AS targetDeptName
@@ -807,6 +827,8 @@ const resolveDepartmentTokensFromDb = async (person) => {
                 LEFT JOIN departments d ON d.id = u.departmentId
                 LEFT JOIN [sections] s ON s.id = u.sectionId
                 LEFT JOIN departments sd ON sd.id = s.departmentId
+                LEFT JOIN [sections] ts ON ts.id = u.targetSectionId
+                LEFT JOIN departments tsd ON tsd.id = ts.departmentId
                 LEFT JOIN [lines] l ON l.id = u.lineId
                 LEFT JOIN departments ld ON ld.id = l.department
                 LEFT JOIN departments td ON td.id = u.targetDeptId
@@ -820,12 +842,16 @@ const resolveDepartmentTokensFromDb = async (person) => {
             for (const code of uniqueCodes) {
                 const [rows] = await executeQuery(`
                     SELECT TOP 1
-                        u.departmentId, u.department, u.departments, u.section, u.sectionId, u.lineId, u.targetDeptId,
+                        u.departmentId, u.department, u.departments, u.section, u.sectionId, u.lineId, u.targetDeptId, u.targetSectionId,
                         d.name AS directDeptName,
                         sd.name AS sectionDeptName,
                         s.name AS sectionName,
                         s.category AS sectionCategory,
                         s.departmentId AS sectionDeptId,
+                        tsd.name AS targetSectionDeptName,
+                        ts.name AS targetSectionName,
+                        ts.category AS targetSectionCategory,
+                        ts.departmentId AS targetSectionDeptId,
                         ld.name AS lineDeptName,
                         l.department AS lineDeptId,
                         td.name AS targetDeptName
@@ -833,6 +859,8 @@ const resolveDepartmentTokensFromDb = async (person) => {
                     LEFT JOIN departments d ON d.id = u.departmentId
                     LEFT JOIN [sections] s ON s.id = u.sectionId
                     LEFT JOIN departments sd ON sd.id = s.departmentId
+                    LEFT JOIN [sections] ts ON ts.id = u.targetSectionId
+                    LEFT JOIN departments tsd ON tsd.id = ts.departmentId
                     LEFT JOIN [lines] l ON l.id = u.lineId
                     LEFT JOIN departments ld ON ld.id = l.department
                     LEFT JOIN departments td ON td.id = u.targetDeptId
@@ -850,12 +878,28 @@ const resolveDepartmentTokensFromDb = async (person) => {
             addToken(userRow.sectionDeptName);
             addToken(userRow.sectionName);
             addToken(userRow.sectionCategory);
+            addToken(userRow.targetSectionDeptName);
+            addToken(userRow.targetSectionName);
+            addToken(userRow.targetSectionCategory);
             addToken(userRow.lineDeptName);
             addToken(userRow.targetDeptName);
             addToken(userRow.department);
             addToken(userRow.section);
+            // Also resolve sectionId / targetSectionId / sectionName via SERVER_SECTION_MASTER (e.g., C&C -> CRIMPING)
+            [userRow.sectionId, userRow.targetSectionId, userRow.sectionName, userRow.targetSectionName, userRow.section].forEach(secVal => {
+                if (!secVal) return;
+                let sObj = null;
+                if (/^\d+$/.test(String(secVal).trim())) {
+                    sObj = SERVER_SECTION_MASTER.find(m => Number(m.id) === Number(secVal));
+                } else {
+                    const cleaned = cleanServerSectionString(secVal);
+                    sObj = SERVER_SECTION_MASTER.find(m => cleanServerSectionString(m.name) === cleaned || (m.uniCode && cleanServerSectionString(m.uniCode) === cleaned));
+                }
+                if (sObj && sObj.category) addToken(sObj.category);
+            });
             collectNumericIds(userRow.departmentId);
             collectNumericIds(userRow.sectionDeptId);
+            collectNumericIds(userRow.targetSectionDeptId);
             collectNumericIds(userRow.lineDeptId);
             collectNumericIds(userRow.targetDeptId);
             collectNumericIds(userRow.departments);
@@ -890,9 +934,18 @@ const resolveDepartmentTokensFromDb = async (person) => {
 };
 
 // Async DB-backed same-department check used by write endpoints
-export const resolveSameDepartmentAccess = async (user, record) => {
+export const resolveSameDepartmentAccess = async (user, record, requestContext = null) => {
     if (!user || !record) return false;
-    if (isUserInSameDepartmentAsRecord(user, record)) return true;
+    const effectiveRecord = requestContext && typeof requestContext === 'object'
+        ? {
+            ...record,
+            department: record.department || requestContext.department || requestContext.headerInfo?.department,
+            category: record.category || requestContext.category,
+            lpaCategory: record.lpaCategory || requestContext.lpaCategory,
+            topic: record.topic || requestContext.topic || requestContext.headerInfo?.topicName
+        }
+        : record;
+    if (isUserInSameDepartmentAsRecord(user, effectiveRecord)) return true;
 
     try {
         const userDepts = await resolveDepartmentTokensFromDb(user);
@@ -920,16 +973,20 @@ export const resolveSameDepartmentAccess = async (user, record) => {
             });
         };
 
-        addRD(record.department);
-        addRD(record.departments);
-        addRD(record.dept);
-        addRD(record.deptName);
-        addRD(record.departmentName);
-        addRD(record.departmentId);
-        addRD(record.deptId);
-        addRD(record.sheet?.department);
-        addRD(record.sheet?.deptName);
-        addRD(record.sheet?.headerInfo?.department);
+        addRD(effectiveRecord.department);
+        addRD(effectiveRecord.departments);
+        addRD(effectiveRecord.dept);
+        addRD(effectiveRecord.deptName);
+        addRD(effectiveRecord.departmentName);
+        addRD(effectiveRecord.departmentId);
+        addRD(effectiveRecord.deptId);
+        addRD(effectiveRecord.sheet?.department);
+        addRD(effectiveRecord.sheet?.deptName);
+        addRD(effectiveRecord.sheet?.headerInfo?.department);
+        if (requestContext && typeof requestContext === 'object') {
+            addRD(requestContext.department);
+            addRD(requestContext.headerInfo?.department);
+        }
 
         // Resolve record's sectionId -> department from DB if available
         const secIdRaw = record.sectionId ?? record.sheet?.sectionId;
@@ -965,14 +1022,27 @@ export const resolveSameDepartmentAccess = async (user, record) => {
             prepDbDepts.forEach(t => recordDepts.add(t));
         }
 
-        const idLowerAlways = String(record.id || record.recordId || '').toLowerCase();
-        if (idLowerAlways.includes('pdca-lpa-assembly') || record.category === 'assembly' || record.lpaCategory === 'assembly' || record.lpaSource?.category === 'assembly') {
+        const idLowerAlways = String(effectiveRecord.id || effectiveRecord.recordId || '').toLowerCase();
+        const topicLowerAlways = `${String(effectiveRecord.topic || '')} ${String(effectiveRecord.sheet?.headerInfo?.topicName || '')} ${String(requestContext?.headerInfo?.topicName || '')}`.toLowerCase();
+        if (
+            idLowerAlways.includes('pdca-lpa-assembly') ||
+            effectiveRecord.category === 'assembly' ||
+            effectiveRecord.lpaCategory === 'assembly' ||
+            effectiveRecord.lpaSource?.category === 'assembly' ||
+            (topicLowerAlways.includes('lpa') && topicLowerAlways.includes('assembly'))
+        ) {
             recordDepts.add('assembly');
-        } else if (idLowerAlways.includes('pdca-lpa-cc') || record.category === 'cc' || record.lpaCategory === 'cc' || record.lpaSource?.category === 'cc') {
+        } else if (
+            idLowerAlways.includes('pdca-lpa-cc') ||
+            effectiveRecord.category === 'cc' ||
+            effectiveRecord.lpaCategory === 'cc' ||
+            effectiveRecord.lpaSource?.category === 'cc' ||
+            (topicLowerAlways.includes('lpa') && (topicLowerAlways.includes('c&c') || topicLowerAlways.includes('c & c') || topicLowerAlways.includes('crimping')))
+        ) {
             recordDepts.add('c&c');
         }
 
-        const rows = record.sheet?.rows || record.rows;
+        const rows = effectiveRecord.sheet?.rows || effectiveRecord.rows;
         if (Array.isArray(rows)) {
             rows.forEach(r => {
                 if (r?.department) addRD(r.department);
@@ -981,11 +1051,9 @@ export const resolveSameDepartmentAccess = async (user, record) => {
         }
 
         if (recordDepts.size === 0) {
-            const idLower = String(record.id || record.recordId || '').toLowerCase();
-            const topicLower = String(record.topic || '').toLowerCase();
-            if (idLower.includes('pdca-lpa-assembly') || topicLower.includes('assembly')) {
+            if (idLowerAlways.includes('pdca-lpa-assembly') || topicLowerAlways.includes('assembly')) {
                 recordDepts.add('assembly');
-            } else if (idLower.includes('pdca-lpa-cc') || topicLower.includes('c&c')) {
+            } else if (idLowerAlways.includes('pdca-lpa-cc') || topicLowerAlways.includes('c&c') || topicLowerAlways.includes('c & c') || topicLowerAlways.includes('crimping')) {
                 recordDepts.add('c&c');
             }
         }
@@ -1290,7 +1358,7 @@ export const savePDCASheet = asyncHandler(async (req, res) => {
     let record = await PDCAModel.findByRecordId(id);
     if (record) {
         const isCreator = isUserCreatorOfRecord(user, record);
-        const isSameDepartment = await resolveSameDepartmentAccess(user, record);
+        const isSameDepartment = await resolveSameDepartmentAccess(user, record, req.body);
         const isAdmin = Boolean(user.isAdmin || user.role === 'ADMIN' || user.role === 'SUPERADMIN');
         const hasRolePerm = hasCustomRoleSheetEditPermission(user);
         const existingRows = record.sheet?.rows || record.rows || [];
@@ -1647,8 +1715,13 @@ export const deleteAttachment = asyncHandler(async (req, res) => {
     }
 
     const record = await PDCAModel.findByRecordId(id);
-    if (record && !isUserCreatorOfRecord(user, record)) {
-        throw new ApiError("Forbidden: Only the employee who created this PDCA record can delete attachments", 403);
+    if (record) {
+        const isCreator = isUserCreatorOfRecord(user, record);
+        const isSameDepartment = await resolveSameDepartmentAccess(user, record);
+        const isAdmin = Boolean(user.isAdmin || user.role === 'ADMIN' || user.role === 'SUPERADMIN');
+        if (!isCreator && !isSameDepartment && !isAdmin) {
+            throw new ApiError("Forbidden: Only the employee who created this PDCA record or members of the same department can delete attachments", 403);
+        }
     }
 
     await PDCAModel.deleteAttachment(attachmentId);

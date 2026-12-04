@@ -817,12 +817,19 @@ export default function LpaPdcaSheet({
     }
     setIsSaving(true);
     try {
+      const payloadToSave = {
+        ...sheetSnapshot,
+        ...(topic?.department ? { department: topic.department } : {}),
+        ...(topic?.category ? { category: topic.category } : {}),
+        ...(topic?.lpaCategory ? { lpaCategory: topic.lpaCategory } : {}),
+        ...(topic?.topic ? { topic: topic.topic } : {})
+      };
       if (topic?.id) {
-        await pdcaApi.saveSheet(topic.id, sheetSnapshot);
+        await pdcaApi.saveSheet(topic.id, payloadToSave);
       }
       persistSheet(sheetSnapshot);
       notify('PDCA form saved successfully.', 'success');
-      onSave?.(sheetSnapshot);
+      onSave?.(sheetSnapshot, { alreadySyncedToBackend: Boolean(topic?.id) });
       return true;
     } catch (error) {
       const errorMsg = error?.response?.data?.message || error?.response?.data?.error || error?.message || 'Could not save PDCA form. Please try again.';

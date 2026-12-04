@@ -1893,6 +1893,69 @@ test('41. PDCA Page Sheet: Graph-first scroll chaining (matching LPA Observation
   assert.match(indexCssCode, /background:\s*#334155\s*!important/);
 });
 
+test('42. Same-department editing/saving works for C&C & Assembly LPA Observation PDCA and PDCA Page while blocking other departments', async () => {
+  const controllerPath = path.resolve(process.cwd(), 'Furukawa-LMS/Furukawa-LMS-main/server/controllers/pdca/pdca.controllers.js');
+  const controllerCode = fs.readFileSync(controllerPath, 'utf8');
+  const pdcaSheetPath = path.resolve(process.cwd(), 'Furukawa-LMS/Furukawa-LMS-main/admin/src/components/pdca/PDCASheet.jsx');
+  const pdcaSheetCode = fs.readFileSync(pdcaSheetPath, 'utf8');
+
+  // Verify backend checks topic/headerInfo/requestContext for C&C and Assembly LPA Observation PDCA
+  assert.match(controllerCode, /resolveSameDepartmentAccess\(user, record, req\.body\)/);
+  assert.match(controllerCode, /topicLowerAlways\.includes\('lpa'\) && \(topicLowerAlways\.includes\('c&c'/);
+  assert.match(controllerCode, /topicLowerAlways\.includes\('lpa'\) && topicLowerAlways\.includes\('assembly'\)/);
+  // Verify deleteAttachment also allows same-department users
+  assert.match(controllerCode, /Only the employee who created this PDCA record or members of the same department can delete attachments/);
+  // Verify PDCASheet forwards department/category/topic metadata when saving
+  assert.match(pdcaSheetCode, /topic\?\.department \? \{ department: topic\.department \}/);
+
+  // Unit test the actual exported backend functions
+  const { isUserInSameDepartmentAsRecord, resolveSameDepartmentAccess, normalizeServerDepartment } = await import(
+    new URL('../../../../../server/controllers/pdca/pdca.controllers.js', import.meta.url)
+  );
+
+  assert.equal(normalizeServerDepartment('C&C'), 'c&c');
+  assert.equal(normalizeServerDepartment('Crimping'), 'c&c');
+  assert.equal(normalizeServerDepartment('C-C'), 'c&c');
+
+  const ccColleague = { id: 201, empId: 'EMP201', department: 'C&C', role: 'EMPLOYEE', isAdmin: false };
+  const assemblyColleague = { id: 202, empId: 'EMP202', department: 'Assembly', role: 'EMPLOYEE', isAdmin: false };
+  const hrUser = { id: 203, empId: 'EMP203', department: 'HR', role: 'EMPLOYEE', isAdmin: false };
+
+  // Record-level C&C LPA Observation PDCA (ID does NOT contain pdca-lpa-cc, creator from another dept)
+  const ccLpaRec = {
+    id: 'PDCA-LPA-REC-99-0-2026-12-04',
+    topic: 'C&C - LPA Observation (PDCA)',
+    department: 'D&D',
+    createdById: '14',
+    createdBy: { id: 14, department: 'D&D' }
+  };
+  assert.equal(isUserInSameDepartmentAsRecord(ccColleague, ccLpaRec), true);
+  assert.equal(await resolveSameDepartmentAccess(ccColleague, ccLpaRec, { department: 'C&C' }), true);
+  assert.equal(isUserInSameDepartmentAsRecord(hrUser, ccLpaRec), false);
+
+  // Record-level Assembly LPA Observation PDCA
+  const asmLpaRec = {
+    id: 'PDCA-LPA-REC-100-0-2026-12-04',
+    topic: 'Assembly - LPA Observation (PDCA)',
+    department: 'D&D',
+    createdById: '14',
+    createdBy: { id: 14, department: 'D&D' }
+  };
+  assert.equal(isUserInSameDepartmentAsRecord(assemblyColleague, asmLpaRec), true);
+  assert.equal(isUserInSameDepartmentAsRecord(hrUser, asmLpaRec), false);
+
+  // Regular PDCA Page record created by another C&C employee
+  const regularCcPdca = {
+    id: 'PDCA-CUSTOM-555',
+    topic: 'Crimping Machine Check',
+    department: 'C&C',
+    createdById: '199',
+    createdBy: { id: 199, department: 'Crimping' }
+  };
+  assert.equal(isUserInSameDepartmentAsRecord(ccColleague, regularCcPdca), true);
+  assert.equal(isUserInSameDepartmentAsRecord(assemblyColleague, regularCcPdca), false);
+});
+
 
 
 

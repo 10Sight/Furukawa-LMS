@@ -1268,6 +1268,7 @@ function LpaPageContent({ viewContext }) {
     setCustomPdcaTopic(null);
     setIsPdcaSheetOpen(false);
     setIsFormView(false);
+    setMessage(null);
   };
 
   const handleOpenPdcaRecord = (row) => {
@@ -1314,7 +1315,13 @@ function LpaPageContent({ viewContext }) {
     let backendError = saveMeta?.backendError || null;
     if (!saveMeta?.alreadySyncedToBackend && !backendError) {
       try {
-        await pdcaApi.saveSheet(pdcaTopic.id, sheetSnapshot);
+        await pdcaApi.saveSheet(pdcaTopic.id, {
+          ...sheetSnapshot,
+          ...(pdcaTopic?.department ? { department: pdcaTopic.department } : {}),
+          ...(pdcaTopic?.category ? { category: pdcaTopic.category } : {}),
+          ...(pdcaTopic?.lpaCategory ? { lpaCategory: pdcaTopic.lpaCategory } : {}),
+          ...(pdcaTopic?.topic ? { topic: pdcaTopic.topic } : {})
+        });
       } catch (err) {
         backendError = err;
         console.warn('Backend saveSheet error:', err);

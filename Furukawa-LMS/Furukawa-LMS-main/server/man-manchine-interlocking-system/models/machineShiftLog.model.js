@@ -1,7 +1,9 @@
 import { executeQuery } from "../../db/mssqlHelper.js";
 import migrationHelper from "../../db/migrationHelper.js";
 import logger from "../../logger/winston.logger.js";
-import { SHIFT_DEFINITIONS } from "../utils/shiftWindow.util.js";
+import { getProductionDayAndShift, SHIFT_DEFINITIONS } from "../utils/shiftWindow.util.js";
+
+const SHIFT_ORDER = { A: 1, B: 2, C: 3 };
 
 class MachineShiftLog {
     static async init() {
@@ -220,9 +222,13 @@ class MachineShiftLog {
         );
 
         const byShift = new Map((rows || []).map((r) => [r.shiftId, r]));
+        const { prodDate: currentProdDate, shiftId: currentShiftId } = getProductionDayAndShift();
+        const isCurrentProdDay = prodDate === currentProdDate;
+        const maxShiftOrder = isCurrentProdDay ? (SHIFT_ORDER[currentShiftId] || 3) : 3;
 
         return SHIFT_DEFINITIONS.map((def) => {
-            const r = byShift.get(def.id);
+            const isFutureShift = isCurrentProdDay && (SHIFT_ORDER[def.id] || 0) > maxShiftOrder;
+            const r = isFutureShift ? null : byShift.get(def.id);
             const totalRuntimeSec = Number(r?.totalRuntimeSec || 0);
             const totalRuntimeHrs = Number((totalRuntimeSec / 3600).toFixed(2));
             const totalProduction = Number(r?.totalProduction || 0);

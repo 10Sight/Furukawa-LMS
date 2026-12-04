@@ -8,6 +8,7 @@ import {
 
 const OFFLINE_TIMEOUT_MS = 6000;
 const WATCHDOG_INTERVAL_MS = 1000;
+const SHIFT_ORDER = { A: 1, B: 2, C: 3 };
 
 class MachineStatusRegistry {
     constructor(offlineTimeoutMs = OFFLINE_TIMEOUT_MS) {
@@ -119,13 +120,54 @@ class MachineStatusRegistry {
 
         let nextTotal;
         if (hasShiftBreakdown) {
-            nextTotal = ["A", "B", "C"].reduce((sum, sid) => {
+            const isCurrentProdDay = prodDate === serverWindow.prodDate;
+            const maxShiftOrder = isCurrentProdDay ? (SHIFT_ORDER[shiftId] || 3) : 3;
+            const allowedShifts = ["A", "B", "C"].filter((sid) => SHIFT_ORDER[sid] <= maxShiftOrder);
+
+            nextTotal = allowedShifts.reduce((sum, sid) => {
                 const s = payload.shifts[sid];
                 return sum + (Number.parseInt(s?.production_count, 10) || 0);
             }, 0);
             this._prodDayTotals.set(totalKey, nextTotal);
 
             this._enqueueDbWrite(machineId, async () => {
+                const hasShiftCfm = allowedShifts.some(
+                    (id) =>
+                        payload.shifts[id] &&
+                        typeof payload.shifts[id].cfm_error_r === "number" &&
+                        typeof payload.shifts[id].cfm_error_f === "number"
+                );
+
+                if (hasShiftCfm) {
+                    const shiftCfm = {
+                        A: { r: Number.parseInt(payload.shifts.A?.cfm_error_r, 10) || 0, f: Number.parseInt(payload.shifts.A?.cfm_error_f, 10) || 0 },
+                        B: { r: Number.parseInt(payload.shifts.B?.cfm_error_r, 10) || 0, f: Number.parseInt(payload.shifts.B?.cfm_error_f, 10) || 0 },
+                        C: { r: Number.parseInt(payload.shifts.C?.cfm_error_r, 10) || 0, f: Number.parseInt(payload.shifts.C?.cfm_error_f, 10) || 0 },
+                    };
+                    this._shiftCfmCache.set(totalKey, shiftCfm);
+
+                    for (const sid of allowedShifts) {
+                        const s = payload.shifts[sid];
+                        if (!s) continue;
+                        const sProd = Number.parseInt(s.production_count, 10) || 0;
+                        const sRun = Number.parseFloat(s.runtime_seconds) || 0;
+                        const sCfmR = shiftCfm[sid].r;
+                        const sCfmF = shiftCfm[sid].f;
+                        if (sProd > 0 || sRun > 0 || sCfmR > 0 || sCfmF > 0) {
+                            await MachineShiftLog.setShiftMetrics({
+                                machineId,
+                                prodDate,
+                                shiftId: sid,
+                                totalProduction: sProd,
+                                totalRuntimeSec: sRun,
+                                cfmErrorR: sCfmR,
+                                cfmErrorF: sCfmF,
+                            });
+                        }
+                    }
+                    return;
+                }
+
                 const shiftCfm = this._shiftCfmCache.get(totalKey) || {
                     A: { r: 0, f: 0 },
                     B: { r: 0, f: 0 },
@@ -284,6 +326,7 @@ class MachineStatusRegistry {
                     pcs_per_hr: status === "POWER_OFF" ? 0 : clean.pcs_per_hr,
                     production_count_today: isSameProdDay ? clean.production_count_today : 0,
                     runtime_seconds_today: isSameProdDay ? clean.runtime_seconds_today : 0,
+                    runtime_formatted_today: isSameProdDay ? clean.runtime_formatted_today : "00:00:00",
                     production_count_prod_day: prodDayTotal,
                     prod_date: prodDate,
                     seconds_since_update: ageSec,

@@ -1074,7 +1074,7 @@ export default function PTMMonthlyGraph({
                 <div ref={scrollContainerRef} className="w-full overflow-x-auto pb-3.5 pt-1 flex-1 flex flex-col justify-end">
                   <div
                     style={isCompactChart ? { width: `${svgWidth}px` } : { minWidth: `${Math.max(680, svgWidth)}px` }}
-                    className={`flex flex-col mb-1.5 ${isCompactChart ? 'mx-auto shrink-0' : 'flex-1'}`}
+                    className={`flex flex-col mb-1.5 ${isCompactChart ? 'mr-auto shrink-0' : 'flex-1'}`}
                   >
                     <svg
                       viewBox={`0 0 ${svgWidth} ${svgHeight}`}

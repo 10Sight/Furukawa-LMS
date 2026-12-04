@@ -52,6 +52,7 @@ import dashboardRoutes from "./routes/dashboard.routes.js";
 import privilegeRoutes from "./routes/privilegeroutes.js";
 import reportRoutes from "./routes/report.routes.js";
 import sectionHeadRoutes from "./routes/sectionHead.routes.js";
+import manMachineInterlinkRoutes from "./man-manchine-interlocking-system/index.js";
 
 import sectionRoutes from "./routes/section.routes.js";
 import subSectionRoutes from "./routes/subSection.routes.js";
@@ -98,11 +99,12 @@ import pdcaRoutes from "./routes/pdca/pdca.routes.js";
 import suggestionChecksheetRoutes from "./routes/suggestionChecksheet/suggestionChecksheet.routes.js";
 import lpaRoutes from "./routes/lpa/lpa.routes.js";
 import requisitionRoutes from "./routes/requisition/requisition.routes.js";
-import ptmRoutes from "./ptm/routes/ptmRoutes.js";
-import sheetRoutes from "./ptm/routes/sheetRoutes.js";
-import apqpRoutes from "./ptm/routes/apqpRoutes.js";
-import ptmAuthRoutes from "./ptm/routes/authRoutes.js";
-import { initDatabase as initPtmDatabase } from "./ptm/db/database.js";
+import ptmRoutes from "./routes/ptm/ptmRoutes.js";
+import sheetRoutes from "./routes/ptm/sheetRoutes.js";
+import apqpRoutes from "./routes/ptm/apqpRoutes.js";
+import ptmAuthRoutes from "./routes/ptm/authRoutes.js";
+import { initDatabase as initPtmDatabase } from "./db/ptm/database.js";
+import PTMModel from "./models/ptm/ptm.model.js";
 import PDCAModel from "./models/pdca/pdca.model.js";
 import LpaRecord from "./models/lpa/lpaRecord.model.js";
 import SuggestionChecksheetModel from "./models/suggestionChecksheet/suggestionChecksheet.model.js";
@@ -196,8 +198,15 @@ const corsOptions = {
 };
 app.use(cors(corsOptions));
 
-// Performance optimizations
-app.use(compression()); // Enable gzip/deflate compression
+// Performance optimizations (skip SSE streams so events flush immediately)
+app.use(compression({
+    filter: (req, res) => {
+        if (req.headers.accept?.includes("text/event-stream") || req.path.endsWith("/stream")) {
+            return false;
+        }
+        return compression.filter(req, res);
+    },
+})); // Enable gzip/deflate compression
 
 // Body parsing middleware. Cookies first: the size a JSON body may have depends on
 // whether the request carries a valid access token (see bodyLimits.middleware.js).
@@ -349,6 +358,7 @@ app.use("/api/languages", languageRoutes);
 app.use("/api/on-job-training", onJobTrainingRoutes);
 
 app.use("/api/machines", machineRoutes);
+app.use("/api/man-machine-interlink", manMachineInterlinkRoutes);
 app.use("/api/lines", lineRoutes);
 app.use("/api/skill-matrix", skillMatrixRoutes);
 app.use("/api/multi-skilling-plan", multiSkillingPlanRoutes);
@@ -642,6 +652,7 @@ const startServer = async () => {
                 await DojoStageHistory.init();
                 await LpaRecord.init().catch(err => logger.error("LPA table init error:", err));
                 await SuggestionChecksheetModel.init().catch(err => logger.error("Suggestion Checksheet table init error:", err));
+                await PTMModel.init().catch(err => logger.error("PTM MSSQL table init error:", err));
                 // Daily HR Meeting (Daily Manpower Report) tables
                 await import("./models/dailyManpowerConfig.model.js").then(m => m.default.init()).catch(err => logger.error("Daily HR Meeting config table init error:", err));
                 await import("./models/dailyManpowerManualEntry.model.js").then(m => m.default.init()).catch(err => logger.error("Daily HR Meeting manual entry table init error:", err));

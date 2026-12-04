@@ -753,3 +753,94 @@ export const shapesForPaste = (read, { row, col, widthOf, heightOf, minSize = 1 
     for (const key of ["stroke", "strokeWidth", "rotation", "text", "textStyle"]) if (shape[key] !== undefined) item[key] = shape[key];
     return item;
 });
+
+// --- Pictures, shapes and videos (a sheet's `media`) ---
+//
+// Each item sits on a cell (`row`, `col`), `offsetX`/`offsetY` pixels in from that
+// cell's top-left corner. A copy keeps a snapshot of the item, so the paste still
+// works after the original has been changed, moved or deleted.
+
+/**
+ * What a copy of one picture, shape or video puts on the system clipboard: no text,
+ * and only the marker that tells a paste here it's still the grid's own copy.
+ * @returns {{ id: string, text: string, html: string }}
+ */
+export const buildMediaClipboardPayload = () => {
+    const id = newClipId();
+    return { id, text: "", html: `<span ${CLIP_ATTRIBUTE}="${escapeHtml(id)}"></span>` };
+};
+
+/** A copy of `item` that shares nothing with it, without its id. */
+export const cloneMediaSnapshot = (item) => {
+    const { id: _id, ...rest } = structuredClone(item);
+    return rest;
+};
+
+/**
+ * The items whose top-left cell is inside `bounds`, each as a snapshot with its
+ * cell relative to the top-left of `bounds` — what goes along with a copy of
+ * those cells.
+ * @returns {Array<{ sourceId: string, relRow: number, relCol: number, item: object }>}
+ */
+export const mediaWithin = (media, bounds) => {
+    if (!media?.length || !bounds) return [];
+    const found = [];
+    for (const item of media) {
+        const row = item.row ?? 0, col = item.col ?? 0;
+        if (row < bounds.minRow || row > bounds.maxRow || col < bounds.minCol || col > bounds.maxCol) continue;
+        found.push({ sourceId: item.id, relRow: row - bounds.minRow, relCol: col - bounds.minCol, item: cloneMediaSnapshot(item) });
+    }
+    return found;
+};
+
+/** `media` less the items with these ids; `media` itself when none of them is there. */
+export const removeMediaByIds = (media, ids) => {
+    if (!media?.length) return media;
+    const drop = ids instanceof Set ? ids : new Set(ids);
+    if (drop.size === 0) return media;
+    const kept = media.filter((item) => !drop.has(item.id));
+    return kept.length === media.length ? media : kept;
+};
+
+/**
+ * `media` with the items copied along with some cells (see mediaWithin) added,
+ * each on the cell it was on relative to the copied block, now with its top-left
+ * at (`row`, `col`). Kept on the sheet (`maxRow`, `maxCol` its last cell); each
+ * gets an id of its own from `newId`. What's already there stays, as in Excel.
+ */
+export const pasteRangeMedia = (media, copied, { row, col, maxRow, maxCol, newId }) => {
+    if (!copied?.length) return media;
+    const placed = copied.map(({ relRow, relCol, item }) => ({
+        ...structuredClone(item),
+        id: newId(),
+        row: Math.min(maxRow, Math.max(0, row + relRow)),
+        col: Math.min(maxCol, Math.max(0, col + relCol)),
+    }));
+    return [...(media || []), ...placed];
+};
+
+// How far a pasted copy lands from the item it was pasted next to.
+export const MEDIA_PASTE_NUDGE = 16;
+
+/**
+ * Where a pasted picture, shape or video goes, given the copy's snapshot `item`.
+ * With an item selected where it's pasted (`beside`: the original, or the copy
+ * that the previous paste left selected), next to that one, MEDIA_PASTE_NUDGE
+ * pixels further down and right, so that pasting again and again fans the copies
+ * out instead of stacking them; a cut pasted while its own original is selected
+ * goes back where it was. Otherwise on the cell (`row`, `col`), as far into it as
+ * the original was into its own.
+ */
+export const placeStandaloneMedia = (item, { row, col, beside = null, nudge = MEDIA_PASTE_NUDGE, maxRow, maxCol, newId }) => {
+    const anchor = beside
+        ? { row: beside.row ?? 0, col: beside.col ?? 0, offsetX: (beside.offsetX || 0) + nudge, offsetY: (beside.offsetY || 0) + nudge }
+        : { row, col, offsetX: item.offsetX || 0, offsetY: item.offsetY || 0 };
+    return {
+        ...structuredClone(item),
+        id: newId(),
+        row: Math.min(maxRow, Math.max(0, anchor.row)),
+        col: Math.min(maxCol, Math.max(0, anchor.col)),
+        offsetX: anchor.offsetX,
+        offsetY: anchor.offsetY,
+    };
+};

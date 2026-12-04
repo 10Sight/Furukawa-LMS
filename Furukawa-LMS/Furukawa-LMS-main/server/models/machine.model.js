@@ -96,7 +96,7 @@ class Machine {
                         isActive BIT DEFAULT 1,
                         createdAt DATETIME DEFAULT GETDATE(),
                         updatedAt DATETIME DEFAULT GETDATE(),
-                        FOREIGN KEY (subSectionId) REFERENCES [sub_sections](id) ON DELETE CASCADE
+                        FOREIGN KEY (subSectionId) REFERENCES [sub_sections](id) ON DELETE NO ACTION
                     )
                 `);
                 await migrationHelper.ensureIndexExists('machines', 'idx_line', 'CREATE INDEX idx_line ON machines(line)');
@@ -147,7 +147,7 @@ class Machine {
                     )
                     BEGIN
                         ALTER TABLE machines
-                        ADD CONSTRAINT FK_Machines_SubSections FOREIGN KEY (subSectionId) REFERENCES sub_sections(id) ON DELETE CASCADE;
+                        ADD CONSTRAINT FK_Machines_SubSections FOREIGN KEY (subSectionId) REFERENCES sub_sections(id) ON DELETE NO ACTION;
                     END
                 `);
             }

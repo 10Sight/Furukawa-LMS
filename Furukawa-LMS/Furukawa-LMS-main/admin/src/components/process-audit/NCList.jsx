@@ -594,7 +594,7 @@ function YearlyFolderView({ unit, index, onBack, onOpenYear }) {
       <div className="w-full overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
         <table className="min-w-[620px] w-full border-collapse text-sm">
           <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500"><tr>
-            <th className="px-4 py-3 text-left font-bold">Year Folder</th><th className="px-4 py-3 text-left font-bold">Months</th><th className="px-4 py-3 text-left font-bold">Audit Records</th><th className="px-4 py-3 text-right font-bold">Actions</th>
+            <th className="px-4 py-3 text-left font-bold">Year Folder</th><th className="px-4 py-3 text-left font-bold">Months</th><th className="px-4 py-3 text-left font-bold">Audit Records</th>
           </tr></thead>
           <tbody className="divide-y divide-slate-100">
             {years.map((year) => {
@@ -604,7 +604,6 @@ function YearlyFolderView({ unit, index, onBack, onOpenYear }) {
                 <td className="px-4 py-3"><div className="flex items-center gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600"><Folder className="h-4 w-4" /></span><span className="font-semibold text-slate-800 group-hover:text-blue-700">{year}</span></div></td>
                 <td className="px-4 py-3 text-sm text-slate-600">{entries.length} {entries.length === 1 ? 'month' : 'months'}</td>
                 <td className="px-4 py-3 text-sm text-slate-600">{recordCount} {recordCount === 1 ? 'record' : 'records'}</td>
-                <td className="px-4 py-3 text-right"><button type="button" onClick={(event) => { event.stopPropagation(); onOpenYear(year); }} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-blue-700">Open Folder</button></td>
               </tr>;
             })}
           </tbody>
@@ -702,7 +701,7 @@ function MonthlyFolderView({ unit, index, onBack, onOpenMonth, onCreateMonth }) 
       <div className="w-full overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
         <table className="min-w-[760px] w-full border-collapse text-sm">
           <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500"><tr>
-            <th className="px-4 py-3 text-left font-bold">Month Folder</th><th className="px-4 py-3 text-left font-bold">Year</th><th className="px-4 py-3 text-left font-bold">NC Records</th><th className="px-4 py-3 text-left font-bold">Open / Closed</th><th className="px-4 py-3 text-left font-bold">Created</th><th className="px-4 py-3 text-right font-bold">Actions</th>
+            <th className="px-4 py-3 text-left font-bold">Month Folder</th><th className="px-4 py-3 text-left font-bold">Year</th><th className="px-4 py-3 text-left font-bold">NC Records</th><th className="px-4 py-3 text-left font-bold">Open / Closed</th><th className="px-4 py-3 text-left font-bold">Created</th>
           </tr></thead>
           <tbody className="divide-y divide-slate-100">
             {(index || []).map((entry) => {
@@ -715,10 +714,9 @@ function MonthlyFolderView({ unit, index, onBack, onOpenMonth, onCreateMonth }) 
                 <td className="px-4 py-3 text-sm text-slate-600">{entry.year}</td><td className="px-4 py-3 text-sm text-slate-600">{rows.length}</td>
                 <td className="px-4 py-3 text-xs"><span className="font-semibold text-emerald-700">{closed} closed</span><span className="mx-2 text-slate-300">·</span><span className="font-semibold text-amber-700">{open} open</span></td>
                 <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{entry.createdAt ? new Date(entry.createdAt).toLocaleDateString('en-GB') : '—'}</td>
-                <td className="px-4 py-3 text-right"><button type="button" onClick={(event) => { event.stopPropagation(); openMonth(); }} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-blue-700">Open Folder</button></td>
               </tr>;
             })}
-            {(index || []).length === 0 && <tr><td colSpan={6} className="px-4 py-12 text-center text-sm text-slate-500">No monthly records yet. Use “Create Month” to add the first folder.</td></tr>}
+            {(index || []).length === 0 && <tr><td colSpan={5} className="px-4 py-12 text-center text-sm text-slate-500">No monthly records yet. Use “Create Month” to add the first folder.</td></tr>}
           </tbody>
         </table>
       </div>

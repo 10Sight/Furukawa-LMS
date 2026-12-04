@@ -2322,20 +2322,24 @@ export default function PDCASheet({
     });
     return { rows: normalizedRows, headerInfo };
   }, [rows, headerInfo]);
-  const persistSheet = (sheet) => {
+  const persistSheet = (sheet, meta = {}) => {
     if (onSave) {
-      try { onSave(sheet); } catch (e) { console.error(e); }
+      try { onSave(sheet, meta); } catch (e) { console.error(e); }
     }
     if (topic?.id) {
       try {
         localStorage.setItem(`pdca_sheet_saved_${topic.id}`, JSON.stringify(sheet));
       } catch (e) { /* ignore */ }
-      setData(items => {
-        if (!items || !items.some(item => item.id === topic.id)) {
-          return [{ ...topic, sheet }, ...(items || [])];
-        }
-        return items.map(item => item.id === topic.id ? { ...item, sheet } : item);
-      });
+      try {
+        setData(items => {
+          if (!items || !items.some(item => item.id === topic.id)) {
+            return [{ ...topic, sheet }, ...(items || [])];
+          }
+          return items.map(item => item.id === topic.id ? { ...item, sheet } : item);
+        });
+      } catch (e) {
+        console.warn('Could not persist PDCA dashboard cache to localStorage (quota exceeded):', e?.message || e);
+      }
     }
   };
 
@@ -2601,32 +2605,42 @@ export default function PDCASheet({
         }
         return r;
       });
-      const snapshotToSave = { rows: sanitizedRows, headerInfo };
+      const snapshotToSave = {
+        rows: sanitizedRows,
+        headerInfo,
+        ...(topic?.department ? { department: topic.department } : {}),
+        ...(topic?.category ? { category: topic.category } : {}),
+        ...(topic?.lpaCategory ? { lpaCategory: topic.lpaCategory } : {}),
+        ...(topic?.topic ? { topic: topic.topic } : {})
+      };
       let backendError = null;
       if (targetId) {
         try {
           await pdcaApi.saveSheet(targetId, snapshotToSave);
         } catch (apiErr) {
           backendError = apiErr;
-          console.warn('Backend saveSheet error:', apiErr?.message || apiErr);
+          console.warn('Backend saveSheet error:', apiErr?.response?.data?.message || apiErr?.message || apiErr);
         }
       }
       isInternalUpdateRef.current = true;
-      persistSheet(snapshotToSave);
+      persistSheet(snapshotToSave, {
+        alreadySyncedToBackend: Boolean(targetId && !backendError),
+        backendError
+      });
       setRows(sanitizedRows);
-      isDirtyRef.current = false;
-      userHasEditedRef.current = false;
-      // Update baseline after successful save so subsequent navigation knows all edits are saved
-      initialStateRef.current = {
-        rows: sanitizedRows.map((r) => ({ ...r })),
-        headerInfo: { ...headerInfo }
-      };
-      const savedSnapshot = serializeSheet(sanitizedRows, headerInfo);
-      initialSnapshotRef.current = savedSnapshot;
-      lastSavedSnapshotRef.current = savedSnapshot;
       if (backendError) {
         showToast(`Saved locally, but server update failed: ${backendError?.response?.data?.message || backendError?.message || 'Check network connection'}`);
       } else {
+        isDirtyRef.current = false;
+        userHasEditedRef.current = false;
+        // Update baseline after successful save so subsequent navigation knows all edits are saved
+        initialStateRef.current = {
+          rows: sanitizedRows.map((r) => ({ ...r })),
+          headerInfo: { ...headerInfo }
+        };
+        const savedSnapshot = serializeSheet(sanitizedRows, headerInfo);
+        initialSnapshotRef.current = savedSnapshot;
+        lastSavedSnapshotRef.current = savedSnapshot;
         showToast('PDCA is saved successfully');
       }
       if (typeof refreshData === 'function') {
@@ -2635,19 +2649,14 @@ export default function PDCASheet({
       setTimeout(() => {
         isInternalUpdateRef.current = false;
       }, 300);
-      return true;
+      return !backendError;
     } catch (error) {
       isInternalUpdateRef.current = true;
-      persistSheet(sheetSnapshot);
-      isDirtyRef.current = false;
-      userHasEditedRef.current = false;
-      initialStateRef.current = {
-        rows: rows.map((r) => ({ ...r })),
-        headerInfo: { ...headerInfo }
-      };
-      const fallbackSnapshot = serializeSheet(rows, headerInfo);
-      initialSnapshotRef.current = fallbackSnapshot;
-      lastSavedSnapshotRef.current = fallbackSnapshot;
+      try {
+        persistSheet(sheetSnapshot, { alreadySyncedToBackend: true, backendError: error });
+      } catch (e) {
+        console.warn('Fallback persistSheet error:', e?.message || e);
+      }
       const errorMsg = error?.response?.data?.message || error?.response?.data?.error || error?.message || 'Could not save PDCA. Keep the form open and try again.';
       showToast(errorMsg);
       setTimeout(() => {

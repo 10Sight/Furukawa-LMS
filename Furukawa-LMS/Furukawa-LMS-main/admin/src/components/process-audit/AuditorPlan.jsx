@@ -90,6 +90,111 @@ function savePlanMonthRows(unit, year, monthIdx, rows) {
   } catch {}
 }
 
+const AUDITOR_PLAN_REVISIONS_KEY = 'auditor_plan_revisions_v1';
+
+export function loadAuditorPlanRevisions() {
+  try {
+    const raw = localStorage.getItem(AUDITOR_PLAN_REVISIONS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveAuditorPlanRevisions(revs) {
+  try {
+    localStorage.setItem(AUDITOR_PLAN_REVISIONS_KEY, JSON.stringify(revs));
+  } catch {}
+}
+
+export function pushAuditorPlanRevision(revEntry) {
+  const prev = loadAuditorPlanRevisions();
+  const next = [revEntry, ...prev];
+  saveAuditorPlanRevisions(next);
+  return next;
+}
+
+function loadYearlyStatuses(unit) {
+  try {
+    const raw = localStorage.getItem(`auditor_plan_yearly_status_${unit || 'All'}`);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveYearlyStatuses(unit, map) {
+  try {
+    localStorage.setItem(`auditor_plan_yearly_status_${unit || 'All'}`, JSON.stringify(map));
+  } catch {}
+}
+
+function loadTodayStatus(unit, dateStr) {
+  try {
+    const raw = localStorage.getItem(`auditor_plan_today_status_${unit || 'All'}_${dateStr}`);
+    return raw ? JSON.parse(raw) : { status: 'Pending' };
+  } catch {
+    return { status: 'Pending' };
+  }
+}
+
+function saveTodayStatus(unit, dateStr, obj) {
+  try {
+    localStorage.setItem(`auditor_plan_today_status_${unit || 'All'}_${dateStr}`, JSON.stringify(obj));
+  } catch {}
+}
+
+function PlanSheetStatusCell({ status = 'Pending', isAdmin = false, onApprove, onReject }) {
+  const badgeCls =
+    status === 'Approved'
+      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+      : status === 'Rejected'
+      ? 'bg-rose-50 text-rose-700 border-rose-200'
+      : 'bg-amber-50 text-amber-700 border-amber-200';
+
+  return (
+    <div className="inline-flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${badgeCls}`}>
+        {status}
+      </span>
+      {isAdmin && (
+        <div className="inline-flex items-center gap-1">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onApprove?.();
+            }}
+            disabled={status === 'Approved'}
+            className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition ${
+              status === 'Approved'
+                ? 'bg-emerald-100 text-emerald-400 cursor-default'
+                : 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer'
+            }`}
+          >
+            Approve
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onReject?.();
+            }}
+            disabled={status === 'Rejected'}
+            className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition ${
+              status === 'Rejected'
+                ? 'bg-rose-100 text-rose-400 cursor-default'
+                : 'bg-rose-600 hover:bg-rose-700 text-white cursor-pointer'
+            }`}
+          >
+            Reject
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function buildInitialPlanIndex(unit) {
   return [];
 }
@@ -101,7 +206,7 @@ export function SubNavTabs({ currentView, onViewChange }) {
   const tabs = [
     { id: 'yearly', label: 'Yearly', icon: BarChart3 },
     { id: 'monthly', label: 'Monthly', icon: Calendar },
-    { id: 'today', label: 'Today', icon: Clock },
+    { id: 'today', label: 'Weekly', icon: Clock },
   ];
 
   return (
@@ -483,7 +588,7 @@ function AuditStatusBadge({ status }) {
 /* ─────────────────────────────────────────────────────────────
    VIEW 1: MONTH DETAIL VIEW (WHOLE SCREEN FORM - NO KPI CARDS)
 ───────────────────────────────────────────────────────────────*/
-function MonthPlanDetailView({ unit, year, monthIdx, onBack, onOpenMainForm, onViewChange }) {
+function MonthPlanDetailView({ unit, year, monthIdx, onBack, onOpenMainForm, onViewChange, sheetStatus = 'Pending', isAdmin = false, onApprove, onReject }) {
   const monthLabel = `${MONTHS[monthIdx]} ${year}`;
   const [rows, setRows] = useState(() => {
     return loadPlanMonthRows(unit, year, monthIdx) || [];
@@ -551,6 +656,12 @@ function MonthPlanDetailView({ unit, year, monthIdx, onBack, onOpenMainForm, onV
 
 
         <div className="flex items-center gap-2">
+          <PlanSheetStatusCell
+            status={sheetStatus}
+            isAdmin={isAdmin}
+            onApprove={onApprove}
+            onReject={onReject}
+          />
           {onOpenMainForm && (
             <button
               type="button"
@@ -700,7 +811,7 @@ function MonthPlanDetailView({ unit, year, monthIdx, onBack, onOpenMainForm, onV
 /* ─────────────────────────────────────────────────────────────
    VIEW 2: MONTHLY FOLDERS VIEW (NO KPI CARDS)
 ───────────────────────────────────────────────────────────────*/
-function MonthlyFoldersView({ unit, index, documents = [], onOpenDoc, onOpenMonth, onCreateMonth }) {
+function MonthlyFoldersView({ unit, index, documents = [], onOpenDoc, onOpenMonth, onCreateMonth, isAdmin = false, onUpdateMonthStatus }) {
   return (
     <div className="w-full space-y-4 animate-fade-in">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -724,15 +835,15 @@ function MonthlyFoldersView({ unit, index, documents = [], onOpenDoc, onOpenMont
       </div>
 
       <div className="w-full overflow-x-auto rounded-2xl border border-[#ECEFF3] bg-white shadow-xs">
-        <table className="min-w-[760px] w-full border-collapse text-sm">
+        <table className="min-w-[820px] w-full border-collapse text-sm">
           <thead className="bg-[#FAFAFC] border-b border-[#F1F3F5] text-[11px] uppercase tracking-wider text-slate-500 font-bold">
             <tr>
               <th className="py-3.5 px-4 text-left">Month Folder</th>
               <th className="py-3.5 px-4 text-left">Year</th>
               <th className="py-3.5 px-4 text-left">Planned Audits</th>
               <th className="py-3.5 px-4 text-left">Progress</th>
+              <th className="py-3.5 px-4 text-left">Status</th>
               <th className="py-3.5 px-4 text-left">Created Date</th>
-              <th className="py-3.5 px-4 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -753,7 +864,16 @@ function MonthlyFoldersView({ unit, index, documents = [], onOpenDoc, onOpenMont
                   formKey: 'Auditer Plan',
                   folderId: 'auditer-plan',
                 };
-              const openFolder = () => onOpenDoc ? onOpenDoc(matchingDoc) : onOpenMonth(entry.year, entry.monthIdx);
+              const periodLabel = `${MONTHS[entry.monthIdx]?.slice(0, 3) || 'Mon'}-${String(entry.year).slice(-2)}`;
+              const monthlyMatrixDoc = {
+                ...matchingDoc,
+                id: `doc_auditer_plan_monthly_${unit || 'All'}_${entry.year}_${entry.monthIdx}`,
+                title: `PROCESS AUDIT PLAN - ${entry.label}`,
+                planLayout: 'weekly',
+                periodLabel,
+                sheetStatus: entry.sheetStatus || 'Pending',
+              };
+              const openFolder = () => onOpenDoc ? onOpenDoc(monthlyMatrixDoc) : onOpenMonth(entry.year, entry.monthIdx);
 
               return (
                 <tr
@@ -789,17 +909,14 @@ function MonthlyFoldersView({ unit, index, documents = [], onOpenDoc, onOpenMont
                       </div>
                     </div>
                   </td>
+                  <td className="px-4 py-3.5">
+                    <PlanSheetStatusCell
+                      status={entry.sheetStatus || 'Pending'}
+                      isAdmin={false}
+                    />
+                  </td>
                   <td className="px-4 py-3.5 text-xs text-slate-500">
                     {entry.createdAt ? new Date(entry.createdAt).toLocaleDateString('en-GB') : '—'}
-                  </td>
-                  <td className="px-4 py-3.5 text-right" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      type="button"
-                      onClick={openFolder}
-                      className="rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white px-3.5 py-1.5 text-xs font-bold shadow-2xs transition active:scale-95 cursor-pointer"
-                    >
-                      Open Form
-                    </button>
                   </td>
                 </tr>
               );
@@ -821,7 +938,7 @@ function MonthlyFoldersView({ unit, index, documents = [], onOpenDoc, onOpenMont
 /* ─────────────────────────────────────────────────────────────
    VIEW 3: YEARLY AUDIT PLAN FORM VIEW (MAIN AUDITOR PLAN FORM)
 ───────────────────────────────────────────────────────────────*/
-function YearlyPlanView({ unit, documents = [], onOpenDoc, onCreateDoc }) {
+function YearlyPlanView({ unit, documents = [], onOpenDoc, onCreateDoc, isAdmin = false, yearlyStatuses = {}, onUpdateYearlyStatus }) {
   const years = useMemo(() => {
     const list = [2024, 2025, 2026, 2027];
     documents.forEach((d) => {
@@ -866,8 +983,8 @@ function YearlyPlanView({ unit, documents = [], onOpenDoc, onCreateDoc }) {
               <th className="py-3.5 px-4 text-left">Reference</th>
               <th className="py-3.5 px-4 text-left">Period</th>
               <th className="py-3.5 px-4 text-left">Plant Unit</th>
+              <th className="py-3.5 px-4 text-left">Status</th>
               <th className="py-3.5 px-4 text-center">Type</th>
-              <th className="py-3.5 px-4 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -884,6 +1001,7 @@ function YearlyPlanView({ unit, documents = [], onOpenDoc, onCreateDoc }) {
                   formKey: 'Auditer Plan',
                   folderId: 'auditer-plan',
                 };
+              const docStatus = yearlyStatuses[matchingDoc.id]?.status || matchingDoc.sheetStatus || 'Pending';
 
               return (
                 <tr
@@ -913,6 +1031,12 @@ function YearlyPlanView({ unit, documents = [], onOpenDoc, onCreateDoc }) {
                       {matchingDoc.unit || unit || 'All Units'}
                     </span>
                   </td>
+                  <td className="px-4 py-3.5">
+                    <PlanSheetStatusCell
+                      status={docStatus}
+                      isAdmin={false}
+                    />
+                  </td>
                   <td className="px-4 py-3.5 text-center">
                     <span
                       className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
@@ -923,15 +1047,6 @@ function YearlyPlanView({ unit, documents = [], onOpenDoc, onCreateDoc }) {
                     >
                       {matchingDoc.isDefault ? 'Standard' : 'Annual Form'}
                     </span>
-                  </td>
-                  <td className="px-4 py-3.5 text-right" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      type="button"
-                      onClick={() => onOpenDoc(matchingDoc)}
-                      className="rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white px-3.5 py-1.5 text-xs font-bold shadow-2xs transition active:scale-95 cursor-pointer"
-                    >
-                      Open Form
-                    </button>
                   </td>
                 </tr>
               );
@@ -946,7 +1061,7 @@ function YearlyPlanView({ unit, documents = [], onOpenDoc, onCreateDoc }) {
 /* ─────────────────────────────────────────────────────────────
    VIEW 4: TODAY AUDIT PLAN VIEW (CLEAN - NO BANNERS, NO KPI CARDS)
 ───────────────────────────────────────────────────────────────*/
-function TodayPlanView({ unit, onOpenDoc, documents = [] }) {
+function TodayPlanView({ unit, onOpenDoc, documents = [], isAdmin = false, onCreateNewTodaySheet, onTodayStatusChange }) {
   const todayStr = getTodayDateStr();
   const todayHuman = new Date().toLocaleDateString('en-GB', {
     weekday: 'long',
@@ -961,6 +1076,12 @@ function TodayPlanView({ unit, onOpenDoc, documents = [] }) {
   const [monthRows, setMonthRows] = useState(() => {
     return loadPlanMonthRows(unit, currentYear, currentMonthIdx) || [];
   });
+  const [todaySheetState, setTodaySheetState] = useState(() => loadTodayStatus(unit, todayStr));
+
+  useEffect(() => {
+    setMonthRows(loadPlanMonthRows(unit, currentYear, currentMonthIdx) || []);
+    setTodaySheetState(loadTodayStatus(unit, todayStr));
+  }, [unit, currentYear, currentMonthIdx, todayStr]);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingAudit, setEditingAudit] = useState(null);
@@ -972,6 +1093,32 @@ function TodayPlanView({ unit, onOpenDoc, documents = [] }) {
   const saveMonthData = (newRows) => {
     setMonthRows(newRows);
     savePlanMonthRows(unit, currentYear, currentMonthIdx, newRows);
+  };
+
+  const handleUpdateTodaySheetStatus = (nextStatus) => {
+    const next = { ...todaySheetState, status: nextStatus, updatedAt: new Date().toISOString() };
+    setTodaySheetState(next);
+    saveTodayStatus(unit, todayStr, next);
+    onTodayStatusChange?.({
+      dateStr: todayStr,
+      title: `Today's Audit Plan (${todayHuman})`,
+      status: nextStatus,
+      rowsSnapshot: todayAudits,
+    });
+  };
+
+  const handleCreateTodaySheet = () => {
+    onCreateNewTodaySheet?.({
+      dateStr: todayStr,
+      title: `Today's Audit Plan (${todayHuman})`,
+      status: todaySheetState?.status || 'Pending',
+      rowsSnapshot: todayAudits,
+    });
+    const remaining = monthRows.filter((r) => r.date !== todayStr);
+    saveMonthData(remaining);
+    const resetStatus = { status: 'Pending', updatedAt: new Date().toISOString() };
+    setTodaySheetState(resetStatus);
+    saveTodayStatus(unit, todayStr, resetStatus);
   };
 
   const handleSaveAudit = (audit) => {
@@ -1007,23 +1154,45 @@ function TodayPlanView({ unit, onOpenDoc, documents = [] }) {
     <div className="w-full space-y-4 animate-fade-in">
       {/* Clean Header Row: NO big banners, NO KPI cards */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-2xs">
-        <div>
+        <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
             <Clock className="h-4 w-4 text-blue-600" />
-            <span>Today's Audit Plan</span>
+            <span>Weekly Audit Plan</span>
             <span className="text-xs font-normal text-slate-500">({todayHuman})</span>
           </h2>
-
+          <PlanSheetStatusCell
+            status={todaySheetState?.status || 'Pending'}
+            isAdmin={isAdmin}
+            onApprove={() => handleUpdateTodaySheetStatus('Approved')}
+            onReject={() => handleUpdateTodaySheetStatus('Rejected')}
+          />
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleCreateTodaySheet}
+            className="flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-bold shadow-xs transition active:scale-95 cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Create Weekly Sheet</span>
+          </button>
           {defaultPlanDoc && onOpenDoc && (
             <button
               type="button"
-              onClick={() => onOpenDoc(defaultPlanDoc)}
+              onClick={() =>
+                onOpenDoc({
+                  ...defaultPlanDoc,
+                  id: `doc_auditer_plan_weekly_${unit || 'All'}_${todayStr}`,
+                  title: `WEEKLY PROCESS AUDIT PLAN (${todayHuman})`,
+                  planLayout: 'weekly',
+                  periodLabel: `${MONTHS[currentMonthIdx]?.slice(0, 3) || 'Mon'}-${String(currentYear).slice(-2)}`,
+                  sheetStatus: todaySheetState?.status || 'Pending',
+                })
+              }
               className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 text-xs font-bold shadow-2xs transition active:scale-95 cursor-pointer"
             >
               <FileSpreadsheet className="h-4 w-4 text-blue-600" />
-              <span>Open Auditor Plan Matrix</span>
+              <span>Open Weekly Plan Sheet</span>
             </button>
           )}
           <button
@@ -1141,7 +1310,235 @@ function TodayPlanView({ unit, onOpenDoc, documents = [] }) {
 }
 
 /* ─────────────────────────────────────────────────────────────
-   MAIN AUDITOR PLAN COMPONENT (3 Linked Pages: Monthly, Yearly, Today)
+   REVISION SNAPSHOT PREVIEW MODAL (Monthly / Today Read-Only)
+───────────────────────────────────────────────────────────────*/
+function PlanRevisionSnapshotModal({ revision, onClose, isAdmin = false, onApprove, onReject }) {
+  if (!revision) return null;
+  const rows = Array.isArray(revision.rowsSnapshot) ? revision.rowsSnapshot : [];
+  return (
+    <div
+      className="fixed inset-0 z-[300] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div className="w-full max-w-4xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4 bg-slate-50">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">{revision.title}</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {revision.scope?.toUpperCase()} Snapshot · Status: <span className="font-semibold">{revision.status}</span> · Forwarded: {revision.archivedAt || '—'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <PlanSheetStatusCell
+              status={revision.status || 'Pending'}
+              isAdmin={isAdmin}
+              onApprove={() => onApprove?.(revision.id)}
+              onReject={() => onReject?.(revision.id)}
+            />
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+        <div className="p-4 max-h-[70vh] overflow-auto">
+          <table className="w-full border-collapse text-left text-xs">
+            <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500 font-bold">
+              <tr>
+                <th className="py-2.5 px-3">S.No</th>
+                <th className="py-2.5 px-3">Date / Shift</th>
+                <th className="py-2.5 px-3">Line / Area</th>
+                <th className="py-2.5 px-3">Process</th>
+                <th className="py-2.5 px-3">Auditor</th>
+                <th className="py-2.5 px-3">Audit Status</th>
+                <th className="py-2.5 px-3">Notes</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-slate-400">
+                    No audit rows recorded in this archived sheet.
+                  </td>
+                </tr>
+              ) : (
+                rows.map((r, idx) => (
+                  <tr key={r.id || idx} className="hover:bg-slate-50">
+                    <td className="py-2.5 px-3 text-slate-500">{idx + 1}</td>
+                    <td className="py-2.5 px-3 font-medium text-slate-800">{formatHumanDate(r.date)} · {r.shift || '-'}</td>
+                    <td className="py-2.5 px-3 text-slate-700">{r.area || '-'}</td>
+                    <td className="py-2.5 px-3 font-semibold text-blue-700">{r.processName || '-'}</td>
+                    <td className="py-2.5 px-3 text-slate-700">{r.auditor || '-'}</td>
+                    <td className="py-2.5 px-3"><AuditStatusBadge status={r.status} /></td>
+                    <td className="py-2.5 px-3 text-slate-500">{r.notes || '—'}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─────────────────────────────────────────────────────────────
+   REVISION COMPONENT (Approved | Pending | Rejected -> Yearly | Monthly | Today)
+───────────────────────────────────────────────────────────────*/
+function AuditorPlanRevisionView({
+  unit,
+  revisions = [],
+  isAdmin = false,
+  onOpenRevision,
+  onUpdateRevisionStatus,
+  initialStatusTab = 'approved',
+}) {
+  const [statusTab, setStatusTab] = useState(initialStatusTab || 'approved'); // 'approved' | 'pending' | 'rejected'
+  const [scopeTab, setScopeTab] = useState('yearly'); // 'yearly' | 'monthly' | 'today'
+
+  useEffect(() => {
+    if (initialStatusTab) setStatusTab(initialStatusTab);
+  }, [initialStatusTab]);
+
+  const unitRevs = useMemo(
+    () => revisions.filter((r) => !unit || !r.unit || r.unit === 'All Units' || r.unit === unit),
+    [revisions, unit]
+  );
+
+  const targetStatus =
+    statusTab === 'approved' ? 'Approved' : statusTab === 'pending' ? 'Pending' : 'Rejected';
+
+  const statusFiltered = useMemo(
+    () => unitRevs.filter((r) => (r.status || 'Pending') === targetStatus),
+    [unitRevs, targetStatus]
+  );
+
+  const scopeFiltered = useMemo(
+    () => statusFiltered.filter((r) => r.scope === scopeTab),
+    [statusFiltered, scopeTab]
+  );
+
+  return (
+    <div className="space-y-4">
+      {/* Status Tabs: Approved | Pending | Rejected */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="bg-white rounded-2xl p-2 border border-[#ECEFF3] inline-flex flex-wrap items-center gap-1.5 shadow-[0_2px_6px_rgba(0,0,0,0.02)]">
+          {[
+            { id: 'approved', label: 'Approved', status: 'Approved' },
+            { id: 'pending', label: 'Pending', status: 'Pending' },
+            { id: 'rejected', label: 'Rejected', status: 'Rejected' },
+          ].map((st) => {
+            const count = unitRevs.filter((r) => (r.status || 'Pending') === st.status).length;
+            const active = statusTab === st.id;
+            return (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => setStatusTab(st.id)}
+                className={`flex items-center gap-2 px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                  active ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <span>{st.label}</span>
+                <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${active ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'}`}>
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Scope Sub-Pages: Yearly | Monthly | Weekly */}
+        <div className="bg-[#F4F6F9] p-1 rounded-xl inline-flex flex-wrap items-center gap-1">
+          {[
+            { id: 'yearly', label: 'Yearly', Icon: BarChart3 },
+            { id: 'monthly', label: 'Monthly', Icon: Calendar },
+            { id: 'today', label: 'Weekly', Icon: Clock },
+          ].map(({ id, label, Icon }) => {
+            const count = statusFiltered.filter((r) => r.scope === id).length;
+            const active = scopeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setScopeTab(id)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  active ? 'bg-white text-blue-700 shadow-sm ring-1 ring-black/5' : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                }`}
+              >
+                <Icon className={`h-3.5 w-3.5 ${active ? 'text-blue-600' : 'text-slate-400'}`} />
+                <span>{label}</span>
+                <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${active ? 'bg-blue-50 text-blue-700' : 'bg-slate-200 text-slate-600'}`}>
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Revision Table */}
+      <div className="w-full min-w-0 bg-white rounded-2xl border border-[#ECEFF3] shadow-[0_2px_8px_rgba(0,0,0,0.03)] overflow-hidden">
+        <div className="w-full overflow-x-auto">
+          <table className="w-full text-left border-collapse min-w-[780px]">
+            <thead>
+              <tr className="border-b border-[#F1F3F5] bg-[#FAFAFC] text-[11px] uppercase tracking-wider text-slate-500 font-bold">
+                <th className="py-3.5 px-4 text-center w-14">S.No</th>
+                <th className="py-3.5 px-4">Sheet / Folder</th>
+                <th className="py-3.5 px-4">Type</th>
+                <th className="py-3.5 px-4">Forwarded At</th>
+                <th className="py-3.5 px-4">Reviewed By</th>
+                <th className="py-3.5 px-4">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#F1F3F5] text-sm">
+              {scopeFiltered.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-12 text-center text-slate-400 text-sm">
+                    No {targetStatus.toLowerCase()} {scopeTab} auditor plan sheets found.
+                  </td>
+                </tr>
+              ) : (
+                scopeFiltered.map((rev, idx) => (
+                  <tr
+                    key={rev.id}
+                    onClick={() => onOpenRevision?.(rev)}
+                    className="group hover:bg-slate-50/70 transition-colors cursor-pointer"
+                  >
+                    <td className="py-3 px-4 text-center text-slate-500 font-medium">{idx + 1}</td>
+                    <td className="py-3 px-4">
+                      <div className="font-semibold text-slate-800 group-hover:text-blue-600 transition-colors">
+                        {rev.title}
+                      </div>
+                      <div className="text-xs text-slate-500">{rev.code || rev.year || '—'}</div>
+                    </td>
+                    <td className="py-3 px-4 text-xs font-semibold uppercase text-slate-600">
+                      {rev.scope === 'today' ? 'WEEKLY' : rev.scope}
+                    </td>
+                    <td className="py-3 px-4 text-xs text-slate-500">{rev.archivedAt || '—'}</td>
+                    <td className="py-3 px-4 text-xs text-slate-700">{rev.reviewedBy || '—'}</td>
+                    <td className="py-3 px-4">
+                      <PlanSheetStatusCell
+                        status={rev.status || 'Pending'}
+                        isAdmin={false}
+                      />
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─────────────────────────────────────────────────────────────
+   MAIN AUDITOR PLAN COMPONENT (3 Linked Pages: Monthly, Yearly, Today + Revision)
 ───────────────────────────────────────────────────────────────*/
 export default function AuditorPlan({
   unit,
@@ -1151,27 +1548,136 @@ export default function AuditorPlan({
   initialSubView = 'monthly',
   onSubViewChange,
   onFormOpenChange,
+  currentUser = { name: 'Admin', isAdmin: true },
+  initialMainSection = 'live',
+  initialRevisionStatusTab = 'approved',
 }) {
+  const isAdmin = Boolean(currentUser?.isAdmin);
+  const [mainSection, setMainSection] = useState(initialMainSection || 'live'); // 'live' | 'revision'
   const [index, setIndex] = useState(() => {
     const saved = loadPlanIndex(unit);
     if (saved && saved.length > 0) return saved;
     return buildInitialPlanIndex(unit);
   });
+  const [revisions, setRevisions] = useState(() => loadAuditorPlanRevisions());
+  const [yearlyStatuses, setYearlyStatuses] = useState(() => loadYearlyStatuses(unit));
+  const [previewRevision, setPreviewRevision] = useState(null);
 
   const [subView, setSubView] = useState(initialSubView || 'monthly');
   const [activeMonthEntry, setActiveMonthEntry] = useState(null);
   const [isCreateMonthModalOpen, setIsCreateMonthModalOpen] = useState(false);
 
-  useEffect(() => {
-    if (unit) {
-      const saved = loadPlanIndex(unit);
-      if (saved && saved.length > 0) {
-        setIndex(saved);
-      } else {
-        setIndex(buildInitialPlanIndex(unit));
+  const buildLiveRevisionEntries = (monthIdxList, yearlyStatusMap) => {
+    const unitKey = unit || 'All Units';
+    const entries = [];
+    const nowStr = new Date().toLocaleString('en-GB');
+
+    // 1. Monthly folders
+    (monthIdxList || []).forEach((m) => {
+      entries.push({
+        id: `live_rev_month_${unitKey}_${m.year}_${m.monthIdx}`,
+        sourceKey: `monthly:${unitKey}:${m.year}:${m.monthIdx}`,
+        unit: unitKey,
+        scope: 'monthly',
+        title: m.label || `${MONTHS[m.monthIdx]} ${m.year}`,
+        code: `PLAN-${m.year}-${String(m.monthIdx + 1).padStart(2, '0')}`,
+        year: m.year,
+        monthIdx: m.monthIdx,
+        status: m.sheetStatus || 'Pending',
+        reviewedBy: m.reviewedBy || '',
+        archivedAt: m.reviewedAt || (m.createdAt ? new Date(m.createdAt).toLocaleString('en-GB') : nowStr),
+        rowsSnapshot: loadPlanMonthRows(unit, m.year, m.monthIdx) || [],
+      });
+    });
+
+    // 2. Yearly plans
+    const yearSet = new Set([2024, 2025, 2026, 2027]);
+    const planDocs = documents.filter((d) => d.formKey === 'Auditer Plan');
+    planDocs.forEach((d) => {
+      if (d.year) yearSet.add(Number(d.year));
+    });
+    Array.from(yearSet).sort((a, b) => b - a).forEach((yr) => {
+      const matchingDoc =
+        planDocs.find((d) => Number(d.year) === yr && (!unit || d.unit === 'All Units' || d.unit === unit)) ||
+        planDocs.find((d) => Number(d.year) === yr) || {
+          id: `doc_auditer_plan_${yr}`,
+          title: `PROCESS AUDIT PLAN - ${yr}`,
+          code: `PLAN-${yr}`,
+          year: yr,
+          unit: unitKey,
+          isDefault: yr === 2026,
+          formKey: 'Auditer Plan',
+          folderId: 'auditer-plan',
+        };
+      const stObj = (yearlyStatusMap || {})[matchingDoc.id] || {};
+      entries.push({
+        id: `live_rev_yearly_${unitKey}_${matchingDoc.id}`,
+        sourceKey: `yearly:${unitKey}:${matchingDoc.id}`,
+        unit: unitKey,
+        scope: 'yearly',
+        title: matchingDoc.title || `PROCESS AUDIT PLAN - ${yr}`,
+        code: matchingDoc.code || `PLAN-${yr}`,
+        year: yr,
+        status: stObj.status || matchingDoc.sheetStatus || 'Pending',
+        reviewedBy: stObj.reviewedBy || '',
+        archivedAt: stObj.reviewedAt || nowStr,
+        docSnapshot: matchingDoc,
+      });
+    });
+
+    // 3. Today's sheet
+    const todayStr = getTodayDateStr();
+    const todaySt = loadTodayStatus(unit, todayStr);
+    const curYear = new Date().getFullYear();
+    const curMonthIdx = new Date().getMonth();
+    const todayRows = (loadPlanMonthRows(unit, curYear, curMonthIdx) || []).filter((r) => r.date === todayStr);
+    entries.push({
+      id: `live_rev_today_${unitKey}_${todayStr}`,
+      sourceKey: `today:${unitKey}:${todayStr}`,
+      unit: unitKey,
+      scope: 'today',
+      title: `Today's Audit Plan (${formatHumanDate(todayStr)})`,
+      code: todayStr,
+      status: todaySt?.status || 'Pending',
+      reviewedBy: todaySt?.reviewedBy || '',
+      archivedAt: todaySt?.updatedAt ? new Date(todaySt.updatedAt).toLocaleString('en-GB') : nowStr,
+      rowsSnapshot: todayRows,
+    });
+
+    return entries;
+  };
+
+  const syncLiveToRevisions = (monthIdxList = index, yearlyStatusMap = yearlyStatuses) => {
+    const existing = loadAuditorPlanRevisions();
+    const liveEntries = buildLiveRevisionEntries(monthIdxList, yearlyStatusMap);
+    const liveByKey = new Map(liveEntries.map((e) => [e.sourceKey, e]));
+
+    const next = existing.map((rev) => {
+      if (rev.sourceKey && liveByKey.has(rev.sourceKey)) {
+        const fresh = liveByKey.get(rev.sourceKey);
+        liveByKey.delete(rev.sourceKey);
+        return { ...rev, ...fresh, id: rev.id };
       }
-    }
-  }, [unit]);
+      return rev;
+    });
+
+    liveByKey.forEach((fresh) => {
+      next.unshift(fresh);
+    });
+
+    setRevisions(next);
+    saveAuditorPlanRevisions(next);
+    return next;
+  };
+
+  useEffect(() => {
+    const saved = unit ? loadPlanIndex(unit) : null;
+    const nextIdx = saved && saved.length > 0 ? saved : buildInitialPlanIndex(unit);
+    const nextYearly = loadYearlyStatuses(unit);
+    setIndex(nextIdx);
+    setYearlyStatuses(nextYearly);
+    syncLiveToRevisions(nextIdx, nextYearly);
+  }, [unit, documents.length]);
 
   useEffect(() => {
     if (initialSubView) {
@@ -1180,11 +1686,17 @@ export default function AuditorPlan({
   }, [initialSubView]);
 
   useEffect(() => {
-    // Notify parent if month detail view is open
+    if (initialMainSection) {
+      setMainSection(initialMainSection);
+    }
+  }, [initialMainSection]);
+
+  useEffect(() => {
     onFormOpenChange?.(Boolean(activeMonthEntry));
   }, [activeMonthEntry, onFormOpenChange]);
 
   const handleSubViewSwitch = (newView) => {
+    setMainSection('live');
     setSubView(newView);
     setActiveMonthEntry(null);
     onSubViewChange?.(newView);
@@ -1194,28 +1706,175 @@ export default function AuditorPlan({
     setActiveMonthEntry({ year, monthIdx });
   };
 
+  const handleUpdateMonthStatus = (year, monthIdx, nextStatus) => {
+    if (!isAdmin) return;
+    const updated = index.map((e) =>
+      e.year === year && e.monthIdx === monthIdx
+        ? { ...e, sheetStatus: nextStatus, reviewedBy: currentUser?.name || 'Admin', reviewedAt: new Date().toLocaleString('en-GB') }
+        : e
+    );
+    setIndex(updated);
+    savePlanIndex(unit, updated);
+    syncLiveToRevisions(updated, yearlyStatuses);
+  };
+
+  const handleUpdateYearlyStatus = (doc, nextStatus) => {
+    if (!isAdmin || !doc?.id) return;
+    const nextMap = {
+      ...yearlyStatuses,
+      [doc.id]: {
+        status: nextStatus,
+        reviewedBy: currentUser?.name || 'Admin',
+        reviewedAt: new Date().toLocaleString('en-GB'),
+      },
+    };
+    setYearlyStatuses(nextMap);
+    saveYearlyStatuses(unit, nextMap);
+    syncLiveToRevisions(index, nextMap);
+  };
+
+  const handleUpdateTodayStatusSync = ({ dateStr, status }) => {
+    const next = loadTodayStatus(unit, dateStr);
+    saveTodayStatus(unit, dateStr, {
+      ...next,
+      status,
+      reviewedBy: currentUser?.name || 'Admin',
+      updatedAt: new Date().toISOString(),
+    });
+    syncLiveToRevisions(index, yearlyStatuses);
+  };
+
+  const handleUpdateRevisionStatus = (revId, nextStatus) => {
+    if (!isAdmin) return;
+    const reviewer = currentUser?.name || 'Admin';
+    const nowStr = new Date().toLocaleString('en-GB');
+    const targetRev = revisions.find((r) => r.id === revId);
+
+    const updated = revisions.map((r) =>
+      r.id === revId
+        ? { ...r, status: nextStatus, reviewedBy: reviewer, reviewedAt: nowStr }
+        : r
+    );
+    setRevisions(updated);
+    saveAuditorPlanRevisions(updated);
+
+    // Keep Plan Live in sync if this revision corresponds to a live sheet
+    if (targetRev?.sourceKey) {
+      if (targetRev.scope === 'monthly' && targetRev.year != null && targetRev.monthIdx != null) {
+        const nextIdx = index.map((e) =>
+          e.year === targetRev.year && e.monthIdx === targetRev.monthIdx
+            ? { ...e, sheetStatus: nextStatus, reviewedBy: reviewer, reviewedAt: nowStr }
+            : e
+        );
+        setIndex(nextIdx);
+        savePlanIndex(unit, nextIdx);
+      } else if (targetRev.scope === 'yearly' && targetRev.docSnapshot?.id) {
+        const nextMap = {
+          ...yearlyStatuses,
+          [targetRev.docSnapshot.id]: { status: nextStatus, reviewedBy: reviewer, reviewedAt: nowStr },
+        };
+        setYearlyStatuses(nextMap);
+        saveYearlyStatuses(unit, nextMap);
+      } else if (targetRev.scope === 'today' && targetRev.code) {
+        const cur = loadTodayStatus(unit, targetRev.code);
+        saveTodayStatus(unit, targetRev.code, { ...cur, status: nextStatus, reviewedBy: reviewer, updatedAt: new Date().toISOString() });
+      }
+    }
+  };
+
   const handleCreateMonth = (year, monthIdx) => {
     const label = `${MONTHS[monthIdx]} ${year}`;
     const exists = index.some((e) => e.year === year && e.monthIdx === monthIdx);
     if (!exists) {
-      const entry = { year, monthIdx, label, createdAt: new Date().toISOString() };
-      const newIndex = [...index, entry].sort((a, b) =>
-        a.year !== b.year ? b.year - a.year : b.monthIdx - a.monthIdx
-      );
+      // Detach/archive older monthly sheet(s) in Revision Page so they remain preserved
+      if (index.length > 0) {
+        const nowStr = new Date().toLocaleString('en-GB');
+        const unitKey = unit || 'All Units';
+        const oldSourceKeys = new Set(index.map((o) => `monthly:${unitKey}:${o.year}:${o.monthIdx}`));
+        const existingRevs = loadAuditorPlanRevisions().map((r) =>
+          oldSourceKeys.has(r.sourceKey) ? { ...r, sourceKey: undefined, isArchived: true } : r
+        );
+        const alreadyArchivedKeys = new Set(
+          existingRevs.filter((r) => r.isArchived && r.scope === 'monthly').map((r) => `${r.year}:${r.monthIdx}`)
+        );
+        const forwarded = index
+          .filter((oldEntry) => !alreadyArchivedKeys.has(`${oldEntry.year}:${oldEntry.monthIdx}`))
+          .map((oldEntry) => ({
+            id: `rev_month_${oldEntry.year}_${oldEntry.monthIdx}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            unit: unitKey,
+            scope: 'monthly',
+            isArchived: true,
+            title: oldEntry.label || `${MONTHS[oldEntry.monthIdx]} ${oldEntry.year}`,
+            code: `PLAN-${oldEntry.year}-${String(oldEntry.monthIdx + 1).padStart(2, '0')}`,
+            year: oldEntry.year,
+            monthIdx: oldEntry.monthIdx,
+            status: oldEntry.sheetStatus || 'Pending',
+            reviewedBy: oldEntry.reviewedBy || '',
+            archivedAt: nowStr,
+            rowsSnapshot: loadPlanMonthRows(unit, oldEntry.year, oldEntry.monthIdx) || [],
+          }));
+        saveAuditorPlanRevisions([...forwarded, ...existingRevs]);
+      }
+
+      const entry = { year, monthIdx, label, sheetStatus: 'Pending', createdAt: new Date().toISOString() };
+      const newIndex = [entry];
       setIndex(newIndex);
       savePlanIndex(unit, newIndex);
       if (!loadPlanMonthRows(unit, year, monthIdx)) {
         savePlanMonthRows(unit, year, monthIdx, []);
       }
+      syncLiveToRevisions(newIndex, yearlyStatuses);
     }
     setIsCreateMonthModalOpen(false);
     handleOpenMonth(year, monthIdx);
   };
 
+  const handleCreateNewTodaySheet = ({ dateStr, title, status, rowsSnapshot }) => {
+    const unitKey = unit || 'All Units';
+    const existingRevs = loadAuditorPlanRevisions().map((r) =>
+      r.sourceKey === `today:${unitKey}:${dateStr}` ? { ...r, sourceKey: undefined, isArchived: true } : r
+    );
+    const revEntry = {
+      id: `rev_today_${Date.now()}`,
+      unit: unitKey,
+      scope: 'today',
+      isArchived: true,
+      title: title || `Today's Audit Plan (${dateStr})`,
+      code: dateStr,
+      status: status || 'Pending',
+      reviewedBy: '',
+      archivedAt: new Date().toLocaleString('en-GB'),
+      rowsSnapshot: rowsSnapshot || [],
+    };
+    saveAuditorPlanRevisions([revEntry, ...existingRevs]);
+    syncLiveToRevisions(index, yearlyStatuses);
+  };
+
+  const handleOpenRevisionItem = (rev) => {
+    if (rev.scope === 'yearly' && rev.docSnapshot && onOpenDoc) {
+      try {
+        const revKey = `process_audit_doc_v3_${rev.id}`;
+        if (!localStorage.getItem(revKey)) {
+          const srcRaw = localStorage.getItem(`process_audit_doc_v3_${rev.docSnapshot.id}`);
+          if (srcRaw) localStorage.setItem(revKey, srcRaw);
+        }
+      } catch {}
+      onOpenDoc({
+        ...rev.docSnapshot,
+        id: rev.id,
+        docSnapshotId: rev.docSnapshot.id,
+        isRevisionSnapshot: true,
+        revisionStatus: rev.status,
+      });
+      return;
+    }
+    setPreviewRevision(rev);
+  };
+
   const defaultPlanDoc = documents.find((d) => d.formKey === 'Auditer Plan');
 
   // Month Detail View (whole screen form with only Back button)
-  if (subView === 'monthly' && activeMonthEntry) {
+  if (mainSection === 'live' && subView === 'monthly' && activeMonthEntry) {
     return (
       <MonthPlanDetailView
         unit={unit}
@@ -1224,57 +1883,132 @@ export default function AuditorPlan({
         onBack={() => setActiveMonthEntry(null)}
         onViewChange={handleSubViewSwitch}
         onOpenMainForm={() => defaultPlanDoc && onOpenDoc(defaultPlanDoc)}
+        sheetStatus={
+          index.find((e) => e.year === activeMonthEntry.year && e.monthIdx === activeMonthEntry.monthIdx)?.sheetStatus || 'Pending'
+        }
+        isAdmin={isAdmin}
+        onApprove={() => handleUpdateMonthStatus(activeMonthEntry.year, activeMonthEntry.monthIdx, 'Approved')}
+        onReject={() => handleUpdateMonthStatus(activeMonthEntry.year, activeMonthEntry.monthIdx, 'Rejected')}
       />
     );
   }
 
   return (
     <div className="auditor-plan-root w-full space-y-4 animate-fade-in">
-      {/* Linked sub-navigation tabs (Monthly | Yearly | Today ONLY) */}
-      <div className="flex items-center justify-between gap-2 flex-wrap auditor-plan-zoom-header">
-      <SubNavTabs
-        currentView={subView}
-        onViewChange={handleSubViewSwitch}
-      />
-      <FormZoomControls rootSelector=".auditor-plan-root" />
+      {/* Top Section Toggle (Plan Live vs Revision) + Linked sub-navigation tabs */}
+      <div className="bg-white rounded-2xl p-3 border border-[#ECEFF3] shadow-[0_2px_6px_rgba(0,0,0,0.02)] flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setMainSection('live')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer border ${
+              mainSection === 'live'
+                ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            <span>Plan Live</span>
+            {mainSection === 'live' && (
+              <span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-80" /><span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.95)]" /></span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMainSection('revision');
+              syncLiveToRevisions(index, yearlyStatuses);
+            }}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer border ${
+              mainSection === 'revision'
+                ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            <span>Revision</span>
+          </button>
+        </div>
+
+        <FormZoomControls rootSelector=".auditor-plan-root" />
       </div>
 
-      {/* Sub-page View Rendering */}
-      {subView === 'monthly' && (
+      {mainSection === 'revision' ? (
+        <AuditorPlanRevisionView
+          unit={unit}
+          revisions={revisions}
+          isAdmin={isAdmin}
+          onOpenRevision={handleOpenRevisionItem}
+          onUpdateRevisionStatus={handleUpdateRevisionStatus}
+          initialStatusTab={initialRevisionStatusTab}
+        />
+      ) : (
         <>
-          <MonthlyFoldersView
-            unit={unit}
-            index={index}
-            documents={documents}
-            onOpenDoc={onOpenDoc}
-            onOpenMonth={handleOpenMonth}
-            onCreateMonth={() => setIsCreateMonthModalOpen(true)}
-          />
-          <CreateMonthPlanModal
-            isOpen={isCreateMonthModalOpen}
-            existingEntries={index}
-            onClose={() => setIsCreateMonthModalOpen(false)}
-            onConfirm={handleCreateMonth}
-          />
+          <div className="flex items-center justify-between gap-2 flex-wrap auditor-plan-zoom-header">
+            <SubNavTabs
+              currentView={subView}
+              onViewChange={handleSubViewSwitch}
+            />
+          </div>
+
+          {subView === 'monthly' && (
+            <>
+              <MonthlyFoldersView
+                unit={unit}
+                index={index}
+                documents={documents}
+                onOpenDoc={onOpenDoc}
+                onOpenMonth={handleOpenMonth}
+                onCreateMonth={() => setIsCreateMonthModalOpen(true)}
+                isAdmin={isAdmin}
+                onUpdateMonthStatus={handleUpdateMonthStatus}
+              />
+              <CreateMonthPlanModal
+                isOpen={isCreateMonthModalOpen}
+                existingEntries={index}
+                onClose={() => setIsCreateMonthModalOpen(false)}
+                onConfirm={handleCreateMonth}
+              />
+            </>
+          )}
+
+          {subView === 'yearly' && (
+            <YearlyPlanView
+              unit={unit}
+              documents={documents}
+              onOpenDoc={onOpenDoc}
+              onCreateDoc={onCreateDoc}
+              isAdmin={isAdmin}
+              yearlyStatuses={yearlyStatuses}
+              onUpdateYearlyStatus={handleUpdateYearlyStatus}
+            />
+          )}
+
+          {subView === 'today' && (
+            <TodayPlanView
+              unit={unit}
+              onOpenDoc={onOpenDoc}
+              documents={documents}
+              isAdmin={isAdmin}
+              onCreateNewTodaySheet={handleCreateNewTodaySheet}
+              onTodayStatusChange={handleUpdateTodayStatusSync}
+            />
+          )}
         </>
       )}
 
-      {subView === 'yearly' && (
-        <YearlyPlanView
-          unit={unit}
-          documents={documents}
-          onOpenDoc={onOpenDoc}
-          onCreateDoc={onCreateDoc}
-        />
-      )}
-
-      {subView === 'today' && (
-        <TodayPlanView
-          unit={unit}
-          onOpenDoc={onOpenDoc}
-          documents={documents}
-        />
-      )}
+      <PlanRevisionSnapshotModal
+        revision={previewRevision}
+        onClose={() => setPreviewRevision(null)}
+        isAdmin={isAdmin}
+        onApprove={(revId) => {
+          handleUpdateRevisionStatus(revId, 'Approved');
+          setPreviewRevision((prev) => (prev ? { ...prev, status: 'Approved' } : null));
+        }}
+        onReject={(revId) => {
+          handleUpdateRevisionStatus(revId, 'Rejected');
+          setPreviewRevision((prev) => (prev ? { ...prev, status: 'Rejected' } : null));
+        }}
+      />
     </div>
   );
 }

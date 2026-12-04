@@ -68,6 +68,7 @@ import {
   Upload,
   FileText,
   FileSpreadsheet,
+  Presentation,
   Image as ImageIcon,
   Filter
 } from 'lucide-react';
@@ -663,6 +664,12 @@ export default function PTMTable({
   const [deliverableModal, setDeliverableModal] = useState({
     isOpen: false,
     rowIndex: null,
+  });
+  const [deleteAttachmentModal, setDeleteAttachmentModal] = useState({
+    isOpen: false,
+    rowIndex: null,
+    fileIndex: null,
+    fileName: '',
   });
   const [deliverablePreviewModal, setDeliverablePreviewModal] = useState({
     isOpen: false,
@@ -2317,6 +2324,12 @@ export default function PTMTable({
   const requirementOptions = Array.isArray(savedColumnSuggestions?.reqName)
     ? [...new Set(savedColumnSuggestions.reqName.map((v) => String(v || '').trim()).filter(Boolean))]
     : [];
+  const frozenActionsWidth = actionsCollapsed ? COLLAPSED_ACTION_COLUMN_WIDTH : colWidths.actions;
+  const frozenSnoWidth = 40;
+  const frozenPhaseWidth = isPhaseCollapsed ? 38 : colWidths.phaseName;
+  const frozenSnoLeft = frozenActionsWidth;
+  const frozenPhaseLeft = frozenActionsWidth + frozenSnoWidth;
+  const frozenApqpLeft = frozenActionsWidth + frozenSnoWidth + frozenPhaseWidth;
   return (
     <div className={`ptm-data-table min-w-max w-full bg-white select-none ${isMerged ? '' : 'rounded-xl border border-[#64748B] shadow-sm overflow-hidden'}`}>
       <div className={isMerged ? 'w-full' : 'overflow-x-auto max-h-[calc(100vh-140px)]'} ref={tableRef} onInput={handleTableInput}>
@@ -2334,7 +2347,7 @@ export default function PTMTable({
             {/* ══════════════════════════════════════════════════════════════════
               HEADER ROW: INDIVIDUAL COLUMN TITLES WITH MATCHING TINTS
               ══════════════════════════════════════════════════════════════════ */}
-            <thead className="sticky top-0 z-20 shadow-xs border-t border-b border-[#64748B]">
+            <thead className="sticky top-0 z-30 bg-white shadow-xs border-t border-b border-[#64748B]">
               {/* ══════════════════════════════════════════════════════════════════
                 COLUMN TITLES
                 ══════════════════════════════════════════════════════════════════ */}
@@ -2342,7 +2355,7 @@ export default function PTMTable({
                 {/* Actions Column: At the start of the sheet with collapse toggle */}
                 <th
                   rowSpan={2}
-                  className="relative overflow-visible py-2 px-1.5 bg-[#F4F6F9] text-slate-600 font-extrabold uppercase text-xs sm:text-[11px] tracking-wider text-center align-middle"
+                  className="sticky left-0 z-40 overflow-visible py-2 px-1.5 bg-[#F4F6F9] text-slate-600 font-extrabold uppercase text-xs sm:text-[11px] tracking-wider text-center align-middle"
                   style={{
                     width: `${actionsCollapsed ? COLLAPSED_ACTION_COLUMN_WIDTH : colWidths.actions}px`,
                     minWidth: `${actionsCollapsed ? COLLAPSED_ACTION_COLUMN_WIDTH : MIN_ACTION_COLUMN_WIDTH}px`,
@@ -2389,15 +2402,20 @@ export default function PTMTable({
                 </th>
 
                 {/* Group 1 Columns (Ice Blue tint) */}
-                <th rowSpan={2} className="py-2 px-1 w-10 min-w-[36px] max-w-[42px] bg-[#EEF4FA] text-[#2C5282] whitespace-normal leading-tight text-center">
+                <th
+                  rowSpan={2}
+                  className="sticky z-40 py-2 px-1 w-[40px] min-w-[40px] max-w-[40px] bg-[#EEF4FA] text-[#2C5282] whitespace-normal leading-tight text-center"
+                  style={{ left: `${frozenSnoLeft}px` }}
+                >
                   S.No
                 </th>
                 <th
                   rowSpan={2}
-                  className="relative py-2 px-2 bg-[#EEF4FA] text-[#2C5282] text-left whitespace-normal leading-tight"
+                  className="sticky z-40 py-2 px-2 bg-[#EEF4FA] text-[#2C5282] text-left whitespace-normal leading-tight"
                   style={{
-                    width: `${isPhaseCollapsed ? 38 : colWidths.phaseName}px`,
-                    minWidth: `${isPhaseCollapsed ? 38 : colWidths.phaseName}px`,
+                    left: `${frozenPhaseLeft}px`,
+                    width: `${frozenPhaseWidth}px`,
+                    minWidth: `${frozenPhaseWidth}px`,
                   }}
                 >
                   {isPhaseCollapsed ? (
@@ -2447,7 +2465,11 @@ export default function PTMTable({
                     </>
                   )}
                 </th>
-                <th rowSpan={2} className="py-2 px-2 min-w-[190px] w-48 bg-[#EEF4FA] text-[#2C5282] text-left whitespace-normal leading-tight">
+                <th
+                  rowSpan={2}
+                  className="sticky z-40 ptm-sticky-col-last py-2 px-2 min-w-[190px] w-48 bg-[#EEF4FA] text-[#2C5282] text-left whitespace-normal leading-tight"
+                  style={{ left: `${frozenApqpLeft}px` }}
+                >
                   AIAG APQP Requirements
                 </th>
                 <th
@@ -2782,7 +2804,7 @@ export default function PTMTable({
                       >
                         {/* Actions Column at start of row */}
                         <td
-                          className={`relative overflow-visible py-1.5 px-1 text-center bg-[#F4F6F9] z-10 ${!canEditCell(row, 'actions') ? 'pointer-events-none opacity-50' : ''}`}
+                          className={`sticky left-0 z-20 overflow-visible py-1.5 px-1 text-center bg-[#F4F6F9] ${!canEditCell(row, 'actions') ? 'pointer-events-none opacity-50' : ''}`}
                           style={{
                             width: `${actionsCollapsed ? COLLAPSED_ACTION_COLUMN_WIDTH : colWidths.actions}px`,
                             minWidth: `${actionsCollapsed ? COLLAPSED_ACTION_COLUMN_WIDTH : MIN_ACTION_COLUMN_WIDTH}px`,
@@ -2859,8 +2881,9 @@ export default function PTMTable({
                         {isChildRow(row) ? (
                           <td
                             colSpan={2}
-                            className="bg-slate-50/60"
+                            className={`sticky z-20 bg-[#F8FAFC] ${hideChildBottomLine ? 'ptm-sticky-no-bottom' : ''}`}
                             style={{
+                              left: `${frozenSnoLeft}px`,
                               borderTopStyle: hideChildTopLine ? 'hidden' : undefined,
                               borderBottomStyle: hideChildBottomLine ? 'hidden' : undefined,
                             }}
@@ -2869,16 +2892,20 @@ export default function PTMTable({
                         ) : (
                           <>
                             {/* S.No */}
-                            <td className="py-2 px-1 text-center font-semibold text-slate-600 text-sm bg-slate-50/40">
+                            <td
+                              className="sticky z-20 py-2 px-1 w-[40px] min-w-[40px] max-w-[40px] text-center font-semibold text-slate-600 text-sm bg-[#F8FAFC]"
+                              style={{ left: `${frozenSnoLeft}px` }}
+                            >
                               {getRowSerial(row, originalIndex)}
                             </td>
 
                             {/* Phase No. / Name — DROPDOWN (1-5 & Other Manual Input) */}
                             <td
-                              className={`p-0 relative ${!canEditCell(row, 'phaseName') ? 'pointer-events-none opacity-75' : ''}`}
+                              className={`sticky z-20 p-0 bg-white ${!canEditCell(row, 'phaseName') ? 'pointer-events-none opacity-75' : ''}`}
                               style={{
-                                width: `${isPhaseCollapsed ? 38 : colWidths.phaseName}px`,
-                                minWidth: `${isPhaseCollapsed ? 38 : colWidths.phaseName}px`,
+                                left: `${frozenPhaseLeft}px`,
+                                width: `${frozenPhaseWidth}px`,
+                                minWidth: `${frozenPhaseWidth}px`,
                               }}
                             >
                               {isPhaseCollapsed ? (
@@ -2954,7 +2981,10 @@ export default function PTMTable({
                         )}
 
                         {/* 3. AIAG APQP Requirements — Searchable dropdown with suggestion history */}
-                        <td className={`relative h-full min-w-[190px] w-48 p-0 align-top ${!canEditCell(row, 'reqName') ? 'pointer-events-none opacity-75' : ''}`}>
+                        <td
+                          className={`sticky z-20 ptm-sticky-col-last h-full min-w-[190px] w-48 p-0 align-top ${isChildRow(row) ? 'bg-[#F8FAFC]' : 'bg-white'} ${!canEditCell(row, 'reqName') ? 'pointer-events-none opacity-75' : ''}`}
+                          style={{ left: `${frozenApqpLeft}px` }}
+                        >
                           <div
                             aria-hidden="true"
                             className="pointer-events-none absolute inset-y-0 left-10 z-[1] border-l border-[#64748B]"
@@ -3139,15 +3169,11 @@ export default function PTMTable({
                         {/* 10–18. Departments: F&A, HR, MKT, D&D, PE, PPC, PROD, SCM, Quality */}
                         {DEPARTMENTS.map((dept) => {
                           const val = row.departments?.[dept.key];
-                          const isHighlighted = row.highlight && row.highlight[dept.key];
                           return (
                             <td
                               key={dept.key}
                               onClick={() => cycleDept(originalIndex, dept.key)}
-                              className={`py-1.5 px-1.5 w-auto ${dept.key === 'Quality' ? 'min-w-[54px]' : 'min-w-[42px]'} text-center whitespace-nowrap cursor-pointer select-none transition-colors ${!canEditCell(row, 'departments') ? 'pointer-events-none opacity-75' : ''} ${isHighlighted
-                                ? 'bg-[#FFFF00] hover:bg-[#FACC15]'
-                                : 'hover:bg-emerald-50/50'
-                                }`}
+                              className={`py-1.5 px-1.5 w-auto ${dept.key === 'Quality' ? 'min-w-[54px]' : 'min-w-[42px]'} text-center whitespace-nowrap cursor-pointer select-none transition-colors hover:bg-emerald-50/50 ${!canEditCell(row, 'departments') ? 'pointer-events-none opacity-75' : ''}`}
                               title={`${dept.label}: Click to toggle ● Owner / ○ Support / Clear`}
                             >
                               <span className="text-[26px] font-bold text-slate-900 leading-none inline-flex items-center justify-center">
@@ -3212,6 +3238,8 @@ export default function PTMTable({
                                               <FileText className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                                             ) : fileItem.type === 'excel' ? (
                                               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                            ) : (fileItem.type === 'ppt' || /\.pptx?$/i.test(fileItem.name || '')) ? (
+                                              <Presentation className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                                             ) : (
                                               <ImageIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                                             )}
@@ -3221,7 +3249,14 @@ export default function PTMTable({
                                           </button>
                                           <button
                                             type="button"
-                                            onClick={() => handleRemoveDeliverableFile(originalIndex, fileIdx)}
+                                            onClick={() =>
+                                              setDeleteAttachmentModal({
+                                                isOpen: true,
+                                                rowIndex: originalIndex,
+                                                fileIndex: fileIdx,
+                                                fileName: fileItem?.name || 'this attachment',
+                                              })
+                                            }
                                             title="Remove attachment"
                                             className="p-0.5 rounded text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
                                           >
@@ -3233,7 +3268,7 @@ export default function PTMTable({
                                         type="button"
                                         onClick={() => setDeliverableModal({ isOpen: true, rowIndex: originalIndex })}
                                         className="flex items-center gap-1 px-1.5 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-semibold cursor-pointer transition-colors shadow-2xs shrink-0"
-                                        title="Upload Deliverable (Image, PDF, Excel)"
+                                        title="Upload Deliverable (Image, PDF, Excel, PPT)"
                                       >
                                         <Upload className="w-3 h-3" />
                                         <span>{attachedFiles.length > 0 ? 'Add' : 'Upload'}</span>
@@ -4420,6 +4455,60 @@ export default function PTMTable({
           }
         }}
       />
+
+      {/* Centered Attachment Delete Confirmation Modal */}
+      {deleteAttachmentModal.isOpen && createPortal(
+        <div
+          className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setDeleteAttachmentModal({ isOpen: false, rowIndex: null, fileIndex: null, fileName: '' });
+            }
+          }}
+        >
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-sm overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">Delete Attachment?</h3>
+              <button
+                type="button"
+                onClick={() => setDeleteAttachmentModal({ isOpen: false, rowIndex: null, fileIndex: null, fileName: '' })}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5">
+              <p className="text-xs sm:text-sm text-slate-600">
+                Are you sure you want to delete{' '}
+                <span className="font-semibold text-slate-900 break-all">{deleteAttachmentModal.fileName}</span>?
+              </p>
+              <div className="mt-5 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteAttachmentModal({ isOpen: false, rowIndex: null, fileIndex: null, fileName: '' })}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (deleteAttachmentModal.rowIndex !== null && deleteAttachmentModal.fileIndex !== null) {
+                      handleRemoveDeliverableFile(deleteAttachmentModal.rowIndex, deleteAttachmentModal.fileIndex);
+                    }
+                    setDeleteAttachmentModal({ isOpen: false, rowIndex: null, fileIndex: null, fileName: '' });
+                  }}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 cursor-pointer"
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
       {/* Table Footer: Total Rows */}
       <div className="bg-[#FAFBFD] border-t border-[#64748B] p-2 px-4 flex flex-wrap items-center justify-start gap-3 text-xs text-slate-600">

@@ -24,20 +24,49 @@ export async function isDbConnected() {
  * Reads LPA persistent fallback store from disk
  */
 export function readLpaStore() {
+    let primary = null;
+    let legacy = null;
+
     try {
         if (fs.existsSync(LPA_STORE_PATH)) {
-            const raw = fs.readFileSync(LPA_STORE_PATH, "utf-8");
-            return JSON.parse(raw);
-        }
-        if (fs.existsSync(LEGACY_STORE_PATH)) {
-            const raw = fs.readFileSync(LEGACY_STORE_PATH, "utf-8");
-            const parsed = JSON.parse(raw);
-            writeLpaStore(parsed);
-            return parsed;
+            primary = JSON.parse(fs.readFileSync(LPA_STORE_PATH, "utf-8"));
         }
     } catch (e) {
-        logger.warn("Failed reading LPA persistence store:", e.message);
+        logger.warn("Failed reading primary LPA persistence store:", e.message);
     }
+
+    try {
+        if (fs.existsSync(LEGACY_STORE_PATH)) {
+            legacy = JSON.parse(fs.readFileSync(LEGACY_STORE_PATH, "utf-8"));
+        }
+    } catch (e) {
+        logger.warn("Failed reading legacy LPA persistence store:", e.message);
+    }
+
+    if (primary && legacy) {
+        const mergedMap = new Map();
+        for (const rec of (primary.records || [])) {
+            const key = String(rec?.id || rec?.recordId || "").trim();
+            if (key) mergedMap.set(key, rec);
+        }
+        for (const rec of (legacy.records || [])) {
+            const key = String(rec?.id || rec?.recordId || "").trim();
+            if (key && !mergedMap.has(key)) mergedMap.set(key, rec);
+        }
+        return {
+            ...legacy,
+            ...primary,
+            records: Array.from(mergedMap.values()),
+            templates: (primary.templates && primary.templates.length > 0) ? primary.templates : (legacy.templates || [])
+        };
+    }
+
+    if (primary) return primary;
+    if (legacy) {
+        writeLpaStore(legacy);
+        return legacy;
+    }
+
     return {
         records: [],
         templates: [],
@@ -48,16 +77,56 @@ export function readLpaStore() {
 }
 
 /**
- * Writes LPA persistent fallback store to disk atomically
+ * Writes LPA persistent fallback store to disk atomically with rolling backups
  */
-export function writeLpaStore(store) {
+export function writeLpaStore(store, { allowEmpty = false } = {}) {
     try {
         const dir = path.dirname(LPA_STORE_PATH);
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(LPA_STORE_PATH, JSON.stringify(store, null, 2), "utf-8");
+
+        // Guard: never overwrite a populated store with an empty records array unintentionally
+        const incomingCount = Array.isArray(store?.records) ? store.records.length : 0;
+        if (!allowEmpty && incomingCount === 0 && fs.existsSync(LPA_STORE_PATH)) {
+            try {
+                const existing = JSON.parse(fs.readFileSync(LPA_STORE_PATH, "utf-8"));
+                if (Array.isArray(existing?.records) && existing.records.length > 0) {
+                    logger.warn(`Blocked overwriting ${existing.records.length} LPA records with empty store.`);
+                    return;
+                }
+            } catch { /* if existing is unreadable, keep going only if backup is saved below */ }
+        }
+
+        // Create rolling timestamped backup before overwriting
+        if (fs.existsSync(LPA_STORE_PATH)) {
+            try {
+                const backupDir = path.join(dir, "backups");
+                if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
+                const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+                const backupPath = path.join(backupDir, `lpa_persistence_store.${stamp}.json`);
+                fs.copyFileSync(LPA_STORE_PATH, backupPath);
+
+                const backups = fs.readdirSync(backupDir)
+                    .filter(f => f.startsWith("lpa_persistence_store.") && f.endsWith(".json"))
+                    .sort();
+                while (backups.length > 10) {
+                    const oldest = backups.shift();
+                    try { fs.unlinkSync(path.join(backupDir, oldest)); } catch { }
+                }
+            } catch (bakErr) {
+                logger.warn("Creating LPA store backup failed:", bakErr.message);
+            }
+        }
+
+        const serialized = JSON.stringify(store, null, 2);
+        const tmpPath = `${LPA_STORE_PATH}.tmp`;
+        fs.writeFileSync(tmpPath, serialized, "utf-8");
+        fs.renameSync(tmpPath, LPA_STORE_PATH);
+
         if (fs.existsSync(LEGACY_STORE_PATH)) {
             try {
-                fs.writeFileSync(LEGACY_STORE_PATH, JSON.stringify(store, null, 2), "utf-8");
+                const legacyTmp = `${LEGACY_STORE_PATH}.tmp`;
+                fs.writeFileSync(legacyTmp, serialized, "utf-8");
+                fs.renameSync(legacyTmp, LEGACY_STORE_PATH);
             } catch (err) {
                 logger.warn("Syncing legacy LPA persistence store failed:", err.message);
             }
@@ -110,7 +179,7 @@ export async function initLpaTables() {
                     itemIndex INT NOT NULL,
                     slNo NVARCHAR(50) NULL,
                     focus NVARCHAR(255) NULL,
-                    checkPoint NVARCHAR(MAX) NOT NULL,
+                    [checkPoint] NVARCHAR(MAX) NOT NULL,
                     area NVARCHAR(255) NULL,
                     defaultMarks INT NOT NULL DEFAULT 3,
                     createdAt DATETIME DEFAULT GETDATE(),
@@ -128,14 +197,14 @@ export async function initLpaTables() {
                     id INT IDENTITY(1,1) PRIMARY KEY,
                     recordId NVARCHAR(100) NOT NULL UNIQUE,
                     section NVARCHAR(50) NOT NULL,
-                    name NVARCHAR(255) NOT NULL,
+                    name NVARCHAR(500) NOT NULL,
                     unit NVARCHAR(100) NOT NULL,
                     level NVARCHAR(50) DEFAULT 'L1',
                     auditDate DATE NOT NULL,
                     shift NVARCHAR(20) NOT NULL,
-                    department NVARCHAR(100) NOT NULL,
-                    sectionName NVARCHAR(100) NULL,
-                    line NVARCHAR(100) NULL,
+                    department NVARCHAR(255) NOT NULL,
+                    sectionName NVARCHAR(MAX) NULL,
+                    line NVARCHAR(MAX) NULL,
                     status NVARCHAR(50) DEFAULT 'Draft',
                     totalMarks INT DEFAULT 0,
                     totalScore INT DEFAULT 0,
@@ -158,6 +227,16 @@ export async function initLpaTables() {
                 'CREATE INDEX idx_lpa_records_unit_date ON lpa_records(unit, auditDate)');
             await migrationHelper.ensureIndexExists('lpa_records', 'idx_lpa_records_dept',
                 'CREATE INDEX idx_lpa_records_dept ON lpa_records(department)');
+        } else {
+            // Widen columns on existing lpa_records tables so multi-select section/line values never truncate
+            const widenStatements = [
+                "ALTER TABLE lpa_records ALTER COLUMN name NVARCHAR(500) NOT NULL",
+                "ALTER TABLE lpa_records ALTER COLUMN sectionName NVARCHAR(MAX) NULL",
+                "ALTER TABLE lpa_records ALTER COLUMN line NVARCHAR(MAX) NULL"
+            ];
+            for (const stmt of widenStatements) {
+                try { await executeQuery(stmt); } catch { /* ignore if already widened */ }
+            }
         }
 
         // 4. lpa_record_auditors
@@ -188,7 +267,7 @@ export async function initLpaTables() {
                     rowIndex INT NOT NULL,
                     slNo NVARCHAR(50) NULL,
                     focus NVARCHAR(255) NULL,
-                    checkPoint NVARCHAR(MAX) NULL,
+                    [checkPoint] NVARCHAR(MAX) NULL,
                     area NVARCHAR(255) NULL,
                     marks INT NOT NULL DEFAULT 0,
                     observation NVARCHAR(50) NULL,

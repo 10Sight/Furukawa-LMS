@@ -5,6 +5,7 @@ import {
   Image as ImageIcon,
   FileText,
   FileSpreadsheet,
+  Presentation,
   UploadCloud
 } from 'lucide-react';
 
@@ -76,8 +77,10 @@ export default function PTMDeliverableUploadModal({
         classified.push({ file, type: 'pdf' });
       } else if (/\.(xlsx?|csv)$/i.test(file.name) || file.type.includes('excel') || file.type.includes('spreadsheet') || file.type.includes('csv')) {
         classified.push({ file, type: 'excel' });
+      } else if (/\.(pptx?)$/i.test(file.name) || file.type.includes('powerpoint') || file.type.includes('presentation')) {
+        classified.push({ file, type: 'ppt' });
       } else {
-        window.alert(`Unsupported file format: "${file.name}". Please upload an Image, PDF, or Excel file.`);
+        window.alert(`Unsupported file format: "${file.name}". Please upload an Image, PDF, Excel, or PPT file.`);
       }
     }
     if (classified.length) processFiles(classified);
@@ -121,6 +124,18 @@ export default function PTMDeliverableUploadModal({
       borderColor: 'border-emerald-200 hover:border-emerald-400',
       iconColor: 'text-emerald-600',
       badge: 'Spreadsheet'
+    },
+    {
+      id: 'ppt',
+      title: 'Upload PPT',
+      subtitle: 'Presentations (.ppt, .pptx)',
+      desc: 'Upload PowerPoint presentation file',
+      icon: Presentation,
+      accept: '.ppt,.pptx,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      bgColor: 'bg-amber-50/70 hover:bg-amber-100/80',
+      borderColor: 'border-amber-200 hover:border-amber-400',
+      iconColor: 'text-amber-600',
+      badge: 'Presentation'
     }
   ];
 
@@ -155,6 +170,16 @@ export default function PTMDeliverableUploadModal({
           continue;
         }
         validFiles.push({ file, type: 'excel' });
+      } else if (opt.id === 'ppt') {
+        const isPpt =
+          /\.(pptx?)$/i.test(file.name) ||
+          file.type.includes('powerpoint') ||
+          file.type.includes('presentation');
+        if (!isPpt) {
+          window.alert(`Invalid file type: "${file.name}". Please select a valid PowerPoint file (.ppt, .pptx).`);
+          continue;
+        }
+        validFiles.push({ file, type: 'ppt' });
       }
     }
     if (validFiles.length) processFiles(validFiles);
@@ -167,7 +192,7 @@ export default function PTMDeliverableUploadModal({
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-2xl w-full max-w-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col animate-in zoom-in-95 duration-150"
+        className="bg-white rounded-2xl w-full max-w-4xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col animate-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -216,12 +241,12 @@ export default function PTMDeliverableUploadModal({
             <UploadCloud className="mx-auto mb-2 h-6 w-6 text-blue-600" />
             <p className="text-sm font-semibold text-slate-700">Drag and drop file here</p>
             <p className="mt-1 text-xs text-slate-500">
-              Drop file here, or choose an upload card below. Supports Image, PDF, Excel (up to 25 MB).
+              Drop file here, or choose an upload card below. Supports Image, PDF, Excel, PPT (up to 25 MB).
             </p>
           </div>
 
-          {/* 3 Upload Cards: Image, PDF, Excel */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {/* 4 Upload Cards: Image, PDF, Excel, PPT */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {uploadOptions.map((opt) => {
               const IconComp = opt.icon;
               return (
@@ -273,7 +298,7 @@ export default function PTMDeliverableUploadModal({
 
         {/* Footer */}
         <div className="px-5 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-          <span>Supported: Images (JPG, PNG, WEBP, SVG), PDF (.pdf), Excel (.xlsx, .xls, .csv)</span>
+          <span>Supported: Images (JPG, PNG, WEBP, SVG), PDF (.pdf), Excel (.xlsx, .xls, .csv), PPT (.ppt, .pptx)</span>
           <button
             type="button"
             onClick={onClose}

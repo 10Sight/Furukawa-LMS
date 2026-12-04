@@ -76,6 +76,36 @@ class AttendanceLog {
             await migrationHelper.ensureIndexExists('attendance_logs', 'idx_attendance_logs_date_userId',
                 'CREATE INDEX idx_attendance_logs_date_userId ON attendance_logs([date], userId)');
             console.log("Indexes checked/created for attendance_logs.");
+
+            if (!await migrationHelper.tableExists('attendance_unmapped_logs')) {
+                await pool.query(`
+                    CREATE TABLE attendance_unmapped_logs (
+                        id INT IDENTITY(1,1) PRIMARY KEY,
+                        payCode NVARCHAR(50),
+                        cardNo NVARCHAR(50),
+                        employeeName NVARCHAR(255),
+                        [date] DATE NOT NULL,
+                        department NVARCHAR(100),
+                        designation NVARCHAR(100),
+                        shift NVARCHAR(50),
+                        startTime NVARCHAR(50),
+                        inTime NVARCHAR(50),
+                        outTime NVARCHAR(50),
+                        hrsWorked FLOAT DEFAULT 0,
+                        status NVARCHAR(50),
+                        earlyArrival FLOAT DEFAULT 0,
+                        lateArrival FLOAT DEFAULT 0,
+                        earlyDeparture FLOAT DEFAULT 0,
+                        otHrs FLOAT DEFAULT 0,
+                        otAmount FLOAT DEFAULT 0,
+                        reason NVARCHAR(255),
+                        createdAt DATETIME DEFAULT GETDATE()
+                    )
+                `);
+                console.log("attendance_unmapped_logs table initialized in MSSQL.");
+            }
+            await migrationHelper.ensureIndexExists('attendance_unmapped_logs', 'idx_attendance_unmapped_logs_date',
+                'CREATE INDEX idx_attendance_unmapped_logs_date ON attendance_unmapped_logs([date])');
         } catch (err) {
             console.error("Table Init Error:", err);
         }

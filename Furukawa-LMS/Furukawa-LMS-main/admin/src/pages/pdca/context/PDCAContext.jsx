@@ -117,9 +117,21 @@ export function PDCAProvider({ children }) {
   });
 
   const setData = useCallback(update => {
-    const saved = commitPDCA(update, []);
-    publishData(saved);
-    return saved;
+    let nextData;
+    try {
+      nextData = commitPDCA(update, []);
+      publishData(nextData);
+      return nextData;
+    } catch (err) {
+      // If localStorage quota is exceeded (e.g., large LPA sheets with base64 images),
+      // still update in-memory React state without crashing the save flow.
+      publishData(prev => {
+        nextData = typeof update === 'function' ? update(prev) : update;
+        return nextData;
+      });
+      console.warn('PDCA localStorage cache skipped due to storage limit:', err?.message || err);
+      return nextData;
+    }
   }, []);
 
   // Fetch real data from backend API

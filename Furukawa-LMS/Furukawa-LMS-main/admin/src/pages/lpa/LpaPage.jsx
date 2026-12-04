@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
 import { useOutletContext, useNavigate, useLocation } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import { Upload, Save, ArrowLeft, ZoomIn, ZoomOut, Trash2, Search, Download, ChevronDown, CalendarDays, ClipboardList, AlertTriangle, Plus, Eye, Mail, User } from 'lucide-react';
+import { Upload, Save, ArrowLeft, ZoomIn, ZoomOut, Trash2, Search, Download, ChevronDown, ChevronLeft, ChevronRight, CalendarDays, ClipboardList, AlertTriangle, Plus, Eye, Mail, User } from 'lucide-react';
 import { listLPAWorkbooks, createLPAWorkbook, saveLPAWorkbook, deleteLPAWorkbook } from './lpaStore';
 import { confirmFormDeletion } from '@components/shared/confirmFormDeletion';
 import { columnName, editLPACell, importLPAWorkbook, extractWorkbookMetadata } from './lpaWorkbook';
@@ -30,7 +30,11 @@ import { PDCA_DEPARTMENTS } from '@pages/pdca/data/pdcaConstants.js';
 const SECTIONS = [{ id: 'assembly', label: 'Assembly' }, { id: 'cc', label: 'C&C' }];
 const UNITS = ['Bawal', 'Gujrat'];
 const LEVELS = ['L1', 'L2', 'L3'];
-const todayIso = new Date().toISOString().slice(0, 10);
+const getLocalIsoDate = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
+const todayIso = getLocalIsoDate();
 const button = 'inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
 const primary = button.replace('border-slate-200', 'border-blue-600').replace('bg-white', 'bg-blue-600').replace('text-slate-700', 'text-white').replace('hover:bg-slate-50', 'hover:bg-blue-700');
 const errorText = error => error.message || 'Could not save LPA data. Your edits have been retained.';
@@ -157,7 +161,7 @@ function LpaPageContent({ viewContext }) {
   const [pendingUpload, setPendingUpload] = useState(null);
   const [selectedUnit, setSelectedUnit] = useState('Bawal');
   const [selectedLevel, setSelectedLevel] = useState('L1');
-  const [pdcaDate, setPdcaDate] = useState(new Date().toISOString().slice(0, 10));
+  const [pdcaDate, setPdcaDate] = useState(todayIso);
   const [activeSection, setActiveSection] = useState('assembly');
   const [activeSubTab, setActiveSubTab] = useState('lpa');
   const [customPdcaTopic, setCustomPdcaTopic] = useState(null);
@@ -185,6 +189,8 @@ function LpaPageContent({ viewContext }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 10;
   const [isSendMailOpen, setIsSendMailOpen] = useState(false);
   const [showUnsavedAlert, setShowUnsavedAlert] = useState(false);
   const showUnsavedAlertRef = useRef(false);
@@ -440,6 +446,7 @@ function LpaPageContent({ viewContext }) {
       return {
         ...previous,
         ...metadata,
+        ...(metadata.date ? { auditDate: metadata.date } : {}),
         sheets: updatedSheets
       };
     });
@@ -729,17 +736,44 @@ function LpaPageContent({ viewContext }) {
     await openSheet(savedRecord || newRecord, 0);
   };
   const sheet = editor?.sheets?.[sheetIndex];
-  const scopedRecords = records.filter(record => record.unit === selectedUnit);
-  const sectionRecords = scopedRecords.filter(record => record.section === activeSection);
+  const normalizeUnit = (u) => String(u || '').trim().toLowerCase();
+  const normalizeSection = (s) => {
+    const raw = String(s || '').trim().toLowerCase();
+    return raw === 'c&c' ? 'cc' : raw;
+  };
+  const scopedRecords = records.filter(record => normalizeUnit(record.unit) === normalizeUnit(selectedUnit));
+  const sectionRecords = scopedRecords.filter(record => normalizeSection(record.section) === normalizeSection(activeSection));
   const displayRecords = !selectedUnit ? [] : activeSection === 'assembly'
     ? sectionRecords.map(upgradeAssemblyRecord)
     : sectionRecords.map(record => (record.name === ccTemplate.name ? upgradeCcTemplateRecord(record) : record));
   const visibleRecords = displayRecords.filter(record =>
-    record.unit === selectedUnit &&
-    record.section === activeSection &&
-    matchesLpaDateRange(record.auditDate || record.date, fromDate, toDate) &&
+    normalizeUnit(record.unit) === normalizeUnit(selectedUnit) &&
+    normalizeSection(record.section) === normalizeSection(activeSection) &&
+    matchesLpaDateRange(record.sheets?.[0]?.auditDate || record.sheets?.[0]?.date || record.auditDate || record.date, fromDate, toDate) &&
     `${record.name} ${record.sheets?.map(item => item.name).join(' ') || ''}`.toLowerCase().includes(searchQuery.toLowerCase())
   );
+  const allSheetRows = useMemo(
+    () => visibleRecords.flatMap((record) => (record.sheets || []).map((current, index) => ({ record, current, index }))),
+    [visibleRecords]
+  );
+  const totalSheetRows = allSheetRows.length;
+  const totalSheetPages = Math.max(1, Math.ceil(totalSheetRows / itemsPerPage));
+  const safeCurrentPage = Math.min(currentPage, totalSheetPages);
+  const paginatedSheetRows = allSheetRows.slice((safeCurrentPage - 1) * itemsPerPage, safeCurrentPage * itemsPerPage);
+  const graphRecords = useMemo(
+    () => records.map(r => (normalizeSection(r.section) === 'assembly' ? upgradeAssemblyRecord(r) : (r.name === ccTemplate.name ? upgradeCcTemplateRecord(r) : r))),
+    [records]
+  );
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [activeSection, selectedUnit, searchQuery, fromDate, toDate]);
+
+  useEffect(() => {
+    if (currentPage > totalSheetPages) {
+      setCurrentPage(totalSheetPages);
+    }
+  }, [currentPage, totalSheetPages]);
   const exportAllRecords = () => {
     const exportRows = [];
     const targetRecords = visibleRecords.length > 0 ? visibleRecords : records;
@@ -1234,6 +1268,7 @@ function LpaPageContent({ viewContext }) {
     setCustomPdcaTopic(null);
     setIsPdcaSheetOpen(false);
     setIsFormView(false);
+    setMessage(null);
   };
 
   const handleOpenPdcaRecord = (row) => {
@@ -1273,16 +1308,24 @@ function LpaPageContent({ viewContext }) {
     refreshData?.();
   };
 
-  const handleSavePDCA = async (sheetSnapshot) => {
+  const handleSavePDCA = async (sheetSnapshot, saveMeta = {}) => {
     if (!pdcaTopic?.id) return;
     const savedTopicId = pdcaTopic.id;
     saveLpaPdcaSnapshot(savedTopicId, sheetSnapshot);
-    let backendError = null;
-    try {
-      await pdcaApi.saveSheet(pdcaTopic.id, sheetSnapshot);
-    } catch (err) {
-      backendError = err;
-      console.warn('Backend saveSheet error:', err);
+    let backendError = saveMeta?.backendError || null;
+    if (!saveMeta?.alreadySyncedToBackend && !backendError) {
+      try {
+        await pdcaApi.saveSheet(pdcaTopic.id, {
+          ...sheetSnapshot,
+          ...(pdcaTopic?.department ? { department: pdcaTopic.department } : {}),
+          ...(pdcaTopic?.category ? { category: pdcaTopic.category } : {}),
+          ...(pdcaTopic?.lpaCategory ? { lpaCategory: pdcaTopic.lpaCategory } : {}),
+          ...(pdcaTopic?.topic ? { topic: pdcaTopic.topic } : {})
+        });
+      } catch (err) {
+        backendError = err;
+        console.warn('Backend saveSheet error:', err);
+      }
     }
     if (customPdcaTopic) {
       setCustomPdcaTopic(prev => prev && String(prev.id) === String(savedTopicId) ? { ...prev, sheet: sheetSnapshot } : prev);
@@ -1466,7 +1509,13 @@ function LpaPageContent({ viewContext }) {
           </div>
         </div>
       </div>
-      <LpaGraphSection records={records} loading={loading} selectedUnit={selectedUnit} isAdmin={isAdmin} />
+      <LpaGraphSection
+        records={graphRecords}
+        loading={loading}
+        selectedUnit={selectedUnit}
+        activeSection={activeSection}
+        isAdmin={isAdmin}
+      />
       <input ref={fileInput} type="file" accept=".xlsx,.xls" onChange={selectFile} className="hidden" aria-label="Upload LPA Excel" />
       {loading ? <p role="status" className="text-sm text-slate-500">Loading saved LPA workbooks…</p> : <section className="space-y-5">
         {status}
@@ -1788,9 +1837,10 @@ function LpaPageContent({ viewContext }) {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {visibleRecords.flatMap((record) => record.sheets.map((current, index) => ({ record, current, index }))).map(({ record, current, index }, rowIndex) => {
+                      {paginatedSheetRows.map(({ record, current, index }, rowIndex) => {
+                        const serialNo = (safeCurrentPage - 1) * itemsPerPage + rowIndex + 1;
                         const unitVal = record.unit || selectedUnit || 'Bawal';
-                        const dateVal = formatLpaDate(record.auditDate || record.date || current.auditDate || current.date);
+                        const dateVal = formatLpaDate(current.auditDate || current.date || record.auditDate || record.date);
                         const scoresList = getWorksheetScoresList(current, record);
                         const deptVal = current.department || record.department || '-';
                         const secVal = current.sectionName || current.section || record.sectionName || record.section || '-';
@@ -1811,7 +1861,7 @@ function LpaPageContent({ viewContext }) {
 
                         return (
                           <tr key={`${record.id || 'template'}-${index}`} className="hover:bg-slate-50">
-                            <td className="px-4 py-4 text-slate-500 font-medium">{rowIndex + 1}</td>
+                            <td className="px-4 py-4 text-slate-500 font-medium">{serialNo}</td>
                             <td className="px-4 py-4 font-semibold">
                               <button
                                 type="button"
@@ -1879,6 +1929,42 @@ function LpaPageContent({ viewContext }) {
                     <p className="p-8 text-center text-sm text-slate-500">
                       No {activeSection === 'assembly' ? 'Assembly' : 'C&C'} forms for {selectedUnit}. Click "+ Create LPA" to create a check sheet.
                     </p>
+                  )}
+                  {totalSheetRows > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-600">
+                      <span>
+                        Showing{' '}
+                        <span className="font-semibold text-slate-800">{(safeCurrentPage - 1) * itemsPerPage + 1}</span>
+                        –
+                        <span className="font-semibold text-slate-800">{Math.min(safeCurrentPage * itemsPerPage, totalSheetRows)}</span>
+                        {' '}of{' '}
+                        <span className="font-semibold text-slate-800">{totalSheetRows}</span>
+                        {' '}sheets
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                          disabled={safeCurrentPage <= 1}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <ChevronLeft size={14} />
+                          Previous
+                        </button>
+                        <span className="px-2 font-semibold text-slate-700">
+                          Page {safeCurrentPage} of {totalSheetPages}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setCurrentPage(prev => Math.min(totalSheetPages, prev + 1))}
+                          disabled={safeCurrentPage >= totalSheetPages}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          Next
+                          <ChevronRight size={14} />
+                        </button>
+                      </div>
+                    </div>
                   )}
                 </div>
               </div>

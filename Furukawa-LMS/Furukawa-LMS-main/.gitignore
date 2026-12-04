@@ -29,6 +29,9 @@ server/ptm/data/*.db
 server/ptm/data/*.db-shm
 server/ptm/data/*.db-wal
 server/ptm/data/*.sqlite*
+server/db/ptm/data/*.db*
+server/db/ptm/data/*.sqlite*
+*.db.backup
 **/pdca_persistence_store.json
 **/ptm_dashboard.db*
 nginx/certs/

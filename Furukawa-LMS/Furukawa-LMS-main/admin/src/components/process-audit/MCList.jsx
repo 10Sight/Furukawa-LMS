@@ -21,7 +21,7 @@ function ImagePopup({ images, onClose, onSave }) {
     });
     e.target.value = '';
   };
-
+// 
   const handleDelete = (idx) => {
     setLocalImages((prev) => prev.filter((_, i) => i !== idx));
     setActiveIdx((prev) => Math.max(0, prev - 1));

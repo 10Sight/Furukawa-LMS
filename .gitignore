@@ -25,6 +25,9 @@ backups/
 **/server/db/*.json
 **/server/ptm/data/*.db*
 **/server/ptm/data/*.sqlite*
+**/server/db/ptm/data/*.db*
+**/server/db/ptm/data/*.sqlite*
+*.db.backup
 
 # Cache & Scratch
 .cache/

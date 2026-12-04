@@ -21,34 +21,19 @@ export const getAuthenticatedUser = (req) => {
     const id = req.headers?.['x-user-id'] || creator?.id || creator?.userId;
     const name = req.headers?.['x-user-name'] || creator?.name || req.body?.headerInfo?.preparedBy;
 
-    if (code || id || name) {
-        const normalized = String(code || '').toUpperCase();
-        if (normalized.includes('ST080014') || String(id) === '14') {
-            req.user = {
-                id: 14,
-                fullName: "Joy Dastidar (ST080014)",
-                userName: "st080014",
-                email: "st080014@furukawaminda.com",
-                role: "ADMIN",
-                isAdmin: true,
-                empId: "ST080014"
-            };
-            return req.user;
-        }
-        if (code || id) {
-            req.user = {
-                id: id || code,
-                empId: code || String(id),
-                code: code || String(id),
-                userName: name || code,
-                fullName: name || code,
-                email: creator?.email || '',
-                department: req.headers?.['x-user-department'] || creator?.department || '',
-                role: "EMPLOYEE",
-                isAdmin: false
-            };
-            return req.user;
-        }
+    if (code || id) {
+        req.user = {
+            id: id || code,
+            empId: code || String(id),
+            code: code || String(id),
+            userName: name || code,
+            fullName: name || code,
+            email: creator?.email || '',
+            department: req.headers?.['x-user-department'] || creator?.department || '',
+            role: "EMPLOYEE",
+            isAdmin: false
+        };
+        return req.user;
     }
 
     throw new ApiError("Authentication required to perform this action", 401);

@@ -1,3 +1,5 @@
+import jwt from 'jsonwebtoken';
+import ENV from '../../configs/env.config.js';
 import db from '../../db/ptm/database.js';
 
 export function decodeTokenPayload(token) {
@@ -25,31 +27,20 @@ export function isUserAdmin(req = {}) {
     }
   }
 
-  // 2. Custom header flags passed from frontend
-  const xAdmin = headers['x-user-is-admin'];
-  if (xAdmin === 'true' || xAdmin === true) {
-    return true;
-  }
-  const xRole = String(headers['x-user-role'] || '').toUpperCase();
-  if (xRole === 'ADMIN' || xRole === 'SUPERADMIN') {
-    return true;
-  }
-
-  // 3. Authorization Bearer token check
+  // 2. Authorization Bearer token check (signature verified via JWT)
   const authHeader = headers.authorization || headers.Authorization;
   if (authHeader) {
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : authHeader.trim();
     if (token) {
-      if (token.toLowerCase().includes('st080014')) {
-        return true;
-      }
-      const decoded = decodeTokenPayload(token);
-      if (decoded) {
-        const role = String(decoded.role || '').toUpperCase();
-        if (decoded.isAdmin === true || role === 'ADMIN' || role === 'SUPERADMIN' || decoded.id === 14) {
-          return true;
+      try {
+        const decoded = jwt.verify(token, ENV.JWT_ACCESS_SECRET);
+        if (decoded && (!decoded.exp || decoded.exp * 1000 > Date.now())) {
+          const role = String(decoded.role || '').toUpperCase();
+          if (decoded.isAdmin === true || role === 'ADMIN' || role === 'SUPERADMIN') {
+            return true;
+          }
         }
-      }
+      } catch {}
     }
   }
 

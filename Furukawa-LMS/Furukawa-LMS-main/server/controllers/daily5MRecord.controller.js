@@ -11,8 +11,8 @@ import {
     DAILY_5M_MAX_ROWS, isRowActive, removeRowsFromRecordData, getRowFields
 } from "../../shared/daily5mRowStatus.js";
 import {
-    applyDimCheckLocks, findChangedLockedRows, findDimCheckSequenceError, isRowDimCheckFinalized,
-    isLegacyDimLockStatus, lockCompletedRows
+    applyDimCheckLocks, findChangedLockedRows, findDimCheckSequenceError, getRowDimCheckLockedCount,
+    isLegacyDimLockStatus, lockCompletedDimChecks, describeLockedChange, DIM_CHECK_COUNT
 } from "../../shared/daily5mDimensionCheck.js";
 import { scope5MRequestFor, canView5MRecord, canViewAll5MRecords } from "../utils/daily5mScope.util.js";
 import { hasAnyPermission } from "../middlewares/roleAuth.middleware.js";
@@ -276,10 +276,15 @@ export const create5MRecord = async (req, res, next) => {
                 const was = rowStateOf(decided.status) === ROW_STATE.APPROVED ? 'approved' : 'rejected';
                 return next(new ApiError(`Row ${decided.rowNo} is already ${was}. Only an admin can delete it.`, 403));
             }
-            const lockedRemoved = deletedIndices.find(i =>
-                isRowDimCheckFinalized(previousRecordData, i, formType, { legacyLock: isLegacyDimLockStatus(previous?.status) }));
+            // A row with any saved (locked) Dimension Check can only be deleted by an admin, or deleting
+            // it would get around the lock
+            const legacyLock = isLegacyDimLockStatus(previous?.status);
+            const lockedRemoved = deletedIndices.find(i => getRowDimCheckLockedCount(previousRecordData, i, formType, { legacyLock }) > 0);
             if (lockedRemoved !== undefined && !is5MAdmin(req.user)) {
-                return next(new ApiError(`Row ${lockedRemoved + 1} is locked because its three Dimension Checks were completed and saved. Only an admin can delete it.`, 403));
+                const count = getRowDimCheckLockedCount(previousRecordData, lockedRemoved, formType, { legacyLock });
+                return next(new ApiError(count >= DIM_CHECK_COUNT
+                    ? `Row ${lockedRemoved + 1} is locked because all three Dimension Checks were completed and saved. Only an admin can delete it.`
+                    : `Row ${lockedRemoved + 1} has a saved, locked Dimension Check. Only an admin can delete it.`, 403));
             }
             // Indices only mean something against the version the sheet loaded: if another save came
             // in since, they could point at different rows.
@@ -344,10 +349,10 @@ export const create5MRecord = async (req, res, next) => {
         const changedLockedRows = findChangedLockedRows(recordData, alignedPreviousRecordData, formType, { legacyLock: legacyDimLock });
         if (changedLockedRows.length > 0) {
             if (!is5MAdmin(req.user)) {
-                return next(new ApiError(`Row ${changedLockedRows[0].rowNo} is locked because its three Dimension Checks were completed and saved. Only an admin can change it. If someone else changed this sheet after you opened it, reload it and try again.`, 403));
+                return next(new ApiError(`${describeLockedChange(changedLockedRows[0])} Only an admin can change it. If someone else changed this sheet after you opened it, reload it and try again.`, 403));
             }
             if (String(adminRemarks || "").trim().length < 10) {
-                return next(new ApiError(`Row ${changedLockedRows[0].rowNo} is locked. A remark of at least 10 characters is required to change it.`, 400));
+                return next(new ApiError(`${describeLockedChange(changedLockedRows[0])} A remark of at least 10 characters is required to change it.`, 400));
             }
         }
         const dimLocks = applyDimCheckLocks({
@@ -384,25 +389,21 @@ export const create5MRecord = async (req, res, next) => {
             }, { resourceType: "DAILY_5M_RECORD", resourceId: newRecord.id, req })
                 .catch(err => console.error("logAudit(DELETE_DAILY_5M_ROW) failed:", err.message));
         }
-        if (dimLocks.lockedRows.length > 0) {
-            logAudit(userId, "LOCK_DAILY_5M_ROW_DIM_CHECK", {
-                sessionId: newRecord.sessionId,
-                rows: dimLocks.lockedRows.map(i => i + 1)
-            }, { resourceType: "DAILY_5M_RECORD", resourceId: newRecord.id, req })
-                .catch(err => console.error("logAudit(LOCK_DAILY_5M_ROW_DIM_CHECK) failed:", err.message));
-        }
+        logDimCheckLocks(req, newRecord.id, newRecord.sessionId, dimLocks);
         if (changedLockedRows.length > 0) {
             logAudit(userId, "EDIT_LOCKED_DAILY_5M_ROW", {
                 sessionId: newRecord.sessionId,
                 rows: changedLockedRows.map(r => ({
                     rowNo: r.rowNo,
+                    scope: r.scope,
+                    checks: r.stages.map(s => s + 1),
                     changes: r.fields.map(f => ({
                         field: f,
                         from: alignedPreviousRecordData?.[rowKey(r.rowIndex, f)] ?? null,
                         to: recordData?.[rowKey(r.rowIndex, f)] ?? null
                     }))
                 })),
-                reopenedRows: dimLocks.reopenedRows.map(i => i + 1),
+                reopenedRows: dimLocks.reopenedRows.map(r => ({ rowNo: r.rowIndex + 1, lockedChecksBefore: r.from, lockedChecksAfter: r.to })),
                 remark: String(adminRemarks).trim()
             }, { resourceType: "DAILY_5M_RECORD", resourceId: newRecord.id, req })
                 .catch(err => console.error("logAudit(EDIT_LOCKED_DAILY_5M_ROW) failed:", err.message));
@@ -699,9 +700,20 @@ export const delete5MRecord = async (req, res, next) => {
     }
 };
 
-// Submitting (Save or Submit & Send Email in the preview) locks every row whose three Dimension
-// Checks are complete. Only the session's latest version can be submitted, so the lock lands on what
-// the sheet shows. Returns { recordData } or { error }.
+// Audit entry for Dimension Checks a save or submit just locked (`dimLocks` from applyDimCheckLocks).
+const logDimCheckLocks = (req, recordId, sessionId, dimLocks) => {
+    if (dimLocks.lockedChecks.length === 0) return;
+    logAudit(req.user?.id, "LOCK_DAILY_5M_ROW_DIM_CHECK", {
+        sessionId,
+        checks: dimLocks.lockedChecks.map(c => ({ rowNo: c.rowIndex + 1, check: c.check })),
+        fullyLockedRows: dimLocks.lockedRows.map(i => i + 1)
+    }, { resourceType: "DAILY_5M_RECORD", resourceId: recordId, req })
+        .catch(err => console.error("logAudit(LOCK_DAILY_5M_ROW_DIM_CHECK) failed:", err.message));
+};
+
+// Submitting (Save or Submit & Send Email in the preview) locks every complete Dimension Check, the
+// same as "Save Daily 5M". Only the session's latest version can be submitted, so the lock lands on
+// what the sheet shows. Returns { recordData } or { error }.
 const lockDimChecksOnSubmit = async (record, req) => {
     const [latest] = await executeQuery(
         `SELECT TOP 1 id FROM daily_5m_records WHERE sessionId = ? ORDER BY createdAt DESC, id DESC`,
@@ -711,14 +723,10 @@ const lockDimChecksOnSubmit = async (record, req) => {
         return { error: new ApiError("This sheet was saved again after you opened it. Reload it and submit the latest version.", 409) };
     }
     const recordData = { ...(record.recordData || {}) };
-    const lockedRows = lockCompletedRows(recordData, record.formType, req.user, new Date().toISOString());
-    if (lockedRows.length > 0) {
+    const dimLocks = lockCompletedDimChecks(recordData, record.formType, req.user, new Date().toISOString());
+    if (dimLocks.lockedChecks.length > 0) {
         await Daily5MRecord.updateRecordData(record.id, recordData);
-        logAudit(req.user?.id, "LOCK_DAILY_5M_ROW_DIM_CHECK", {
-            sessionId: record.sessionId,
-            rows: lockedRows.map(i => i + 1)
-        }, { resourceType: "DAILY_5M_RECORD", resourceId: record.id, req })
-            .catch(err => console.error("logAudit(LOCK_DAILY_5M_ROW_DIM_CHECK) failed:", err.message));
+        logDimCheckLocks(req, record.id, record.sessionId, dimLocks);
     }
     return { recordData };
 };

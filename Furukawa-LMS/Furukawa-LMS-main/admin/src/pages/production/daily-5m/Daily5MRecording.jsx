@@ -25,8 +25,8 @@ import { useLogActionMutation } from "@/services/api/AuditApi.js";
 import { canActOnRow as canActOnRowShared } from "../../../../../shared/daily5mRouting.js";
 import { ROW_STATUS, rowKey, isRejectedStatus, normalizeRejectReason, removeRowsFromRecordData, DAILY_5M_MAX_ROWS } from "../../../../../shared/daily5mRowStatus.js";
 import {
-    getRowDimensionCheckState, getStageIndexForField, countCompletedDimChecks, isRowDimCheckFinalized,
-    isLegacyDimLockStatus, findDimCheckSequenceError, findChangedLockedRows
+    getRowDimensionCheckState, getStageIndexForField, countCompletedDimChecks, getRowDimCheckLockedCount,
+    isLegacyDimLockStatus, findDimCheckSequenceError, findChangedLockedRows, findUnlockableCheckRows, DIM_CHECK_COUNT
 } from "../../../../../shared/daily5mDimensionCheck.js";
 import RejectReasonDialog from "./components/RejectReasonDialog.jsx";
 import RejectReasonRow from "./components/RejectReasonRow.jsx";
@@ -1100,17 +1100,32 @@ const ChangeRowDecisionButton = ({ recIndex, rowStatus, handleActionRow }) => {
     );
 };
 
-// Content of a Dimension Check cell: blurred, with a lock hint, until the earlier checks are complete.
+// Content of a Dimension Check cell:
+//  - not reached yet: blurred, with a centred lock, until the earlier checks are complete;
+//  - saved and locked: sharp and readable, with a small corner lock (its tooltip says when and by whom);
+//  - otherwise as is.
 const DimCheckGate = ({ stage, children }) => {
-    if (!stage?.blurred) return children;
-    return (
-        <div className="relative cursor-not-allowed" title={stage.hint}>
-            <div className="blur-[2px] opacity-50 pointer-events-none select-none print:blur-none print:opacity-100">{children}</div>
-            <div className="absolute inset-0 flex items-center justify-center pointer-events-none print:hidden">
-                <IconLock size={14} className="text-slate-500" />
+    if (stage?.blurred) {
+        return (
+            <div className="relative cursor-not-allowed" title={stage.hint}>
+                <div className="blur-[2px] opacity-50 pointer-events-none select-none print:blur-none print:opacity-100">{children}</div>
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none print:hidden">
+                    <IconLock size={14} className="text-slate-500" />
+                </div>
             </div>
-        </div>
-    );
+        );
+    }
+    if (stage?.showSavedBadge) {
+        return (
+            <div className="relative bg-slate-50/70" title={stage.hint}>
+                {children}
+                <span className="absolute top-0 right-0 text-slate-400 pointer-events-none print:hidden" aria-label={`${stage.label} Check locked`}>
+                    <IconLock size={11} />
+                </span>
+            </div>
+        );
+    }
+    return children;
 };
 
 const dimLockTitle = (dim) => {
@@ -1162,7 +1177,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
     const isContainmentLocked = dimLocked || isReview || !hasEditPermission;
     // 2nd/3rd Dimension Check open once the check before it is complete
     const stage = (n) => dim?.stages?.[n];
-    const isCheckLocked = (n) => isContainmentLocked || !stage(n)?.open;
+    const isCheckLocked = (n) => isContainmentLocked || !!stage(n)?.lockedForUser;
 
     return (
         <>
@@ -2429,28 +2444,41 @@ const Daily5MRecording = () => {
         setRowMeta(prev => [...prev, newRowMeta()]);
     };
 
-    // A pending row can be deleted by admins and daily5m:delete_row holders; an approved or
-    // rejected one only by admins. The last remaining row can't be deleted.
-    // Dimension Check lock: decided on the saved version (initialFormData), so typing the 3rd check
-    // never locks the row; it locks once the server stamps it on "Save Daily 5M" or submit.
+    // Dimension Check locks: read from the saved version (initialFormData) only, so typing a check
+    // never locks it; a check locks once the server stamps it on "Save Daily 5M" or submit.
+    // 1-2 locked checks lock those checks; 3 lock the whole row.
     const legacyDimLock = isLegacyDimLockStatus(recordStatus);
-    const isRowDimLocked = (recIndex) => isRowDimCheckFinalized(initialFormData, recIndex, formType, { legacyLock: legacyDimLock });
+    const getDimLockedCount = (recIndex) => getRowDimCheckLockedCount(initialFormData, recIndex, formType, { legacyLock: legacyDimLock });
+    const isRowDimLocked = (recIndex) => getDimLockedCount(recIndex) >= DIM_CHECK_COUNT;
 
-    // What one row shows: which checks are open/blurred and whether the row is locked for this user.
-    // No blur in the preview or while exporting, so printed and exported sheets stay clean.
+    // What one row shows: per check whether it is locked for this user, blurred (not reached yet) or
+    // marked as saved-locked; and whether the whole row is locked for this user. Admins may change a
+    // saved-locked check or row (with a remark), never a check that is not reached yet. No blur or
+    // badges in the preview or while exporting, so printed and exported sheets stay clean.
     const getDimView = (recIndex, isReview) => {
-        const state = getRowDimensionCheckState(formData, recIndex, formType, { finalized: isRowDimLocked(recIndex) });
+        const state = getRowDimensionCheckState(formData, recIndex, formType, {
+            savedLockedCount: getDimLockedCount(recIndex),
+            lockedData: initialFormData,
+        });
         const showGate = !isReview && !isGeneratingPDF;
         return {
             ...state,
             lockedForUser: state.isFinalized && !isFullAdmin,
-            stages: state.stages.map(s => ({ ...s, blurred: s.blurred && showGate })),
+            stages: state.stages.map(s => ({
+                ...s,
+                lockedForUser: (s.savedLocked && !isFullAdmin) || !s.openByPrefix,
+                blurred: s.blurred && showGate,
+                showSavedBadge: s.savedLocked && !state.isFinalized && showGate,
+            })),
         };
     };
 
+    // A pending row can be deleted by admins and daily5m:delete_row holders; an approved or
+    // rejected one, or one with a saved (locked) Dimension Check, only by admins. The last
+    // remaining row can't be deleted.
     const canDeleteRowAt = (recIndex) => {
         if (!canDeleteRows || !hasEditPermission || rowCount <= 1 || isSavingRecord) return false;
-        if (isRowDimLocked(recIndex) && !isFullAdmin) return false;
+        if (getDimLockedCount(recIndex) > 0 && !isFullAdmin) return false;
         const status = formData[rowKey(recIndex, 'RowStatus')];
         const decided = status === ROW_STATUS.APPROVED || isRejectedStatus(status);
         return !decided || isFullAdmin;
@@ -2589,10 +2617,12 @@ const Daily5MRecording = () => {
 
     const handleInputChange = (recIndex, field, value) => {
         setFormData(prev => {
-            // A locked row (3rd Dimension Check saved) only changes for admins
-            if (isRowDimLocked(recIndex) && !isFullAdmin) return prev;
-            // A Dimension Check stays closed until the checks before it are complete
+            // Saved Dimension Checks, and the whole row once all three are saved, only change for admins
+            const lockedCount = getDimLockedCount(recIndex);
+            if (lockedCount >= DIM_CHECK_COUNT && !isFullAdmin) return prev;
             const checkIndex = getStageIndexForField(formType, field);
+            if (checkIndex >= 0 && checkIndex < lockedCount && !isFullAdmin) return prev;
+            // A Dimension Check stays closed until the checks before it are complete
             if (checkIndex > countCompletedDimChecks(prev, recIndex, formType)) return prev;
 
             const newFormData = {
@@ -2741,6 +2771,13 @@ const Daily5MRecording = () => {
             }
 
             toast.success("Record saved successfully!");
+            // Checks only lock on a row the server counts as filled in
+            if (!showPreview) {
+                const unlockable = findUnlockableCheckRows(dataToSave, initialFormData, formType, rowCount, { legacyLock: legacyDimLock });
+                if (unlockable.length > 0) {
+                    toast.warning(`Row ${unlockable.join(', ')}: fill Date, Line, Station or Operator so the Dimension Check can be locked.`, { duration: 7000 });
+                }
+            }
 
             if (showPreview) {
                 setIsPreviewOpen(true);
@@ -2978,7 +3015,7 @@ const Daily5MRecording = () => {
                                             // Containment Action fields stay editable after the row is approved
                                             const isContainmentLocked = dimLocked || isReview || !hasEditPermission;
                                             // 2nd/3rd Dimension Check open once the check before it is complete
-                                            const isCheckLocked = (n) => isContainmentLocked || !dim.stages[n].open;
+                                            const isCheckLocked = (n) => isContainmentLocked || dim.stages[n].lockedForUser;
                                             return (
                                                 <>
                                                     {/* Row 1 of Record */}

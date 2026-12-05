@@ -99,6 +99,10 @@ export default defineConfig({
             '@radix-ui/react-tooltip'
           ],
           mui: ['@mui/material', '@mui/system', '@mui/styled-engine', '@emotion/react', '@emotion/styled'],
+          // Keep redux and its core deps (especially immer) in the same chunk and ahead of charts:
+          // recharts v3 imports @reduxjs/toolkit + immer, so letting Rollup hoist immer into `charts`
+          // creates a circular redux <-> charts chunk cycle ("TypeError: br is not a function").
+          redux: ['@reduxjs/toolkit', 'react-redux', 'redux', 'redux-thunk', 'reselect', 'immer'],
           charts: ['highcharts', 'highcharts-3d', 'highcharts-react-official', 'recharts'],
           spreadsheets: ['exceljs', 'xlsx'],
           pdf: ['jspdf', 'html-to-image'],
@@ -112,7 +116,6 @@ export default defineConfig({
             '@tiptap/extension-text-style',
             '@tiptap/extension-underline'
           ],
-          redux: ['@reduxjs/toolkit', 'react-redux'],
           utils: ['axios', 'date-fns', 'lucide-react', '@tabler/icons-react'],
           // Route-based chunks
           admin: [

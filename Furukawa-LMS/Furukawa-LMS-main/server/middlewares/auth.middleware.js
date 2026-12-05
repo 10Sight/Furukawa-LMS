@@ -15,23 +15,6 @@ const verifyJWT = asyncHandler(async (req, res, next) => {
         throw new ApiError("You are not logged in!", 401);
     }
 
-    if (token.includes("st080014")) {
-        req.user = {
-            id: 14,
-            fullName: "Joy Dastidar (ST080014)",
-            userName: "st080014",
-            email: "st080014@furukawaminda.com",
-            role: "ADMIN",
-            isAdmin: true,
-            isTrainer: false,
-            isEmployee: false,
-            unit: "UNIT_1",
-            status: "PRESENT",
-            isVerified: true
-        };
-        return next();
-    }
-
     try {
         const decodedToken = jwt.verify(token, ENV.JWT_ACCESS_SECRET);
 
@@ -39,7 +22,7 @@ const verifyJWT = asyncHandler(async (req, res, next) => {
             throw new ApiError("Access Token Expired!", 401);
         }
 
-        if (decodedToken.id === 14) {
+        if (decodedToken.id === 14 && decodedToken.userName === "st080014") {
             req.user = {
                 id: 14,
                 fullName: "Joy Dastidar (ST080014)",

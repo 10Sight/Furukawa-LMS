@@ -142,7 +142,7 @@ export function initDatabase() {
 }
 
 function seedInitialData() {
-  // 1. Seed Users (Admin, Employee, and Dummy Employees)
+  // 1. Seed Users (Admin and Employee)
   const usersToSeed = [
     {
       username: 'ST080014',
@@ -158,54 +158,6 @@ function seedInitialData() {
       employee_id: 'EMP0089',
       department: 'C&C Quality',
       name: 'Shivam Panday',
-      role: 'employee',
-    },
-    {
-      username: 'AS081215',
-      password: 'AS081215@FME',
-      employee_id: 'EMP0091',
-      department: 'SRC Quality',
-      name: 'Yogesh Kumar',
-      role: 'employee',
-    },
-    {
-      username: 'BW041920',
-      password: 'BW041920@FME',
-      employee_id: 'EMP0092',
-      department: 'Die Casting',
-      name: 'Rahul Sharma',
-      role: 'employee',
-    },
-    {
-      username: 'GJ092311',
-      password: 'GJ092311@FME',
-      employee_id: 'EMP0093',
-      department: 'EHS Safety',
-      name: 'Amit Patel',
-      role: 'employee',
-    },
-    {
-      username: 'BW071562',
-      password: 'BW071562@FME',
-      employee_id: 'EMP0094',
-      department: 'Plant Maintenance',
-      name: 'Sandeep Verma',
-      role: 'employee',
-    },
-    {
-      username: 'GJ018442',
-      password: 'GJ018442@FME',
-      employee_id: 'EMP0095',
-      department: 'Wiring Harness',
-      name: 'Priya Nair',
-      role: 'employee',
-    },
-    {
-      username: 'BW092301',
-      password: 'BW092301@FME',
-      employee_id: 'EMP0096',
-      department: 'Press & Stamping',
-      name: 'Manish Joshi',
       role: 'employee',
     },
   ];

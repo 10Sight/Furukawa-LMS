@@ -102,7 +102,7 @@ export default function PDCATable({
                     <button
                       type="button"
                       onClick={() => onTopicClick?.(row)}
-                      className="text-left font-semibold text-blue-600 hover:text-blue-800 hover:underline text-xs leading-snug line-clamp-2 cursor-pointer transition-colors"
+                      className="text-left font-bold text-blue-600 hover:text-blue-800 hover:underline text-[15px] leading-snug line-clamp-2 cursor-pointer transition-colors"
                       title="Open Detail View"
                     >
                       {row.topic}

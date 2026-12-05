@@ -1,13 +1,39 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BarChart3, Eye } from 'lucide-react';
 import PTMMonthlyGraph from './PTMMonthlyGraph';
 
+const getStorageKey = (topic) => `ptm_graph_visible_${topic?.id || 'default'}`;
+
+const readGraphVisibility = (topic) => {
+  try {
+    const saved = localStorage.getItem(getStorageKey(topic));
+    if (saved === 'false') return false;
+    if (saved === 'true') return true;
+  } catch {
+    // Ignore localStorage access errors
+  }
+  return true;
+};
+
 /**
  * PTM status graph shown above the PTM sheet,
- * with a Hide / Show toggle.
+ * with a persisted Hide / Show toggle.
  */
 export default function PTMGraphSection({ rows = [], currentDate = '', topic = null }) {
-  const [isVisible, setIsVisible] = useState(true);
+  const [isVisible, setIsVisible] = useState(() => readGraphVisibility(topic));
+
+  useEffect(() => {
+    setIsVisible(readGraphVisibility(topic));
+  }, [topic?.id]);
+
+  const updateVisibility = (nextVisible) => {
+    setIsVisible(nextVisible);
+    try {
+      localStorage.setItem(getStorageKey(topic), String(nextVisible));
+    } catch {
+      // Ignore localStorage access errors
+    }
+  };
 
   if (!isVisible) {
     return (
@@ -19,7 +45,7 @@ export default function PTMGraphSection({ rows = [], currentDate = '', topic = n
         </span>
         <button
           type="button"
-          onClick={() => setIsVisible(true)}
+          onClick={() => updateVisibility(true)}
           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 cursor-pointer"
           title="Show graph"
         >
@@ -35,7 +61,7 @@ export default function PTMGraphSection({ rows = [], currentDate = '', topic = n
       rows={rows}
       currentDate={currentDate}
       topic={topic}
-      onHide={() => setIsVisible(false)}
+      onHide={() => updateVisibility(false)}
     />
   );
 }

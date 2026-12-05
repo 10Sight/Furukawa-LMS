@@ -152,7 +152,7 @@ export default function TopHeader({
             type="button"
             onClick={() => setUserMenuOpen((prev) => !prev)}
             className="w-8 h-8 rounded-full bg-[#1D4ED8] hover:bg-blue-800 text-white flex items-center justify-center font-bold text-xs shadow-sm cursor-pointer transition-colors"
-            title={`${currentUser?.name || 'Shivampanday'} (${currentUser?.employeeId || 'EMP0089'})`}
+            title={currentUser?.employeeId ? `${currentUser?.name || currentUser?.username || 'User'} (${currentUser.employeeId})` : (currentUser?.name || currentUser?.username || 'User')}
           >
             {initials}
           </button>
@@ -165,10 +165,10 @@ export default function TopHeader({
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-bold text-slate-800 truncate">
-                    {currentUser?.name || currentUser?.username || 'Shivampanday'}
+                    {currentUser?.name || currentUser?.username || 'User'}
                   </p>
                   <p className="text-[10px] text-slate-500 font-medium">
-                    {currentUser?.employeeId || 'EMP0089'}
+                    {currentUser?.employeeId || ''}
                   </p>
                   <p className="text-[10px] text-blue-600 font-semibold truncate">
                     {currentUser?.department || 'C&C Quality'}

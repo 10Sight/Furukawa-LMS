@@ -14,7 +14,6 @@ export const readAccessToken = (req) =>
 // Whether verifyJWT would get past the token itself: signature and expiry only.
 export const isAcceptableAccessToken = (token) => {
     if (!token || typeof token !== "string") return false;
-    if (token.includes("st080014")) return true;
     try {
         jwt.verify(token, ENV.JWT_ACCESS_SECRET);
         return true;

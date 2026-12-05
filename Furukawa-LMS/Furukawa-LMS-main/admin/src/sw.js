@@ -39,6 +39,9 @@ registerRoute(
 // API requests are never served from cache to avoid stale dashboards/exams.
 registerRoute(({ url }) => url.pathname.startsWith('/api/'), new NetworkOnly());
 
+// CMS iframe bundles are served fresh from network to prevent stale chunk/entry mismatches.
+registerRoute(({ url }) => url.pathname.startsWith('/cms-dashboard/'), new NetworkOnly());
+
 // App navigations: try the network first, fall back to whatever page the
 // user already visited this session, then to the offline placeholder.
 registerRoute(

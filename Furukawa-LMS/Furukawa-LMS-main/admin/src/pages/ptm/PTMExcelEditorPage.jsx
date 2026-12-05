@@ -1,5 +1,5 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { FileSpreadsheet, ArrowLeft, Loader2 } from 'lucide-react';
 import axiosInstance from '@/services/requests/axiosInstance.js';
@@ -35,10 +35,19 @@ function arrayBufferToBase64(buffer) {
 }
 
 export default function PTMExcelEditorPage() {
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const sheetKey = searchParams.get('sheetKey') || '';
   const rowId = searchParams.get('rowId') || '';
   const fileIndex = Number(searchParams.get('fileIndex') || '0');
+  const returnTo = searchParams.get('returnTo') || '/cms/ptm';
+  const redirectTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -187,7 +196,17 @@ export default function PTMExcelEditorPage() {
           }
         } catch { /* ignore broadcast errors */ }
 
-        toast.success('Saved changes to PTM!');
+        toast.success('Saved changes to PTM! Returning to PTM sheet...');
+
+        if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = setTimeout(() => {
+          window.close();
+          setTimeout(() => {
+            if (!window.closed) {
+              navigate(returnTo, { replace: true });
+            }
+          }, 150);
+        }, 2000);
       } catch (err) {
         console.error('Save To PTM failed:', err);
         toast.error(err?.response?.data?.message || err?.message || 'Failed to save changes to PTM.');
@@ -195,7 +214,7 @@ export default function PTMExcelEditorPage() {
         setIsSaving(false);
       }
     },
-    [sheetKey, rowId, fileIndex, fileMeta]
+    [sheetKey, rowId, fileIndex, fileMeta, navigate, returnTo]
   );
 
   return (

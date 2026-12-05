@@ -4208,7 +4208,16 @@ export default function PTMTable({
           deliverablePreviewModal.rowIndex !== null &&
           rows[deliverablePreviewModal.rowIndex]?.id &&
           deliverablePreviewModal.fileIndex !== null
-            ? `/ptm/excel-editor?sheetKey=${encodeURIComponent(sheetKey)}&rowId=${encodeURIComponent(rows[deliverablePreviewModal.rowIndex].id)}&fileIndex=${deliverablePreviewModal.fileIndex}`
+            ? (() => {
+                let returnTo = '/cms/ptm';
+                try {
+                  const topLoc = window.top?.location || window.location;
+                  if (topLoc?.pathname) {
+                    returnTo = `${topLoc.pathname}${topLoc.search || ''}`;
+                  }
+                } catch { /* cross-origin fallback */ }
+                return `/ptm/excel-editor?sheetKey=${encodeURIComponent(sheetKey)}&rowId=${encodeURIComponent(rows[deliverablePreviewModal.rowIndex].id)}&fileIndex=${deliverablePreviewModal.fileIndex}&returnTo=${encodeURIComponent(returnTo)}`;
+              })()
             : ''
         }
         onBeforeOpenEdit={async () => {

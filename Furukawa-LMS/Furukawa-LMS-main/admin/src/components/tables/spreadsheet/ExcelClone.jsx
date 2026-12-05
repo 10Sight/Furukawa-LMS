@@ -5291,8 +5291,12 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
 
     const exportWorkbookBuffer = async () => {
         if (editingCell) commitEdit();
-        const { buffer } = await buildWorkbookBuffer();
-        return buffer;
+        try {
+            const { buffer } = await buildWorkbookBuffer();
+            return buffer;
+        } finally {
+            setIoProgress(null);
+        }
     };
 
     // Writes every sheet in the workbook to its own worksheet, in tab order.

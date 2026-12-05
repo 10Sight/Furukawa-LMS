@@ -53,7 +53,7 @@ await build({
     rollupOptions: {
       input: path.join(buildRoot, 'index.html'),
       output: {
-        entryFileNames: 'assets/cms-dashboard-entry-[hash].js',
+        entryFileNames: 'assets/cms-dashboard-entry.js',
         chunkFileNames: (chunkInfo) => {
           if (chunkInfo.facadeModuleId) {
             const norm = chunkInfo.facadeModuleId.replace(/\\/g, '/');

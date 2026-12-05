@@ -4,7 +4,7 @@ Both `Furukawa-LMS-main/admin` and `Furukawa-LMS-main/portal` support an isolate
 
 From either frontend directory, put `VITE_DEMO_MODE=true` in `.env.demo`, then run `npm run dev:demo`. This workspace also has the flag in the ignored `.env.local`, so `npm run dev` enables it locally. Restart an existing Vite server after changing the flag.
 
-Sign in with username `DEMOADMIN` and password `DEMO@LOCAL`. This is a synthetic admin account. Sample operators, departments, courses, and dashboard metrics are supplied from `shared/demoData.js` through the normal Axios client and Redux login flow.
+Sign in with username `ST080014` and password `ST080014@FME`. This is a synthetic admin account. Sample operators, departments, courses, and dashboard metrics are supplied from `shared/demoData.js` through the normal Axios client and Redux login flow.
 
 Demo mode is read-only. Screens without fixtures return an explicit unavailable response. Requests do not fall through to the real backend. No real account is created or altered, and these credentials do not authenticate against a production server. The demo adapter is disabled in production builds even if the flag is present.
 

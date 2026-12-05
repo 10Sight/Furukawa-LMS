@@ -73,8 +73,8 @@ axiosInstance.interceptors.response.use(
             // Could redirect to login or refresh tokens here
         }
 
-        // Handle 404 errors (only warn about missing endpoint when backend didn't return an API error message)
-        if (error.response?.status === 404 && !error.response?.data?.message) {
+        // Handle 404 errors
+        if (error.response?.status === 404) {
             console.warn('API endpoint not found:', error.config?.url);
         }
 

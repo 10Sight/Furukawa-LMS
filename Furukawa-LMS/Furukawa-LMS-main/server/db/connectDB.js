@@ -81,74 +81,25 @@ const longRunningDbConfig = {
     }
 };
 
-const RECONNECT_COOLDOWN_MS = 5000;
+// We create a global pool promise so it can be exported and used globally.
+const poolPromise = new sql.ConnectionPool(dbConfig)
+    .connect()
+    .then(pool => {
+        logger.info(`MSSQL Connected to '${ENV.DB_NAME}'`);
+        return pool;
+    })
+    .catch(err => {
+        logger.error(`MSSQL Connection Failed: ${err.message}`);
+        // Do not force exit so the API server remains operational
+        return null;
+    });
 
-let activeMainPool = null;
-let mainConnectInFlight = null;
-let lastMainAttemptAt = 0;
-
-let activeLongPool = null;
-let longConnectInFlight = null;
-let lastLongAttemptAt = 0;
-
-const connectMainPool = () => {
-    lastMainAttemptAt = Date.now();
-    mainConnectInFlight = new sql.ConnectionPool(dbConfig)
-        .connect()
-        .then(p => {
-            activeMainPool = p;
-            logger.info(`MSSQL Connected to '${ENV.DB_NAME}'`);
-            return p;
-        })
-        .catch(err => {
-            activeMainPool = null;
-            logger.error(`MSSQL Connection Failed: ${err.message}`);
-            // Do not force exit so the API server remains operational
-            return null;
-        })
-        .finally(() => {
-            mainConnectInFlight = null;
-        });
-    return mainConnectInFlight;
-};
-
-const connectLongPool = () => {
-    lastLongAttemptAt = Date.now();
-    longConnectInFlight = new sql.ConnectionPool(longRunningDbConfig)
-        .connect()
-        .then(p => {
-            activeLongPool = p;
-            return p;
-        })
-        .catch(err => {
-            activeLongPool = null;
-            logger.error(`MSSQL long-running pool connection failed: ${err.message}`);
-            return null;
-        })
-        .finally(() => {
-            longConnectInFlight = null;
-        });
-    return longConnectInFlight;
-};
-
-// Initial startup promises kept for backward compatibility.
-const poolPromise = connectMainPool();
-const longRunningPoolPromise = connectLongPool();
-
-// Returns a live MSSQL pool, automatically reconnecting if SQL Server comes online later.
-export const getPool = async () => {
-    if (activeMainPool && activeMainPool.connected) return activeMainPool;
-    if (mainConnectInFlight) return mainConnectInFlight;
-    if (Date.now() - lastMainAttemptAt < RECONNECT_COOLDOWN_MS) return null;
-    return connectMainPool();
-};
-
-export const getLongRunningPool = async () => {
-    if (activeLongPool && activeLongPool.connected) return activeLongPool;
-    if (longConnectInFlight) return longConnectInFlight;
-    if (Date.now() - lastLongAttemptAt < RECONNECT_COOLDOWN_MS) return null;
-    return connectLongPool();
-};
+const longRunningPoolPromise = new sql.ConnectionPool(longRunningDbConfig)
+    .connect()
+    .catch(err => {
+        logger.error(`MSSQL long-running pool connection failed: ${err.message}`);
+        return null;
+    });
 
 const connectDB = async () => {
     try {
@@ -214,12 +165,11 @@ const inspectTarnPool = (dbPool, poolConfig) => {
  * transactions currently tracked for leak detection.
  */
 export const getPoolStatus = async () => {
-    const mainPool = activeMainPool || (mainConnectInFlight ? await mainConnectInFlight : null);
-    const longPool = activeLongPool || (longConnectInFlight ? await longConnectInFlight : null);
+    const [mainResult, longResult] = await Promise.allSettled([poolPromise, longRunningPoolPromise]);
 
     return {
-        main: inspectTarnPool(mainPool, dbConfig.pool),
-        longRunning: inspectTarnPool(longPool, longRunningDbConfig.pool),
+        main: inspectTarnPool(mainResult.status === "fulfilled" ? mainResult.value : null, dbConfig.pool),
+        longRunning: inspectTarnPool(longResult.status === "fulfilled" ? longResult.value : null, longRunningDbConfig.pool),
         activeTrackedConnections: activeConnections.size
     };
 };
@@ -256,7 +206,7 @@ export const pool = {
     },
     getConnection: async (options = {}) => {
         const { runOnRequest } = await import("./mssqlHelper.js");
-        const dbPool = await (options.longRunning ? getLongRunningPool() : getPool());
+        const dbPool = await (options.longRunning ? longRunningPoolPromise : poolPromise);
         const transaction = new sql.Transaction(dbPool);
         let started = false;
         let released = false;

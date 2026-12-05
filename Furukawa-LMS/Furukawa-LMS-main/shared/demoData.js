@@ -1,8 +1,8 @@
 // Synthetic fixtures used only by the explicitly enabled frontend demo mode.
 import { demoSections, demoLines, demoStations, demoTrainer, portalFixture } from './demoPortalData.js';
-export const demoToken = 'local-demo-DEMOADMIN';
+export const demoToken = 'local-demo-ST080014';
 export const demoUser = {
-  id: 'demo-admin', _id: 'demo-admin', userName: 'DEMOADMIN', empId: 'DEMOADMIN',
+  id: 'demo-admin', _id: 'demo-admin', userName: 'ST080014', empId: 'ST080014',
   fullName: 'FME Demo Administrator', email: 'demo.admin@example.com',
   role: 'ADMIN', isAdmin: true, isEmployee: true, status: 'ACTIVE',
   unit: 'FME', departments: ['demo-production', 'demo-quality'], sections: demoSections.map(s => s.id), privileges: [],
@@ -45,7 +45,7 @@ export function demoResponse({ url, method = 'get', data, params = {}, token }) 
   const verb = method.toUpperCase();
   const input = typeof data === 'string' ? JSON.parse(data || '{}') : (data || {});
   if (pathname === '/api/v1/auth/login' && verb === 'POST') {
-    if (String(input.userName || '').trim().toUpperCase() !== 'DEMOADMIN' || input.password !== 'DEMO@LOCAL') {
+    if (String(input.userName || '').trim().toUpperCase() !== 'ST080014' || input.password !== 'ST080014@FME') {
       return fail(401, 'Invalid demo username or password.');
     }
     return success({ user: demoUser, accessToken: demoToken, redirectUrl: '/' });

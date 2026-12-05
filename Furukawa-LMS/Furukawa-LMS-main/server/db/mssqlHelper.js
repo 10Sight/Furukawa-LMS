@@ -1,4 +1,4 @@
-import { getPool, getLongRunningPool } from "./connectDB.js";
+import { poolPromise, longRunningPoolPromise } from "./connectDB.js";
 import logger from "../logger/winston.logger.js";
 
 const SLOW_QUERY_THRESHOLD_MS = 2000;
@@ -116,7 +116,7 @@ export const runOnRequest = async (request, queryText, params = [], options = {}
  * operations like PDF generation or bulk import/restore.
  */
 export const executeQuery = async (queryText, params = [], options = {}) => {
-    const pool = await (options.longRunning ? getLongRunningPool() : getPool());
+    const pool = await (options.longRunning ? longRunningPoolPromise : poolPromise);
     if (!pool) {
         return [[], { insertId: null, affectedRows: 0 }];
     }

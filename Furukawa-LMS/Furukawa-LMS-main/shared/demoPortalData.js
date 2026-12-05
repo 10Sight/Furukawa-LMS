@@ -54,7 +54,7 @@ export function demoMonthlyReport(folderId = 'demo-monthly-demo-assembly') {
     slides: [{ slideIndex: 0, url: slide('Monthly Production Review', 'Sample output, attendance and efficiency', [['Output', '112 / 120'], ['Attendance', '75%'], ['Efficiency', '93.3%']]) }, { slideIndex: 1, url: slide('Quality and Improvement Review', 'Sample checks and follow-up actions', [['Quality checks', '19 / 20'], ['Open actions', '2'], ['Safety incidents', '0']]) }] };
 }
 
-const owner = { name: 'FME DEMO ADMIN', code: 'DEMOADMIN', email: 'demo.admin@example.com', initials: 'DA', avatarBg: 'bg-indigo-500' };
+const owner = { name: 'FME DEMO ADMIN', code: 'ST080014', email: 'demo.admin@example.com', initials: 'DA', avatarBg: 'bg-indigo-500' };
 export const demoPTMItems = ['Bawal', 'Gujrat'].flatMap((plant, index) => [
   { id: `DEMO-PTM-${index + 1}`, topic: `${plant} harness launch (Demo)`, description: 'Track APQP milestones, trial readiness and quality sign-off.', plant, scope: 'Company PTM', department: 'Production', date: '06-10-2026', time: '09:00', createdBy: owner, isSelf: false },
   { id: `DEMO-PTM-${index + 3}`, topic: `${plant} line improvement (Demo)`, description: 'Reduce setup time and improve daily output.', plant, scope: 'Self PTM', department: 'Quality', date: '06-10-2026', time: '10:30', createdBy: owner, isSelf: true },

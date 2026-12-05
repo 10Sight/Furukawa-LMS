@@ -1161,7 +1161,7 @@ const DraggableMedia = ({ item, colOffsets, rowOffsets, columnCount, rowCount, o
             // The box itself takes no clicks: once the picture is turned, its
             // corners are empty and the cells under them must stay reachable.
             className="absolute group pointer-events-none"
-            style={{ left, top, width, height, zIndex: isCropping ? 50 : 15 }}
+            style={{ left, top, width, height, zIndex: isCropping ? 50 : 6 }}
         >
             {/* Everything that turns with the picture. The buttons further down sit
                 outside this layer, so they stay upright and in the same place

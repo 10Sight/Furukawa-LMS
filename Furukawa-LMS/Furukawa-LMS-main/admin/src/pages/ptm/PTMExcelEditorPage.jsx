@@ -41,6 +41,7 @@ export default function PTMExcelEditorPage() {
   const rowId = searchParams.get('rowId') || '';
   const fileIndex = Number(searchParams.get('fileIndex') || '0');
   const returnTo = searchParams.get('returnTo') || '/cms/ptm';
+  const isReadOnly = searchParams.get('readOnly') === '1';
   const redirectTimerRef = useRef(null);
 
   useEffect(() => {
@@ -265,7 +266,8 @@ export default function PTMExcelEditorPage() {
           <div className="flex-1 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
             <ExcelClone
               initialWorkbookBuffer={workbookBuffer}
-              onSaveToPtm={handleSaveToPtm}
+              readOnly={isReadOnly}
+              onSaveToPtm={isReadOnly ? null : handleSaveToPtm}
               isSavingToPtm={isSaving}
               saveToPtmLabel="Save To PTM"
             />

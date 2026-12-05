@@ -1816,6 +1816,42 @@ export default function PTMTable({
     }
   };
 
+  const buildDeliverableExcelHref = (row, fileIdx) => {
+    if (!sheetKey || !row?.id || fileIdx === null || fileIdx === undefined) return '';
+    let returnTo = '/cms/ptm';
+    try {
+      const topLoc = window.top?.location || window.location;
+      if (topLoc?.pathname) {
+        returnTo = `${topLoc.pathname}${topLoc.search || ''}`;
+      }
+    } catch { /* cross-origin fallback */ }
+    const isRowReadOnly = !canEditCell(row, 'deliverableRequired');
+    return `/ptm/excel-editor?sheetKey=${encodeURIComponent(sheetKey)}&rowId=${encodeURIComponent(row.id)}&fileIndex=${fileIdx}&returnTo=${encodeURIComponent(returnTo)}${isRowReadOnly ? '&readOnly=1' : ''}`;
+  };
+
+  const handleOpenExcelHyperlink = async (e, row, fileItem, fileIdx, excelHref) => {
+    if (!excelHref) return;
+    if (sheetKey && row?.id && fileItem) {
+      try {
+        localStorage.setItem(
+          `ptm_excel_draft_${sheetKey}_${row.id}_${fileIdx}`,
+          JSON.stringify(fileItem)
+        );
+      } catch (err) {
+        console.warn('Could not stage PTM Excel draft in localStorage:', err);
+      }
+    }
+    if (typeof onEnsureSheetSaved === 'function') {
+      e.preventDefault();
+      try {
+        await onEnsureSheetSaved();
+      } catch (err) {
+        console.warn('Could not pre-save PTM sheet before opening Real Excel:', err);
+      }
+      window.open(excelHref, '_blank', 'noopener,noreferrer');
+    }
+  };
+
   const handleSaveEditedDeliverableFile = (updatedFile) => {
     const { rowIndex, fileIndex } = deliverablePreviewModal;
     if (rowIndex === null || fileIndex === null) return;
@@ -3258,30 +3294,48 @@ export default function PTMTable({
                                   const attachedFiles = getRowDeliverableFiles(row);
                                   return (
                                     <div className="flex flex-wrap items-center gap-1 min-w-0">
-                                      {attachedFiles.map((fileItem, fileIdx) => (
+                                      {attachedFiles.map((fileItem, fileIdx) => {
+                                        const isExcelFile = fileItem.type === 'excel' || /\.(xlsx?|csv)$/i.test(fileItem.name || '');
+                                        const excelHref = isExcelFile ? buildDeliverableExcelHref(row, fileIdx) : '';
+                                        return (
                                         <div
                                           key={fileItem.id || `${fileItem.name}-${fileIdx}`}
                                           className="flex min-w-0 items-center gap-1 rounded bg-blue-50/90 border border-blue-200 px-1.5 py-0.5 hover:bg-blue-100/80 transition-colors"
-                                          title={`Click to view ${fileItem.name}`}
+                                          title={isExcelFile && excelHref ? `Open ${fileItem.name} in Real Excel Editor` : `Click to view ${fileItem.name}`}
                                         >
-                                          <button
-                                            type="button"
-                                            onClick={() => setDeliverablePreviewModal({ isOpen: true, file: fileItem, rowIndex: originalIndex, fileIndex: fileIdx })}
-                                            className="flex items-center gap-1 min-w-0 max-w-[90px] truncate cursor-pointer text-left"
-                                          >
-                                            {fileItem.type === 'pdf' ? (
-                                              <FileText className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                                            ) : fileItem.type === 'excel' ? (
+                                          {isExcelFile && excelHref ? (
+                                            <a
+                                              href={excelHref}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              onClick={(e) => handleOpenExcelHyperlink(e, row, fileItem, fileIdx, excelHref)}
+                                              className="flex items-center gap-1 min-w-0 max-w-[90px] truncate cursor-pointer text-left no-underline"
+                                            >
                                               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                            ) : (fileItem.type === 'ppt' || /\.pptx?$/i.test(fileItem.name || '')) ? (
-                                              <Presentation className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                                            ) : (
-                                              <ImageIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                                            )}
-                                            <span className="text-[11px] font-semibold text-blue-700 underline decoration-blue-300 truncate">
-                                              {fileItem.name}
-                                            </span>
-                                          </button>
+                                              <span className="text-[11px] font-semibold text-blue-700 underline decoration-blue-300 truncate">
+                                                {fileItem.name}
+                                              </span>
+                                            </a>
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              onClick={() => setDeliverablePreviewModal({ isOpen: true, file: fileItem, rowIndex: originalIndex, fileIndex: fileIdx })}
+                                              className="flex items-center gap-1 min-w-0 max-w-[90px] truncate cursor-pointer text-left"
+                                            >
+                                              {fileItem.type === 'pdf' ? (
+                                                <FileText className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                              ) : fileItem.type === 'excel' ? (
+                                                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                              ) : (fileItem.type === 'ppt' || /\.pptx?$/i.test(fileItem.name || '')) ? (
+                                                <Presentation className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                              ) : (
+                                                <ImageIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                                              )}
+                                              <span className="text-[11px] font-semibold text-blue-700 underline decoration-blue-300 truncate">
+                                                {fileItem.name}
+                                              </span>
+                                            </button>
+                                          )}
                                           <button
                                             type="button"
                                             onClick={() =>
@@ -3298,7 +3352,8 @@ export default function PTMTable({
                                             <X className="w-3 h-3 stroke-[2.5]" />
                                           </button>
                                         </div>
-                                      ))}
+                                        );
+                                      })}
                                       <button
                                         type="button"
                                         onClick={() => setDeliverableModal({ isOpen: true, rowIndex: originalIndex })}

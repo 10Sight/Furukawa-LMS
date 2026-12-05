@@ -6,6 +6,8 @@ import ENV from "../configs/env.config.js";
 import { readAccessToken } from "../utils/accessToken.js";
 import { poolPromise } from "../db/connectDB.js";
 import { findLocalUserById } from "../db/localUserStore.js";
+import { executeQuery } from "../db/mssqlHelper.js";
+import { roleCache } from "../utils/ttlCache.js";
 
 const verifyJWT = asyncHandler(async (req, res, next) => {
 
@@ -55,26 +57,30 @@ const verifyJWT = asyncHandler(async (req, res, next) => {
             return next();
         }
 
-        const user = await User.findByIdLight(decodedToken?.id);
+        const cachedUser = await User.findByIdLight(decodedToken?.id);
 
-        if (!user) {
+        if (!cachedUser) {
             throw new ApiError("Invalid Access Token!", 401);
         }
 
-        if (['LEFT', 'SUSPENDED', 'BANNED'].includes(user.status)) {
+        if (['LEFT', 'SUSPENDED', 'BANNED'].includes(cachedUser.status)) {
             throw new ApiError("Your account has been deactivated. Please contact HR.", 403);
         }
+
+        // Shallow-clone so attaching customRole never mutates the cached User instance
+        const user = Object.assign(Object.create(Object.getPrototypeOf(cachedUser)), cachedUser);
 
         // Attach customRole details to req.user for fine-grained permissions check in middlewares
         if (user.customRoleId) {
             try {
-                const { executeQuery } = await import("../db/mssqlHelper.js");
-                const [rows] = await executeQuery(
-                    "SELECT id, name, description, color, allowedPages, permissions, targetLayout FROM custom_roles WHERE id = ?",
-                    [user.customRoleId]
-                );
-                if (rows.length) {
-                    user.customRole = {
+                const cacheKey = `id:${user.customRoleId}`;
+                let customRole = roleCache.get(cacheKey);
+                if (customRole === undefined) {
+                    const [rows] = await executeQuery(
+                        "SELECT id, name, description, color, allowedPages, permissions, targetLayout FROM custom_roles WHERE id = ?",
+                        [user.customRoleId]
+                    );
+                    customRole = rows.length ? {
                         ...rows[0],
                         allowedPages: typeof rows[0].allowedPages === "string"
                             ? JSON.parse(rows[0].allowedPages || "[]")
@@ -82,8 +88,10 @@ const verifyJWT = asyncHandler(async (req, res, next) => {
                         permissions: typeof rows[0].permissions === "string"
                             ? JSON.parse(rows[0].permissions || "[]")
                             : (rows[0].permissions || [])
-                    };
+                    } : null;
+                    roleCache.set(cacheKey, customRole);
                 }
+                if (customRole) user.customRole = customRole;
             } catch (e) {
                 console.error("[AUTH_MIDDLEWARE] Failed to attach customRole:", e);
             }
@@ -95,13 +103,14 @@ const verifyJWT = asyncHandler(async (req, res, next) => {
 
             if (defaultRoleName) {
                 try {
-                    const { executeQuery } = await import("../db/mssqlHelper.js");
-                    const [rows] = await executeQuery(
-                        "SELECT id, name, description, color, allowedPages, permissions, targetLayout FROM custom_roles WHERE name = ?",
-                        [defaultRoleName]
-                    );
-                    if (rows.length) {
-                        user.customRole = {
+                    const cacheKey = `name:${defaultRoleName}`;
+                    let customRole = roleCache.get(cacheKey);
+                    if (customRole === undefined) {
+                        const [rows] = await executeQuery(
+                            "SELECT id, name, description, color, allowedPages, permissions, targetLayout FROM custom_roles WHERE name = ?",
+                            [defaultRoleName]
+                        );
+                        customRole = rows.length ? {
                             ...rows[0],
                             allowedPages: typeof rows[0].allowedPages === "string"
                                 ? JSON.parse(rows[0].allowedPages || "[]")
@@ -109,8 +118,10 @@ const verifyJWT = asyncHandler(async (req, res, next) => {
                             permissions: typeof rows[0].permissions === "string"
                                 ? JSON.parse(rows[0].permissions || "[]")
                                 : (rows[0].permissions || [])
-                        };
+                        } : null;
+                        roleCache.set(cacheKey, customRole);
                     }
+                    if (customRole) user.customRole = customRole;
                 } catch (e) {
                     console.error("[AUTH_MIDDLEWARE] Failed to attach fallback customRole:", e);
                 }

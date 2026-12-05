@@ -1,12 +1,13 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "../context/AuthContext.jsx";
-import UnitSelectionPage from "../machine-checksheets/UnitSelectionPage.jsx";
-import OperationalUnitSelectionPage from "../machine-checksheets/OperationalUnitSelectionPage.jsx";
-import OperationalUnitRouter from "../machine-checksheets/OperationalUnitRouter.jsx";
-import MachineDetailPage from "../machine-checksheets/MachineDetailPage.jsx";
-import ChecksheetDetailPage from "../machine-checksheets/ChecksheetDetailPage.jsx";
 import "../styles/mmi.css";
+
+const UnitSelectionPage = lazy(() => import("../machine-checksheets/UnitSelectionPage.jsx"));
+const OperationalUnitSelectionPage = lazy(() => import("../machine-checksheets/OperationalUnitSelectionPage.jsx"));
+const OperationalUnitRouter = lazy(() => import("../machine-checksheets/OperationalUnitRouter.jsx"));
+const MachineDetailPage = lazy(() => import("../machine-checksheets/MachineDetailPage.jsx"));
+const ChecksheetDetailPage = lazy(() => import("../machine-checksheets/ChecksheetDetailPage.jsx"));
 
 const SHORTHAND_MACHINES = [
   "trd411f",
@@ -25,6 +26,7 @@ export default function ManMachineInterlinkRouter() {
   return (
     <AuthProvider>
       <div className="mmi-root">
+        <Suspense fallback={<div className="flex items-center justify-center min-h-[240px] text-sm text-slate-500">Loading...</div>}>
         <Routes>
           {/* 1. Select Unit */}
           <Route index element={<UnitSelectionPage />} />
@@ -53,6 +55,7 @@ export default function ManMachineInterlinkRouter() {
           {/* Catch-all */}
           <Route path="*" element={<Navigate to="/cms/man-machine-interlink" replace />} />
         </Routes>
+        </Suspense>
       </div>
     </AuthProvider>
   );

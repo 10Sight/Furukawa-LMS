@@ -15,8 +15,10 @@ const stripHeavyRowPayloads = (rows) => {
 export async function getAllPTM(req, res) {
   try {
     await PTMModel.ensureInitialized();
-    const [rows] = await executeQuery('SELECT * FROM dbo.ptm_items ORDER BY created_at DESC');
-    const [sheetRows] = await executeQuery('SELECT sheet_key, header_info, rows_data FROM dbo.ptm_sheets');
+    const [[rows], [sheetRows]] = await Promise.all([
+      executeQuery('SELECT * FROM dbo.ptm_items ORDER BY created_at DESC'),
+      executeQuery("SELECT sheet_key, header_info, rows_data FROM dbo.ptm_sheets WHERE sheet_key LIKE 'item_%'")
+    ]);
     const sheetMap = new Map();
     for (const s of sheetRows) {
       let parsedHeader = null;

@@ -18,11 +18,7 @@ export const getAdminHomeDojoStats = asyncHandler(async (req, res) => {
         params.push(startDate, endDate);
     }
 
-    // Total counts for summary cards
-    const [totalRows] = await executeQuery(`SELECT COUNT(*) as total FROM users ${whereClause}`, params);
-    const totalDojoUsers = totalRows[0].total;
-
-    // Gender distribution for chart
+    // Single query for gender distribution + total count
     const [genderRows] = await executeQuery(`
         SELECT gender, COUNT(*) as count 
         FROM users 
@@ -30,10 +26,14 @@ export const getAdminHomeDojoStats = asyncHandler(async (req, res) => {
         GROUP BY gender
     `, params);
 
-    const formattedGenderDistribution = genderRows.map(row => ({
-        name: row.gender || "Unspecified",
-        value: row.count
-    }));
+    let totalDojoUsers = 0;
+    const formattedGenderDistribution = genderRows.map(row => {
+        totalDojoUsers += row.count || 0;
+        return {
+            name: row.gender || "Unspecified",
+            value: row.count
+        };
+    });
 
     res.status(200).json(
         new ApiResponse(200, {
@@ -73,17 +73,19 @@ export const getAdminHomeHandoverStats = asyncHandler(async (req, res) => {
     const handoverStats = [];
     const tableDataCache = {};
 
-    // Fetch reports for all needed months
-    for (const { month, year } of monthsNeeded) {
+    // Fetch reports for all needed months in a single batched query
+    if (monthsNeeded.length > 0) {
+        const pairClauses = monthsNeeded.map(() => "(month = ? AND year = ?)").join(" OR ");
+        const pairParams = monthsNeeded.flatMap(({ month, year }) => [month, year]);
         const [rows] = await executeQuery(
-            "SELECT tableData FROM headcount_reports WHERE departmentId = 0 AND month = ? AND year = ?",
-            [month, year]
+            `SELECT month, year, tableData FROM headcount_reports WHERE departmentId = 0 AND (${pairClauses})`,
+            pairParams
         );
-        if (rows.length > 0) {
+        for (const r of rows) {
             try {
-                tableDataCache[`${year}-${month}`] = JSON.parse(rows[0].tableData || "{}");
+                tableDataCache[`${r.year}-${r.month}`] = JSON.parse(r.tableData || "{}");
             } catch (e) {
-                console.error(`Error parsing report for ${month}/${year}:`, e);
+                console.error(`Error parsing report for ${r.month}/${r.year}:`, e);
             }
         }
     }
@@ -147,9 +149,9 @@ export const getAdminHomeTestPaperStats = asyncHandler(async (req, res) => {
     }
 
     const periodFormatMap = {
-        daily:   "FORMAT(CAST(aq.completedAt AS DATE), 'yyyy-MM-dd')",
-        monthly: "FORMAT(CAST(aq.completedAt AS DATE), 'yyyy-MM')",
-        yearly:  "FORMAT(CAST(aq.completedAt AS DATE), 'yyyy')",
+        daily:   "CONVERT(VARCHAR(10), CAST(aq.completedAt AS DATE), 23)",
+        monthly: "CONVERT(VARCHAR(7), CAST(aq.completedAt AS DATE), 23)",
+        yearly:  "CAST(YEAR(aq.completedAt) AS VARCHAR(4))",
     };
     const periodExpr = periodFormatMap[safeGroupBy];
 

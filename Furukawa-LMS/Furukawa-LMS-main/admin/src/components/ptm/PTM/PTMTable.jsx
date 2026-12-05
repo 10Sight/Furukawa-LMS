@@ -494,13 +494,12 @@ function EndDatePlanCell({ row, onSelectDate, onRemoveBeforeDate, isAdmin = fals
                   key={iso}
                   type="button"
                   onClick={() => handleDayClick(dayNum)}
-                  className={`h-7 w-full rounded-md font-medium transition-colors cursor-pointer ${
-                    isSelected
-                      ? 'bg-blue-600 font-bold text-white'
-                      : isToday
+                  className={`h-7 w-full rounded-md font-medium transition-colors cursor-pointer ${isSelected
+                    ? 'bg-blue-600 font-bold text-white'
+                    : isToday
                       ? 'border border-blue-400 bg-blue-50 font-semibold text-blue-700 hover:bg-blue-100'
                       : 'text-slate-700 hover:bg-slate-100'
-                  }`}
+                    }`}
                 >
                   {dayNum}
                 </button>
@@ -612,6 +611,8 @@ export default function PTMTable({
   selectedHeaderPhase = '',
   onRequestAddPhaseAtRow,
   templateMode = false,
+  sheetKey = '',
+  onEnsureSheetSaved = null,
 }) {
   const tableRef = useRef(null);
   const activeResizeRef = useRef(null);
@@ -677,6 +678,39 @@ export default function PTMTable({
     rowIndex: null,
     fileIndex: null,
   });
+
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return undefined;
+    const channel = new BroadcastChannel('ptm-deliverable-sync');
+    channel.onmessage = (event) => {
+      const msg = event?.data;
+      if (!msg || msg.type !== 'ptm-deliverable-updated') return;
+      if (sheetKey && msg.sheetKey !== sheetKey) return;
+      const { rowId, fileIndex, file } = msg;
+      if (!rowId || !file) return;
+
+      setRows((prev) =>
+        prev.map((row) => {
+          if (String(row?.id) !== String(rowId)) return row;
+          const existingFiles = getRowDeliverableFiles(row);
+          const nextFiles = [...existingFiles];
+          nextFiles[fileIndex] = file;
+          return {
+            ...row,
+            deliverableFiles: nextFiles,
+            deliverableFile: nextFiles[0] || null,
+          };
+        })
+      );
+
+      setDeliverablePreviewModal((prev) => {
+        if (!prev.isOpen || prev.rowIndex === null || prev.fileIndex !== fileIndex) return prev;
+        return { ...prev, file };
+      });
+      if (showToast) showToast(`✓ Updated ${file.name} from Real Excel`);
+    };
+    return () => channel.close();
+  }, [sheetKey, setRows, showToast]);
   const [watchModal, setWatchModal] = useState({
     isOpen: false,
     rowIndex: null,
@@ -2288,7 +2322,12 @@ export default function PTMTable({
     );
   };
 
-  /* ── Filtered Rows ── */
+  /* ── Filtered Rows & O(1) Index Map ── */
+  const rowIndexMap = useMemo(() => {
+    const map = new Map();
+    rows.forEach((r, i) => map.set(r.id, i));
+    return map;
+  }, [rows]);
   const hiddenParentIds = new Set(
     rows.filter(isParentRow).filter((row) => areChildrenHidden(row)).map((row) => row.id)
   );
@@ -2513,43 +2552,43 @@ export default function PTMTable({
                   </th>
                 ) : (
                   <>
-                <th rowSpan={2} className={`py-2 px-1 w-9 min-w-[34px] max-w-[38px] bg-[#FFF9E6] text-[#975A16] whitespace-normal leading-tight text-center transition-all ${!isRankColumnActive('rankA') ? 'opacity-75 blur-[0.4px] bg-slate-100/50 pointer-events-none select-none' : ''}`}>
-                  <div className="flex flex-col items-center gap-0.5">
-                    <span>Rank A</span>
-                    {renderHeaderFilterButton('rankA', 'Rank A')}
-                  </div>
-                </th>
-                <th rowSpan={2} className={`py-2 px-1 w-9 min-w-[34px] max-w-[38px] bg-[#FFF9E6] text-[#975A16] whitespace-normal leading-tight text-center transition-all ${!isRankColumnActive('rankB') ? 'opacity-75 blur-[0.4px] bg-slate-100/50 pointer-events-none select-none' : ''}`}>
-                  <div className="flex flex-col items-center gap-0.5">
-                    <span>Rank B</span>
-                    {renderHeaderFilterButton('rankB', 'Rank B')}
-                  </div>
-                </th>
-                <th rowSpan={2} className={`py-2 px-1 w-11 min-w-[42px] max-w-[48px] bg-[#FFF9E6] text-[#975A16] whitespace-normal leading-tight text-center transition-all ${!isRankColumnActive('rankC') ? 'opacity-75 blur-[0.4px] bg-slate-100/50 pointer-events-none select-none' : ''}`}>
-                  <div className="flex flex-col items-center gap-0.5">
-                    <span>Rank C1 & C2</span>
-                    {renderHeaderFilterButton('rankC', 'Rank C1 & C2')}
-                  </div>
-                </th>
-                <th rowSpan={2} className={`relative py-2 px-1 w-9 min-w-[34px] max-w-[38px] bg-[#FFF9E6] text-[#975A16] whitespace-normal leading-tight text-center transition-all ${!isRankColumnActive('rankS') ? 'opacity-75 blur-[0.4px] bg-slate-100/50 select-none' : ''}`}>
-                  <div className="flex flex-col items-center gap-0.5">
-                    <span>Rank S</span>
-                    <div className="flex items-center justify-center gap-0.5">
-                      {renderHeaderFilterButton('rankS', 'Rank S')}
-                      {isHeaderRankNotApplicable && (
-                        <button
-                          type="button"
-                          onClick={() => setRanksCollapsed(true)}
-                          title="Collapse Rank columns"
-                          aria-label="Collapse Rank columns"
-                          className="p-0.5 rounded bg-white/90 border border-amber-300 text-[#975A16] hover:bg-amber-100 cursor-pointer pointer-events-auto"
-                        >
-                          <ChevronLeft className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </th>
+                    <th rowSpan={2} className={`py-2 px-1 w-9 min-w-[34px] max-w-[38px] bg-[#FFF9E6] text-[#975A16] whitespace-normal leading-tight text-center transition-all ${!isRankColumnActive('rankA') ? 'opacity-75 blur-[0.4px] bg-slate-100/50 pointer-events-none select-none' : ''}`}>
+                      <div className="flex flex-col items-center gap-0.5">
+                        <span>Rank A</span>
+                        {renderHeaderFilterButton('rankA', 'Rank A')}
+                      </div>
+                    </th>
+                    <th rowSpan={2} className={`py-2 px-1 w-9 min-w-[34px] max-w-[38px] bg-[#FFF9E6] text-[#975A16] whitespace-normal leading-tight text-center transition-all ${!isRankColumnActive('rankB') ? 'opacity-75 blur-[0.4px] bg-slate-100/50 pointer-events-none select-none' : ''}`}>
+                      <div className="flex flex-col items-center gap-0.5">
+                        <span>Rank B</span>
+                        {renderHeaderFilterButton('rankB', 'Rank B')}
+                      </div>
+                    </th>
+                    <th rowSpan={2} className={`py-2 px-1 w-11 min-w-[42px] max-w-[48px] bg-[#FFF9E6] text-[#975A16] whitespace-normal leading-tight text-center transition-all ${!isRankColumnActive('rankC') ? 'opacity-75 blur-[0.4px] bg-slate-100/50 pointer-events-none select-none' : ''}`}>
+                      <div className="flex flex-col items-center gap-0.5">
+                        <span>Rank C1 & C2</span>
+                        {renderHeaderFilterButton('rankC', 'Rank C1 & C2')}
+                      </div>
+                    </th>
+                    <th rowSpan={2} className={`relative py-2 px-1 w-9 min-w-[34px] max-w-[38px] bg-[#FFF9E6] text-[#975A16] whitespace-normal leading-tight text-center transition-all ${!isRankColumnActive('rankS') ? 'opacity-75 blur-[0.4px] bg-slate-100/50 select-none' : ''}`}>
+                      <div className="flex flex-col items-center gap-0.5">
+                        <span>Rank S</span>
+                        <div className="flex items-center justify-center gap-0.5">
+                          {renderHeaderFilterButton('rankS', 'Rank S')}
+                          {isHeaderRankNotApplicable && (
+                            <button
+                              type="button"
+                              onClick={() => setRanksCollapsed(true)}
+                              title="Collapse Rank columns"
+                              aria-label="Collapse Rank columns"
+                              className="p-0.5 rounded bg-white/90 border border-amber-300 text-[#975A16] hover:bg-amber-100 cursor-pointer pointer-events-auto"
+                            >
+                              <ChevronLeft className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </th>
                   </>
                 )}
 
@@ -2625,143 +2664,143 @@ export default function PTMTable({
                 </th>
                 {!templateMode && (
                   <>
-                <th colSpan={2} className="py-1 px-1.5 bg-[#F1F5F9] text-[#2D3748] whitespace-normal leading-tight text-center border-b border-[#64748B]">
-                  Std. Duration in Hours
-                </th>
+                    <th colSpan={2} className="py-1 px-1.5 bg-[#F1F5F9] text-[#2D3748] whitespace-normal leading-tight text-center border-b border-[#64748B]">
+                      Std. Duration in Hours
+                    </th>
 
-                {/* Group 6 Columns (Ice Blue tint) */}
-                <th rowSpan={2} className="py-2 px-1.5 w-auto min-w-[116px] bg-[#EFF3FA] text-[#2B6CB0] whitespace-normal leading-tight text-center text-xs sm:text-[12px]">
-                  Start Date (Plan)
-                </th>
-                <th rowSpan={2} className="py-2 px-1.5 w-auto min-w-[116px] bg-[#EFF3FA] text-[#2B6CB0] whitespace-normal leading-tight text-center text-xs sm:text-[12px]">
-                  Start Date (Actual)
-                </th>
-                <th rowSpan={2} className="py-2 px-1.5 w-auto min-w-[116px] bg-[#EFF3FA] text-[#2B6CB0] whitespace-normal leading-tight text-center text-xs sm:text-[12px]">
-                  End Date (Plan) <span className="text-red-500 font-bold">*</span>
-                </th>
-                <th rowSpan={2} className="py-2 px-1.5 w-auto min-w-[116px] bg-[#EFF3FA] text-[#2B6CB0] whitespace-normal leading-tight text-center text-xs sm:text-[12px]">
-                  End Date (Actual)
-                </th>
+                    {/* Group 6 Columns (Ice Blue tint) */}
+                    <th rowSpan={2} className="py-2 px-1.5 w-auto min-w-[116px] bg-[#EFF3FA] text-[#2B6CB0] whitespace-normal leading-tight text-center text-xs sm:text-[12px]">
+                      Start Date (Plan)
+                    </th>
+                    <th rowSpan={2} className="py-2 px-1.5 w-auto min-w-[116px] bg-[#EFF3FA] text-[#2B6CB0] whitespace-normal leading-tight text-center text-xs sm:text-[12px]">
+                      Start Date (Actual)
+                    </th>
+                    <th rowSpan={2} className="py-2 px-1.5 w-auto min-w-[116px] bg-[#EFF3FA] text-[#2B6CB0] whitespace-normal leading-tight text-center text-xs sm:text-[12px]">
+                      End Date (Plan) <span className="text-red-500 font-bold">*</span>
+                    </th>
+                    <th rowSpan={2} className="py-2 px-1.5 w-auto min-w-[116px] bg-[#EFF3FA] text-[#2B6CB0] whitespace-normal leading-tight text-center text-xs sm:text-[12px]">
+                      End Date (Actual)
+                    </th>
 
-                {/* Group 7 Columns (Mint Green tint) */}
-                <th rowSpan={2} className="py-2 px-1.5 w-auto min-w-[78px] bg-[#EAF5EC] text-[#276749] whitespace-nowrap leading-tight text-center">
-                  <div className="flex items-center justify-center gap-1">
-                    <span>HIT/MISS</span>
-                    {renderHeaderFilterButton('hitMiss', 'HIT/MISS')}
-                  </div>
-                </th>
+                    {/* Group 7 Columns (Mint Green tint) */}
+                    <th rowSpan={2} className="py-2 px-1.5 w-auto min-w-[78px] bg-[#EAF5EC] text-[#276749] whitespace-nowrap leading-tight text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        <span>HIT/MISS</span>
+                        {renderHeaderFilterButton('hitMiss', 'HIT/MISS')}
+                      </div>
+                    </th>
 
-                {/* Group 8 Columns (Pastel Rose tint) */}
-                <th rowSpan={2} className="py-2 px-1.5 w-auto min-w-[148px] bg-[#FDF2F2] text-[#9B1C1C] whitespace-normal leading-tight text-center">
-                  No. of Times Revised
-                </th>
-                <th rowSpan={2} className="py-2 px-2 w-auto min-w-[180px] bg-[#FDF2F2] text-[#9B1C1C] text-left whitespace-normal leading-tight">
-                  Reason of Failure
-                </th>
-                <th
-                  rowSpan={2}
-                  className="relative py-2 px-2 bg-[#FDF2F2] text-[#9B1C1C] text-left whitespace-normal leading-tight"
-                  style={{
-                    width: `${colWidths.actionTaken}px`,
-                    minWidth: `${colWidths.actionTaken}px`,
-                  }}
-                >
-                  <div className="flex items-center justify-between pr-2">
-                    <span>Action Taken Against Failure</span>
-                  </div>
+                    {/* Group 8 Columns (Pastel Rose tint) */}
+                    <th rowSpan={2} className="py-2 px-1.5 w-auto min-w-[148px] bg-[#FDF2F2] text-[#9B1C1C] whitespace-normal leading-tight text-center">
+                      No. of Times Revised
+                    </th>
+                    <th rowSpan={2} className="py-2 px-2 w-auto min-w-[180px] bg-[#FDF2F2] text-[#9B1C1C] text-left whitespace-normal leading-tight">
+                      Reason of Failure
+                    </th>
+                    <th
+                      rowSpan={2}
+                      className="relative py-2 px-2 bg-[#FDF2F2] text-[#9B1C1C] text-left whitespace-normal leading-tight"
+                      style={{
+                        width: `${colWidths.actionTaken}px`,
+                        minWidth: `${colWidths.actionTaken}px`,
+                      }}
+                    >
+                      <div className="flex items-center justify-between pr-2">
+                        <span>Action Taken Against Failure</span>
+                      </div>
 
-                  <span
-                    role="separator"
-                    aria-label="Resize Action Taken Against Failure column"
-                    title="Drag to resize Action Taken Against Failure column"
-                    onPointerDown={(event) => startColResize(event, 'actionTaken')}
-                    onPointerMove={continueResize}
-                    onPointerUp={finishResize}
-                    onPointerCancel={finishResize}
-                    className="group absolute inset-y-0 right-0 z-20 flex w-2 cursor-col-resize touch-none items-center justify-center focus:outline-none"
-                  >
-                    <span className="h-4 w-0.5 rounded-full bg-slate-300 group-hover:bg-blue-500" />
-                  </span>
-                </th>
+                      <span
+                        role="separator"
+                        aria-label="Resize Action Taken Against Failure column"
+                        title="Drag to resize Action Taken Against Failure column"
+                        onPointerDown={(event) => startColResize(event, 'actionTaken')}
+                        onPointerMove={continueResize}
+                        onPointerUp={finishResize}
+                        onPointerCancel={finishResize}
+                        className="group absolute inset-y-0 right-0 z-20 flex w-2 cursor-col-resize touch-none items-center justify-center focus:outline-none"
+                      >
+                        <span className="h-4 w-0.5 rounded-full bg-slate-300 group-hover:bg-blue-500" />
+                      </span>
+                    </th>
 
-                {/* Responsible Person Section Header */}
-                <th
-                  colSpan={3}
-                  className="py-1 px-1 border-r border-b border-[#64748B] bg-[#ECEFF1] text-center select-none text-slate-800 font-bold text-xs sm:text-[13px] leading-tight"
-                >
-                  Responsible Person
-                </th>
+                    {/* Responsible Person Section Header */}
+                    <th
+                      colSpan={3}
+                      className="py-1 px-1 border-r border-b border-[#64748B] bg-[#ECEFF1] text-center select-none text-slate-800 font-bold text-xs sm:text-[13px] leading-tight"
+                    >
+                      Responsible Person
+                    </th>
 
-                {/* Group 9 Columns (Slate tint) */}
-                <th
-                  rowSpan={2}
-                  className="py-2 px-1.5 w-auto bg-[#F8F9FA] text-[#4A5568] whitespace-nowrap leading-tight text-center"
-                  style={{
-                    minWidth: `${STATUS_COLUMN_MIN_WIDTH}px`,
-                  }}
-                >
-                  <div className="flex items-center justify-center gap-1">
-                    <span>Status</span>
-                    {renderHeaderFilterButton('status', 'Status')}
-                  </div>
-                </th>
-                <th
-                  rowSpan={2}
-                  className="relative py-2 px-2 bg-[#F8F9FA] text-[#4A5568] text-left whitespace-normal leading-tight"
-                  style={{
-                    width: `${colWidths.remarks}px`,
-                    minWidth: `${colWidths.remarks}px`,
-                  }}
-                >
-                  <div className="flex items-center justify-between pr-2">
-                    <span>Remarks</span>
-                  </div>
+                    {/* Group 9 Columns (Slate tint) */}
+                    <th
+                      rowSpan={2}
+                      className="py-2 px-1.5 w-auto bg-[#F8F9FA] text-[#4A5568] whitespace-nowrap leading-tight text-center"
+                      style={{
+                        minWidth: `${STATUS_COLUMN_MIN_WIDTH}px`,
+                      }}
+                    >
+                      <div className="flex items-center justify-center gap-1">
+                        <span>Status</span>
+                        {renderHeaderFilterButton('status', 'Status')}
+                      </div>
+                    </th>
+                    <th
+                      rowSpan={2}
+                      className="relative py-2 px-2 bg-[#F8F9FA] text-[#4A5568] text-left whitespace-normal leading-tight"
+                      style={{
+                        width: `${colWidths.remarks}px`,
+                        minWidth: `${colWidths.remarks}px`,
+                      }}
+                    >
+                      <div className="flex items-center justify-between pr-2">
+                        <span>Remarks</span>
+                      </div>
 
-                  <span
-                    role="separator"
-                    aria-label="Resize Remarks column"
-                    title="Drag to resize Remarks column"
-                    onPointerDown={(event) => startColResize(event, 'remarks')}
-                    onPointerMove={continueResize}
-                    onPointerUp={finishResize}
-                    onPointerCancel={finishResize}
-                    className="group absolute inset-y-0 right-0 z-20 flex w-2 cursor-col-resize touch-none items-center justify-center focus:outline-none"
-                  >
-                    <span className="h-4 w-0.5 rounded-full bg-slate-300 group-hover:bg-blue-500" />
-                  </span>
-                </th>
+                      <span
+                        role="separator"
+                        aria-label="Resize Remarks column"
+                        title="Drag to resize Remarks column"
+                        onPointerDown={(event) => startColResize(event, 'remarks')}
+                        onPointerMove={continueResize}
+                        onPointerUp={finishResize}
+                        onPointerCancel={finishResize}
+                        className="group absolute inset-y-0 right-0 z-20 flex w-2 cursor-col-resize touch-none items-center justify-center focus:outline-none"
+                      >
+                        <span className="h-4 w-0.5 rounded-full bg-slate-300 group-hover:bg-blue-500" />
+                      </span>
+                    </th>
                   </>
                 )}
               </tr>
 
               {/* Row 2: Sub-columns for Std. Duration in Hours & Responsible Person */}
               {!templateMode && (
-              <tr className="divide-x divide-[#64748B] text-xs sm:text-[12.5px] font-bold text-center border-b-2 border-slate-400 bg-[#ECEFF1] text-slate-800">
-                <th className="py-1 px-1 text-center w-[72px] min-w-[68px] bg-[#F1F5F9] text-[#2D3748] border-l border-[#64748B]">
-                  Standard
-                </th>
-                <th className="py-1 px-1 text-center w-[72px] min-w-[68px] bg-[#F1F5F9] text-[#2D3748]">
-                  Actual
-                </th>
-                <th className="py-1 px-1 text-center w-[110px] min-w-[100px] border-l border-[#64748B]">
-                  <div className="flex items-center justify-center gap-1">
-                    <span>Unit</span>
-                    {renderHeaderFilterButton('respUnit', 'Responsible Unit')}
-                  </div>
-                </th>
-                <th className="py-1 px-1 text-center w-[145px] min-w-[135px]">
-                  <div className="flex items-center justify-center gap-1">
-                    <span>Dept</span>
-                    {renderHeaderFilterButton('respDept', 'Responsible Dept')}
-                  </div>
-                </th>
-                <th className="py-1 px-1 text-center w-[160px] min-w-[150px]">
-                  <div className="flex items-center justify-center gap-1">
-                    <span>Staff Name</span> <span className="text-red-500 font-bold">*</span>
-                    {renderHeaderFilterButton('respStaff', 'Staff Name')}
-                  </div>
-                </th>
-              </tr>
+                <tr className="divide-x divide-[#64748B] text-xs sm:text-[12.5px] font-bold text-center border-b-2 border-slate-400 bg-[#ECEFF1] text-slate-800">
+                  <th className="py-1 px-1 text-center w-[72px] min-w-[68px] bg-[#F1F5F9] text-[#2D3748] border-l border-[#64748B]">
+                    Standard
+                  </th>
+                  <th className="py-1 px-1 text-center w-[72px] min-w-[68px] bg-[#F1F5F9] text-[#2D3748]">
+                    Actual
+                  </th>
+                  <th className="py-1 px-1 text-center w-[110px] min-w-[100px] border-l border-[#64748B]">
+                    <div className="flex items-center justify-center gap-1">
+                      <span>Unit</span>
+                      {renderHeaderFilterButton('respUnit', 'Responsible Unit')}
+                    </div>
+                  </th>
+                  <th className="py-1 px-1 text-center w-[145px] min-w-[135px]">
+                    <div className="flex items-center justify-center gap-1">
+                      <span>Dept</span>
+                      {renderHeaderFilterButton('respDept', 'Responsible Dept')}
+                    </div>
+                  </th>
+                  <th className="py-1 px-1 text-center w-[160px] min-w-[150px]">
+                    <div className="flex items-center justify-center gap-1">
+                      <span>Staff Name</span> <span className="text-red-500 font-bold">*</span>
+                      {renderHeaderFilterButton('respStaff', 'Staff Name')}
+                    </div>
+                  </th>
+                </tr>
               )}
             </thead>
 
@@ -2780,7 +2819,7 @@ export default function PTMTable({
                 </tr>
               ) : (
                 filteredRows.map((row, idx) => {
-                  const originalIndex = rows.findIndex((r) => r.id === row.id);
+                  const originalIndex = rowIndexMap.get(row.id) ?? -1;
                   const childrenHidden = areChildrenHidden(row);
                   const previousRow = filteredRows[idx - 1];
                   const nextRow = filteredRows[idx + 1];
@@ -3044,97 +3083,93 @@ export default function PTMTable({
                           </td>
                         ) : (
                           <>
-                        {/* 5. Rank A — Interactive checkbox */}
-                        <td
-                          onClick={() => cycleRank(originalIndex, 'rankA')}
-                          className={`py-1 px-1 text-center transition-all select-none ${
-                            !isRankColumnActive('rankA')
-                              ? 'opacity-75 blur-[0.4px] bg-slate-100/50 pointer-events-none'
-                              : !canEditCell(row, 'rankA')
-                                ? 'pointer-events-none opacity-75'
-                                : 'cursor-pointer hover:bg-amber-50/50'
-                          }`}
-                          title="Click: ■ Applicable / □ If Required / Clear"
-                        >
-                          <div className="flex items-center justify-center">
-                            {row.rankA === 'applicable' && (
-                              <div className="w-5 h-5 bg-black rounded-xs flex items-center justify-center"></div>
-                            )}
-                            {row.rankA === 'if_required' && (
-                              <div className="w-5 h-5 border-[2.5px] border-black bg-white rounded-xs flex items-center justify-center"></div>
-                            )}
-                            {!row.rankA && <span className="text-slate-300 text-sm">—</span>}
-                          </div>
-                        </td>
+                            {/* 5. Rank A — Interactive checkbox */}
+                            <td
+                              onClick={() => cycleRank(originalIndex, 'rankA')}
+                              className={`py-1 px-1 text-center transition-all select-none ${!isRankColumnActive('rankA')
+                                ? 'opacity-75 blur-[0.4px] bg-slate-100/50 pointer-events-none'
+                                : !canEditCell(row, 'rankA')
+                                  ? 'pointer-events-none opacity-75'
+                                  : 'cursor-pointer hover:bg-amber-50/50'
+                                }`}
+                              title="Click: ■ Applicable / □ If Required / Clear"
+                            >
+                              <div className="flex items-center justify-center">
+                                {row.rankA === 'applicable' && (
+                                  <div className="w-5 h-5 bg-black rounded-xs flex items-center justify-center"></div>
+                                )}
+                                {row.rankA === 'if_required' && (
+                                  <div className="w-5 h-5 border-[2.5px] border-black bg-white rounded-xs flex items-center justify-center"></div>
+                                )}
+                                {!row.rankA && <span className="text-slate-300 text-sm">—</span>}
+                              </div>
+                            </td>
 
-                        {/* 6. Rank B — Interactive checkbox */}
-                        <td
-                          onClick={() => cycleRank(originalIndex, 'rankB')}
-                          className={`py-1 px-1 text-center transition-all select-none ${
-                            !isRankColumnActive('rankB')
-                              ? 'opacity-75 blur-[0.4px] bg-slate-100/50 pointer-events-none'
-                              : !canEditCell(row, 'rankB')
-                                ? 'pointer-events-none opacity-75'
-                                : 'cursor-pointer hover:bg-amber-50/50'
-                          }`}
-                          title="Click: ■ Applicable / □ If Required / Clear"
-                        >
-                          <div className="flex items-center justify-center">
-                            {row.rankB === 'applicable' && (
-                              <div className="w-5 h-5 bg-black rounded-xs flex items-center justify-center"></div>
-                            )}
-                            {row.rankB === 'if_required' && (
-                              <div className="w-5 h-5 border-[2.5px] border-black bg-white rounded-xs flex items-center justify-center"></div>
-                            )}
-                            {!row.rankB && <span className="text-slate-300 text-sm">—</span>}
-                          </div>
-                        </td>
+                            {/* 6. Rank B — Interactive checkbox */}
+                            <td
+                              onClick={() => cycleRank(originalIndex, 'rankB')}
+                              className={`py-1 px-1 text-center transition-all select-none ${!isRankColumnActive('rankB')
+                                ? 'opacity-75 blur-[0.4px] bg-slate-100/50 pointer-events-none'
+                                : !canEditCell(row, 'rankB')
+                                  ? 'pointer-events-none opacity-75'
+                                  : 'cursor-pointer hover:bg-amber-50/50'
+                                }`}
+                              title="Click: ■ Applicable / □ If Required / Clear"
+                            >
+                              <div className="flex items-center justify-center">
+                                {row.rankB === 'applicable' && (
+                                  <div className="w-5 h-5 bg-black rounded-xs flex items-center justify-center"></div>
+                                )}
+                                {row.rankB === 'if_required' && (
+                                  <div className="w-5 h-5 border-[2.5px] border-black bg-white rounded-xs flex items-center justify-center"></div>
+                                )}
+                                {!row.rankB && <span className="text-slate-300 text-sm">—</span>}
+                              </div>
+                            </td>
 
-                        {/* 7. Rank C1 & C2 — Interactive checkbox */}
-                        <td
-                          onClick={() => cycleRank(originalIndex, 'rankC')}
-                          className={`py-1 px-1 text-center transition-all select-none ${
-                            !isRankColumnActive('rankC')
-                              ? 'opacity-75 blur-[0.4px] bg-slate-100/50 pointer-events-none'
-                              : !canEditCell(row, 'rankC')
-                                ? 'pointer-events-none opacity-75'
-                                : 'cursor-pointer hover:bg-amber-50/50'
-                          }`}
-                          title="Click: ■ Applicable / □ If Required / Clear"
-                        >
-                          <div className="flex items-center justify-center">
-                            {row.rankC === 'applicable' && (
-                              <div className="w-5 h-5 bg-black rounded-xs flex items-center justify-center"></div>
-                            )}
-                            {row.rankC === 'if_required' && (
-                              <div className="w-5 h-5 border-[2.5px] border-black bg-white rounded-xs flex items-center justify-center"></div>
-                            )}
-                            {!row.rankC && <span className="text-slate-300 text-sm">—</span>}
-                          </div>
-                        </td>
+                            {/* 7. Rank C1 & C2 — Interactive checkbox */}
+                            <td
+                              onClick={() => cycleRank(originalIndex, 'rankC')}
+                              className={`py-1 px-1 text-center transition-all select-none ${!isRankColumnActive('rankC')
+                                ? 'opacity-75 blur-[0.4px] bg-slate-100/50 pointer-events-none'
+                                : !canEditCell(row, 'rankC')
+                                  ? 'pointer-events-none opacity-75'
+                                  : 'cursor-pointer hover:bg-amber-50/50'
+                                }`}
+                              title="Click: ■ Applicable / □ If Required / Clear"
+                            >
+                              <div className="flex items-center justify-center">
+                                {row.rankC === 'applicable' && (
+                                  <div className="w-5 h-5 bg-black rounded-xs flex items-center justify-center"></div>
+                                )}
+                                {row.rankC === 'if_required' && (
+                                  <div className="w-5 h-5 border-[2.5px] border-black bg-white rounded-xs flex items-center justify-center"></div>
+                                )}
+                                {!row.rankC && <span className="text-slate-300 text-sm">—</span>}
+                              </div>
+                            </td>
 
-                        {/* 7b. Rank S — Interactive checkbox */}
-                        <td
-                          onClick={() => cycleRank(originalIndex, 'rankS')}
-                          className={`py-1 px-1 text-center transition-all select-none ${
-                            !isRankColumnActive('rankS')
-                              ? 'opacity-75 blur-[0.4px] bg-slate-100/50 pointer-events-none'
-                              : !canEditCell(row, 'rankS')
-                                ? 'pointer-events-none opacity-75'
-                                : 'cursor-pointer hover:bg-amber-50/50'
-                          }`}
-                          title="Click: ■ Applicable / □ If Required / Clear"
-                        >
-                          <div className="flex items-center justify-center">
-                            {row.rankS === 'applicable' && (
-                              <div className="w-5 h-5 bg-black rounded-xs flex items-center justify-center"></div>
-                            )}
-                            {row.rankS === 'if_required' && (
-                              <div className="w-5 h-5 border-[2.5px] border-black bg-white rounded-xs flex items-center justify-center"></div>
-                            )}
-                            {!row.rankS && <span className="text-slate-300 text-sm">—</span>}
-                          </div>
-                        </td>
+                            {/* 7b. Rank S — Interactive checkbox */}
+                            <td
+                              onClick={() => cycleRank(originalIndex, 'rankS')}
+                              className={`py-1 px-1 text-center transition-all select-none ${!isRankColumnActive('rankS')
+                                ? 'opacity-75 blur-[0.4px] bg-slate-100/50 pointer-events-none'
+                                : !canEditCell(row, 'rankS')
+                                  ? 'pointer-events-none opacity-75'
+                                  : 'cursor-pointer hover:bg-amber-50/50'
+                                }`}
+                              title="Click: ■ Applicable / □ If Required / Clear"
+                            >
+                              <div className="flex items-center justify-center">
+                                {row.rankS === 'applicable' && (
+                                  <div className="w-5 h-5 bg-black rounded-xs flex items-center justify-center"></div>
+                                )}
+                                {row.rankS === 'if_required' && (
+                                  <div className="w-5 h-5 border-[2.5px] border-black bg-white rounded-xs flex items-center justify-center"></div>
+                                )}
+                                {!row.rankS && <span className="text-slate-300 text-sm">—</span>}
+                              </div>
+                            </td>
                           </>
                         )}
 
@@ -3285,390 +3320,363 @@ export default function PTMTable({
 
                         {!templateMode && (
                           <>
-                        {/* 20a. Std. Duration in Hours — Standard */}
-                        <td
-                          className={`p-0 text-center cursor-pointer hover:bg-blue-50/50 transition-colors group/duration ${!canEditCell(row, 'duration') ? 'pointer-events-none opacity-75' : ''}`}
-                          onClick={() => {
-                            if (canEditCell(row, 'duration')) {
-                              setWatchModal({ isOpen: true, rowIndex: originalIndex, field: 'duration', value: row.duration || '' });
-                            }
-                          }}
-                          title="Click to set Standard Duration"
-                        >
-                          <div className="flex items-center justify-center gap-1 py-1.5 px-1.5">
-                            <Clock className="w-3.5 h-3.5 text-blue-500 group-hover/duration:text-blue-600 shrink-0" />
-                            <span className="font-mono text-xs sm:text-sm font-semibold text-slate-800">
-                              {isParentRow(row) ? getParentTotalDurationDisplay(row, rows, 'duration') : (row.duration || '—')}
-                            </span>
-                          </div>
-                        </td>
+                            {/* 20a. Std. Duration in Hours — Standard */}
+                            <td
+                              className={`p-0 text-center cursor-pointer hover:bg-blue-50/50 transition-colors group/duration ${!canEditCell(row, 'duration') ? 'pointer-events-none opacity-75' : ''}`}
+                              onClick={() => {
+                                if (canEditCell(row, 'duration')) {
+                                  setWatchModal({ isOpen: true, rowIndex: originalIndex, field: 'duration', value: row.duration || '' });
+                                }
+                              }}
+                              title="Click to set Standard Duration"
+                            >
+                              <div className="flex items-center justify-center gap-1 py-1.5 px-1.5">
+                                <Clock className="w-3.5 h-3.5 text-blue-500 group-hover/duration:text-blue-600 shrink-0" />
+                                <span className="font-mono text-xs sm:text-sm font-semibold text-slate-800">
+                                  {isParentRow(row) ? getParentTotalDurationDisplay(row, rows, 'duration') : (row.duration || '—')}
+                                </span>
+                              </div>
+                            </td>
 
-                        {/* 20b. Std. Duration in Hours — Actual */}
-                        <td
-                          className={`p-0 text-center cursor-pointer hover:bg-emerald-50/50 transition-colors group/actual-duration ${!canEditCell(row, 'duration') ? 'pointer-events-none opacity-75' : ''}`}
-                          onClick={() => {
-                            if (canEditCell(row, 'duration')) {
-                              setWatchModal({ isOpen: true, rowIndex: originalIndex, field: 'actualDuration', value: row.actualDuration || '' });
-                            }
-                          }}
-                          title="Click to set Actual Duration"
-                        >
-                          <div className="flex items-center justify-center gap-1 py-1.5 px-1.5">
-                            <Clock className="w-3.5 h-3.5 text-emerald-500 group-hover/actual-duration:text-emerald-600 shrink-0" />
-                            <span className="font-mono text-xs sm:text-sm font-semibold text-slate-800">
-                              {isParentRow(row) ? getParentTotalDurationDisplay(row, rows, 'actualDuration') : (row.actualDuration || '—')}
-                            </span>
-                          </div>
-                        </td>
+                            {/* 20b. Std. Duration in Hours — Actual */}
+                            <td
+                              className={`p-0 text-center cursor-pointer hover:bg-emerald-50/50 transition-colors group/actual-duration ${!canEditCell(row, 'duration') ? 'pointer-events-none opacity-75' : ''}`}
+                              onClick={() => {
+                                if (canEditCell(row, 'duration')) {
+                                  setWatchModal({ isOpen: true, rowIndex: originalIndex, field: 'actualDuration', value: row.actualDuration || '' });
+                                }
+                              }}
+                              title="Click to set Actual Duration"
+                            >
+                              <div className="flex items-center justify-center gap-1 py-1.5 px-1.5">
+                                <Clock className="w-3.5 h-3.5 text-emerald-500 group-hover/actual-duration:text-emerald-600 shrink-0" />
+                                <span className="font-mono text-xs sm:text-sm font-semibold text-slate-800">
+                                  {isParentRow(row) ? getParentTotalDurationDisplay(row, rows, 'actualDuration') : (row.actualDuration || '—')}
+                                </span>
+                              </div>
+                            </td>
 
-                        {/* 21. Start Date (Plan) */}
-                        <td className={`p-0 text-center w-auto min-w-[116px] whitespace-nowrap ${!canEditCell(row, 'startDatePlan') ? 'pointer-events-none opacity-75' : ''}`}>
-                          <CalendarDateInput
-                            value={row.startDatePlan || ''}
-                            onChange={(e) => handleCellChange(originalIndex, 'startDatePlan', e.target.value)}
-                            onKeyDown={(e) => handleKeyDown(e, originalIndex, 'startDatePlan')}
-                            data-row={originalIndex}
-                            data-col="startDatePlan"
-                            placeholder="N/A"
-                            className="w-full text-center py-2 px-1.5 text-slate-700 bg-transparent outline-none focus:bg-amber-50 focus:ring-1 focus:ring-blue-500 text-sm font-mono"
-                          />
-                        </td>
-
-                        {/* 22. Start Date (Actual) */}
-                        <td className={`p-0 text-center w-auto min-w-[116px] whitespace-nowrap ${!canEditCell(row, 'startDateActual') ? 'pointer-events-none opacity-75' : ''}`}>
-                          <CalendarDateInput
-                            value={row.startDateActual || ''}
-                            onChange={(e) => handleCellChange(originalIndex, 'startDateActual', e.target.value)}
-                            onKeyDown={(e) => handleKeyDown(e, originalIndex, 'startDateActual')}
-                            data-row={originalIndex}
-                            data-col="startDateActual"
-                            placeholder="N/A"
-                            className="w-full text-center py-2 px-1.5 text-slate-700 bg-transparent outline-none focus:bg-amber-50 focus:ring-1 focus:ring-blue-500 text-sm font-mono"
-                          />
-                        </td>
-
-                        {/* 23. End Date (Plan) — Vertical stacked date history with strikethrough on previous dates */}
-                        {(() => {
-                          const hasRowContent = Boolean(
-                            row.phaseName || row.reqNo || row.customerEvent || row.activity || row.deliverable ||
-                            row.startDatePlan || row.endDatePlan || row.startDateActual || row.endDateActual
-                          );
-                          const endPlanVal = String(row.endDatePlan ?? '').trim();
-                          const isMissingEndPlan = hasRowContent && (!endPlanVal || endPlanVal === '—' || endPlanVal === '-' || endPlanVal === 'N/A');
-                          return (
-                            <td className={`p-0 text-center w-auto min-w-[116px] whitespace-nowrap align-middle ${isMissingEndPlan ? 'bg-red-50/70 ring-1 ring-inset ring-red-400' : ''}`}>
-                              <EndDatePlanCell
-                                row={row}
-                                rowIndex={originalIndex}
-                                isAdmin={isAdmin}
-                                disabled={!canEditCell(row, 'endDatePlan')}
-                                onSelectDate={(newDate) => handleSelectEndDatePlan(originalIndex, newDate)}
-                                onRemoveBeforeDate={(prevIdx) => handleRemoveBeforeDate(originalIndex, prevIdx)}
+                            {/* 21. Start Date (Plan) */}
+                            <td className={`p-0 text-center w-auto min-w-[116px] whitespace-nowrap ${!canEditCell(row, 'startDatePlan') ? 'pointer-events-none opacity-75' : ''}`}>
+                              <CalendarDateInput
+                                value={row.startDatePlan || ''}
+                                onChange={(e) => handleCellChange(originalIndex, 'startDatePlan', e.target.value)}
+                                onKeyDown={(e) => handleKeyDown(e, originalIndex, 'startDatePlan')}
+                                data-row={originalIndex}
+                                data-col="startDatePlan"
+                                placeholder="N/A"
+                                className="w-full text-center py-2 px-1.5 text-slate-700 bg-transparent outline-none focus:bg-amber-50 focus:ring-1 focus:ring-blue-500 text-sm font-mono"
                               />
                             </td>
-                          );
-                        })()}
 
-                        {/* 24. End Date (Actual) */}
-                        <td className={`p-0 text-center w-auto min-w-[116px] whitespace-nowrap ${!canEditCell(row, 'endDateActual') ? 'pointer-events-none opacity-75' : ''}`}>
-                          <CalendarDateInput
-                            value={row.endDateActual || ''}
-                            onChange={(e) => handleCellChange(originalIndex, 'endDateActual', e.target.value)}
-                            onKeyDown={(e) => handleKeyDown(e, originalIndex, 'endDateActual')}
-                            data-row={originalIndex}
-                            data-col="endDateActual"
-                            placeholder="N/A"
-                            disabled={!canEditCell(row, 'endDateActual')}
-                            className="w-full text-center py-2 px-1.5 text-slate-700 bg-transparent outline-none focus:bg-amber-50 focus:ring-1 focus:ring-blue-500 text-sm font-mono"
-                          />
-                        </td>
+                            {/* 22. Start Date (Actual) */}
+                            <td className={`p-0 text-center w-auto min-w-[116px] whitespace-nowrap ${!canEditCell(row, 'startDateActual') ? 'pointer-events-none opacity-75' : ''}`}>
+                              <CalendarDateInput
+                                value={row.startDateActual || ''}
+                                onChange={(e) => handleCellChange(originalIndex, 'startDateActual', e.target.value)}
+                                onKeyDown={(e) => handleKeyDown(e, originalIndex, 'startDateActual')}
+                                data-row={originalIndex}
+                                data-col="startDateActual"
+                                placeholder="N/A"
+                                className="w-full text-center py-2 px-1.5 text-slate-700 bg-transparent outline-none focus:bg-amber-50 focus:ring-1 focus:ring-blue-500 text-sm font-mono"
+                              />
+                            </td>
 
-                        {/* 25. HIT/MISS — Auto-adjusting width (automatically fetched, immutable once filled) */}
-                        <td className={`p-0.5 text-center relative w-auto min-w-[78px] whitespace-nowrap ${(!canEditCell(row, 'hitMiss') || Boolean(row.hitMiss)) ? 'pointer-events-none opacity-90' : ''}`}>
-                          <div className="relative flex items-center justify-center">
-                            <select
-                              disabled={!hasFullSheetAccess || Boolean(row.hitMiss)}
-                              value={row.hitMiss || ''}
-                              onChange={(e) => handleCellChange(originalIndex, 'hitMiss', e.target.value)}
-                              title={row.hitMiss ? `HIT/MISS is set to ${row.hitMiss} and cannot be changed` : 'Select HIT/MISS'}
-                              className={`appearance-none w-full py-1 pr-3.5 pl-1 rounded text-center text-xs sm:text-sm font-bold transition-all outline-none ${(!hasFullSheetAccess || Boolean(row.hitMiss)) ? 'pointer-events-none cursor-default' : 'cursor-pointer'} ${row.hitMiss === 'HIT'
-                                ? 'bg-[#86EFAC] text-[#14532D] shadow-xs'
-                                : row.hitMiss === 'MISS'
-                                  ? 'bg-[#FCA5A5] text-[#7F1D1D] shadow-xs'
-                                  : 'bg-transparent text-slate-500 hover:bg-slate-100'
-                                }`}
-                            >
-                              <option value="" className="bg-white text-slate-700 font-normal">—</option>
-                              <option value="HIT" className="bg-[#86EFAC] text-[#14532D] font-bold">HIT</option>
-                              <option value="MISS" className="bg-[#FCA5A5] text-[#7F1D1D] font-bold">MISS</option>
-                            </select>
-                            {!row.hitMiss && <ChevronDown className="w-2.5 h-2.5 absolute right-0.5 pointer-events-none text-slate-500" />}
-                          </div>
-                        </td>
+                            {/* 23. End Date (Plan) — Vertical stacked date history with strikethrough on previous dates */}
+                            {(() => {
+                              const hasRowContent = Boolean(
+                                row.phaseName || row.reqNo || row.customerEvent || row.activity || row.deliverable ||
+                                row.startDatePlan || row.endDatePlan || row.startDateActual || row.endDateActual
+                              );
+                              const endPlanVal = String(row.endDatePlan ?? '').trim();
+                              const isMissingEndPlan = hasRowContent && (!endPlanVal || endPlanVal === '—' || endPlanVal === '-' || endPlanVal === 'N/A');
+                              return (
+                                <td className={`p-0 text-center w-auto min-w-[116px] whitespace-nowrap align-middle ${isMissingEndPlan ? 'bg-red-50/70 ring-1 ring-inset ring-red-400' : ''}`}>
+                                  <EndDatePlanCell
+                                    row={row}
+                                    rowIndex={originalIndex}
+                                    isAdmin={isAdmin}
+                                    disabled={!canEditCell(row, 'endDatePlan')}
+                                    onSelectDate={(newDate) => handleSelectEndDatePlan(originalIndex, newDate)}
+                                    onRemoveBeforeDate={(prevIdx) => handleRemoveBeforeDate(originalIndex, prevIdx)}
+                                  />
+                                </td>
+                              );
+                            })()}
 
-                        {/* 27, 28, 29: No. of Times Revised, Reason of Failure, Action Taken Against Failure */}
-                        {(() => {
-                          const revisions = getRowRevisions(row);
-                          const isDelayOrMiss = row.status === 'Delay' || row.hitMiss === 'MISS';
+                            {/* 24. End Date (Actual) */}
+                            <td className={`p-0 text-center w-auto min-w-[116px] whitespace-nowrap ${!canEditCell(row, 'endDateActual') ? 'pointer-events-none opacity-75' : ''}`}>
+                              <CalendarDateInput
+                                value={row.endDateActual || ''}
+                                onChange={(e) => handleCellChange(originalIndex, 'endDateActual', e.target.value)}
+                                onKeyDown={(e) => handleKeyDown(e, originalIndex, 'endDateActual')}
+                                data-row={originalIndex}
+                                data-col="endDateActual"
+                                placeholder="N/A"
+                                disabled={!canEditCell(row, 'endDateActual')}
+                                className="w-full text-center py-2 px-1.5 text-slate-700 bg-transparent outline-none focus:bg-amber-50 focus:ring-1 focus:ring-blue-500 text-sm font-mono"
+                              />
+                            </td>
 
-                          // If multiple revisions taken, subdivide into multiple horizontal cells
-                          if (revisions.length > 1) {
-                            return (
-                              <td
-                                colSpan={3}
-                                className={`p-0 align-middle text-center bg-white group-hover/row:bg-[#F8FAFC] ${!canEditCell(row, 'reasonOfFailure') ? 'pointer-events-none opacity-75' : ''}`}
-                              >
-                                <div className="flex flex-col w-full h-full divide-y divide-[#CBD5E1]">
-                                  {revisions.map((rev, revIdx) => (
-                                    <div
-                                      key={`rev-${rev.revisionNo || revIdx}-${revIdx}`}
-                                      className="flex w-full items-stretch divide-x divide-[#CBD5E1] min-h-[34px]"
-                                    >
-                                      {/* 27. No. of Times Revised child cell */}
-                                      <div className="w-auto min-w-[148px] whitespace-nowrap shrink-0 flex items-center justify-between gap-1.5 px-2 py-1 bg-white hover:bg-slate-50 transition-colors">
-                                        <span className="text-xs font-semibold text-rose-800 font-mono whitespace-nowrap">
-                                          {rev.tag || `${revIdx + 1}) ${rev.date || getFormattedCurrentDate()}`}
-                                        </span>
-                                        <div className="flex items-center gap-0.5">
-                                          {revIdx === revisions.length - 1 && (
+                            {/* 25. HIT/MISS — Auto-adjusting width (automatically fetched, immutable once filled) */}
+                            <td className={`p-0.5 text-center relative w-auto min-w-[78px] whitespace-nowrap ${(!canEditCell(row, 'hitMiss') || Boolean(row.hitMiss)) ? 'pointer-events-none opacity-90' : ''}`}>
+                              <div className="relative flex items-center justify-center">
+                                <select
+                                  disabled={!hasFullSheetAccess || Boolean(row.hitMiss)}
+                                  value={row.hitMiss || ''}
+                                  onChange={(e) => handleCellChange(originalIndex, 'hitMiss', e.target.value)}
+                                  title={row.hitMiss ? `HIT/MISS is set to ${row.hitMiss} and cannot be changed` : 'Select HIT/MISS'}
+                                  className={`appearance-none w-full py-1 pr-3.5 pl-1 rounded text-center text-xs sm:text-sm font-bold transition-all outline-none ${(!hasFullSheetAccess || Boolean(row.hitMiss)) ? 'pointer-events-none cursor-default' : 'cursor-pointer'} ${row.hitMiss === 'HIT'
+                                    ? 'bg-[#86EFAC] text-[#14532D] shadow-xs'
+                                    : row.hitMiss === 'MISS'
+                                      ? 'bg-[#FCA5A5] text-[#7F1D1D] shadow-xs'
+                                      : 'bg-transparent text-slate-500 hover:bg-slate-100'
+                                    }`}
+                                >
+                                  <option value="" className="bg-white text-slate-700 font-normal">—</option>
+                                  <option value="HIT" className="bg-[#86EFAC] text-[#14532D] font-bold">HIT</option>
+                                  <option value="MISS" className="bg-[#FCA5A5] text-[#7F1D1D] font-bold">MISS</option>
+                                </select>
+                                {!row.hitMiss && <ChevronDown className="w-2.5 h-2.5 absolute right-0.5 pointer-events-none text-slate-500" />}
+                              </div>
+                            </td>
+
+                            {/* 27, 28, 29: No. of Times Revised, Reason of Failure, Action Taken Against Failure */}
+                            {(() => {
+                              const revisions = getRowRevisions(row);
+                              const isDelayOrMiss = row.status === 'Delay' || row.hitMiss === 'MISS';
+
+                              // If multiple revisions taken, subdivide into multiple horizontal cells
+                              if (revisions.length > 1) {
+                                return (
+                                  <td
+                                    colSpan={3}
+                                    className={`p-0 align-middle text-center bg-white group-hover/row:bg-[#F8FAFC] ${!canEditCell(row, 'reasonOfFailure') ? 'pointer-events-none opacity-75' : ''}`}
+                                  >
+                                    <div className="flex flex-col w-full h-full divide-y divide-[#CBD5E1]">
+                                      {revisions.map((rev, revIdx) => (
+                                        <div
+                                          key={`rev-${rev.revisionNo || revIdx}-${revIdx}`}
+                                          className="flex w-full items-stretch divide-x divide-[#CBD5E1] min-h-[34px]"
+                                        >
+                                          {/* 27. No. of Times Revised child cell */}
+                                          <div className="w-auto min-w-[148px] whitespace-nowrap shrink-0 flex items-center justify-between gap-1.5 px-2 py-1 bg-white hover:bg-slate-50 transition-colors">
+                                            <span className="text-xs font-semibold text-rose-800 font-mono whitespace-nowrap">
+                                              {rev.tag || `${revIdx + 1}) ${rev.date || getFormattedCurrentDate()}`}
+                                            </span>
+                                            <div className="flex items-center gap-0.5">
+                                              {revIdx === revisions.length - 1 && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleAddRevision(originalIndex)}
+                                                  title="Add another revision"
+                                                  className="p-0.5 text-slate-400 hover:text-blue-600 rounded cursor-pointer"
+                                                >
+                                                  <Plus className="w-3.5 h-3.5" />
+                                                </button>
+                                              )}
+                                              <button
+                                                type="button"
+                                                onClick={() => handleRemoveRevision(originalIndex, revIdx)}
+                                                title="Remove revision"
+                                                className="p-0.5 text-slate-400 hover:text-rose-600 rounded cursor-pointer"
+                                              >
+                                                <X className="w-3.5 h-3.5" />
+                                              </button>
+                                            </div>
+                                          </div>
+
+                                          {/* 28. Reason of Failure child cell */}
+                                          <div className="w-auto min-w-[180px] flex-1 flex items-center p-0">
+                                            <ManualInputBox
+                                              value={rev.reasonOfFailure || ''}
+                                              onChange={(e) => handleRevisionCellChange(originalIndex, revIdx, 'reasonOfFailure', e.target.value)}
+                                              placeholder={`Reason of failure ${rev.revisionNo || revIdx + 1} *`}
+                                              className={`w-full py-1.5 px-2 text-xs sm:text-sm outline-none ${!String(rev.reasonOfFailure || '').trim()
+                                                ? 'bg-rose-50/70 text-slate-800 ring-1 ring-inset ring-rose-400 placeholder:text-rose-600 placeholder:font-semibold focus:bg-amber-50 focus:ring-blue-500'
+                                                : 'bg-transparent text-slate-700 focus:bg-amber-50 focus:ring-1 focus:ring-blue-500'
+                                                }`}
+                                            />
+                                          </div>
+
+                                          {/* 29. Action Taken Against Failure child cell */}
+                                          <div
+                                            style={{
+                                              width: `${colWidths.actionTaken}px`,
+                                              minWidth: `${colWidths.actionTaken}px`,
+                                            }}
+                                            className="shrink-0 flex items-center p-0"
+                                          >
+                                            <ManualInputBox
+                                              value={rev.actionTaken || ''}
+                                              noDropdown={true}
+                                              onChange={(e) => handleRevisionCellChange(originalIndex, revIdx, 'actionTaken', e.target.value)}
+                                              data-row={originalIndex}
+                                              data-col="actionTaken"
+                                              placeholder={`Action taken ${rev.revisionNo || revIdx + 1}...`}
+                                              className="w-full py-1.5 px-2 text-slate-700 bg-transparent outline-none focus:bg-amber-50 focus:ring-1 focus:ring-blue-500 text-xs sm:text-sm"
+                                            />
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </td>
+                                );
+                              }
+
+                              // Single or zero revisions case
+                              const singleRev = revisions[0] || null;
+                              const revText = singleRev ? singleRev.tag : (row.noOfTimesRevised || '');
+
+                              return (
+                                <>
+                                  {/* 27. No. of Times Revised */}
+                                  <td className={`p-0 text-center relative w-auto min-w-[148px] whitespace-nowrap ${!canEditCell(row, 'noOfTimesRevised') ? 'pointer-events-none opacity-75' : ''}`}>
+                                    <div className="relative flex items-center justify-between gap-1 px-1.5">
+                                      <div className="min-w-[102px] flex-1">
+                                        <ManualInputBox
+                                          value={revText || ''}
+                                          onChange={(e) => handleCellChange(originalIndex, 'noOfTimesRevised', e.target.value)}
+                                          placeholder={isDelayOrMiss ? '1) DD-MM-YY *' : '0'}
+                                          className={`w-full text-center py-2 px-1 text-xs sm:text-sm whitespace-nowrap ${revText
+                                            ? 'font-semibold text-rose-800'
+                                            : isDelayOrMiss
+                                              ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-400 placeholder:text-rose-600 font-semibold'
+                                              : 'text-slate-700'
+                                            } bg-transparent outline-none focus:bg-amber-50 focus:ring-1 focus:ring-blue-500`}
+                                        />
+                                      </div>
+                                      <div className="flex items-center gap-0.5 shrink-0">
+                                        {revText ? (
+                                          <>
                                             <button
                                               type="button"
                                               onClick={() => handleAddRevision(originalIndex)}
-                                              title="Add another revision"
+                                              title="Add 2nd revision"
                                               className="p-0.5 text-slate-400 hover:text-blue-600 rounded cursor-pointer"
                                             >
                                               <Plus className="w-3.5 h-3.5" />
                                             </button>
-                                          )}
+                                            <button
+                                              type="button"
+                                              onClick={() => clearRevision(originalIndex)}
+                                              title="Remove revision"
+                                              className="p-0.5 text-slate-400 hover:text-rose-600 rounded cursor-pointer"
+                                            >
+                                              <X className="w-3.5 h-3.5" />
+                                            </button>
+                                          </>
+                                        ) : (
                                           <button
                                             type="button"
-                                            onClick={() => handleRemoveRevision(originalIndex, revIdx)}
-                                            title="Remove revision"
-                                            className="p-0.5 text-slate-400 hover:text-rose-600 rounded cursor-pointer"
+                                            onClick={() => handleAddRevision(originalIndex)}
+                                            title="Add revision"
+                                            className="p-0.5 text-slate-400 hover:text-blue-600 rounded cursor-pointer"
                                           >
-                                            <X className="w-3.5 h-3.5" />
+                                            <Plus className="w-3.5 h-3.5" />
                                           </button>
-                                        </div>
-                                      </div>
-
-                                      {/* 28. Reason of Failure child cell */}
-                                      <div className="w-auto min-w-[180px] flex-1 flex items-center p-0">
-                                        <ManualInputBox
-                                          value={rev.reasonOfFailure || ''}
-                                          onChange={(e) => handleRevisionCellChange(originalIndex, revIdx, 'reasonOfFailure', e.target.value)}
-                                          placeholder={`Reason of failure ${rev.revisionNo || revIdx + 1} *`}
-                                          className={`w-full py-1.5 px-2 text-xs sm:text-sm outline-none ${!String(rev.reasonOfFailure || '').trim()
-                                            ? 'bg-rose-50/70 text-slate-800 ring-1 ring-inset ring-rose-400 placeholder:text-rose-600 placeholder:font-semibold focus:bg-amber-50 focus:ring-blue-500'
-                                            : 'bg-transparent text-slate-700 focus:bg-amber-50 focus:ring-1 focus:ring-blue-500'
-                                            }`}
-                                        />
-                                      </div>
-
-                                      {/* 29. Action Taken Against Failure child cell */}
-                                      <div
-                                        style={{
-                                          width: `${colWidths.actionTaken}px`,
-                                          minWidth: `${colWidths.actionTaken}px`,
-                                        }}
-                                        className="shrink-0 flex items-center p-0"
-                                      >
-                                        <ManualInputBox
-                                          value={rev.actionTaken || ''}
-                                          noDropdown={true}
-                                          onChange={(e) => handleRevisionCellChange(originalIndex, revIdx, 'actionTaken', e.target.value)}
-                                          data-row={originalIndex}
-                                          data-col="actionTaken"
-                                          placeholder={`Action taken ${rev.revisionNo || revIdx + 1}...`}
-                                          className="w-full py-1.5 px-2 text-slate-700 bg-transparent outline-none focus:bg-amber-50 focus:ring-1 focus:ring-blue-500 text-xs sm:text-sm"
-                                        />
+                                        )}
                                       </div>
                                     </div>
-                                  ))}
-                                </div>
-                              </td>
-                            );
-                          }
+                                  </td>
 
-                          // Single or zero revisions case
-                          const singleRev = revisions[0] || null;
-                          const revText = singleRev ? singleRev.tag : (row.noOfTimesRevised || '');
-
-                          return (
-                            <>
-                              {/* 27. No. of Times Revised */}
-                              <td className={`p-0 text-center relative w-auto min-w-[148px] whitespace-nowrap ${!canEditCell(row, 'noOfTimesRevised') ? 'pointer-events-none opacity-75' : ''}`}>
-                                <div className="relative flex items-center justify-between gap-1 px-1.5">
-                                  <div className="min-w-[102px] flex-1">
+                                  {/* 28. Reason of Failure */}
+                                  <td className={`p-0 w-auto min-w-[180px] ${!canEditCell(row, 'reasonOfFailure') ? 'pointer-events-none opacity-75' : ''}`}>
                                     <ManualInputBox
-                                      value={revText || ''}
-                                      onChange={(e) => handleCellChange(originalIndex, 'noOfTimesRevised', e.target.value)}
-                                      placeholder={isDelayOrMiss ? '1) DD-MM-YY *' : '0'}
-                                      className={`w-full text-center py-2 px-1 text-xs sm:text-sm whitespace-nowrap ${revText
-                                        ? 'font-semibold text-rose-800'
-                                        : isDelayOrMiss
-                                          ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-400 placeholder:text-rose-600 font-semibold'
-                                          : 'text-slate-700'
-                                        } bg-transparent outline-none focus:bg-amber-50 focus:ring-1 focus:ring-blue-500`}
+                                      value={row.reasonOfFailure || ''}
+                                      onChange={(e) => handleCellChange(originalIndex, 'reasonOfFailure', e.target.value)}
+                                      placeholder={
+                                        isDelayOrMiss || revText
+                                          ? 'Enter Reason of Failure *'
+                                          : 'Reason of failure...'
+                                      }
+                                      className={`w-full py-2 px-2 text-xs sm:text-sm outline-none ${(isDelayOrMiss || revText) && !String(row.reasonOfFailure || '').trim()
+                                        ? 'bg-rose-50/70 text-slate-800 ring-1 ring-inset ring-rose-400 placeholder:text-rose-600 placeholder:font-semibold focus:bg-amber-50 focus:ring-blue-500'
+                                        : 'bg-transparent text-slate-700 focus:bg-amber-50 focus:ring-1 focus:ring-blue-500'
+                                        }`}
                                     />
-                                  </div>
-                                  <div className="flex items-center gap-0.5 shrink-0">
-                                    {revText ? (
-                                      <>
-                                        <button
-                                          type="button"
-                                          onClick={() => handleAddRevision(originalIndex)}
-                                          title="Add 2nd revision"
-                                          className="p-0.5 text-slate-400 hover:text-blue-600 rounded cursor-pointer"
-                                        >
-                                          <Plus className="w-3.5 h-3.5" />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => clearRevision(originalIndex)}
-                                          title="Remove revision"
-                                          className="p-0.5 text-slate-400 hover:text-rose-600 rounded cursor-pointer"
-                                        >
-                                          <X className="w-3.5 h-3.5" />
-                                        </button>
-                                      </>
-                                    ) : (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleAddRevision(originalIndex)}
-                                        title="Add revision"
-                                        className="p-0.5 text-slate-400 hover:text-blue-600 rounded cursor-pointer"
-                                      >
-                                        <Plus className="w-3.5 h-3.5" />
-                                      </button>
-                                    )}
-                                  </div>
-                                </div>
-                              </td>
+                                  </td>
 
-                              {/* 28. Reason of Failure */}
-                              <td className={`p-0 w-auto min-w-[180px] ${!canEditCell(row, 'reasonOfFailure') ? 'pointer-events-none opacity-75' : ''}`}>
-                                <ManualInputBox
-                                  value={row.reasonOfFailure || ''}
-                                  onChange={(e) => handleCellChange(originalIndex, 'reasonOfFailure', e.target.value)}
-                                  placeholder={
-                                    isDelayOrMiss || revText
-                                      ? 'Enter Reason of Failure *'
-                                      : 'Reason of failure...'
-                                  }
-                                  className={`w-full py-2 px-2 text-xs sm:text-sm outline-none ${(isDelayOrMiss || revText) && !String(row.reasonOfFailure || '').trim()
-                                    ? 'bg-rose-50/70 text-slate-800 ring-1 ring-inset ring-rose-400 placeholder:text-rose-600 placeholder:font-semibold focus:bg-amber-50 focus:ring-blue-500'
-                                    : 'bg-transparent text-slate-700 focus:bg-amber-50 focus:ring-1 focus:ring-blue-500'
-                                    }`}
-                                />
-                              </td>
+                                  {/* 29. Action Taken Against Failure */}
+                                  <td
+                                    className={`p-0 ${!canEditCell(row, 'actionTaken') ? 'pointer-events-none opacity-75' : ''}`}
+                                    style={{
+                                      width: `${colWidths.actionTaken}px`,
+                                      minWidth: `${colWidths.actionTaken}px`,
+                                    }}
+                                  >
+                                    <ManualInputBox
+                                      value={row.actionTaken || ''}
+                                      noDropdown={true}
+                                      onChange={(e) => handleCellChange(originalIndex, 'actionTaken', e.target.value)}
+                                      data-row={originalIndex}
+                                      data-col="actionTaken"
+                                      placeholder="Action taken..."
+                                      className="w-full py-2 px-2 text-slate-700 bg-transparent outline-none focus:bg-amber-50 focus:ring-1 focus:ring-blue-500 text-xs sm:text-sm"
+                                    />
+                                  </td>
+                                </>
+                              );
+                            })()}
 
-                              {/* 29. Action Taken Against Failure */}
-                              <td
-                                className={`p-0 ${!canEditCell(row, 'actionTaken') ? 'pointer-events-none opacity-75' : ''}`}
-                                style={{
-                                  width: `${colWidths.actionTaken}px`,
-                                  minWidth: `${colWidths.actionTaken}px`,
-                                }}
-                              >
-                                <ManualInputBox
-                                  value={row.actionTaken || ''}
-                                  noDropdown={true}
-                                  onChange={(e) => handleCellChange(originalIndex, 'actionTaken', e.target.value)}
-                                  data-row={originalIndex}
-                                  data-col="actionTaken"
-                                  placeholder="Action taken..."
-                                  className="w-full py-2 px-2 text-slate-700 bg-transparent outline-none focus:bg-amber-50 focus:ring-1 focus:ring-blue-500 text-xs sm:text-sm"
-                                />
-                              </td>
-                            </>
-                          );
-                        })()}
+                            {/* Responsible Person: When both units chosen, parent cell divided horizontally into Bawal and Gujrat parts */}
+                            {(() => {
+                              const { units, deptsByUnit } = getResponsiblePersonStructure(row);
+                              const respDisabledClass = !canEditCell(row, 'staffName') ? 'pointer-events-none opacity-75' : '';
+                              if (units.length > 1) {
+                                return (
+                                  <td
+                                    colSpan={3}
+                                    className={`p-0 align-middle text-center bg-white group-hover/row:bg-[#F8FAFC] ${respDisabledClass}`}
+                                  >
+                                    <div className="flex flex-col w-full h-full divide-y divide-[#CBD5E1]">
+                                      {units.map((unitName) => {
+                                        const unitDepts = deptsByUnit[unitName] || [];
+                                        const unitOptions = getDepartmentsForUnit(unitName).map((d) => ({ value: d, label: d }));
+                                        const flexGrow = Math.max(1, unitDepts.length);
 
-                        {/* Responsible Person: When both units chosen, parent cell divided horizontally into Bawal and Gujrat parts */}
-                        {(() => {
-                          const { units, deptsByUnit } = getResponsiblePersonStructure(row);
-                          const respDisabledClass = !canEditCell(row, 'staffName') ? 'pointer-events-none opacity-75' : '';
-                          if (units.length > 1) {
-                            return (
-                              <td
-                                colSpan={3}
-                                className={`p-0 align-middle text-center bg-white group-hover/row:bg-[#F8FAFC] ${respDisabledClass}`}
-                              >
-                                <div className="flex flex-col w-full h-full divide-y divide-[#CBD5E1]">
-                                  {units.map((unitName) => {
-                                    const unitDepts = deptsByUnit[unitName] || [];
-                                    const unitOptions = getDepartmentsForUnit(unitName).map((d) => ({ value: d, label: d }));
-                                    const flexGrow = Math.max(1, unitDepts.length);
-
-                                    return (
-                                      <div
-                                        key={unitName}
-                                        style={{ flex: flexGrow }}
-                                        className="flex w-full items-stretch divide-x divide-[#CBD5E1]"
-                                      >
-                                        {/* 1. Unit Child */}
-                                        <div className="w-[110px] min-w-[100px] shrink-0 relative min-h-[30px] flex items-center justify-between px-2 py-1 bg-white hover:bg-slate-50 transition-colors">
-                                          <span className="text-sm font-bold text-slate-800">{unitName}</span>
-                                          <CheckboxMultiSelect
-                                            value={units}
-                                            options={PDCA_UNITS.map((u) => ({ value: u, label: u }))}
-                                            onChange={(newUnits) => handleResponsibleUnitsChange(originalIndex, newUnits)}
-                                            renderTrigger={({ open, setOpen, buttonRef }) => (
-                                              <button
-                                                ref={buttonRef}
-                                                type="button"
-                                                onClick={() => setOpen(!open)}
-                                                className="text-slate-400 hover:text-blue-600 p-0.5 rounded cursor-pointer"
-                                                title={`Change units (currently: ${units.join(', ')})`}
-                                              >
-                                                <ChevronDown className="w-3 h-3" />
-                                              </button>
-                                            )}
-                                          />
-                                        </div>
-
-                                        {/* 2. Dept Child */}
-                                        <div className="w-[145px] min-w-[135px] shrink-0 flex items-center justify-center">
-                                          {unitDepts.length === 0 ? (
-                                            <div className="w-full p-1 min-h-[30px] flex items-center justify-center">
+                                        return (
+                                          <div
+                                            key={unitName}
+                                            style={{ flex: flexGrow }}
+                                            className="flex w-full items-stretch divide-x divide-[#CBD5E1]"
+                                          >
+                                            {/* 1. Unit Child */}
+                                            <div className="w-[110px] min-w-[100px] shrink-0 relative min-h-[30px] flex items-center justify-between px-2 py-1 bg-white hover:bg-slate-50 transition-colors">
+                                              <span className="text-sm font-bold text-slate-800">{unitName}</span>
                                               <CheckboxMultiSelect
-                                                value={[]}
-                                                options={unitOptions}
-                                                placeholder="Dept..."
-                                                onChange={(newDepts) => handleUnitDepartmentsChange(originalIndex, unitName, newDepts)}
-                                              />
-                                            </div>
-                                          ) : unitDepts.length === 1 ? (
-                                            <div className="flex-1 w-full min-h-[30px] flex items-center justify-between px-2 py-1 gap-1 hover:bg-blue-50/40 transition-colors">
-                                              <span className="text-sm font-semibold text-slate-800 whitespace-nowrap text-left" title={unitDepts[0]}>
-                                                {unitDepts[0]}
-                                              </span>
-                                              <CheckboxMultiSelect
-                                                value={unitDepts}
-                                                options={unitOptions}
-                                                onChange={(newDepts) => handleUnitDepartmentsChange(originalIndex, unitName, newDepts)}
+                                                value={units}
+                                                options={PDCA_UNITS.map((u) => ({ value: u, label: u }))}
+                                                onChange={(newUnits) => handleResponsibleUnitsChange(originalIndex, newUnits)}
                                                 renderTrigger={({ open, setOpen, buttonRef }) => (
                                                   <button
                                                     ref={buttonRef}
                                                     type="button"
                                                     onClick={() => setOpen(!open)}
-                                                    className="text-slate-400 hover:text-blue-600 p-0.5 cursor-pointer ml-1 shrink-0"
-                                                    title={`Edit ${unitName} departments`}
+                                                    className="text-slate-400 hover:text-blue-600 p-0.5 rounded cursor-pointer"
+                                                    title={`Change units (currently: ${units.join(', ')})`}
                                                   >
                                                     <ChevronDown className="w-3 h-3" />
                                                   </button>
                                                 )}
                                               />
                                             </div>
-                                          ) : (
-                                            <div className="flex flex-col h-full w-full divide-y divide-[#CBD5E1] justify-center">
-                                              {unitDepts.map((deptName) => (
-                                                <div
-                                                  key={deptName}
-                                                  className="flex-1 min-h-[30px] flex items-center justify-between px-2 py-1 gap-1 hover:bg-blue-50/40 transition-colors"
-                                                >
-                                                  <span className="text-sm font-semibold text-slate-800 whitespace-nowrap text-left" title={deptName}>
-                                                    {deptName}
+
+                                            {/* 2. Dept Child */}
+                                            <div className="w-[145px] min-w-[135px] shrink-0 flex items-center justify-center">
+                                              {unitDepts.length === 0 ? (
+                                                <div className="w-full p-1 min-h-[30px] flex items-center justify-center">
+                                                  <CheckboxMultiSelect
+                                                    value={[]}
+                                                    options={unitOptions}
+                                                    placeholder="Dept..."
+                                                    onChange={(newDepts) => handleUnitDepartmentsChange(originalIndex, unitName, newDepts)}
+                                                  />
+                                                </div>
+                                              ) : unitDepts.length === 1 ? (
+                                                <div className="flex-1 w-full min-h-[30px] flex items-center justify-between px-2 py-1 gap-1 hover:bg-blue-50/40 transition-colors">
+                                                  <span className="text-sm font-semibold text-slate-800 whitespace-nowrap text-left" title={unitDepts[0]}>
+                                                    {unitDepts[0]}
                                                   </span>
                                                   <CheckboxMultiSelect
                                                     value={unitDepts}
@@ -3687,56 +3695,344 @@ export default function PTMTable({
                                                     )}
                                                   />
                                                 </div>
-                                              ))}
+                                              ) : (
+                                                <div className="flex flex-col h-full w-full divide-y divide-[#CBD5E1] justify-center">
+                                                  {unitDepts.map((deptName) => (
+                                                    <div
+                                                      key={deptName}
+                                                      className="flex-1 min-h-[30px] flex items-center justify-between px-2 py-1 gap-1 hover:bg-blue-50/40 transition-colors"
+                                                    >
+                                                      <span className="text-sm font-semibold text-slate-800 whitespace-nowrap text-left" title={deptName}>
+                                                        {deptName}
+                                                      </span>
+                                                      <CheckboxMultiSelect
+                                                        value={unitDepts}
+                                                        options={unitOptions}
+                                                        onChange={(newDepts) => handleUnitDepartmentsChange(originalIndex, unitName, newDepts)}
+                                                        renderTrigger={({ open, setOpen, buttonRef }) => (
+                                                          <button
+                                                            ref={buttonRef}
+                                                            type="button"
+                                                            onClick={() => setOpen(!open)}
+                                                            className="text-slate-400 hover:text-blue-600 p-0.5 cursor-pointer ml-1 shrink-0"
+                                                            title={`Edit ${unitName} departments`}
+                                                          >
+                                                            <ChevronDown className="w-3 h-3" />
+                                                          </button>
+                                                        )}
+                                                      />
+                                                    </div>
+                                                  ))}
+                                                </div>
+                                              )}
                                             </div>
-                                          )}
-                                        </div>
 
-                                        {/* 3. Staff Name Child */}
-                                        <div className="w-[160px] min-w-[150px] shrink-0 flex flex-col justify-center">
-                                          {unitDepts.length === 0 ? (
-                                            (() => {
-                                              const assignedEmps = (row.staffEmployees || []).filter(
-                                                (e) => e.unit === unitName || (!e.unit && units.length === 1)
-                                              );
-                                              const legacyDisplay = units.length === 1 && !assignedEmps.length ? (row.staffEmployee ? stripEmployeeId(row.staffEmployee) : '') : '';
+                                            {/* 3. Staff Name Child */}
+                                            <div className="w-[160px] min-w-[150px] shrink-0 flex flex-col justify-center">
+                                              {unitDepts.length === 0 ? (
+                                                (() => {
+                                                  const assignedEmps = (row.staffEmployees || []).filter(
+                                                    (e) => e.unit === unitName || (!e.unit && units.length === 1)
+                                                  );
+                                                  const legacyDisplay = units.length === 1 && !assignedEmps.length ? (row.staffEmployee ? stripEmployeeId(row.staffEmployee) : '') : '';
 
-                                              if (assignedEmps.length || legacyDisplay) {
-                                                return (
-                                                  <div className="relative flex-1 w-full min-h-[30px] px-1 py-1 flex flex-col gap-1 group/emp hover:bg-slate-50 transition-colors justify-center">
-                                                    {(assignedEmps.length ? assignedEmps : [{ name: legacyDisplay, legacy: true }]).map((employee, employeeIndex) => (
-                                                      <div key={`${employee.code || employee.name}-${employeeIndex}`} className="flex w-full items-center gap-1">
-                                                        <button type="button" onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, unitName, '', e)} className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-slate-800 cursor-pointer hover:text-blue-600" title={`${unitName}: ${employee.name}`}>
-                                                          {stripEmployeeId(employee.name || employee.label || '')}
-                                                        </button>
-                                                        <button type="button" onClick={() => employee.legacy ? handleSelectStaffForUnitDept(originalIndex, unitName, '', null) : handleRemoveDepartmentEmployee(originalIndex, unitName, '', employee)} className="shrink-0 rounded p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer" title="Remove employee"><X className="h-3.5 w-3.5 stroke-[2.5]" /></button>
+                                                  if (assignedEmps.length || legacyDisplay) {
+                                                    return (
+                                                      <div className="relative flex-1 w-full min-h-[30px] px-1 py-1 flex flex-col gap-1 group/emp hover:bg-slate-50 transition-colors justify-center">
+                                                        {(assignedEmps.length ? assignedEmps : [{ name: legacyDisplay, legacy: true }]).map((employee, employeeIndex) => (
+                                                          <div key={`${employee.code || employee.name}-${employeeIndex}`} className="flex w-full items-center gap-1">
+                                                            <button type="button" onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, unitName, '', e)} className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-slate-800 cursor-pointer hover:text-blue-600" title={`${unitName}: ${employee.name}`}>
+                                                              {stripEmployeeId(employee.name || employee.label || '')}
+                                                            </button>
+                                                            <button type="button" onClick={() => employee.legacy ? handleSelectStaffForUnitDept(originalIndex, unitName, '', null) : handleRemoveDepartmentEmployee(originalIndex, unitName, '', employee)} className="shrink-0 rounded p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer" title="Remove employee"><X className="h-3.5 w-3.5 stroke-[2.5]" /></button>
+                                                          </div>
+                                                        ))}
+                                                        <div className="flex justify-end w-full">
+                                                          <button type="button" onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, unitName, '', e, true)} className="rounded p-0.5 text-blue-600 hover:bg-blue-50 cursor-pointer" title="Add staff name"><Plus className="h-3.5 w-3.5 stroke-[2.5]" /></button>
+                                                        </div>
                                                       </div>
-                                                    ))}
-                                                    <div className="flex justify-end w-full">
-                                                      <button type="button" onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, unitName, '', e, true)} className="rounded p-0.5 text-blue-600 hover:bg-blue-50 cursor-pointer" title="Add staff name"><Plus className="h-3.5 w-3.5 stroke-[2.5]" /></button>
-                                                    </div>
-                                                  </div>
-                                                );
-                                              }
+                                                    );
+                                                  }
 
-                                              return (
-                                                <div className="flex-1 w-full min-h-[30px] flex items-center justify-center px-1">
-                                                  <button
-                                                    type="button"
-                                                    onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, unitName, '', e)}
-                                                    className="w-full py-1 flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50/50 rounded group cursor-pointer"
-                                                    title={`Select staff for ${unitName} (Department will auto-fetch)`}
-                                                  >
-                                                    <div className="flex items-center gap-1 text-sm">
-                                                      <Search className="h-3.5 w-3.5" />
-                                                      <span>Staff...</span>
-                                                      <ChevronDown className="h-3 w-3" />
+                                                  return (
+                                                    <div className="flex-1 w-full min-h-[30px] flex items-center justify-center px-1">
+                                                      <button
+                                                        type="button"
+                                                        onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, unitName, '', e)}
+                                                        className="w-full py-1 flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50/50 rounded group cursor-pointer"
+                                                        title={`Select staff for ${unitName} (Department will auto-fetch)`}
+                                                      >
+                                                        <div className="flex items-center gap-1 text-sm">
+                                                          <Search className="h-3.5 w-3.5" />
+                                                          <span>Staff...</span>
+                                                          <ChevronDown className="h-3 w-3" />
+                                                        </div>
+                                                      </button>
                                                     </div>
+                                                  );
+                                                })()
+                                              ) : (
+                                                <div className="flex flex-col h-full w-full justify-center">
+                                                  <div className="flex flex-col flex-1 w-full divide-y divide-[#CBD5E1] justify-center">
+                                                    {unitDepts.map((deptName) => {
+                                                      const assignedEmps = (row.staffEmployees || []).filter(
+                                                        (e) => e.department === deptName && (e.unit === unitName || (!e.unit && units.length === 1))
+                                                      );
+                                                      const legacyDisplay = units.length === 1 && unitDepts.length === 1 && !(row.staffEmployees || []).length ? row.staffEmployee : '';
+
+                                                      if (assignedEmps.length || legacyDisplay) {
+                                                        return (
+                                                          <div
+                                                            key={deptName}
+                                                            className="relative flex-1 w-full min-h-[30px] px-1 py-1 flex flex-col gap-1 group/emp hover:bg-slate-50 transition-colors justify-center"
+                                                          >
+                                                            {(assignedEmps.length ? assignedEmps : (legacyDisplay ? [{ name: legacyDisplay, department: deptName, unit: unitName, legacy: true }] : [])).map((employee, employeeIndex) => (
+                                                              <div key={`${employee.code || employee.name}-${employeeIndex}`} className="flex w-full items-center gap-1">
+                                                                <button type="button" onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, unitName, deptName, e)} className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-slate-800 cursor-pointer hover:text-blue-600" title={`${unitName} - ${deptName}: ${employee.name}`}>
+                                                                  {stripEmployeeId(employee.name || employee.label || '')}
+                                                                </button>
+                                                                <button type="button" onClick={() => employee.legacy ? handleSelectStaffForUnitDept(originalIndex, unitName, deptName, null) : handleRemoveDepartmentEmployee(originalIndex, unitName, deptName, employee)} className="shrink-0 rounded p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer" title="Remove employee"><X className="h-3.5 w-3.5 stroke-[2.5]" /></button>
+                                                              </div>
+                                                            ))}
+                                                          </div>
+                                                        );
+                                                      }
+
+                                                      return (
+                                                        <div
+                                                          key={deptName}
+                                                          className="flex-1 w-full min-h-[30px] flex items-center justify-center px-1"
+                                                        >
+                                                          <button type="button" onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, unitName, deptName, e)} className="w-full py-1 flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50/50 rounded group cursor-pointer" title={`Select staff for ${unitName} - ${deptName}`}>
+                                                            <div className="flex items-center gap-1 text-sm">
+                                                              <Search className="h-3.5 w-3.5" />
+                                                              <span>Staff...</span>
+                                                              <ChevronDown className="h-3 w-3" />
+                                                            </div>
+                                                          </button>
+                                                        </div>
+                                                      );
+                                                    })}
+                                                  </div>
+                                                  {(row.staffEmployees || []).some((e) => (e.unit === unitName || (!e.unit && units.length === 1))) && (
+                                                    <div className="flex justify-end w-full px-1 pb-0.5">
+                                                      <button type="button" onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, unitName, '', e, true)} className="rounded p-0.5 text-blue-600 hover:bg-blue-50 cursor-pointer" title="Add staff name">
+                                                        <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                                                      </button>
+                                                    </div>
+                                                  )}
+                                                </div>
+                                              )}
+                                            </div>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </td>
+                                );
+                              }
+
+                              // Single unit or none selected: 3 separate <td> elements
+                              return (
+                                <>
+                                  {/* Unit */}
+                                  <td className={`p-0 align-middle text-center bg-white group-hover/row:bg-[#F8FAFC] w-[110px] min-w-[100px] ${respDisabledClass}`}>
+                                    <div className="p-1 w-full">
+                                      <CheckboxMultiSelect
+                                        value={units}
+                                        options={PDCA_UNITS.map((u) => ({ value: u, label: u }))}
+                                        placeholder="Unit..."
+                                        onChange={(newUnits) => handleResponsibleUnitsChange(originalIndex, newUnits)}
+                                      />
+                                    </div>
+                                  </td>
+
+                                  {/* Department Dropdown in Responsible Person */}
+                                  <td className={`p-0 align-middle text-center bg-white group-hover/row:bg-[#F8FAFC] w-[145px] min-w-[135px] ${respDisabledClass}`}>
+                                    {units.length === 0 ? (
+                                      <div className="w-full py-1 text-center text-slate-300 text-sm select-none" title="Select Staff Name to auto-fetch Department">
+                                        -
+                                      </div>
+                                    ) : (() => {
+                                      const unitName = units[0];
+                                      const unitDepts = deptsByUnit[unitName] || [];
+                                      const unitOptions = getDepartmentsForUnit(unitName).map((d) => ({ value: d, label: d }));
+
+                                      if (unitDepts.length === 0) {
+                                        return (
+                                          <div className="p-1 min-h-[30px] flex items-center justify-center">
+                                            <CheckboxMultiSelect
+                                              value={[]}
+                                              options={unitOptions}
+                                              placeholder="Dept..."
+                                              onChange={(newDepts) => handleUnitDepartmentsChange(originalIndex, unitName, newDepts)}
+                                            />
+                                          </div>
+                                        );
+                                      }
+
+                                      if (unitDepts.length === 1) {
+                                        return (
+                                          <div className="flex-1 min-h-[30px] flex items-center justify-between px-2 py-1 gap-1 hover:bg-blue-50/40 transition-colors">
+                                            <span className="text-sm font-semibold text-slate-800 whitespace-nowrap text-left" title={unitDepts[0]}>
+                                              {unitDepts[0]}
+                                            </span>
+                                            <CheckboxMultiSelect
+                                              value={unitDepts}
+                                              options={unitOptions}
+                                              onChange={(newDepts) => handleUnitDepartmentsChange(originalIndex, unitName, newDepts)}
+                                              renderTrigger={({ open, setOpen, buttonRef }) => (
+                                                <button
+                                                  ref={buttonRef}
+                                                  type="button"
+                                                  onClick={() => setOpen(!open)}
+                                                  className="text-slate-400 hover:text-blue-600 p-0.5 cursor-pointer ml-1 shrink-0"
+                                                  title={`Edit ${unitName} departments`}
+                                                >
+                                                  <ChevronDown className="w-3 h-3" />
+                                                </button>
+                                              )}
+                                            />
+                                          </div>
+                                        );
+                                      }
+
+                                      return (
+                                        <div className="flex flex-col h-full w-full divide-y divide-[#CBD5E1] justify-center">
+                                          {unitDepts.map((deptName) => (
+                                            <div
+                                              key={deptName}
+                                              className="flex-1 min-h-[30px] flex items-center justify-between px-2 py-1 gap-1 hover:bg-blue-50/40 transition-colors"
+                                            >
+                                              <span className="text-sm font-semibold text-slate-800 whitespace-nowrap text-left" title={deptName}>
+                                                {deptName}
+                                              </span>
+                                              <CheckboxMultiSelect
+                                                value={unitDepts}
+                                                options={unitOptions}
+                                                onChange={(newDepts) => handleUnitDepartmentsChange(originalIndex, unitName, newDepts)}
+                                                renderTrigger={({ open, setOpen, buttonRef }) => (
+                                                  <button
+                                                    ref={buttonRef}
+                                                    type="button"
+                                                    onClick={() => setOpen(!open)}
+                                                    className="text-slate-400 hover:text-blue-600 p-0.5 cursor-pointer ml-1 shrink-0"
+                                                    title={`Edit ${unitName} departments`}
+                                                  >
+                                                    <ChevronDown className="w-3 h-3" />
                                                   </button>
+                                                )}
+                                              />
+                                            </div>
+                                          ))}
+                                        </div>
+                                      );
+                                    })()}
+                                  </td>
+
+                                  {/* Staff Name in Responsible Person */}
+                                  {(() => {
+                                    const hasRowContent = Boolean(
+                                      row.phaseName || row.reqNo || row.customerEvent || row.activity || row.deliverable ||
+                                      row.startDatePlan || row.endDatePlan || row.startDateActual || row.endDateActual
+                                    );
+                                    const hasStaff = Boolean(
+                                      String(row.staffName ?? '').trim() ||
+                                      String(row.staffEmployee ?? '').trim() ||
+                                      (Array.isArray(row.staffEmployees) && row.staffEmployees.length > 0)
+                                    );
+                                    const isMissingStaff = hasRowContent && !hasStaff;
+                                    return (
+                                      <td className={`p-0 align-middle text-center group-hover/row:bg-[#F8FAFC] w-[160px] min-w-[150px] ${isMissingStaff ? 'bg-red-50/70 ring-1 ring-inset ring-red-400' : 'bg-white'} ${respDisabledClass}`}>
+                                        {units.length === 0 ? (
+                                          (() => {
+                                            const assignedEmps = row.staffEmployees || [];
+                                            const legacyDisplay = !assignedEmps.length ? (row.staffEmployee ? stripEmployeeId(row.staffEmployee) : '') : '';
+                                            if (assignedEmps.length || legacyDisplay) {
+                                              return (
+                                                <div className="relative flex-1 w-full min-h-[30px] px-1 py-1 flex flex-col gap-1 group/emp hover:bg-slate-50 transition-colors">
+                                                  {(assignedEmps.length ? assignedEmps : [{ name: legacyDisplay, legacy: true }]).map((employee, employeeIndex) => (
+                                                    <div key={`${employee.code || employee.name}-${employeeIndex}`} className="flex w-full items-center gap-1">
+                                                      <button type="button" onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, '', '', e)} className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-slate-800 cursor-pointer hover:text-blue-600" title={`Staff: ${employee.name}`}>
+                                                        {stripEmployeeId(employee.name || employee.label || '')}
+                                                      </button>
+                                                      <button type="button" onClick={() => handleSelectStaffForUnitDept(originalIndex, '', '', null)} className="shrink-0 rounded p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer" title="Remove employee"><X className="h-3.5 w-3.5 stroke-[2.5]" /></button>
+                                                    </div>
+                                                  ))}
+                                                  <div className="flex justify-end w-full">
+                                                    <button type="button" onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, '', '', e, true)} className="rounded p-0.5 text-blue-600 hover:bg-blue-50 cursor-pointer" title="Add staff name"><Plus className="h-3.5 w-3.5 stroke-[2.5]" /></button>
+                                                  </div>
                                                 </div>
                                               );
-                                            })()
-                                          ) : (
+                                            }
+                                            return (
+                                              <div className="flex-1 w-full min-h-[30px] flex items-center justify-center px-1">
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, '', '', e)}
+                                                  className="w-full py-1 flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50/50 rounded group cursor-pointer"
+                                                  title="Select staff name (Department will auto-fetch)"
+                                                >
+                                                  <div className="flex items-center gap-1 text-sm">
+                                                    <Search className="h-3.5 w-3.5" />
+                                                    <span>Staff...</span>
+                                                    <ChevronDown className="h-3 w-3" />
+                                                  </div>
+                                                </button>
+                                              </div>
+                                            );
+                                          })()
+                                        ) : (() => {
+                                          const unitName = units[0];
+                                          const unitDepts = deptsByUnit[unitName] || [];
+
+                                          if (unitDepts.length === 0) {
+                                            const assignedEmps = (row.staffEmployees || []).filter(
+                                              (e) => e.unit === unitName || (!e.unit && units.length === 1)
+                                            );
+                                            const legacyDisplay = units.length === 1 && !assignedEmps.length ? (row.staffEmployee ? stripEmployeeId(row.staffEmployee) : '') : '';
+
+                                            if (assignedEmps.length || legacyDisplay) {
+                                              return (
+                                                <div className="relative flex-1 w-full min-h-[30px] px-1 py-1 flex flex-col gap-1 group/emp hover:bg-slate-50 transition-colors">
+                                                  {(assignedEmps.length ? assignedEmps : [{ name: legacyDisplay, legacy: true }]).map((employee, employeeIndex) => (
+                                                    <div key={`${employee.code || employee.name}-${employeeIndex}`} className="flex w-full items-center gap-1">
+                                                      <button type="button" onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, unitName, '', e)} className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-slate-800 cursor-pointer hover:text-blue-600" title={`${unitName}: ${employee.name}`}>
+                                                        {stripEmployeeId(employee.name || employee.label || '')}
+                                                      </button>
+                                                      <button type="button" onClick={() => employee.legacy ? handleSelectStaffForUnitDept(originalIndex, unitName, '', null) : handleRemoveDepartmentEmployee(originalIndex, unitName, '', employee)} className="shrink-0 rounded p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer" title="Remove employee"><X className="h-3.5 w-3.5 stroke-[2.5]" /></button>
+                                                    </div>
+                                                  ))}
+                                                  <div className="flex justify-end w-full">
+                                                    <button type="button" onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, unitName, '', e, true)} className="rounded p-0.5 text-blue-600 hover:bg-blue-50 cursor-pointer" title="Add staff name"><Plus className="h-3.5 w-3.5 stroke-[2.5]" /></button>
+                                                  </div>
+                                                </div>
+                                              );
+                                            }
+
+                                            return (
+                                              <div className="flex-1 w-full min-h-[30px] flex items-center justify-center px-1">
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, unitName, '', e)}
+                                                  className="w-full py-1 flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50/50 rounded group cursor-pointer"
+                                                  title={`Select staff for ${unitName} (Department will auto-fetch)`}
+                                                >
+                                                  <div className="flex items-center gap-1 text-sm">
+                                                    <Search className="h-3.5 w-3.5" />
+                                                    <span>Staff...</span>
+                                                    <ChevronDown className="h-3 w-3" />
+                                                  </div>
+                                                </button>
+                                              </div>
+                                            );
+                                          }
+
+                                          const hasAnyAssignedInUnit = (row.staffEmployees || []).some(
+                                            (e) => e.unit === unitName || (!e.unit && units.length === 1)
+                                          ) || Boolean(units.length === 1 && unitDepts.length === 1 && row.staffEmployee);
+
+                                          return (
                                             <div className="flex flex-col h-full w-full justify-center">
                                               <div className="flex flex-col flex-1 w-full divide-y divide-[#CBD5E1] justify-center">
                                                 {unitDepts.map((deptName) => {
@@ -3749,7 +4045,7 @@ export default function PTMTable({
                                                     return (
                                                       <div
                                                         key={deptName}
-                                                        className="relative flex-1 w-full min-h-[30px] px-1 py-1 flex flex-col gap-1 group/emp hover:bg-slate-50 transition-colors justify-center"
+                                                        className="relative flex-1 w-full min-h-[30px] px-1 py-1 flex flex-col gap-1 group/emp hover:bg-slate-50 transition-colors"
                                                       >
                                                         {(assignedEmps.length ? assignedEmps : (legacyDisplay ? [{ name: legacyDisplay, department: deptName, unit: unitName, legacy: true }] : [])).map((employee, employeeIndex) => (
                                                           <div key={`${employee.code || employee.name}-${employeeIndex}`} className="flex w-full items-center gap-1">
@@ -3779,7 +4075,7 @@ export default function PTMTable({
                                                   );
                                                 })}
                                               </div>
-                                              {(row.staffEmployees || []).some((e) => (e.unit === unitName || (!e.unit && units.length === 1))) && (
+                                              {hasAnyAssignedInUnit && (
                                                 <div className="flex justify-end w-full px-1 pb-0.5">
                                                   <button type="button" onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, unitName, '', e, true)} className="rounded p-0.5 text-blue-600 hover:bg-blue-50 cursor-pointer" title="Add staff name">
                                                     <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
@@ -3787,353 +4083,92 @@ export default function PTMTable({
                                                 </div>
                                               )}
                                             </div>
-                                          )}
-                                        </div>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              </td>
-                            );
-                          }
-
-                          // Single unit or none selected: 3 separate <td> elements
-                          return (
-                            <>
-                              {/* Unit */}
-                              <td className={`p-0 align-middle text-center bg-white group-hover/row:bg-[#F8FAFC] w-[110px] min-w-[100px] ${respDisabledClass}`}>
-                                <div className="p-1 w-full">
-                                  <CheckboxMultiSelect
-                                    value={units}
-                                    options={PDCA_UNITS.map((u) => ({ value: u, label: u }))}
-                                    placeholder="Unit..."
-                                    onChange={(newUnits) => handleResponsibleUnitsChange(originalIndex, newUnits)}
-                                  />
-                                </div>
-                              </td>
-
-                              {/* Department Dropdown in Responsible Person */}
-                              <td className={`p-0 align-middle text-center bg-white group-hover/row:bg-[#F8FAFC] w-[145px] min-w-[135px] ${respDisabledClass}`}>
-                                {units.length === 0 ? (
-                                  <div className="w-full py-1 text-center text-slate-300 text-sm select-none" title="Select Staff Name to auto-fetch Department">
-                                    -
-                                  </div>
-                                ) : (() => {
-                                  const unitName = units[0];
-                                  const unitDepts = deptsByUnit[unitName] || [];
-                                  const unitOptions = getDepartmentsForUnit(unitName).map((d) => ({ value: d, label: d }));
-
-                                  if (unitDepts.length === 0) {
-                                    return (
-                                      <div className="p-1 min-h-[30px] flex items-center justify-center">
-                                        <CheckboxMultiSelect
-                                          value={[]}
-                                          options={unitOptions}
-                                          placeholder="Dept..."
-                                          onChange={(newDepts) => handleUnitDepartmentsChange(originalIndex, unitName, newDepts)}
-                                        />
-                                      </div>
-                                    );
-                                  }
-
-                                  if (unitDepts.length === 1) {
-                                    return (
-                                      <div className="flex-1 min-h-[30px] flex items-center justify-between px-2 py-1 gap-1 hover:bg-blue-50/40 transition-colors">
-                                        <span className="text-sm font-semibold text-slate-800 whitespace-nowrap text-left" title={unitDepts[0]}>
-                                          {unitDepts[0]}
-                                        </span>
-                                        <CheckboxMultiSelect
-                                          value={unitDepts}
-                                          options={unitOptions}
-                                          onChange={(newDepts) => handleUnitDepartmentsChange(originalIndex, unitName, newDepts)}
-                                          renderTrigger={({ open, setOpen, buttonRef }) => (
-                                            <button
-                                              ref={buttonRef}
-                                              type="button"
-                                              onClick={() => setOpen(!open)}
-                                              className="text-slate-400 hover:text-blue-600 p-0.5 cursor-pointer ml-1 shrink-0"
-                                              title={`Edit ${unitName} departments`}
-                                            >
-                                              <ChevronDown className="w-3 h-3" />
-                                            </button>
-                                          )}
-                                        />
-                                      </div>
-                                    );
-                                  }
-
-                                  return (
-                                    <div className="flex flex-col h-full w-full divide-y divide-[#CBD5E1] justify-center">
-                                      {unitDepts.map((deptName) => (
-                                        <div
-                                          key={deptName}
-                                          className="flex-1 min-h-[30px] flex items-center justify-between px-2 py-1 gap-1 hover:bg-blue-50/40 transition-colors"
-                                        >
-                                          <span className="text-sm font-semibold text-slate-800 whitespace-nowrap text-left" title={deptName}>
-                                            {deptName}
-                                          </span>
-                                          <CheckboxMultiSelect
-                                            value={unitDepts}
-                                            options={unitOptions}
-                                            onChange={(newDepts) => handleUnitDepartmentsChange(originalIndex, unitName, newDepts)}
-                                            renderTrigger={({ open, setOpen, buttonRef }) => (
-                                              <button
-                                                ref={buttonRef}
-                                                type="button"
-                                                onClick={() => setOpen(!open)}
-                                                className="text-slate-400 hover:text-blue-600 p-0.5 cursor-pointer ml-1 shrink-0"
-                                                title={`Edit ${unitName} departments`}
-                                              >
-                                                <ChevronDown className="w-3 h-3" />
-                                              </button>
-                                            )}
-                                          />
-                                        </div>
-                                      ))}
-                                    </div>
-                                  );
-                                })()}
-                              </td>
-
-                              {/* Staff Name in Responsible Person */}
-                              {(() => {
-                                const hasRowContent = Boolean(
-                                  row.phaseName || row.reqNo || row.customerEvent || row.activity || row.deliverable ||
-                                  row.startDatePlan || row.endDatePlan || row.startDateActual || row.endDateActual
-                                );
-                                const hasStaff = Boolean(
-                                  String(row.staffName ?? '').trim() ||
-                                  String(row.staffEmployee ?? '').trim() ||
-                                  (Array.isArray(row.staffEmployees) && row.staffEmployees.length > 0)
-                                );
-                                const isMissingStaff = hasRowContent && !hasStaff;
-                                return (
-                                  <td className={`p-0 align-middle text-center group-hover/row:bg-[#F8FAFC] w-[160px] min-w-[150px] ${isMissingStaff ? 'bg-red-50/70 ring-1 ring-inset ring-red-400' : 'bg-white'} ${respDisabledClass}`}>
-                                {units.length === 0 ? (
-                                  (() => {
-                                    const assignedEmps = row.staffEmployees || [];
-                                    const legacyDisplay = !assignedEmps.length ? (row.staffEmployee ? stripEmployeeId(row.staffEmployee) : '') : '';
-                                    if (assignedEmps.length || legacyDisplay) {
-                                      return (
-                                        <div className="relative flex-1 w-full min-h-[30px] px-1 py-1 flex flex-col gap-1 group/emp hover:bg-slate-50 transition-colors">
-                                          {(assignedEmps.length ? assignedEmps : [{ name: legacyDisplay, legacy: true }]).map((employee, employeeIndex) => (
-                                            <div key={`${employee.code || employee.name}-${employeeIndex}`} className="flex w-full items-center gap-1">
-                                              <button type="button" onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, '', '', e)} className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-slate-800 cursor-pointer hover:text-blue-600" title={`Staff: ${employee.name}`}>
-                                                {stripEmployeeId(employee.name || employee.label || '')}
-                                              </button>
-                                              <button type="button" onClick={() => handleSelectStaffForUnitDept(originalIndex, '', '', null)} className="shrink-0 rounded p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer" title="Remove employee"><X className="h-3.5 w-3.5 stroke-[2.5]" /></button>
-                                            </div>
-                                          ))}
-                                          <div className="flex justify-end w-full">
-                                            <button type="button" onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, '', '', e, true)} className="rounded p-0.5 text-blue-600 hover:bg-blue-50 cursor-pointer" title="Add staff name"><Plus className="h-3.5 w-3.5 stroke-[2.5]" /></button>
-                                          </div>
-                                        </div>
-                                      );
-                                    }
-                                    return (
-                                      <div className="flex-1 w-full min-h-[30px] flex items-center justify-center px-1">
-                                        <button
-                                          type="button"
-                                          onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, '', '', e)}
-                                          className="w-full py-1 flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50/50 rounded group cursor-pointer"
-                                          title="Select staff name (Department will auto-fetch)"
-                                        >
-                                          <div className="flex items-center gap-1 text-sm">
-                                            <Search className="h-3.5 w-3.5" />
-                                            <span>Staff...</span>
-                                            <ChevronDown className="h-3 w-3" />
-                                          </div>
-                                        </button>
-                                      </div>
-                                    );
-                                  })()
-                                ) : (() => {
-                                  const unitName = units[0];
-                                  const unitDepts = deptsByUnit[unitName] || [];
-
-                                  if (unitDepts.length === 0) {
-                                    const assignedEmps = (row.staffEmployees || []).filter(
-                                      (e) => e.unit === unitName || (!e.unit && units.length === 1)
-                                    );
-                                    const legacyDisplay = units.length === 1 && !assignedEmps.length ? (row.staffEmployee ? stripEmployeeId(row.staffEmployee) : '') : '';
-
-                                    if (assignedEmps.length || legacyDisplay) {
-                                      return (
-                                        <div className="relative flex-1 w-full min-h-[30px] px-1 py-1 flex flex-col gap-1 group/emp hover:bg-slate-50 transition-colors">
-                                          {(assignedEmps.length ? assignedEmps : [{ name: legacyDisplay, legacy: true }]).map((employee, employeeIndex) => (
-                                            <div key={`${employee.code || employee.name}-${employeeIndex}`} className="flex w-full items-center gap-1">
-                                              <button type="button" onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, unitName, '', e)} className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-slate-800 cursor-pointer hover:text-blue-600" title={`${unitName}: ${employee.name}`}>
-                                                {stripEmployeeId(employee.name || employee.label || '')}
-                                              </button>
-                                              <button type="button" onClick={() => employee.legacy ? handleSelectStaffForUnitDept(originalIndex, unitName, '', null) : handleRemoveDepartmentEmployee(originalIndex, unitName, '', employee)} className="shrink-0 rounded p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer" title="Remove employee"><X className="h-3.5 w-3.5 stroke-[2.5]" /></button>
-                                            </div>
-                                          ))}
-                                          <div className="flex justify-end w-full">
-                                            <button type="button" onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, unitName, '', e, true)} className="rounded p-0.5 text-blue-600 hover:bg-blue-50 cursor-pointer" title="Add staff name"><Plus className="h-3.5 w-3.5 stroke-[2.5]" /></button>
-                                          </div>
-                                        </div>
-                                      );
-                                    }
-
-                                    return (
-                                      <div className="flex-1 w-full min-h-[30px] flex items-center justify-center px-1">
-                                        <button
-                                          type="button"
-                                          onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, unitName, '', e)}
-                                          className="w-full py-1 flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50/50 rounded group cursor-pointer"
-                                          title={`Select staff for ${unitName} (Department will auto-fetch)`}
-                                        >
-                                          <div className="flex items-center gap-1 text-sm">
-                                            <Search className="h-3.5 w-3.5" />
-                                            <span>Staff...</span>
-                                            <ChevronDown className="h-3 w-3" />
-                                          </div>
-                                        </button>
-                                      </div>
-                                    );
-                                  }
-
-                                  const hasAnyAssignedInUnit = (row.staffEmployees || []).some(
-                                    (e) => e.unit === unitName || (!e.unit && units.length === 1)
-                                  ) || Boolean(units.length === 1 && unitDepts.length === 1 && row.staffEmployee);
-
-                                  return (
-                                    <div className="flex flex-col h-full w-full justify-center">
-                                      <div className="flex flex-col flex-1 w-full divide-y divide-[#CBD5E1] justify-center">
-                                        {unitDepts.map((deptName) => {
-                                          const assignedEmps = (row.staffEmployees || []).filter(
-                                            (e) => e.department === deptName && (e.unit === unitName || (!e.unit && units.length === 1))
                                           );
-                                          const legacyDisplay = units.length === 1 && unitDepts.length === 1 && !(row.staffEmployees || []).length ? row.staffEmployee : '';
-
-                                          if (assignedEmps.length || legacyDisplay) {
-                                            return (
-                                              <div
-                                                key={deptName}
-                                                className="relative flex-1 w-full min-h-[30px] px-1 py-1 flex flex-col gap-1 group/emp hover:bg-slate-50 transition-colors"
-                                              >
-                                                {(assignedEmps.length ? assignedEmps : (legacyDisplay ? [{ name: legacyDisplay, department: deptName, unit: unitName, legacy: true }] : [])).map((employee, employeeIndex) => (
-                                                  <div key={`${employee.code || employee.name}-${employeeIndex}`} className="flex w-full items-center gap-1">
-                                                    <button type="button" onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, unitName, deptName, e)} className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-slate-800 cursor-pointer hover:text-blue-600" title={`${unitName} - ${deptName}: ${employee.name}`}>
-                                                      {stripEmployeeId(employee.name || employee.label || '')}
-                                                    </button>
-                                                    <button type="button" onClick={() => employee.legacy ? handleSelectStaffForUnitDept(originalIndex, unitName, deptName, null) : handleRemoveDepartmentEmployee(originalIndex, unitName, deptName, employee)} className="shrink-0 rounded p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer" title="Remove employee"><X className="h-3.5 w-3.5 stroke-[2.5]" /></button>
-                                                  </div>
-                                                ))}
-                                              </div>
-                                            );
-                                          }
-
-                                          return (
-                                            <div
-                                              key={deptName}
-                                              className="flex-1 w-full min-h-[30px] flex items-center justify-center px-1"
-                                            >
-                                              <button type="button" onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, unitName, deptName, e)} className="w-full py-1 flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50/50 rounded group cursor-pointer" title={`Select staff for ${unitName} - ${deptName}`}>
-                                                <div className="flex items-center gap-1 text-sm">
-                                                  <Search className="h-3.5 w-3.5" />
-                                                  <span>Staff...</span>
-                                                  <ChevronDown className="h-3 w-3" />
-                                                </div>
-                                              </button>
-                                            </div>
-                                          );
-                                        })}
-                                      </div>
-                                      {hasAnyAssignedInUnit && (
-                                        <div className="flex justify-end w-full px-1 pb-0.5">
-                                          <button type="button" onClick={(e) => handleToggleStaffDropdownForDept(originalIndex, unitName, '', e, true)} className="rounded p-0.5 text-blue-600 hover:bg-blue-50 cursor-pointer" title="Add staff name">
-                                            <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                                          </button>
-                                        </div>
-                                      )}
-                                    </div>
-                                  );
-                                })()}
-                              </td>
-                                );
-                              })()}
-                            </>
-                          );
-                        })()}
-
-                        {/* 30. Status (Not-Started / In-Progress / Done / Delay) — Done is selectable only manually by sheet creator / admin */}
-                        <td
-                          className="p-0.5 text-center relative w-auto"
-                          style={{
-                            minWidth: `${STATUS_COLUMN_MIN_WIDTH}px`,
-                          }}
-                        >
-                          <div className="relative flex items-center justify-center">
-                            {(() => {
-                              const currentStatus = normalizePtmStatus(row.status || 'Not-Started');
-                              const isStatusEditable = Boolean(hasFullSheetAccess && canChangeStatus);
-                              return (
-                                <select
-                                  disabled={!isStatusEditable}
-                                  value={currentStatus}
-                                  onChange={(e) => {
-                                    if (!isStatusEditable) return;
-                                    const nextStatus = e.target.value;
-                                    if (nextStatus === 'Done' && !canMarkDone) {
-                                      if (showToast) showToast('❌ Only Sheet Creator or Admin can mark status as Done');
-                                      return;
-                                    }
-                                    handleCellChange(originalIndex, 'status', nextStatus);
-                                  }}
-                                  className={`appearance-none w-full whitespace-nowrap py-1 pr-5 pl-2 rounded text-center text-xs sm:text-sm font-semibold outline-none border transition-colors ${!isStatusEditable ? 'pointer-events-none cursor-default select-none opacity-85' : 'cursor-pointer hover:opacity-90'
-                                    } ${currentStatus === 'Done'
-                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                                      : currentStatus === 'In-Progress'
-                                        ? 'bg-yellow-50 text-yellow-800 border-yellow-300'
-                                        : currentStatus === 'Delay'
-                                          ? 'bg-rose-50 text-rose-700 border-rose-300'
-                                          : 'bg-blue-50 text-blue-800 border-blue-300'
-                                    }`}
-                                  title={
-                                    isStatusEditable
-                                      ? 'Change Status'
-                                      : 'Only Sheet Creator or Admin can change Status'
-                                  }
-                                >
-                                  {PTM_STATUS_OPTIONS.map((opt) => (
-                                    <option
-                                      key={opt.value}
-                                      value={opt.value}
-                                      disabled={opt.value === 'Done' && !canMarkDone}
-                                      className={opt.color}
-                                    >
-                                      {opt.label}
-                                    </option>
-                                  ))}
-                                </select>
+                                        })()}
+                                      </td>
+                                    );
+                                  })()}
+                                </>
                               );
                             })()}
-                            {hasFullSheetAccess && canChangeStatus && (
-                              <ChevronDown className="w-2.5 h-2.5 text-slate-400 absolute right-0.5 pointer-events-none" />
-                            )}
-                          </div>
-                        </td>
 
-                        {/* 31. Remarks — Manual input (no search dropdown, resizable width) */}
-                        <td
-                          className={`p-0 ${!canEditCell(row, 'remarks') ? 'pointer-events-none opacity-75' : ''}`}
-                          style={{
-                            width: `${colWidths.remarks}px`,
-                            minWidth: `${colWidths.remarks}px`,
-                          }}
-                        >
-                          <ManualInputBox
-                            value={row.remarks || ''}
-                            noDropdown={true}
-                            onChange={(e) => handleCellChange(originalIndex, 'remarks', e.target.value)}
-                            onKeyDown={(e) => handleKeyDown(e, originalIndex, 'remarks')}
-                            data-row={originalIndex}
-                            data-col="remarks"
-                            placeholder="Remarks..."
-                            className="w-full py-2 px-2 text-slate-700 bg-transparent outline-none focus:bg-amber-50 focus:ring-1 focus:ring-blue-500 text-sm"
-                          />
-                        </td>
+                            {/* 30. Status (Not-Started / In-Progress / Done / Delay) — Done is selectable only manually by sheet creator / admin */}
+                            <td
+                              className="p-0.5 text-center relative w-auto"
+                              style={{
+                                minWidth: `${STATUS_COLUMN_MIN_WIDTH}px`,
+                              }}
+                            >
+                              <div className="relative flex items-center justify-center">
+                                {(() => {
+                                  const currentStatus = normalizePtmStatus(row.status || 'Not-Started');
+                                  const isStatusEditable = Boolean(hasFullSheetAccess && canChangeStatus);
+                                  return (
+                                    <select
+                                      disabled={!isStatusEditable}
+                                      value={currentStatus}
+                                      onChange={(e) => {
+                                        if (!isStatusEditable) return;
+                                        const nextStatus = e.target.value;
+                                        if (nextStatus === 'Done' && !canMarkDone) {
+                                          if (showToast) showToast('❌ Only Sheet Creator or Admin can mark status as Done');
+                                          return;
+                                        }
+                                        handleCellChange(originalIndex, 'status', nextStatus);
+                                      }}
+                                      className={`appearance-none w-full whitespace-nowrap py-1 pr-5 pl-2 rounded text-center text-xs sm:text-sm font-semibold outline-none border transition-colors ${!isStatusEditable ? 'pointer-events-none cursor-default select-none opacity-85' : 'cursor-pointer hover:opacity-90'
+                                        } ${currentStatus === 'Done'
+                                          ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                                          : currentStatus === 'In-Progress'
+                                            ? 'bg-yellow-50 text-yellow-800 border-yellow-300'
+                                            : currentStatus === 'Delay'
+                                              ? 'bg-rose-50 text-rose-700 border-rose-300'
+                                              : 'bg-blue-50 text-blue-800 border-blue-300'
+                                        }`}
+                                      title={
+                                        isStatusEditable
+                                          ? 'Change Status'
+                                          : 'Only Sheet Creator or Admin can change Status'
+                                      }
+                                    >
+                                      {PTM_STATUS_OPTIONS.map((opt) => (
+                                        <option
+                                          key={opt.value}
+                                          value={opt.value}
+                                          disabled={opt.value === 'Done' && !canMarkDone}
+                                          className={opt.color}
+                                        >
+                                          {opt.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  );
+                                })()}
+                                {hasFullSheetAccess && canChangeStatus && (
+                                  <ChevronDown className="w-2.5 h-2.5 text-slate-400 absolute right-0.5 pointer-events-none" />
+                                )}
+                              </div>
+                            </td>
+
+                            {/* 31. Remarks — Manual input (no search dropdown, resizable width) */}
+                            <td
+                              className={`p-0 ${!canEditCell(row, 'remarks') ? 'pointer-events-none opacity-75' : ''}`}
+                              style={{
+                                width: `${colWidths.remarks}px`,
+                                minWidth: `${colWidths.remarks}px`,
+                              }}
+                            >
+                              <ManualInputBox
+                                value={row.remarks || ''}
+                                noDropdown={true}
+                                onChange={(e) => handleCellChange(originalIndex, 'remarks', e.target.value)}
+                                onKeyDown={(e) => handleKeyDown(e, originalIndex, 'remarks')}
+                                data-row={originalIndex}
+                                data-col="remarks"
+                                placeholder="Remarks..."
+                                className="w-full py-2 px-2 text-slate-700 bg-transparent outline-none focus:bg-amber-50 focus:ring-1 focus:ring-blue-500 text-sm"
+                              />
+                            </td>
                           </>
                         )}
                       </tr>
@@ -4168,6 +4203,36 @@ export default function PTMTable({
             ? !canEditCell(rows[deliverablePreviewModal.rowIndex], 'deliverableRequired')
             : false
         }
+        editHref={
+          sheetKey &&
+          deliverablePreviewModal.rowIndex !== null &&
+          rows[deliverablePreviewModal.rowIndex]?.id &&
+          deliverablePreviewModal.fileIndex !== null
+            ? `/ptm/excel-editor?sheetKey=${encodeURIComponent(sheetKey)}&rowId=${encodeURIComponent(rows[deliverablePreviewModal.rowIndex].id)}&fileIndex=${deliverablePreviewModal.fileIndex}`
+            : ''
+        }
+        onBeforeOpenEdit={async () => {
+          const rowId = rows[deliverablePreviewModal.rowIndex]?.id;
+          const fileIdx = deliverablePreviewModal.fileIndex ?? 0;
+          const fileObj = deliverablePreviewModal.file;
+          if (sheetKey && rowId && fileObj) {
+            try {
+              localStorage.setItem(
+                `ptm_excel_draft_${sheetKey}_${rowId}_${fileIdx}`,
+                JSON.stringify(fileObj)
+              );
+            } catch (e) {
+              console.warn('Could not stage PTM Excel draft in localStorage:', e);
+            }
+          }
+          if (typeof onEnsureSheetSaved === 'function') {
+            try {
+              await onEnsureSheetSaved();
+            } catch (err) {
+              console.warn('Could not pre-save PTM sheet before opening Real Excel:', err);
+            }
+          }
+        }}
         onSaveFile={handleSaveEditedDeliverableFile}
         onClose={() => setDeliverablePreviewModal({ isOpen: false, file: null, rowIndex: null, fileIndex: null })}
       />

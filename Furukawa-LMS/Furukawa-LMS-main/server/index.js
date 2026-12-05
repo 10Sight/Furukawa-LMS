@@ -244,9 +244,7 @@ app.use("/uploads", express.static(uploadPath, {
         if (typeMap[ext]) {
             res.setHeader('Content-Type', typeMap[ext]);
             res.setHeader('Content-Disposition', 'inline');
-            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-            res.setHeader('Pragma', 'no-cache');
-            res.setHeader('Expires', '0');
+            res.setHeader('Cache-Control', 'public, max-age=3600');
         }
     }
 }));
@@ -260,9 +258,9 @@ app.use((req, res, next) => {
     next();
 });
 
-// GLOBAL DEBUG LOGGER - TOP OF STACK
+// GLOBAL DEBUG LOGGER - TOP OF STACK (disabled in production unless DEBUG_HTTP=true)
 app.use((req, res, next) => {
-    if (req.url.startsWith('/api')) {
+    if ((ENV.NODE_ENV !== "production" || process.env.DEBUG_HTTP === "true") && req.url.startsWith('/api')) {
         console.log(`[DEBUG] API Request: ${req.method} ${req.url} - Query: ${JSON.stringify(req.query)}`);
         logger.info(`[DEBUG] API Request: ${req.method} ${req.url} - Query: ${JSON.stringify(req.query)}`);
     }

@@ -2,6 +2,7 @@ import { ApiError } from "../utils/ApiError.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { executeQuery } from "../db/mssqlHelper.js";
 import Privilege from "../models/privilege.model.js";
+import { privilegeCache } from "../utils/ttlCache.js";
 
 /**
  * Middleware to check if user has a specific privilege by Name
@@ -58,24 +59,28 @@ export const checkPrivilege = (requiredPrivilegeName) => asyncHandler(async (req
         throw new ApiError("Invalid privilege check configuration.", 500);
     }
 
-    // 3. Find the Privilege ID for the given Name from DB
-    let rows = await executeQuery("SELECT id FROM privileges WHERE name = ?", [requiredPrivilegeName]);
+    // 3. Find the Privilege ID for the given Name from DB (with TTL cache)
+    let requiredPrivilegeId = privilegeCache.get(requiredPrivilegeName);
+    if (requiredPrivilegeId === undefined) {
+        let [rows] = await executeQuery("SELECT id FROM privileges WHERE name = ?", [requiredPrivilegeName]);
 
-    if (rows.length === 0) {
-        // Auto-create privilege if it doesn't exist
-        try {
-            const newPriv = await Privilege.create({ name: requiredPrivilegeName });
-            rows = [{ id: newPriv.id }];
-        } catch (error) {
-            // If creation fails, try finding again
-            rows = await executeQuery("SELECT id FROM privileges WHERE name = ?", [requiredPrivilegeName]);
-            if (rows.length === 0) {
-                throw new ApiError(`Required privilege '${requiredPrivilegeName}' not found in system and could not be initialized.`, 403);
+        if (!rows || rows.length === 0) {
+            // Auto-create privilege if it doesn't exist
+            try {
+                const newPriv = await Privilege.create({ name: requiredPrivilegeName });
+                rows = [{ id: newPriv.id }];
+            } catch (error) {
+                // If creation fails, try finding again
+                [rows] = await executeQuery("SELECT id FROM privileges WHERE name = ?", [requiredPrivilegeName]);
+                if (!rows || rows.length === 0) {
+                    throw new ApiError(`Required privilege '${requiredPrivilegeName}' not found in system and could not be initialized.`, 403);
+                }
             }
         }
-    }
 
-    const requiredPrivilegeId = rows[0].id;
+        requiredPrivilegeId = rows[0].id;
+        privilegeCache.set(requiredPrivilegeName, requiredPrivilegeId);
+    }
 
     // 4. Check if user has this privilege ID
     const privilegeString = req.user.privileges;

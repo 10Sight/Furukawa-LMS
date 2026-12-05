@@ -228,16 +228,35 @@ export async function initLpaTables() {
             await migrationHelper.ensureIndexExists('lpa_records', 'idx_lpa_records_dept',
                 'CREATE INDEX idx_lpa_records_dept ON lpa_records(department)');
         } else {
-            // Widen columns on existing lpa_records tables so multi-select section/line values never truncate
-            const widenStatements = [
-                "ALTER TABLE lpa_records ALTER COLUMN name NVARCHAR(500) NOT NULL",
-                "ALTER TABLE lpa_records ALTER COLUMN sectionName NVARCHAR(MAX) NULL",
-                "ALTER TABLE lpa_records ALTER COLUMN line NVARCHAR(MAX) NULL"
-            ];
-            for (const stmt of widenStatements) {
-                try { await executeQuery(stmt); } catch { /* ignore if already widened */ }
-            }
+            // Widen columns on existing lpa_records tables only if not already widened
+            try {
+                const [colInfo] = await executeQuery(`
+                    SELECT COLUMN_NAME, CHARACTER_MAXIMUM_LENGTH
+                    FROM INFORMATION_SCHEMA.COLUMNS
+                    WHERE TABLE_NAME = 'lpa_records' AND COLUMN_NAME IN ('name', 'sectionName', 'line')
+                `);
+                const colMap = Object.fromEntries((colInfo || []).map(c => [c.COLUMN_NAME, c.CHARACTER_MAXIMUM_LENGTH]));
+                if (colMap.name !== undefined && colMap.name !== 500 && colMap.name !== -1) {
+                    await executeQuery("ALTER TABLE lpa_records ALTER COLUMN name NVARCHAR(500) NOT NULL");
+                }
+                if (colMap.sectionName !== undefined && colMap.sectionName !== -1) {
+                    await executeQuery("ALTER TABLE lpa_records ALTER COLUMN sectionName NVARCHAR(MAX) NULL");
+                }
+                if (colMap.line !== undefined && colMap.line !== -1) {
+                    await executeQuery("ALTER TABLE lpa_records ALTER COLUMN line NVARCHAR(MAX) NULL");
+                }
+            } catch { /* ignore if already widened */ }
         }
+
+        // Ensure filter/sort indexes exist on both new and pre-existing lpa_records tables
+        await migrationHelper.ensureIndexExists('lpa_records', 'idx_lpa_records_audit_date',
+            'CREATE INDEX idx_lpa_records_audit_date ON lpa_records(auditDate DESC, createdAt DESC)');
+        await migrationHelper.ensureIndexExists('lpa_records', 'idx_lpa_records_status',
+            'CREATE INDEX idx_lpa_records_status ON lpa_records(status)');
+        await migrationHelper.ensureIndexExists('lpa_records', 'idx_lpa_records_level',
+            'CREATE INDEX idx_lpa_records_level ON lpa_records(level)');
+        await migrationHelper.ensureIndexExists('lpa_records', 'idx_lpa_records_shift',
+            'CREATE INDEX idx_lpa_records_shift ON lpa_records(shift)');
 
         // 4. lpa_record_auditors
         if (!await migrationHelper.tableExists('lpa_record_auditors')) {

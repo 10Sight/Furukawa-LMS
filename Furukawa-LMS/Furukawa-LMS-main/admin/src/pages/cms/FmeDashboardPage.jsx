@@ -60,7 +60,8 @@ export default function FmeDashboardPage({ page }) {
     if (!sourceRef.current) {
         const sheetQuery = activeSheet ? `&sheet=${encodeURIComponent(activeSheet)}` : '';
         const route = activeSheet ? (page === 'pdca' ? `/sheet/${encodeURIComponent(activeSheet)}` : `/${encodeURIComponent(activeSheet)}`) : '/';
-        sourceRef.current = `/cms-dashboard/index.html?page=${page}${sheetQuery}&_v=${Date.now()}#${route}`;
+        const cmsVersion = import.meta.env.VITE_APP_VERSION || '1';
+        sourceRef.current = `/cms-dashboard/index.html?page=${page}${sheetQuery}&_v=${cmsVersion}#${route}`;
     }
 
     // Distinguish between iframe-driven navigation and browser back/forward buttons

@@ -137,3 +137,122 @@ export async function restoreSheetRevision(req, res) {
     return res.status(500).json({ success: false, message: 'Failed to restore sheet revision' });
   }
 }
+
+export async function getSheetDeliverable(req, res) {
+  try {
+    await PTMModel.ensureInitialized();
+    const { key } = req.params;
+    const { rowId, fileIndex = '0' } = req.query;
+    const idx = Number(fileIndex) || 0;
+
+    const [rows] = await executeQuery(
+      'SELECT header_info, rows_data FROM dbo.ptm_sheets WHERE sheet_key = ?',
+      [key]
+    );
+    const sheetRow = rows?.[0];
+    if (!sheetRow || !sheetRow.rows_data) {
+      return res.status(404).json({ success: false, message: 'PTM sheet not found' });
+    }
+
+    const parsedRows = JSON.parse(sheetRow.rows_data);
+    const targetRow = Array.isArray(parsedRows)
+      ? parsedRows.find((r) => String(r?.id) === String(rowId))
+      : null;
+
+    if (!targetRow) {
+      return res.status(404).json({ success: false, message: 'PTM row not found' });
+    }
+
+    const files = Array.isArray(targetRow.deliverableFiles) && targetRow.deliverableFiles.length > 0
+      ? targetRow.deliverableFiles
+      : (targetRow.deliverableFile ? [targetRow.deliverableFile] : []);
+
+    const file = files[idx];
+    if (!file) {
+      return res.status(404).json({ success: false, message: 'Deliverable attachment not found' });
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        sheetKey: key,
+        rowId: targetRow.id,
+        fileIndex: idx,
+        file,
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching PTM deliverable:', error);
+    return res.status(500).json({ success: false, message: 'Failed to fetch PTM deliverable' });
+  }
+}
+
+export async function updateSheetDeliverable(req, res) {
+  try {
+    await PTMModel.ensureInitialized();
+    const { key } = req.params;
+    const { rowId, fileIndex = 0, file } = req.body || {};
+    const idx = Number(fileIndex) || 0;
+
+    if (!rowId || !file || !file.url) {
+      return res.status(400).json({ success: false, message: 'Missing rowId or file payload' });
+    }
+
+    const [rows] = await executeQuery(
+      'SELECT header_info, rows_data FROM dbo.ptm_sheets WHERE sheet_key = ?',
+      [key]
+    );
+    const sheetRow = rows?.[0];
+    if (!sheetRow || !sheetRow.rows_data) {
+      return res.status(404).json({ success: false, message: 'PTM sheet not found' });
+    }
+
+    const parsedRows = JSON.parse(sheetRow.rows_data);
+    if (!Array.isArray(parsedRows)) {
+      return res.status(400).json({ success: false, message: 'Invalid sheet rows data' });
+    }
+
+    const targetIdx = parsedRows.findIndex((r) => String(r?.id) === String(rowId));
+    if (targetIdx === -1) {
+      return res.status(404).json({ success: false, message: 'PTM row not found' });
+    }
+
+    const targetRow = parsedRows[targetIdx];
+    const existingFiles = Array.isArray(targetRow.deliverableFiles) && targetRow.deliverableFiles.length > 0
+      ? [...targetRow.deliverableFiles]
+      : (targetRow.deliverableFile ? [targetRow.deliverableFile] : []);
+
+    if (idx < 0 || idx >= existingFiles.length) {
+      existingFiles[idx] = file;
+    } else {
+      existingFiles[idx] = { ...existingFiles[idx], ...file };
+    }
+
+    parsedRows[targetIdx] = {
+      ...targetRow,
+      deliverableFiles: existingFiles,
+      deliverableFile: existingFiles[0] || null,
+    };
+
+    await PTMModel.snapshotSheetRevision(key, {
+      savedBy: req.headers['x-user-name'] || '',
+      reason: 'deliverable-excel-save',
+    });
+
+    await PTMModel.upsertSheet(key, sheetRow.header_info ?? null, JSON.stringify(parsedRows));
+
+    return res.json({
+      success: true,
+      message: 'Deliverable Excel saved to PTM successfully',
+      data: {
+        sheetKey: key,
+        rowId: targetRow.id,
+        fileIndex: idx,
+        file: existingFiles[idx],
+      },
+    });
+  } catch (error) {
+    console.error('Error updating PTM deliverable:', error);
+    return res.status(500).json({ success: false, message: 'Failed to save deliverable to PTM' });
+  }
+}

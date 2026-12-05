@@ -5747,6 +5747,95 @@ export default function PDCASheet({
     )
   );
 
+  const visiblePdcaRows = useMemo(() => {
+    let visibleSerialNo = 0;
+    const result = [];
+    for (let idx = 0; idx < rows.length; idx++) {
+      const row = rows[idx];
+      const isDone = normalizePDCAStatus(row.status) === 'Done';
+      if (!showDoneRows && isDone) continue;
+
+      if (isSelfView) {
+        const isAssigned = isUserResponsibleForRow(row, effectiveUser);
+        const isCreatorUnassigned = isCreatorOrAdmin && (topic?.scope === 'Self PDCA' || topic?.isSelf) && !row.staffName && !row.staffEmployee;
+        if (!isAssigned && !isCreatorUnassigned) continue;
+      }
+
+      if (isDepartmentView && effectiveDept) {
+        const belongs = doesRowBelongToDepartment(row, effectiveDept, dbEmployees);
+        if (!belongs) continue;
+      }
+
+      if (statusFilters.length > 0) {
+        const rowStatus = getRowStatusForFilter(row);
+        if (!statusFilters.includes(rowStatus)) continue;
+      }
+
+      if (respDeptFilters.length > 0) {
+        const rowDepts = getRowResponsibleDepartments(row);
+        if (!rowDepts.some((d) => respDeptFilters.includes(d))) continue;
+      }
+
+      let colFilterFailed = false;
+      for (const [filterKey, selectedVals] of Object.entries(colFilters)) {
+        if (selectedVals && selectedVals.length > 0) {
+          const rowVals = getRowFilterValues(row, filterKey);
+          if (!rowVals.some((v) => selectedVals.includes(v))) {
+            colFilterFailed = true;
+            break;
+          }
+        }
+      }
+      if (colFilterFailed) continue;
+
+      visibleSerialNo += 1;
+      const isResponsiblePerson = isUserResponsibleForRow(row, effectiveUser);
+      const isDeptMember = isUserInResponsibleDepartment(row, effectiveUser);
+      const isRowResponsible = isResponsiblePerson || (isDeptMember && !isAssignedStaffAnywhere);
+      const canEditEntireRow = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere && !isResponsiblePerson)));
+      const unitSelected = usesCheckboxMultiSelects
+        ? (row.units || (row.unit ? [row.unit] : [])).some(unit => PDCA_UNITS.includes(unit))
+        : ['Bawal', 'Gujrat'].includes(row.unit);
+      const responsibleUnitSelected = usesCheckboxMultiSelects
+        ? (row.respUnits || (row.respUnit || row.responsiblePersonUnit ? [row.respUnit || row.responsiblePersonUnit] : [])).some(unit => PDCA_UNITS.includes(unit))
+        : ['Bawal', 'Gujrat'].includes(row.respUnit || row.responsiblePersonUnit);
+      const canEditActionCols = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere) || isRowResponsible));
+      const canConfirmThisRow = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere)) && !isResponsiblePerson);
+
+      result.push({
+        row,
+        idx,
+        sNo: visibleSerialNo,
+        canEditEntireRow,
+        unitSelected,
+        responsibleUnitSelected,
+        canEditActionCols,
+        canConfirmThisRow,
+      });
+    }
+    return result;
+  }, [
+    rows,
+    showDoneRows,
+    isSelfView,
+    effectiveUser,
+    isCreatorOrAdmin,
+    topic?.scope,
+    topic?.isSelf,
+    isDepartmentView,
+    effectiveDept,
+    dbEmployees,
+    statusFilters,
+    respDeptFilters,
+    colFilters,
+    readOnly,
+    isAdmin,
+    isCreator,
+    isSameDepartmentAsSheet,
+    isAssignedStaffAnywhere,
+    usesCheckboxMultiSelects,
+  ]);
+
   return (
     <div className="pdca-form-root w-full min-w-0 flex-1 flex flex-col min-h-0 space-y-2 animate-in fade-in duration-150">
       {/* Control Bar: Back Button, Save, Calendar Date, Excel Export, Search & Add Row (Frozen with screen) */}
@@ -6646,63 +6735,16 @@ export default function PDCASheet({
               {/* Table Rows with thin bordered cells matching reference style */}
               <tbody className="bg-white">
                 {(() => {
-                  let visibleSerialNo = 0;
-                  const renderedRows = rows.map((row, idx) => {
-                    const isDone = normalizePDCAStatus(row.status) === 'Done';
-                    if (!showDoneRows && isDone) return null;
-
-                    // Self PDCA visibility rule: display ONLY points relevant to the logged-in employee
-                    if (isSelfView) {
-                      const isAssigned = isUserResponsibleForRow(row, effectiveUser);
-                      const isCreatorUnassigned = isCreatorOrAdmin && (topic?.scope === 'Self PDCA' || topic?.isSelf) && !row.staffName && !row.staffEmployee;
-                      if (!isAssigned && !isCreatorUnassigned) return null;
-                    }
-
-                    // Department visibility rule: display ONLY points belonging to my department
-                    if (isDepartmentView && effectiveDept) {
-                      const belongs = doesRowBelongToDepartment(row, effectiveDept, dbEmployees);
-                      if (!belongs) return null;
-                    }
-
-                    // Status Filter rule: display ONLY points matching selected statuses
-                    if (statusFilters.length > 0) {
-                      const rowStatus = getRowStatusForFilter(row);
-                      if (!statusFilters.includes(rowStatus)) return null;
-                    }
-
-                    // Department Filter rule (Responsible Person Dept): display ONLY points matching selected departments
-                    if (respDeptFilters.length > 0) {
-                      const rowDepts = getRowResponsibleDepartments(row);
-                      const matches = rowDepts.some((d) => respDeptFilters.includes(d));
-                      if (!matches) return null;
-                    }
-
-                    // Column Header Filters (Date, Shift, Unit, Department, Section, Line/Area, Staff Name)
-                    for (const [filterKey, selectedVals] of Object.entries(colFilters)) {
-                      if (selectedVals && selectedVals.length > 0) {
-                        const rowVals = getRowFilterValues(row, filterKey);
-                        if (!rowVals.some((v) => selectedVals.includes(v))) return null;
-                      }
-                    }
-
-                    visibleSerialNo += 1;
-                    const sNo = visibleSerialNo;
-                    const isResponsiblePerson = isUserResponsibleForRow(row, effectiveUser);
-                    const isDeptMember = isUserInResponsibleDepartment(row, effectiveUser);
-                    const isRowResponsible = isResponsiblePerson || (isDeptMember && !isAssignedStaffAnywhere);
-                    // Responsible Person (assigned from Staff Name) can ONLY edit the 6 action columns of THEIR OWN assigned row:
-                    // Root cause, Corrective Action, Counter Measure, Image After, Std. Duration in Min, response Date.
-                    // They CANNOT edit any other rows, the entire row/sheet, or Confirmation.
-                    const canEditEntireRow = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere && !isResponsiblePerson)));
-                    const unitSelected = usesCheckboxMultiSelects
-                      ? (row.units || (row.unit ? [row.unit] : [])).some(unit => PDCA_UNITS.includes(unit))
-                      : ['Bawal', 'Gujrat'].includes(row.unit);
-                    const responsibleUnitSelected = usesCheckboxMultiSelects
-                      ? (row.respUnits || (row.respUnit || row.responsiblePersonUnit ? [row.respUnit || row.responsiblePersonUnit] : [])).some(unit => PDCA_UNITS.includes(unit))
-                      : ['Bawal', 'Gujrat'].includes(row.respUnit || row.responsiblePersonUnit);
-                    const canEditActionCols = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere) || isRowResponsible));
-                    const canConfirmThisRow = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere)) && !isResponsiblePerson);
-
+                  const renderedRows = visiblePdcaRows.map(({
+                    row,
+                    idx,
+                    sNo,
+                    canEditEntireRow,
+                    unitSelected,
+                    responsibleUnitSelected,
+                    canEditActionCols,
+                    canConfirmThisRow,
+                  }) => {
                     return (
                       <tr
                         key={idx}
@@ -8083,8 +8125,7 @@ export default function PDCASheet({
                     );
                   });
 
-                  const activeRendered = renderedRows.filter(Boolean);
-                  if (activeRendered.length === 0) {
+                  if (visiblePdcaRows.length === 0) {
                     let candidateRows = rows;
                     if (isSelfView) {
                       candidateRows = rows.filter(r => isUserResponsibleForRow(r, effectiveUser) || (isCreatorOrAdmin && (topic?.scope === 'Self PDCA' || topic?.isSelf) && !r.staffName && !r.staffEmployee));

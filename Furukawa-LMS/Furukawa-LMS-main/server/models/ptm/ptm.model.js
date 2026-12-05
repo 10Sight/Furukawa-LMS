@@ -223,6 +223,11 @@ export class PTMModel {
         await migrationHelper.ensureColumnExists("ptm_phases", "created_by", "NVARCHAR(255) DEFAULT ''");
         await migrationHelper.ensureColumnExists("ptm_phases", "created_date", "NVARCHAR(50) DEFAULT ''");
 
+        // Ensure performance indexes on PTM tables
+        await migrationHelper.ensureIndexExists("ptm_items", "idx_ptm_items_created_at", "CREATE INDEX idx_ptm_items_created_at ON dbo.ptm_items(created_at DESC)");
+        await migrationHelper.ensureIndexExists("ptm_sheet_revisions", "idx_ptm_revisions_sheet_key", "CREATE INDEX idx_ptm_revisions_sheet_key ON dbo.ptm_sheet_revisions(sheet_key, id DESC)");
+        await migrationHelper.ensureIndexExists("ptm_templates", "idx_ptm_templates_phase_key", "CREATE INDEX idx_ptm_templates_phase_key ON dbo.ptm_templates(phase_key)");
+
         await PTMModel.seedDefaults();
         initialized = true;
         return true;

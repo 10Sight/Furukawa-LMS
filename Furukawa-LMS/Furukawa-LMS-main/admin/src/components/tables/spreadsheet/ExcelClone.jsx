@@ -1817,7 +1817,7 @@ const GridRow = React.memo(function GridRow({ rowIdx, renderRow }) {
 // `scrollPageFirst`: on a page that scrolls around the grid (a meeting's page),
 // scrolling down over the grid moves the page first, until it's at its end, and
 // only then the grid; the grid is sized to fill the page's height there.
-const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOnly = false, onDataChange, scrollPageFirst = false }, ref) {
+const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOnly = false, onDataChange, scrollPageFirst = false, initialWorkbookBuffer = null, onSaveToPtm = null, isSavingToPtm = false, saveToPtmLabel = "Save To PTM" }, ref) {
     const { data: sectionSheetData, isLoading: isSectionLoading } = useGetDailyMeetingSheetQuery(sectionId, { skip: !sectionId || !!meetingId });
     const { data: meetingSheetData, isLoading: isMeetingLoading, refetch: refetchMeeting } = useGetDailyMorningMeetingDetailQuery(meetingId, { skip: !meetingId });
     const [saveSectionSheet, { isLoading: isSavingSection }] = useSaveDailyMeetingSheetMutation();
@@ -5121,18 +5121,15 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
     const excelHeightToPx = (points) => Math.round((points * 4) / 3);
     const pxToExcelHeight = (px) => Math.round((px * 3) / 4);
 
-    // Writes every sheet in the workbook to its own worksheet, in tab order.
-    const handleExport = async () => {
-        setIoProgress({ title: "Exporting Spreadsheet", label: "Preparing workbook…", current: 0, total: 0 });
-        try {
-            const ExcelJS = (await import("exceljs")).default;
-            const workbook = new ExcelJS.Workbook();
-            const sheetEntries = Object.entries(sheets);
-            const totalRows = sheetEntries.reduce((sum, [, s]) => sum + (s.rowCount || 0), 0);
-            const usedNames = new Set();
-            let processedRows = 0;
-            let skippedMedia = 0;
-            const stopIfTrueBySheetId = {}; // ExcelJS worksheet id -> rule priorities flagged Stop If True
+    const buildWorkbookBuffer = async () => {
+        const ExcelJS = (await import("exceljs")).default;
+        const workbook = new ExcelJS.Workbook();
+        const sheetEntries = Object.entries(sheets);
+        const totalRows = sheetEntries.reduce((sum, [, s]) => sum + (s.rowCount || 0), 0);
+        const usedNames = new Set();
+        let processedRows = 0;
+        let skippedMedia = 0;
+        const stopIfTrueBySheetId = {}; // ExcelJS worksheet id -> rule priorities flagged Stop If True
 
             for (let sheetIdx = 0; sheetIdx < sheetEntries.length; sheetIdx++) {
                 const [sheetName, sheet] = sheetEntries[sheetIdx];
@@ -5289,6 +5286,20 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                     buffer = await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
                 } catch { /* the export is still good, just without the Stop If True flags */ }
             }
+            return { buffer, skippedMedia };
+    };
+
+    const exportWorkbookBuffer = async () => {
+        if (editingCell) commitEdit();
+        const { buffer } = await buildWorkbookBuffer();
+        return buffer;
+    };
+
+    // Writes every sheet in the workbook to its own worksheet, in tab order.
+    const handleExport = async () => {
+        setIoProgress({ title: "Exporting Spreadsheet", label: "Preparing workbook…", current: 0, total: 0 });
+        try {
+            const { buffer, skippedMedia } = await buildWorkbookBuffer();
             const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
@@ -5311,34 +5322,29 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
 
     const handleImportClick = () => fileInputRef.current?.click();
 
-    // Reads every worksheet into its own sheet and replaces the whole workbook
-    // with them in a single updateSheets call, so one Ctrl+Z undoes the import.
-    const handleImportFile = (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        setIoProgress({ title: "Importing Spreadsheet", label: "Reading file…", current: 0, total: 0 });
-        const reader = new FileReader();
-        reader.onload = async (evt) => {
-            try {
-                const ExcelJS = (await import("exceljs")).default;
-                const workbook = new ExcelJS.Workbook();
-                setIoProgress({ title: "Importing Spreadsheet", label: "Parsing workbook…", current: 0, total: 0 });
-                await workbook.xlsx.load(evt.target.result);
-                const worksheets = workbook.worksheets || [];
-                if (worksheets.length === 0) throw new Error("No worksheet found in file");
+    const importFromArrayBuffer = async (arrayBuffer, { silent = false } = {}) => {
+        if (!silent) {
+            setIoProgress({ title: "Importing Spreadsheet", label: "Parsing workbook…", current: 0, total: 0 });
+        }
+        try {
+            const ExcelJS = (await import("exceljs")).default;
+            const workbook = new ExcelJS.Workbook();
+            await workbook.xlsx.load(arrayBuffer);
+            const worksheets = workbook.worksheets || [];
+            if (worksheets.length === 0) throw new Error("No worksheet found in file");
 
-                const totalRows = worksheets.reduce((sum, ws) => sum + (ws.rowCount || 0), 0);
-                const importedSheets = {};
-                const usedNames = new Set();
-                let processedRows = 0;
-                let importedImageCount = 0, skippedUnsupportedImages = 0, skippedLargeImages = 0;
-                let importedRuleCount = 0, skippedRuleCount = 0, approximatedRuleCount = 0;
-                // ExcelJS doesn't read "Stop If True" on conditional formatting; it comes from the file's XML.
-                let stopIfTrueBySheet = {};
-                try {
-                    const JSZip = (await import("jszip")).default;
-                    stopIfTrueBySheet = await readStopIfTrue(await JSZip.loadAsync(evt.target.result));
-                } catch { /* the rules still import, without the flag */ }
+            const totalRows = worksheets.reduce((sum, ws) => sum + (ws.rowCount || 0), 0);
+            const importedSheets = {};
+            const usedNames = new Set();
+            let processedRows = 0;
+            let importedImageCount = 0, skippedUnsupportedImages = 0, skippedLargeImages = 0;
+            let importedRuleCount = 0, skippedRuleCount = 0, approximatedRuleCount = 0;
+            // ExcelJS doesn't read "Stop If True" on conditional formatting; it comes from the file's XML.
+            let stopIfTrueBySheet = {};
+            try {
+                const JSZip = (await import("jszip")).default;
+                stopIfTrueBySheet = await readStopIfTrue(await JSZip.loadAsync(arrayBuffer));
+            } catch { /* conditional formatting still loads, just without Stop If True flags */ }
 
                 for (let wsIdx = 0; wsIdx < worksheets.length; wsIdx++) {
                     const worksheet = worksheets[wsIdx];
@@ -5353,7 +5359,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                     let maxRow = 0, maxCol = 0;
 
                     const sheetRows = worksheet.rowCount || 0;
-                    setIoProgress({ title: "Importing Spreadsheet", label: progressLabel, current: processedRows, total: totalRows });
+                    if (!silent) setIoProgress({ title: "Importing Spreadsheet", label: progressLabel, current: processedRows, total: totalRows });
                     for (let rowNumber = 1; rowNumber <= sheetRows; rowNumber++) {
                         const row = worksheet.getRow(rowNumber);
                         const rIdx = rowNumber - 1;
@@ -5375,7 +5381,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                         });
                         processedRows++;
                         if (rowNumber % IO_CHUNK_SIZE === 0 || rowNumber === sheetRows) {
-                            setIoProgress({ title: "Importing Spreadsheet", label: progressLabel, current: processedRows, total: totalRows });
+                            if (!silent) setIoProgress({ title: "Importing Spreadsheet", label: progressLabel, current: processedRows, total: totalRows });
                             await yieldToUI();
                         }
                     }
@@ -5393,7 +5399,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                         if (parseCellRef(start) && parseCellRef(end)) importedMerges.push({ start, end });
                     }
 
-                    setIoProgress({ title: "Importing Spreadsheet", label: `Reading images in "${sheetName}"…`, current: processedRows, total: totalRows });
+                    if (!silent) setIoProgress({ title: "Importing Spreadsheet", label: `Reading images in "${sheetName}"…`, current: processedRows, total: totalRows });
                     const images = await extractWorksheetImages(
                         workbook,
                         worksheet,
@@ -5447,25 +5453,27 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                 setSelectedMediaId(null);
 
                 const count = worksheets.length;
-                const imageNote = importedImageCount > 0 ? ` and ${importedImageCount} image${importedImageCount === 1 ? "" : "s"}` : "";
-                const ruleNote = importedRuleCount > 0 ? `${imageNote ? "," : " with"} ${importedRuleCount} conditional formatting rule${importedRuleCount === 1 ? "" : "s"}` : "";
-                const importedCellCount = countWorkbookCells(importedSheets);
-                const savable = importedCellCount <= MAX_SAVED_CELLS;
-                toast.success(`Imported ${count} sheet${count === 1 ? "" : "s"}${imageNote}${ruleNote}.${savable ? ` Click Save to persist ${count === 1 && !imageNote && !ruleNote ? "it" : "them"}.` : ""}`);
-                if (!savable) {
-                    toast.warning(`This workbook has ${importedCellCount.toLocaleString()} cells. You can view and edit it, but it can't be saved — the limit is about ${MAX_SAVED_CELLS.toLocaleString()}.`);
-                }
-                if (skippedRuleCount > 0) {
-                    toast.warning(`${skippedRuleCount} conditional formatting rule${skippedRuleCount === 1 ? " was" : "s were"} skipped — no equivalent here.`);
-                }
-                if (approximatedRuleCount > 0) {
-                    toast.warning(`${approximatedRuleCount} conditional formatting rule${approximatedRuleCount === 1 ? " was" : "s were"} imported with a colour that couldn't be read from the file — check ${approximatedRuleCount === 1 ? "its" : "their"} formatting.`);
-                }
-                if (skippedUnsupportedImages > 0) {
-                    toast.warning(`${skippedUnsupportedImages} image${skippedUnsupportedImages === 1 ? " was" : "s were"} skipped — format not supported in the browser (e.g. EMF/WMF/TIFF).`);
-                }
-                if (skippedLargeImages > 0) {
-                    toast.warning(`${skippedLargeImages} image${skippedLargeImages === 1 ? " was" : "s were"} skipped — larger than 8MB.`);
+                if (!silent) {
+                    const imageNote = importedImageCount > 0 ? ` and ${importedImageCount} image${importedImageCount === 1 ? "" : "s"}` : "";
+                    const ruleNote = importedRuleCount > 0 ? `${imageNote ? "," : " with"} ${importedRuleCount} conditional formatting rule${importedRuleCount === 1 ? "" : "s"}` : "";
+                    const importedCellCount = countWorkbookCells(importedSheets);
+                    const savable = importedCellCount <= MAX_SAVED_CELLS;
+                    toast.success(`Imported ${count} sheet${count === 1 ? "" : "s"}${imageNote}${ruleNote}.${savable ? ` Click Save to persist ${count === 1 && !imageNote && !ruleNote ? "it" : "them"}.` : ""}`);
+                    if (!savable) {
+                        toast.warning(`This workbook has ${importedCellCount.toLocaleString()} cells. You can view and edit it, but it can't be saved — the limit is about ${MAX_SAVED_CELLS.toLocaleString()}.`);
+                    }
+                    if (skippedRuleCount > 0) {
+                        toast.warning(`${skippedRuleCount} conditional formatting rule${skippedRuleCount === 1 ? " was" : "s were"} skipped — no equivalent here.`);
+                    }
+                    if (approximatedRuleCount > 0) {
+                        toast.warning(`${approximatedRuleCount} conditional formatting rule${approximatedRuleCount === 1 ? " was" : "s were"} imported with a colour that couldn't be read from the file — check ${approximatedRuleCount === 1 ? "its" : "their"} formatting.`);
+                    }
+                    if (skippedUnsupportedImages > 0) {
+                        toast.warning(`${skippedUnsupportedImages} image${skippedUnsupportedImages === 1 ? " was" : "s were"} skipped — format not supported in the browser (e.g. EMF/WMF/TIFF).`);
+                    }
+                    if (skippedLargeImages > 0) {
+                        toast.warning(`${skippedLargeImages} image${skippedLargeImages === 1 ? " was" : "s were"} skipped — larger than 8MB.`);
+                    }
                 }
             } catch (err) {
                 console.error("Excel import failed:", err);
@@ -5473,6 +5481,34 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
             } finally {
                 setIoProgress(null);
             }
+    };
+
+    useEffect(() => {
+        if (!initialWorkbookBuffer) return;
+        let cancelled = false;
+        (async () => {
+            if (cancelled) return;
+            await importFromArrayBuffer(initialWorkbookBuffer, { silent: true });
+            if (!cancelled) {
+                loadedRef.current = true;
+                historyPast.current = [];
+                historyFuture.current = [];
+                bumpHistory();
+                setIsDirty(false);
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [initialWorkbookBuffer]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Reads every worksheet into its own sheet and replaces the whole workbook
+    // with them in a single updateSheets call, so one Ctrl+Z undoes the import.
+    const handleImportFile = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        setIoProgress({ title: "Importing Spreadsheet", label: "Reading file…", current: 0, total: 0 });
+        const reader = new FileReader();
+        reader.onload = async (evt) => {
+            await importFromArrayBuffer(evt.target.result, { silent: false });
         };
         reader.readAsArrayBuffer(file);
         e.target.value = "";
@@ -7129,6 +7165,25 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                 <Button variant="outline" size="sm" className="h-8 cursor-pointer" onClick={handleExport} disabled={!!ioProgress} title="Export to Excel">
                     <IconDownload className="w-4 h-4" /> Export
                 </Button>
+                {typeof onSaveToPtm === "function" && (
+                    <Button
+                        size="sm"
+                        className="h-8 cursor-pointer bg-[#217346] hover:bg-[#1a5c38] text-white font-semibold"
+                        onClick={async () => {
+                            try {
+                                const buffer = await exportWorkbookBuffer();
+                                await onSaveToPtm(buffer);
+                            } catch (err) {
+                                console.error("Save To PTM failed:", err);
+                                toast.error("Failed to prepare Excel file for PTM.");
+                            }
+                        }}
+                        disabled={isSavingToPtm || !!ioProgress}
+                        title="Save changes back to PTM Deliverable cell"
+                    >
+                        <IconDeviceFloppy className="w-4 h-4" /> {isSavingToPtm ? "Saving..." : saveToPtmLabel}
+                    </Button>
+                )}
                 <div className="w-[1px] h-6 bg-slate-200 mx-1 shrink-0" />
                 <Button variant="ghost" size="icon" className="h-8 w-8 cursor-pointer text-slate-500 hover:bg-slate-100 shrink-0" onClick={() => setCheatSheetOpen(true)} title="Shortcuts & functions cheat sheet (F1)">
                     <IconHelpCircle className="w-4 h-4" />

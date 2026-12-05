@@ -1741,6 +1741,11 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
                       selectedHeaderRank={headerInfo?.rank || ''}
                       selectedHeaderPhase={headerInfo?.phase || ''}
                       onRequestAddPhaseAtRow={(rowIdx) => setAddPhaseModalRowIndex(rowIdx)}
+                      sheetKey={selectedTopicItem?.id ? `item_${selectedTopicItem.id}` : `unit_${selectedUnit || 'Bawal'}`}
+                      onEnsureSheetSaved={async () => {
+                        const key = selectedTopicItem?.id ? `item_${selectedTopicItem.id}` : `unit_${selectedUnit || 'Bawal'}`;
+                        await sheetApi.save(key, { headerInfo, rows: ptmRows });
+                      }}
                     />
                   </div>
                 </div>

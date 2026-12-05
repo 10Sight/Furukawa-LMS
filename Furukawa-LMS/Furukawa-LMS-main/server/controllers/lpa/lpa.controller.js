@@ -294,7 +294,7 @@ export const uploadExcel = asyncHandler(async (req, res) => {
   const unit = req.body.unit || "Bawal";
   const auditDate = req.body.auditDate || req.body.date || new Date().toISOString().slice(0, 10);
 
-  const fileBuffer = req.file.buffer || (req.file.path ? fs.readFileSync(req.file.path) : null);
+  const fileBuffer = req.file.buffer || (req.file.path ? await fs.promises.readFile(req.file.path) : null);
   if (!fileBuffer) {
     throw new ApiError("Failed to read uploaded file buffer.", 400);
   }

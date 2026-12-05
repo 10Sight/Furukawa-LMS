@@ -1245,6 +1245,12 @@ const SkillMatrix = ({ isEmbedded = false, onOperatorClick }) => {
         });
     }, [filteredAndSortedEntries, groupedSubSections]);
 
+    const entryIndexMap = React.useMemo(() => {
+        const map = new Map();
+        matrixEntries.forEach((e, i) => map.set(e, i));
+        return map;
+    }, [matrixEntries]);
+
     const totalPages = Math.ceil(filteredAndSortedEntries.length / itemsPerPage);
     const paginatedEntries = React.useMemo(() => {
         const start = (currentPage - 1) * itemsPerPage;
@@ -2111,7 +2117,7 @@ const SkillMatrix = ({ isEmbedded = false, onOperatorClick }) => {
                                                 </tr>
                                             ) : (
                                                 paginatedEntries.map((entry, rowIndex) => {
-                                                    const originalIndex = matrixEntries.indexOf(entry);
+                                                    const originalIndex = entryIndexMap.get(entry) ?? -1;
                                                     return (
                                                         <tr key={originalIndex} className="h-auto min-h-[32px] text-center border border-black hover:bg-gray-50">
                                                             <td className="border border-black font-bold p-0">{(currentPage - 1) * itemsPerPage + rowIndex + 1}</td>

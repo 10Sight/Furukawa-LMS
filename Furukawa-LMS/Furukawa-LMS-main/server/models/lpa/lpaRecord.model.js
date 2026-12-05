@@ -367,16 +367,17 @@ export class LpaRecord {
 
         const whereSql = whereClauses.join(" AND ");
         const countQuery = `SELECT COUNT(*) as total FROM lpa_records WHERE ${whereSql}`;
-        const [countRows] = await executeQuery(countQuery, params);
-        const total = countRows?.[0]?.total || 0;
-
         const selectQuery = `
           SELECT * FROM lpa_records 
           WHERE ${whereSql}
           ORDER BY auditDate DESC, createdAt DESC
           OFFSET ${offset} ROWS FETCH NEXT ${limit} ROWS ONLY
         `;
-        const [rows] = await executeQuery(selectQuery, params);
+        const [[countRows], [rows]] = await Promise.all([
+          executeQuery(countQuery, params),
+          executeQuery(selectQuery, params)
+        ]);
+        const total = countRows?.[0]?.total || 0;
 
         // Fetch auditors for these records
         const recordIds = rows.map(r => r.id);
@@ -1212,6 +1213,10 @@ export class LpaRecord {
   }
 
   static async getDropdowns() {
+    const { referenceCache } = await import("../../utils/ttlCache.js");
+    const cached = referenceCache.get("lpa_dropdowns");
+    if (cached) return cached;
+
     const dbActive = await isDbConnected();
     let departments = [];
     let sections = [];
@@ -1219,27 +1224,23 @@ export class LpaRecord {
     let auditors = [];
 
     if (dbActive) {
-      try {
-        const [dRows] = await executeQuery("SELECT id, name FROM departments ORDER BY name ASC");
-        departments = dRows || [];
-      } catch { }
-      try {
-        const [sRows] = await executeQuery("SELECT id, name, departmentId FROM sections ORDER BY name ASC");
-        sections = sRows || [];
-      } catch { }
-      try {
-        const [lRows] = await executeQuery("SELECT id, name, lineName, sectionId FROM lines ORDER BY name ASC");
-        lines = lRows || [];
-      } catch { }
-      try {
-        const [uRows] = await executeQuery("SELECT id, fullName, userName, email, role FROM users WHERE status = 'PRESENT' OR status IS NULL ORDER BY fullName ASC");
-        auditors = (uRows || []).map(u => ({
+      const [dRes, sRes, lRes, uRes] = await Promise.allSettled([
+        executeQuery("SELECT id, name FROM departments ORDER BY name ASC"),
+        executeQuery("SELECT id, name, departmentId FROM sections ORDER BY name ASC"),
+        executeQuery("SELECT id, name, lineName, sectionId FROM lines ORDER BY name ASC"),
+        executeQuery("SELECT id, fullName, userName, email, role FROM users WHERE status = 'PRESENT' OR status IS NULL ORDER BY fullName ASC")
+      ]);
+      if (dRes.status === "fulfilled") departments = dRes.value?.[0] || [];
+      if (sRes.status === "fulfilled") sections = sRes.value?.[0] || [];
+      if (lRes.status === "fulfilled") lines = lRes.value?.[0] || [];
+      if (uRes.status === "fulfilled") {
+        auditors = (uRes.value?.[0] || []).map(u => ({
           id: u.id,
           name: u.fullName || u.userName,
           code: u.userName,
           email: u.email
         }));
-      } catch { }
+      }
     }
 
     if (departments.length === 0) {
@@ -1260,7 +1261,7 @@ export class LpaRecord {
       ];
     }
 
-    return {
+    const result = {
       departments,
       sections,
       lines,
@@ -1270,6 +1271,8 @@ export class LpaRecord {
       observationOptions: ['Ο', 'Δ', 'Χ', 'NA'],
       auditors
     };
+    referenceCache.set("lpa_dropdowns", result);
+    return result;
   }
 }
 

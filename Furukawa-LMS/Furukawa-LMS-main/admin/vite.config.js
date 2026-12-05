@@ -44,7 +44,7 @@ export default defineConfig({
         ]
       },
       devOptions: {
-        enabled: true,
+        enabled: false,
         suppressWarnings: true,
         type: 'module'
       }
@@ -72,7 +72,7 @@ export default defineConfig({
     // Optimize build performance
     target: 'esnext',
     minify: 'esbuild',
-    sourcemap: true, // Disable sourcemaps for production builds to reduce size
+    sourcemap: false, // Disable sourcemaps for production builds to reduce size
     cssCodeSplit: true, // Split CSS into separate chunks
     rollupOptions: {
       output: {
@@ -80,9 +80,40 @@ export default defineConfig({
         manualChunks: {
           // Vendor chunks
           vendor: ['react', 'react-dom', 'react-router-dom'],
-          ui: ['@radix-ui/react-accordion', '@radix-ui/react-alert-dialog', '@radix-ui/react-avatar'],
+          ui: [
+            '@radix-ui/react-accordion',
+            '@radix-ui/react-alert-dialog',
+            '@radix-ui/react-avatar',
+            '@radix-ui/react-checkbox',
+            '@radix-ui/react-context-menu',
+            '@radix-ui/react-dialog',
+            '@radix-ui/react-dropdown-menu',
+            '@radix-ui/react-label',
+            '@radix-ui/react-popover',
+            '@radix-ui/react-progress',
+            '@radix-ui/react-select',
+            '@radix-ui/react-separator',
+            '@radix-ui/react-slot',
+            '@radix-ui/react-switch',
+            '@radix-ui/react-tabs',
+            '@radix-ui/react-tooltip'
+          ],
+          mui: ['@mui/material', '@mui/system', '@mui/styled-engine', '@emotion/react', '@emotion/styled'],
+          charts: ['highcharts', 'highcharts-3d', 'highcharts-react-official', 'recharts'],
+          spreadsheets: ['exceljs', 'xlsx'],
+          pdf: ['jspdf', 'html-to-image'],
+          editor: [
+            '@tiptap/react',
+            '@tiptap/starter-kit',
+            '@tiptap/extension-color',
+            '@tiptap/extension-image',
+            '@tiptap/extension-placeholder',
+            '@tiptap/extension-text-align',
+            '@tiptap/extension-text-style',
+            '@tiptap/extension-underline'
+          ],
           redux: ['@reduxjs/toolkit', 'react-redux'],
-          utils: ['axios', 'date-fns', 'lucide-react'],
+          utils: ['axios', 'date-fns', 'lucide-react', '@tabler/icons-react'],
           // Route-based chunks
           admin: [
             './src/pages/courses/admin/Course.jsx',
@@ -124,6 +155,19 @@ export default defineConfig({
     },
     // Optimize chunk size warnings
     chunkSizeWarningLimit: 1000
+  },
+  preview: {
+    proxy: {
+      '/uploads': {
+        target: 'http://localhost:3000',
+        changeOrigin: true
+      },
+      '/socket.io': {
+        target: 'http://localhost:3000',
+        ws: true,
+        changeOrigin: true
+      }
+    }
   },
   server: {
     proxy: {

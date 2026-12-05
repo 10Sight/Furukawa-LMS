@@ -1,9 +1,6 @@
 import React, { Suspense, lazy } from "react";
-import { BrowserRouter as Router, Routes, Route, useLocation } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, useLocation, Navigate } from "react-router-dom";
 import { useSelector } from "react-redux";
-import Highcharts from 'highcharts';
-Highcharts.setOptions({ accessibility: { enabled: false } });
-import { Navigate } from "react-router-dom";
 
 // Lazy-load layouts and pages to reduce initial bundle size
 const HomeLayout = lazy(() => import("../components/layout/HomeLayout.jsx").then(m => ({ default: m.HomeLayout })));
@@ -16,6 +13,7 @@ const Login = lazy(() => import("../pages/login/Login.jsx"));
 const LandingPage = lazy(() => import("../pages/home/LandingPage.jsx"));
 const DashboardLayout = lazy(() => import("../components/layout/DashboardLayout.jsx"));
 const FmeDashboardPage = lazy(() => import("../pages/cms/FmeDashboardPage.jsx"));
+const PTMExcelEditorPage = lazy(() => import("../pages/ptm/PTMExcelEditorPage.jsx"));
 const PDocumentsPage = lazy(() => import("../pages/cms/PDocumentsPage.jsx"));
 const RequisitionApp = lazy(() => import("../pages/requisition/RequisitionApp.jsx"));
 const LpaPage = lazy(() => import("../pages/lpa/LpaPage.jsx"));
@@ -301,7 +299,6 @@ const AppRoutes = () => {
             <Route path="edit-lesson/:moduleId/:lessonId" element={<EditLessonPage />} />
             <Route path="add-assignment/:courseId" element={<AddAssignmentPage />} />
             <Route path="add-resource/:courseId" element={<AddResourcePage />} />
-            <Route path="edit-lesson/:moduleId/:lessonId" element={<EditLessonPage />} />
             <Route path="quiz-monitoring" element={<AdminQuizMonitoring />} />
             <Route path="quiz-monitoring/review/:attemptId" element={<QuizAttemptReviewPage />} />
             <Route path="test-paper" element={<TestPaper />} />
@@ -494,6 +491,16 @@ const AppRoutes = () => {
             <Route path="man-machine-interlink/*" element={<ManMachineInterlinkRouter />} />
             <Route path="cost-saving-project/*" element={<CostSavingProjectPage />} />
           </Route>
+
+          {/* Standalone Real Excel Editor for PTM Deliverable Attachments */}
+          <Route
+            path="/ptm/excel-editor"
+            element={
+              <ProtectedRoute>
+                <PTMExcelEditorPage />
+              </ProtectedRoute>
+            }
+          />
 
           {/* Daily Meeting Layout Routes */}
           <Route

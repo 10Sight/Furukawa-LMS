@@ -20,7 +20,7 @@ function getAuthHeaders() {
   try {
     const token = localStorage.getItem('token') || sessionStorage.getItem('token');
     if (token) headers['Authorization'] = `Bearer ${token}`;
-  } catch {}
+  } catch { }
   return headers;
 }
 
@@ -52,7 +52,7 @@ export const authApi = {
         body: JSON.stringify({ username, password }),
       });
       if (res && res.success) return res;
-    } catch {}
+    } catch { }
     return request('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username, password }),
@@ -63,13 +63,13 @@ export const authApi = {
     try {
       const res = await request(`/ptm/auth/me${query}`);
       if (res && res.success) return res;
-    } catch {}
+    } catch { }
     return request(`/auth/me${query}`);
   },
   logout: async () => {
     try {
       await request('/ptm/auth/logout', { method: 'POST' });
-    } catch {}
+    } catch { }
     return { success: true };
   },
 };

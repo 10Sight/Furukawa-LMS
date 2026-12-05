@@ -17,6 +17,14 @@ class EvaluationTest {
         this.departmentId = data.departmentId ?? null;
         this.departmentName = data.departmentName ?? null;
 
+        // Per-test document control. hasOwnDocControl = false means the sheet prints the
+        // department-wise Revision Table values ("evaluation-test-attempt") instead of these.
+        this.hasOwnDocControl = !!data.hasOwnDocControl;
+        this.docNo = data.docNo ?? null;
+        this.revNo = data.revNo ?? null;
+        this.issueDate = data.issueDate ?? null;
+        this.revDate = data.revDate ?? null;
+
         this.createdBy = data.createdBy;
         this.createdAt = data.createdAt;
         this.updatedAt = data.updatedAt;
@@ -52,6 +60,11 @@ class EvaluationTest {
                     END
                 `);
             }
+            // Per-test document control (fresh and existing tables alike).
+            await migrationHelper.ensureColumnExists('evaluation_tests', 'hasOwnDocControl', 'BIT NOT NULL DEFAULT 0');
+            for (const col of ['docNo', 'revNo', 'issueDate', 'revDate']) {
+                await migrationHelper.ensureColumnExists('evaluation_tests', col, 'NVARCHAR(255) NULL');
+            }
             logger.info("MSSQL evaluation_tests table initialized successfully.");
         } catch (error) {
             logger.error("Failed to initialize evaluation_tests table", error);
@@ -61,9 +74,10 @@ class EvaluationTest {
 
     static async create(data) {
         const query = `
-            INSERT INTO evaluation_tests (title, performDateCount, processType, contentStructure, departmentId, createdBy)
+            INSERT INTO evaluation_tests (title, performDateCount, processType, contentStructure, departmentId, createdBy,
+                hasOwnDocControl, docNo, revNo, issueDate, revDate)
             OUTPUT INSERTED.*
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `;
         const structureStr = JSON.stringify(data.contentStructure || []);
         const [rows] = await executeQuery(query, [
@@ -72,7 +86,12 @@ class EvaluationTest {
             data.processType || 'Former process',
             structureStr,
             data.departmentId ?? null,
-            data.createdBy
+            data.createdBy,
+            data.hasOwnDocControl ? 1 : 0,
+            data.docNo ?? null,
+            data.revNo ?? null,
+            data.issueDate ?? null,
+            data.revDate ?? null
         ]);
         return await this.findById(rows[0].id);
     }
@@ -142,6 +161,18 @@ class EvaluationTest {
         if (data.departmentId !== undefined) {
             fields.push("departmentId = ?");
             values.push(data.departmentId);
+        }
+        // Doc control: only fields the caller explicitly sent (pickEvaluationDocControl), so
+        // turning per-test mode off keeps the saved values for when it is turned back on.
+        if (data.hasOwnDocControl !== undefined) {
+            fields.push("hasOwnDocControl = ?");
+            values.push(data.hasOwnDocControl ? 1 : 0);
+        }
+        for (const f of ["docNo", "revNo", "issueDate", "revDate"]) {
+            if (data[f] !== undefined) {
+                fields.push(`${f} = ?`);
+                values.push(data[f]);
+            }
         }
 
         if (fields.length === 0) return await this.findById(id);

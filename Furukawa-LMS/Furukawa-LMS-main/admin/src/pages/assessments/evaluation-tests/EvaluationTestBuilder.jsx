@@ -9,6 +9,12 @@ import {
     useGetEvaluationTestAttemptsByTestIdQuery
 } from "@/services/api/EvaluationTestApi.js";
 import useRevisionInfo from "@/hooks/useRevisionInfo.js";
+import EvaluationTestDocControl from "@/components/common/training/EvaluationTestDocControl.jsx";
+import {
+    EVALUATION_TEST_SHEET_KEY,
+    LEGACY_EVAL_DOC_CONTROL,
+    canManageEvaluationTestDocControl,
+} from "@/utils/evaluationTestDocControl.js";
 import { useGetAllDepartmentsQuery } from "@/services/api/DepartmentApi.js";
 import { useLogActionMutation } from "@/services/api/AuditApi.js";
 import { Button } from "@/components/common/ui/button.jsx";
@@ -86,8 +92,6 @@ const EvaluationTestBuilder = () => {
     const { id } = useParams();
     const navigate = useNavigate();
     const authUser = useSelector((state) => state.auth.user);
-    // The Revision Table lives under /admin (admin-only); only offer the link to those who can open it.
-    const canOpenRevisionTable = !!(authUser?.isAdmin || authUser?.role === "ADMIN" || authUser?.role === "SUPERADMIN");
     const [searchParams] = useSearchParams();
     const isPrintModeUrl = searchParams.get("mode") === "print";
 
@@ -115,13 +119,35 @@ const EvaluationTestBuilder = () => {
     const { data: attemptsResponse } = useGetEvaluationTestAttemptsByTestIdQuery(id, { skip: !isEditMode });
     const existingAttemptCount = (attemptsResponse?.data || []).length;
 
-    // Doc header comes live from the Revision Table (sheet key "evaluation-test-attempt"),
-    // for this test's department — the same source the attempt sheet reads.
+    // Per-test document control. Off: the sheet prints the department-wise Revision Table
+    // values (sheet key "evaluation-test-attempt"). On: it prints the four values below.
+    // Only dojo_evaluation_test:doc_control holders can change it (the server enforces the same).
+    const canManageDocControl = canManageEvaluationTestDocControl(authUser);
+    const [docControl, setDocControl] = useState({
+        hasOwnDocControl: false,
+        docNo: "",
+        revNo: "",
+        issueDate: "",
+        revDate: "",
+    });
+
+    // Department-wise values for this test's department — the same source the attempt sheet reads.
     const revisionInfo = useRevisionInfo(
-        "evaluation-test-attempt",
-        { docNo: "ST-S16-01 FORMAT 4 -E", revNo: "01", revDate: "28.02.2025", issueDate: "17.01.2024" },
+        EVALUATION_TEST_SHEET_KEY,
+        LEGACY_EVAL_DOC_CONTROL,
         { departmentId: departmentId !== "all" ? departmentId : undefined }
     );
+
+    // What the preview and print header show, following the active mode.
+    const effectiveDocControl = React.useMemo(() => {
+        const pick = docControl.hasOwnDocControl ? docControl : revisionInfo;
+        return {
+            docNo: String(pick.docNo ?? "").trim() || "—",
+            revNo: String(pick.revNo ?? "").trim() || "—",
+            issueDate: String(pick.issueDate ?? "").trim() || "—",
+            revDate: String(pick.revDate ?? "").trim() || "—",
+        };
+    }, [docControl, revisionInfo]);
 
     // Populate data when in edit mode
     useEffect(() => {
@@ -132,6 +158,13 @@ const EvaluationTestBuilder = () => {
             setProcessType(test.processType || "Former process");
             setContentStructure(normalizeContentStructure(test.contentStructure || [], test.title));
             setDepartmentId(test.departmentId ? String(test.departmentId) : "all");
+            setDocControl({
+                hasOwnDocControl: !!test.hasOwnDocControl,
+                docNo: test.docNo ?? "",
+                revNo: test.revNo ?? "",
+                issueDate: test.issueDate ?? "",
+                revDate: test.revDate ?? "",
+            });
         }
     }, [isEditMode, fetchResponse]);
 
@@ -451,7 +484,18 @@ const EvaluationTestBuilder = () => {
             performDateCount,
             processType,
             contentStructure,
-            departmentId: departmentId !== "all" ? parseInt(departmentId, 10) : null
+            departmentId: departmentId !== "all" ? parseInt(departmentId, 10) : null,
+            // Doc control only from permission holders. Turning per-test mode off sends just
+            // the flag, so the saved values are kept for when it is turned back on.
+            ...(canManageDocControl ? {
+                hasOwnDocControl: !!docControl.hasOwnDocControl,
+                ...(docControl.hasOwnDocControl ? {
+                    docNo: docControl.docNo.trim(),
+                    revNo: docControl.revNo.trim(),
+                    issueDate: docControl.issueDate.trim(),
+                    revDate: docControl.revDate.trim(),
+                } : {}),
+            } : {}),
         };
 
         try {
@@ -526,10 +570,10 @@ const EvaluationTestBuilder = () => {
                             <div className="font-semibold text-[10px] sm:text-xs">FURUKAWA ELECTRICAL INDIA PVT. LTD.</div>
                         </div>
                         <div className="text-right text-[10px] sm:text-xs leading-tight font-mono">
-                            <div>{revisionInfo.docNo}</div>
-                            <div>Revision No. {revisionInfo.revNo}</div>
-                            <div>Revision Date : {revisionInfo.revDate}</div>
-                            <div>Issue date : {revisionInfo.issueDate}</div>
+                            <div>{effectiveDocControl.docNo}</div>
+                            <div>Revision No. {effectiveDocControl.revNo}</div>
+                            <div>Revision Date : {effectiveDocControl.revDate}</div>
+                            <div>Issue date : {effectiveDocControl.issueDate}</div>
                         </div>
                     </div>
 
@@ -808,7 +852,7 @@ const EvaluationTestBuilder = () => {
             {isEditMode && existingAttemptCount > 0 && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
                     <span className="font-bold">{existingAttemptCount} graded attempt{existingAttemptCount === 1 ? "" : "s"} already use this test.</span>{" "}
-                    Saving changes here only affects new attempts — attempts graded from now on keep the form they were graded on.
+                    Saving changes here only affects new attempts — attempts graded from now on keep the form and document control they were graded on.
                     (Attempts created before form snapshots were introduced still follow the current form.)
                 </div>
             )}
@@ -867,23 +911,14 @@ const EvaluationTestBuilder = () => {
                                 <p className="text-[10px] text-gray-400">Restrict this template to a specific department, or leave as All Departments.</p>
                             </div>
 
-                            {/* Document control lives in the Revision Table */}
-                            <div className="rounded-md border border-gray-200 bg-gray-50 p-3 space-y-1">
-                                <div className="text-xs font-bold text-gray-700 uppercase tracking-wide">Document No. / Revision</div>
-                                <div className="text-[11px] text-gray-600 font-mono">
-                                    {revisionInfo.docNo} · Rev {revisionInfo.revNo} · {revisionInfo.revDate}
-                                </div>
-                                {canOpenRevisionTable && (
-                                    <button
-                                        type="button"
-                                        onClick={() => navigate("/admin/revision-table/evaluation-test-attempt")}
-                                        className="text-[11px] font-semibold text-blue-600 hover:underline"
-                                    >
-                                        Edit in Revision Table →
-                                    </button>
-                                )}
-                                <p className="text-[10px] text-gray-400">Shown on every evaluation sheet for this department (read live — not stored per attempt).</p>
-                            </div>
+                            {/* Document control: department-wise (Revision Table) or per-test */}
+                            <EvaluationTestDocControl
+                                value={docControl}
+                                canManage={canManageDocControl}
+                                departmentWise={revisionInfo}
+                                allDepartments={departmentId === "all"}
+                                onChange={(patch) => setDocControl((prev) => ({ ...prev, ...patch }))}
+                            />
 
                             {/* Perform Date Columns Count Field */}
                             <div className="space-y-1.5">

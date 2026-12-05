@@ -4,6 +4,7 @@ import { ApiError } from "../utils/ApiError.js";
 import EvaluationTest from "../models/evaluationTest.model.js";
 import EvaluationTestAttempt from "../models/evaluationTestAttempt.model.js";
 import logAudit from "../utils/auditLogger.js";
+import { pickEvaluationDocControl } from "../utils/evaluationTestDocControl.util.js";
 
 export const createEvaluationTest = asyncHandler(async (req, res) => {
     const { title, performDateCount, processType, contentStructure, departmentId } = req.body;
@@ -21,7 +22,10 @@ export const createEvaluationTest = asyncHandler(async (req, res) => {
         departmentId: departmentId !== undefined && departmentId !== null && departmentId !== ''
             ? parseInt(departmentId, 10)
             : null,
-        createdBy
+        createdBy,
+        // Per-test document control — ignored unless the user holds
+        // dojo_evaluation_test:doc_control; otherwise the test uses the Revision Table.
+        ...pickEvaluationDocControl(req.user, req.body)
     };
 
     const evaluationTest = await EvaluationTest.create(testData);
@@ -87,6 +91,9 @@ export const updateEvaluationTest = asyncHandler(async (req, res) => {
             ? parseInt(departmentId, 10)
             : null;
     }
+    // Only permitted, explicitly sent doc-control fields: a user without
+    // dojo_evaluation_test:doc_control can still edit the test without touching them.
+    Object.assign(updateData, pickEvaluationDocControl(req.user, req.body));
 
     const updatedTest = await EvaluationTest.update(id, updateData);
 

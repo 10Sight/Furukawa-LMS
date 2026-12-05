@@ -271,6 +271,7 @@ const SYSTEM_PERMISSIONS = {
   DOJO_EVALUATION_TEST_CONFIRM: "dojo_evaluation_test:confirm",
   DOJO_EVALUATION_TEST_VIEW: "dojo_evaluation_test:view",
   DOJO_EVALUATION_TEST_EDIT_SUBMITTED: "dojo_evaluation_test:edit_submitted",
+  DOJO_EVALUATION_TEST_DOC_CONTROL: "dojo_evaluation_test:doc_control",
 
   // MPS Portal Management
   MPS_ATTENDANCE_READ: "mps_attendance:read",
@@ -836,7 +837,8 @@ export const getRolesAndPermissions = asyncHandler(async (req, res) => {
         { id: SYSTEM_PERMISSIONS.DOJO_EVALUATION_TEST_APPROVE, name: "Approve DOJO Evaluation Test", description: "Approve submitted DOJO evaluation tests" },
         { id: SYSTEM_PERMISSIONS.DOJO_EVALUATION_TEST_CONFIRM, name: "Confirm DOJO Evaluation Test", description: "Confirm/verify submitted DOJO evaluation tests" },
         { id: SYSTEM_PERMISSIONS.DOJO_EVALUATION_TEST_VIEW, name: "View DOJO Evaluation Test", description: "View list and details of DOJO evaluation tests and attempts" },
-        { id: SYSTEM_PERMISSIONS.DOJO_EVALUATION_TEST_EDIT_SUBMITTED, name: "Edit Submitted DOJO Evaluation Results", description: "Edit evaluation results and performance dates for columns already saved/submitted" }
+        { id: SYSTEM_PERMISSIONS.DOJO_EVALUATION_TEST_EDIT_SUBMITTED, name: "Edit Submitted DOJO Evaluation Results", description: "Edit evaluation results and performance dates for columns already saved/submitted" },
+        { id: SYSTEM_PERMISSIONS.DOJO_EVALUATION_TEST_DOC_CONTROL, name: "Manage Per-Test Document Control", description: "Set Doc. No., Rev. No., Issue Date and Rev. Date on individual DOJO evaluation tests. Without it, tests use the department-wise values from the Revision Table" }
       ],
       "MPS Portal": [
         { id: SYSTEM_PERMISSIONS.MPS_ATTENDANCE_READ, name: "View Attendance", description: "View attendance records and logs" },

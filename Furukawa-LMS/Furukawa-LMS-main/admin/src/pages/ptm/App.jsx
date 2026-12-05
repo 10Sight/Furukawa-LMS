@@ -1622,7 +1622,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
                     </button>
                   </div>
 
-                  <div className="text-sm text-slate-600 font-medium">
+                  <div className="text-base sm:text-lg text-slate-600 font-semibold">
                     Showing <strong>{filteredListItems.length}</strong> {activePtmSection.toLowerCase()} {filteredListItems.length === 1 ? 'sheet' : 'sheets'}
                   </div>
                 </div>

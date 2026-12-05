@@ -103,7 +103,6 @@ import ptmRoutes from "./routes/ptm/ptmRoutes.js";
 import sheetRoutes from "./routes/ptm/sheetRoutes.js";
 import apqpRoutes from "./routes/ptm/apqpRoutes.js";
 import ptmAuthRoutes from "./routes/ptm/authRoutes.js";
-import { initDatabase as initPtmDatabase } from "./db/ptm/database.js";
 import PTMModel from "./models/ptm/ptm.model.js";
 import PDCAModel from "./models/pdca/pdca.model.js";
 import LpaRecord from "./models/lpa/lpaRecord.model.js";
@@ -596,14 +595,6 @@ const startServer = async () => {
         server.listen(PORT, "0.0.0.0", () => {
             logger.info(`Server with Socket.IO running at http://localhost:${PORT}`);
         });
-
-        // Initialize PTM SQLite database
-        try {
-            initPtmDatabase();
-            logger.info("PTM SQLite database initialized successfully.");
-        } catch (ptmDbErr) {
-            logger.error("Failed to initialize PTM SQLite database:", ptmDbErr);
-        }
 
         // Every other table/migration init, plus the schedulers, run in the background after
         // the server is already accepting connections — only the users table blocks startup.

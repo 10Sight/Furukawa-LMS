@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import ENV from '../../configs/env.config.js';
-import db from '../../db/ptm/database.js';
+import { executeQuery } from '../../db/mssqlHelper.js';
+import PTMModel from '../../models/ptm/ptm.model.js';
 
 export function decodeTokenPayload(token) {
   if (!token || typeof token !== 'string') return null;
@@ -14,7 +15,7 @@ export function decodeTokenPayload(token) {
   return null;
 }
 
-export function isUserAdmin(req = {}) {
+export async function isUserAdmin(req = {}) {
   const headers = req.headers || {};
   const query = req.query || {};
   const body = req.body || {};
@@ -44,11 +45,16 @@ export function isUserAdmin(req = {}) {
     }
   }
 
-  // 4. Query / Header / Body fallback for user id / username lookup in SQLite users table
+  // 3. Query / Header / Body fallback for username lookup in MSSQL dbo.ptm_users
   const username = headers['x-user-name'] || query.username || body?.username;
   if (username) {
     try {
-      const user = db.prepare('SELECT role FROM users WHERE LOWER(username) = LOWER(?)').get(String(username).trim());
+      await PTMModel.ensureInitialized();
+      const [rows] = await executeQuery(
+        'SELECT role FROM dbo.ptm_users WHERE LOWER(username) = LOWER(?)',
+        [String(username).trim()]
+      );
+      const user = rows?.[0];
       if (user) {
         const role = String(user.role || '').toUpperCase();
         if (role === 'ADMIN' || role === 'SUPERADMIN') {

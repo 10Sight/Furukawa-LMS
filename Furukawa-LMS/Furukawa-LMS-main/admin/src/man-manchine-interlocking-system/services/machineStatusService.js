@@ -113,6 +113,15 @@ export async function fetchYy8FerruelRecords({
   shift = "",
   status = "",
   search = "",
+  partNumber = "",
+  lotNo = "",
+  circuitNo = "",
+  wireType = "",
+  innerPresence = "",
+  outerPresence = "",
+  visualCheck1 = "",
+  visualCheck2 = "",
+  remark = "",
 } = {}) {
   const params = new URLSearchParams({
     page: String(page),
@@ -122,6 +131,15 @@ export async function fetchYy8FerruelRecords({
   if (shift) params.set("shift", shift);
   if (status) params.set("status", status);
   if (search) params.set("search", search);
+  if (partNumber) params.set("partNumber", partNumber);
+  if (lotNo) params.set("lotNo", lotNo);
+  if (circuitNo) params.set("circuitNo", circuitNo);
+  if (wireType) params.set("wireType", wireType);
+  if (innerPresence) params.set("innerPresence", innerPresence);
+  if (outerPresence) params.set("outerPresence", outerPresence);
+  if (visualCheck1) params.set("visualCheck1", visualCheck1);
+  if (visualCheck2) params.set("visualCheck2", visualCheck2);
+  if (remark) params.set("remark", remark);
 
   const res = await fetch(`${MMI_API_BASE}/yy8/records?${params.toString()}`, {
     cache: "no-store",

@@ -118,6 +118,15 @@ export const getYy8Records = async (req, res) => {
             shift: req.query.shift,
             status: req.query.status,
             search: req.query.search,
+            partNumber: req.query.partNumber,
+            lotNo: req.query.lotNo,
+            circuitNo: req.query.circuitNo,
+            wireType: req.query.wireType,
+            innerPresence: req.query.innerPresence,
+            outerPresence: req.query.outerPresence,
+            visualCheck1: req.query.visualCheck1,
+            visualCheck2: req.query.visualCheck2,
+            remark: req.query.remark,
         });
         return res.status(200).json(result);
     } catch (error) {

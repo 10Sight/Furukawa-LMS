@@ -92,17 +92,30 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
   const [activeProcess, setActiveProcess] = useState('Ferruel Crimping');
   const [records, setRecords] = useState([]);
   const [totalRecords, setTotalRecords] = useState(0);
+  const [todayCount, setTodayCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Filters
+  // Top + Column Header Filters
   const [dateFilter, setDateFilter] = useState('');
   const [shiftFilter, setShiftFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [colFilters, setColFilters] = useState({
+    partNumber: '',
+    lotNo: '',
+    circuitNo: '',
+    wireType: '',
+    innerPresence: '',
+    outerPresence: '',
+    visualCheck1: '',
+    visualCheck2: '',
+    remark: '',
+  });
+  const [debouncedColFilters, setDebouncedColFilters] = useState(colFilters);
 
   // Image modal
   const [previewRecord, setPreviewRecord] = useState(null);
@@ -110,10 +123,11 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchInput.trim());
+      setDebouncedColFilters(colFilters);
       setCurrentPage(1);
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchInput]);
+  }, [searchInput, colFilters]);
 
   const loadRecords = useCallback(
     async (silent = false) => {
@@ -127,9 +141,11 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
           shift: shiftFilter,
           status: statusFilter,
           search: debouncedSearch,
+          ...debouncedColFilters,
         });
         setRecords(Array.isArray(data?.records) ? data.records : []);
         setTotalRecords(Number(data?.total || 0));
+        setTodayCount(Number(data?.todayCount || 0));
         setTotalPages(Math.max(1, Number(data?.totalPages || 1)));
         setErrorMsg('');
       } catch (err) {
@@ -138,7 +154,7 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
         if (!silent) setLoading(false);
       }
     },
-    [isGujrat, currentPage, dateFilter, shiftFilter, statusFilter, debouncedSearch]
+    [isGujrat, currentPage, dateFilter, shiftFilter, statusFilter, debouncedSearch, debouncedColFilters]
   );
 
   useEffect(() => {
@@ -235,9 +251,13 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
                 </p>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 py-1 px-3 rounded-full flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-blue-500"></span>
+                  Today: {todayCount.toLocaleString()} Records
+                </span>
                 <span className="text-xs font-bold text-slate-700 bg-slate-100 border border-slate-200 py-1 px-3 rounded-full flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                  {totalRecords.toLocaleString()} Records
+                  Total: {totalRecords.toLocaleString()} Records
                 </span>
                 <button
                   type="button"
@@ -301,7 +321,7 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
                 <option value="NG">NG Only</option>
               </select>
 
-              {(dateFilter || shiftFilter || statusFilter || searchInput) && (
+              {(dateFilter || shiftFilter || statusFilter || searchInput || Object.values(colFilters).some(Boolean)) && (
                 <button
                   type="button"
                   onClick={() => {
@@ -309,6 +329,17 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
                     setShiftFilter('');
                     setStatusFilter('');
                     setSearchInput('');
+                    setColFilters({
+                      partNumber: '',
+                      lotNo: '',
+                      circuitNo: '',
+                      wireType: '',
+                      innerPresence: '',
+                      outerPresence: '',
+                      visualCheck1: '',
+                      visualCheck2: '',
+                      remark: '',
+                    });
                     setCurrentPage(1);
                   }}
                   className="px-2.5 py-1.5 text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-lg cursor-pointer hover:bg-rose-100"
@@ -339,6 +370,134 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
                         {col}
                       </th>
                     ))}
+                  </tr>
+                  <tr className="bg-slate-100/70 border-b border-slate-200">
+                    <th className="p-1 border-r border-slate-200">
+                      <input
+                        type="date"
+                        min="2026-12-01"
+                        value={dateFilter}
+                        onChange={(e) => {
+                          setDateFilter(e.target.value);
+                          setCurrentPage(1);
+                        }}
+                        className="w-[105px] px-1 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none"
+                      />
+                    </th>
+                    <th className="p-1 border-r border-slate-200">
+                      <select
+                        value={shiftFilter}
+                        onChange={(e) => {
+                          setShiftFilter(e.target.value);
+                          setCurrentPage(1);
+                        }}
+                        className="w-12 px-1 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none"
+                      >
+                        <option value="">All</option>
+                        <option value="A">A</option>
+                        <option value="B">B</option>
+                        <option value="C">C</option>
+                      </select>
+                    </th>
+                    <th className="p-1 border-r border-slate-200" />
+                    <th className="p-1 border-r border-slate-200">
+                      <input
+                        type="text"
+                        value={colFilters.partNumber}
+                        onChange={(e) => setColFilters((p) => ({ ...p, partNumber: e.target.value }))}
+                        placeholder="Filter..."
+                        className="w-24 px-1.5 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none font-normal"
+                      />
+                    </th>
+                    <th className="p-1 border-r border-slate-200">
+                      <input
+                        type="text"
+                        value={colFilters.lotNo}
+                        onChange={(e) => setColFilters((p) => ({ ...p, lotNo: e.target.value }))}
+                        placeholder="Filter..."
+                        className="w-16 px-1.5 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none font-normal"
+                      />
+                    </th>
+                    <th className="p-1 border-r border-slate-200">
+                      <input
+                        type="text"
+                        value={colFilters.circuitNo}
+                        onChange={(e) => setColFilters((p) => ({ ...p, circuitNo: e.target.value }))}
+                        placeholder="Filter..."
+                        className="w-16 px-1.5 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none font-normal"
+                      />
+                    </th>
+                    <th className="p-1 border-r border-slate-200">
+                      <input
+                        type="text"
+                        value={colFilters.wireType}
+                        onChange={(e) => setColFilters((p) => ({ ...p, wireType: e.target.value }))}
+                        placeholder="Filter..."
+                        className="w-14 px-1.5 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none font-normal"
+                      />
+                    </th>
+                    <th className="p-1 border-r border-slate-200" />
+                    <th className="p-1 border-r border-slate-200" />
+                    <th className="p-1 border-r border-slate-200">
+                      <select
+                        value={colFilters.innerPresence}
+                        onChange={(e) => setColFilters((p) => ({ ...p, innerPresence: e.target.value }))}
+                        className="w-14 px-1 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none"
+                      >
+                        <option value="">All</option>
+                        <option value="OK">OK</option>
+                        <option value="NG">NG</option>
+                      </select>
+                    </th>
+                    <th className="p-1 border-r border-slate-200">
+                      <select
+                        value={colFilters.outerPresence}
+                        onChange={(e) => setColFilters((p) => ({ ...p, outerPresence: e.target.value }))}
+                        className="w-14 px-1 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none"
+                      >
+                        <option value="">All</option>
+                        <option value="OK">OK</option>
+                        <option value="NG">NG</option>
+                      </select>
+                    </th>
+                    <th className="p-1 border-r border-slate-200" />
+                    <th className="p-1 border-r border-slate-200" />
+                    <th className="p-1 border-r border-slate-200" />
+                    <th className="p-1 border-r border-slate-200" />
+                    <th className="p-1 border-r border-slate-200" />
+                    <th className="p-1 border-r border-slate-200" />
+                    <th className="p-1 border-r border-slate-200">
+                      <select
+                        value={colFilters.visualCheck1}
+                        onChange={(e) => setColFilters((p) => ({ ...p, visualCheck1: e.target.value }))}
+                        className="w-14 px-1 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none"
+                      >
+                        <option value="">All</option>
+                        <option value="OK">OK</option>
+                        <option value="NG">NG</option>
+                      </select>
+                    </th>
+                    <th className="p-1 border-r border-slate-200">
+                      <select
+                        value={colFilters.visualCheck2}
+                        onChange={(e) => setColFilters((p) => ({ ...p, visualCheck2: e.target.value }))}
+                        className="w-14 px-1 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none"
+                      >
+                        <option value="">All</option>
+                        <option value="OK">OK</option>
+                        <option value="NG">NG</option>
+                      </select>
+                    </th>
+                    <th className="p-1 border-r border-slate-200">
+                      <input
+                        type="text"
+                        value={colFilters.remark}
+                        onChange={(e) => setColFilters((p) => ({ ...p, remark: e.target.value }))}
+                        placeholder="Filter..."
+                        className="w-16 px-1.5 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none font-normal"
+                      />
+                    </th>
+                    <th className="p-1" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-slate-800 whitespace-nowrap">

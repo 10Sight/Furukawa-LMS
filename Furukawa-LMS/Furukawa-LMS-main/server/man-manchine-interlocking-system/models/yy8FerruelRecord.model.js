@@ -193,10 +193,24 @@ class Yy8FerruelRecord {
         shift = "",
         status = "",
         search = "",
+        partNumber = "",
+        lotNo = "",
+        circuitNo = "",
+        wireType = "",
+        innerPresence = "",
+        outerPresence = "",
+        visualCheck1 = "",
+        visualCheck2 = "",
+        remark = "",
     } = {}) {
         const safePage = Math.max(1, Number.parseInt(page, 10) || 1);
         const safeLimit = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 20));
         const offset = (safePage - 1) * safeLimit;
+
+        const now = new Date();
+        const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
+            now.getDate()
+        ).padStart(2, "0")}`;
 
         const whereParts = ["recordDate >= CAST(? AS DATE)"];
         const params = [MIN_RECORD_DATE];
@@ -214,6 +228,42 @@ class Yy8FerruelRecord {
         } else if (status && status.toUpperCase() === "OK") {
             whereParts.push("(visualCheck1 = 'OK' AND (visualCheck2 = 'OK' OR visualCheck2 = ''))");
         }
+        if (partNumber && partNumber.trim()) {
+            whereParts.push("partNumber LIKE ?");
+            params.push(`%${partNumber.trim()}%`);
+        }
+        if (lotNo && lotNo.trim()) {
+            whereParts.push("lotNo LIKE ?");
+            params.push(`%${lotNo.trim()}%`);
+        }
+        if (circuitNo && circuitNo.trim()) {
+            whereParts.push("circuitNo LIKE ?");
+            params.push(`%${circuitNo.trim()}%`);
+        }
+        if (wireType && wireType.trim()) {
+            whereParts.push("wireType LIKE ?");
+            params.push(`%${wireType.trim()}%`);
+        }
+        if (innerPresence && ["OK", "NG"].includes(innerPresence.toUpperCase())) {
+            whereParts.push("innerPresence = ?");
+            params.push(innerPresence.toUpperCase());
+        }
+        if (outerPresence && ["OK", "NG"].includes(outerPresence.toUpperCase())) {
+            whereParts.push("outerPresence = ?");
+            params.push(outerPresence.toUpperCase());
+        }
+        if (visualCheck1 && ["OK", "NG"].includes(visualCheck1.toUpperCase())) {
+            whereParts.push("visualCheck1 = ?");
+            params.push(visualCheck1.toUpperCase());
+        }
+        if (visualCheck2 && ["OK", "NG"].includes(visualCheck2.toUpperCase())) {
+            whereParts.push("visualCheck2 = ?");
+            params.push(visualCheck2.toUpperCase());
+        }
+        if (remark && remark.trim()) {
+            whereParts.push("remark LIKE ?");
+            params.push(`%${remark.trim()}%`);
+        }
         if (search && search.trim()) {
             const like = `%${search.trim()}%`;
             whereParts.push("(partNumber LIKE ? OR lotNo LIKE ? OR circuitNo LIKE ? OR remark LIKE ?)");
@@ -227,6 +277,12 @@ class Yy8FerruelRecord {
             params
         );
         const total = Number(countRows?.[0]?.total || 0);
+
+        const [todayRows] = await executeQuery(
+            `SELECT COUNT(*) AS todayCount FROM mmi_yy8_ferruel_records WHERE recordDate = CAST(? AS DATE)`,
+            [todayIso]
+        );
+        const todayCount = Number(todayRows?.[0]?.todayCount || 0);
 
         const [rows] = await executeQuery(
             `SELECT
@@ -266,6 +322,7 @@ class Yy8FerruelRecord {
         return {
             records: rows || [],
             total,
+            todayCount,
             page: safePage,
             limit: safeLimit,
             totalPages: Math.max(1, Math.ceil(total / safeLimit)),

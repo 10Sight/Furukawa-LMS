@@ -51,6 +51,19 @@ function getShiftFromTime(timeStr) {
   return 'C';
 }
 
+function formatMetricNumber(val) {
+  if (val === null || val === undefined || val === '') return '—';
+  const str = String(val).trim();
+  const num = Number(str);
+  if (!Number.isFinite(num)) return str;
+  if (Number.isInteger(num)) return String(num);
+  let formatted = num.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+  if (formatted.includes('.') && formatted.split('.')[1].length === 1) {
+    formatted += '0';
+  }
+  return formatted;
+}
+
 function renderStatusCell(val) {
   if (!val) return <span className="text-slate-300">—</span>;
   if (val === 'OK') {
@@ -358,15 +371,15 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
                           <td className="px-2 py-2 border-r border-slate-100 text-center">
                             {renderStatusCell(row.outerPresence)}
                           </td>
-                          <td className="px-2 py-2 border-r border-slate-100 text-right">{row.crimpHeightMin}</td>
-                          <td className="px-2 py-2 border-r border-slate-100 text-right">{row.crimpHeightMax}</td>
+                          <td className="px-2 py-2 border-r border-slate-100 text-right">{formatMetricNumber(row.crimpHeightMin)}</td>
+                          <td className="px-2 py-2 border-r border-slate-100 text-right">{formatMetricNumber(row.crimpHeightMax)}</td>
                           <td className="px-2 py-2 border-r border-slate-100 text-right font-semibold">
-                            {row.crimpHeightObserved}
+                            {formatMetricNumber(row.crimpHeightObserved)}
                           </td>
-                          <td className="px-2 py-2 border-r border-slate-100 text-right">{row.pullForceMin}</td>
-                          <td className="px-2 py-2 border-r border-slate-100 text-right">{row.pullForceMax}</td>
+                          <td className="px-2 py-2 border-r border-slate-100 text-right">{formatMetricNumber(row.pullForceMin)}</td>
+                          <td className="px-2 py-2 border-r border-slate-100 text-right">{formatMetricNumber(row.pullForceMax)}</td>
                           <td className="px-2 py-2 border-r border-slate-100 text-right font-semibold">
-                            {row.pullForceObserve}
+                            {formatMetricNumber(row.pullForceObserve)}
                           </td>
                           <td className="px-2 py-2 border-r border-slate-100 text-center">
                             {renderStatusCell(row.visualCheck1)}

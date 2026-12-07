@@ -59,6 +59,7 @@ import ProcessFlowChartSheet from '../../components/process-audit/process-flow-c
 import CreateProcessFlowChartModal from '../../components/process-audit/process-flow-chart/CreateProcessFlowChartModal';
 import { DEFAULT_PFC_DOCUMENTS } from '../../components/process-audit/process-flow-chart/processFlowChartInitialData';
 import { saveProcessFlowChartSheet, loadProcessFlowChartSheet } from '../../components/process-audit/process-flow-chart/processFlowChartStorage';
+import StdDurationWatchModal from '../../components/ptm/PTM/StdDurationWatchModal';
 
 const FORM_NAMES = ['Procedure', 'Auditer List', 'Auditer Plan'];
 
@@ -82,6 +83,47 @@ function loadPeDocumentSheets(pageId) {
       });
     });
     return collected;
+  } catch {
+    return [];
+  }
+}
+
+function loadPeControlPlanModels() {
+  try {
+    const raw = localStorage.getItem('pe_documents_structure_v1');
+    const parsed = raw ? JSON.parse(raw) : {};
+    const models = parsed?.['control-plan']?.models || [];
+    return models.map((model) => {
+      const sheets = [];
+      (model.lines || []).forEach((line) => {
+        const lineSheets =
+          line.checkSheets && line.checkSheets.length > 0
+            ? line.checkSheets
+            : DEFAULT_CONTROL_PLAN_DOCUMENTS.map((doc, idx) => ({
+                ...doc,
+                id: `control-plan_${model.id}_${line.id}_${doc.id || idx}`,
+                title: doc.title || doc.partName || doc.model || `Control Plan YHB Floor #${idx + 1}`,
+                subtitle: doc.partNo || doc.docNo || doc.line || 'Check Sheet',
+                createdAt: doc.createdAt || new Date().toISOString().slice(0, 10),
+              }));
+        lineSheets.forEach((sheet) => {
+          sheets.push({
+            ...sheet,
+            model: sheet.model || model.name,
+            modelId: model.id,
+            line: sheet.line || line.name,
+            lineId: line.id,
+            title: sheet.title || sheet.partName || `${model.name} - ${line.name}`,
+          });
+        });
+      });
+      return {
+        id: model.id,
+        name: model.name,
+        lines: model.lines || [],
+        sheets,
+      };
+    });
   } catch {
     return [];
   }
@@ -118,16 +160,22 @@ function getCurrentAuditUser() {
       );
       const perms = Array.isArray(u.permissions) ? u.permissions : [];
       const canApprove = isAdmin || perms.includes('processAudit:approve') || perms.includes('procedure:approve');
+      const rawDept = u.department || u.dept || u.departmentName || u.section || '';
+      const department =
+        typeof rawDept === 'object' && rawDept !== null
+          ? String(rawDept.name || rawDept.title || '').trim()
+          : String(rawDept || '').trim();
       return {
         name: u.name || u.fullName || u.username || 'Approver',
         employeeId: u.employeeId || u.code || '',
         role,
+        department,
         isAdmin,
         canApprove,
       };
     }
   } catch { }
-  return { name: 'Admin', employeeId: '', role: 'ADMIN', isAdmin: true, canApprove: true };
+  return { name: 'Admin', employeeId: '', role: 'ADMIN', department: '', isAdmin: true, canApprove: true };
 }
 
 const FORM_ASSETS = {
@@ -714,6 +762,40 @@ function EditableSheet({
   const [rejectModal, setRejectModal] = useState({ isOpen: false, stepAddress: null, reason: '' });
   const [removeStarConfirm, setRemoveStarConfirm] = useState({ isOpen: false, address: '' });
   const [weekDatePicker, setWeekDatePicker] = useState({ isOpen: false, address: '', weekLabel: '', date: '' });
+  const [cpPicker, setCpPicker] = useState({ isOpen: false, address: '', selectedModelId: '' });
+  const [cpViewerDoc, setCpViewerDoc] = useState(null);
+  const [cpRemoveConfirm, setCpRemoveConfirm] = useState({ isOpen: false, address: '' });
+  const [durationWatch, setDurationWatch] = useState({ isOpen: false, address: '', initialValue: '' });
+
+  const peControlPlanModels = useMemo(() => {
+    if (name !== 'Auditer Plan' || !cpPicker.isOpen) return [];
+    return loadPeControlPlanModels();
+  }, [name, cpPicker.isOpen]);
+
+  const parseAuditorHourValue = (rawVal) => {
+    const s = String(rawVal ?? '').trim();
+    const personMatch = s.match(/(\d+)\s*Person/i);
+    const auditorNum = personMatch ? Math.min(10, Math.max(1, parseInt(personMatch[1], 10))) : '';
+    const hhmmMatch = s.match(/(\d{1,2}:\d{2})/);
+    let timeStr = '';
+    if (hhmmMatch) {
+      const [h, m] = hhmmMatch[1].split(':');
+      timeStr = `${String(parseInt(h, 10) || 0).padStart(2, '0')}:${String(parseInt(m, 10) || 0).padStart(2, '0')}`;
+    } else {
+      const hrMatch = s.match(/(\d+)\s*hour/i);
+      if (hrMatch) {
+        timeStr = `${String(parseInt(hrMatch[1], 10) || 0).padStart(2, '0')}:00`;
+      }
+    }
+    return { auditorNum, timeStr };
+  };
+
+  const formatAuditorHourValue = (auditorNum, timeStr) => {
+    const parts = [];
+    if (auditorNum) parts.push(`${auditorNum} Person`);
+    if (timeStr) parts.push(`${timeStr} hrs`);
+    return parts.join(' / ');
+  };
   const isStepApproved = (val) => String(val ?? '').startsWith('Approved | ');
   const isStepStamped = (val) => {
     const s = String(val ?? '');
@@ -1706,6 +1788,135 @@ function EditableSheet({
                       (name === 'Procedure' && ['D9', 'E9', 'G9'].includes(address)) ||
                       (name === 'Auditer Plan' && [planPreparedAddr, planCheckedAddr, planApprovedAddr].includes(address));
 
+                    const isControlPlanDataCell =
+                      name === 'Auditer Plan' &&
+                      (isWeeklyLayout
+                        ? /^C([5-9]|[1-4][0-9]|50)$/.test(address)
+                        : /^C([4-9]|[1-4][0-9])$/.test(address));
+
+                    const isAuditorHourDataCell =
+                      name === 'Auditer Plan' &&
+                      (isWeeklyLayout
+                        ? /^D([5-9]|[1-4][0-9]|50)$/.test(address)
+                        : /^D([4-9]|[1-4][0-9])$/.test(address));
+
+                    if (isControlPlanDataCell) {
+                      let attachedSheet = null;
+                      const rawLink = values[`${address}__cpLink`];
+                      if (rawLink) {
+                        try {
+                          attachedSheet = typeof rawLink === 'string' ? JSON.parse(rawLink) : rawLink;
+                        } catch {
+                          attachedSheet = null;
+                        }
+                      }
+                      const displayLabel = attachedSheet
+                        ? attachedSheet.title || attachedSheet.partName || value || 'Control Plan Sheet'
+                        : String(value ?? '').trim();
+
+                      return (
+                        <td
+                          key={address}
+                          rowSpan={merge?.rows || 1}
+                          colSpan={merge?.columns || 1}
+                          style={{ ...cellStyle, verticalAlign: 'middle', padding: '4px 6px', whiteSpace: 'normal', overflow: 'hidden' }}
+                        >
+                          <div className="flex items-center justify-between gap-2 w-full h-full min-h-[40px]">
+                            {attachedSheet ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setCpViewerDoc(attachedSheet)}
+                                  className="text-left text-[15px] font-bold text-blue-600 hover:text-blue-800 underline underline-offset-2 whitespace-normal break-words leading-snug cursor-pointer flex-1 min-w-0"
+                                  title={`Open ${displayLabel}${attachedSheet.line ? ` (${attachedSheet.line})` : ''}`}
+                                >
+                                  {displayLabel}
+                                  {attachedSheet.line ? ` (${attachedSheet.line})` : ''}
+                                </button>
+                                {!readOnly && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setCpRemoveConfirm({ isOpen: true, address })}
+                                    className="shrink-0 inline-flex items-center justify-center w-7 h-7 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer transition"
+                                    title="Remove attached Control Plan sheet"
+                                  >
+                                    <X className="w-4 h-4" />
+                                  </button>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                <span
+                                  className="text-[15px] font-medium text-slate-700 whitespace-normal break-words leading-snug flex-1 min-w-0 text-left"
+                                  title={displayLabel}
+                                >
+                                  {displayLabel || 'Select Control Plan'}
+                                </span>
+                                {!readOnly && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setCpPicker({ isOpen: true, address, selectedModelId: '' })}
+                                    className="shrink-0 inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-blue-50 hover:border-blue-400 px-3 py-2 text-sm font-bold text-slate-700 cursor-pointer shadow-2xs transition"
+                                    title="Select Control Plan from PE-Documents"
+                                  >
+                                    <ChevronDown className="w-5 h-5" />
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      );
+                    }
+
+                    if (isAuditorHourDataCell) {
+                      const { auditorNum, timeStr } = parseAuditorHourValue(value);
+                      return (
+                        <td
+                          key={address}
+                          rowSpan={merge?.rows || 1}
+                          colSpan={merge?.columns || 1}
+                          style={{ ...cellStyle, verticalAlign: 'middle', padding: '4px 6px', whiteSpace: 'normal', overflow: 'hidden' }}
+                        >
+                          <div className="flex flex-row items-stretch gap-2 w-full">
+                            <select
+                              aria-label={`${name} ${address} Auditor`}
+                              disabled={readOnly}
+                              value={auditorNum ? String(auditorNum) : ''}
+                              onChange={(e) => {
+                                const nextNum = e.target.value;
+                                onCellChange(address, formatAuditorHourValue(nextNum, timeStr));
+                              }}
+                              className="flex-1 min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 py-2.5 text-[15px] font-bold text-slate-800 focus:border-blue-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500 cursor-pointer shadow-2xs"
+                            >
+                              <option value="">Auditor (1-10)</option>
+                              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((num) => (
+                                <option key={num} value={String(num)}>
+                                  {num} Person
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={readOnly}
+                              onClick={() =>
+                                setDurationWatch({
+                                  isOpen: true,
+                                  address,
+                                  initialValue: timeStr || '01:00',
+                                })
+                              }
+                              className="flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 hover:bg-blue-100 px-2.5 py-2.5 text-[15px] font-bold text-blue-700 disabled:opacity-60 cursor-pointer shadow-2xs transition"
+                              title="Select Hour Required"
+                            >
+                              <Clock className="w-4 h-4 shrink-0" />
+                              <span className="whitespace-nowrap">{timeStr ? `${timeStr} hrs` : 'Set Time'}</span>
+                            </button>
+                          </div>
+                        </td>
+                      );
+                    }
+
                     return (
                       <td
                         key={address}
@@ -2066,6 +2277,172 @@ function EditableSheet({
                 </div>
               </form>
             </div>
+          </div>
+        )}
+        {cpPicker.isOpen && (
+          <div
+            className="fixed inset-0 z-[310] flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setCpPicker({ isOpen: false, address: '', selectedModelId: '' });
+            }}
+          >
+            <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Attach Control Plan (PE-Documents)</h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Select a Model from Control Plan YHB Floor to view all Line sheets
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCpPicker({ isOpen: false, address: '', selectedModelId: '' })}
+                  className="p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-200 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-5 space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">Select Model</label>
+                  <select
+                    value={cpPicker.selectedModelId}
+                    onChange={(e) => setCpPicker((prev) => ({ ...prev, selectedModelId: e.target.value }))}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">-- Choose a Model --</option>
+                    {peControlPlanModels.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.lines.length} {m.lines.length === 1 ? 'Line' : 'Lines'})
+                      </option>
+                    ))}
+                  </select>
+                  {peControlPlanModels.length === 0 && (
+                    <p className="mt-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                      No Models found under Control Plan YHB Floor in PE-Documents. Please add a Model and Line in PE-Documents first.
+                    </p>
+                  )}
+                </div>
+
+                {cpPicker.selectedModelId && (() => {
+                  const chosenModel = peControlPlanModels.find((m) => m.id === cpPicker.selectedModelId);
+                  const modelSheets = chosenModel?.sheets || [];
+                  return (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-600">
+                        <span>Sheets across all Lines ({modelSheets.length})</span>
+                      </div>
+                      {modelSheets.length === 0 ? (
+                        <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-3 text-center">
+                          No lines or sheets found for this Model.
+                        </p>
+                      ) : (
+                        <div className="max-h-64 overflow-y-auto space-y-2 pr-1">
+                          {modelSheets.map((sheet) => (
+                            <div
+                              key={sheet.id}
+                              className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 hover:bg-blue-50/40 transition"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs font-bold text-slate-800 truncate">{sheet.title}</div>
+                                <div className="text-[11px] text-slate-500 truncate">
+                                  Line: <span className="font-semibold text-slate-700">{sheet.line || '—'}</span>
+                                  {sheet.controlPlanNo ? ` • ${sheet.controlPlanNo}` : ''}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const label = sheet.line ? `${sheet.title} (${sheet.line})` : sheet.title;
+                                  onCellChange(`${cpPicker.address}__cpLink`, JSON.stringify(sheet));
+                                  onCellChange(cpPicker.address, label);
+                                  setCpPicker({ isOpen: false, address: '', selectedModelId: '' });
+                                }}
+                                className="shrink-0 rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 text-xs font-bold shadow-xs cursor-pointer transition active:scale-95"
+                              >
+                                Attach
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
+          </div>
+        )}
+        {cpRemoveConfirm.isOpen && (
+          <div
+            className="fixed inset-0 z-[320] flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setCpRemoveConfirm({ isOpen: false, address: '' });
+            }}
+          >
+            <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+                <h3 className="text-sm font-bold text-slate-900">Remove Attached Control Plan?</h3>
+                <button
+                  type="button"
+                  onClick={() => setCpRemoveConfirm({ isOpen: false, address: '' })}
+                  className="p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-5">
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Are you sure you want to remove the attached Control Plan sheet link from this row?
+                </p>
+              </div>
+              <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCpRemoveConfirm({ isOpen: false, address: '' })}
+                  className="px-3.5 py-1.5 text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 rounded-xl cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCellChange(`${cpRemoveConfirm.address}__cpLink`, '');
+                    onCellChange(cpRemoveConfirm.address, '');
+                    setCpRemoveConfirm({ isOpen: false, address: '' });
+                  }}
+                  className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl cursor-pointer"
+                >
+                  Remove Sheet
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {cpViewerDoc && (
+          <div className="fixed inset-0 z-[330] flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-3 sm:p-5">
+            <div className="relative flex h-[92vh] w-[96vw] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl border border-slate-300 [&>main]:static [&>main]:h-full [&>main]:w-full">
+              <ControlPlanSheet
+                key={cpViewerDoc.id}
+                doc={cpViewerDoc}
+                readOnly={true}
+                onBack={() => setCpViewerDoc(null)}
+              />
+            </div>
+          </div>
+        )}
+        {durationWatch.isOpen && (
+          <div className="fixed inset-0 z-[320]">
+            <StdDurationWatchModal
+              isOpen={durationWatch.isOpen}
+              initialValue={durationWatch.initialValue}
+              title="Std. Duration Watch"
+              onClose={() => setDurationWatch({ isOpen: false, address: '', initialValue: '' })}
+              onSave={(formattedTime) => {
+                const { auditorNum } = parseAuditorHourValue(values[durationWatch.address]);
+                onCellChange(durationWatch.address, formatAuditorHourValue(auditorNum, formattedTime));
+              }}
+            />
           </div>
         )}
         {name === 'Auditer Plan' && (
@@ -2657,11 +3034,30 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   const auditorBaselineValuesRef = useRef(null);
   const auditorBaselineExtraRowsRef = useRef(null);
   const currentAuditUser = getCurrentAuditUser();
+  const [userLoginDepartment, setUserLoginDepartment] = useState(currentAuditUser.department || '');
 
   useEffect(() => {
     let mounted = true;
     employeeApi.getAll().then((employees) => {
       if (!mounted || !Array.isArray(employees)) return;
+      if (!currentAuditUser.department) {
+        const matched = employees.find((emp) => {
+          const eId = String(emp?.employeeId || emp?.empId || emp?.code || '').trim();
+          const eName = String(emp?.name || emp?.fullName || emp?.username || '').trim().toLowerCase();
+          return (
+            (currentAuditUser.employeeId && eId && eId === currentAuditUser.employeeId) ||
+            (currentAuditUser.name && eName && eName === currentAuditUser.name.toLowerCase())
+          );
+        });
+        if (matched) {
+          const rawDept = matched?.department || matched?.dept || matched?.departmentName || matched?.section || '';
+          const resolvedDept =
+            typeof rawDept === 'object' && rawDept !== null
+              ? String(rawDept.name || rawDept.title || '').trim()
+              : String(rawDept || '').trim();
+          if (resolvedDept) setUserLoginDepartment(resolvedDept);
+        }
+      }
       const mapped = [];
       const seen = new Set();
       employees.forEach((emp, idx) => {
@@ -2724,36 +3120,39 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     catch { return []; }
   });
   const [isCreateSummaryModalOpen, setIsCreateSummaryModalOpen] = useState(false);
+  const [isProcessWiseDropdownOpen, setIsProcessWiseDropdownOpen] = useState(false);
+  const [processWiseDropdownSearch, setProcessWiseDropdownSearch] = useState('');
   const [newSummaryForm, setNewSummaryForm] = useState({
+    selectedTemplateId: '',
     title: '',
     code: '',
-    department: '',
+    department: currentAuditUser.department || '',
     revNo: 'Rev.No 01',
   });
 
   const handleCreateAuditSummarySheet = (e) => {
     e.preventDefault();
-    const title = String(newSummaryForm.title || '').trim();
+    const selectedTemplate = auditSummaryChecksheets.find(
+      (s) => s.id === newSummaryForm.selectedTemplateId
+    );
+    if (!selectedTemplate) {
+      showToast?.('Please select a Process Wise Sheet first');
+      return;
+    }
+    const title = String(newSummaryForm.title || selectedTemplate.title || '').trim();
     if (!title) return;
+    const clonedCheckpoints = Array.isArray(selectedTemplate.checkpoints) && selectedTemplate.checkpoints.length > 0
+      ? JSON.parse(JSON.stringify(selectedTemplate.checkpoints))
+      : [];
     const newSheet = {
       id: `audit_summary_custom_${Date.now()}`,
       title,
       processName: title,
-      code: String(newSummaryForm.code || '').trim() || `CHK-${Date.now().toString().slice(-4)}`,
-      department: String(newSummaryForm.department || '').trim() || 'Assembly / C&C',
-      revNo: String(newSummaryForm.revNo || '').trim() || 'Rev.No 01',
-      checkpoints: [
-        {
-          id: 1,
-          sNo: 1,
-          checkPoint: '',
-          requirement: '',
-          evidence: '',
-          observation: '',
-          ncrStatus: '',
-          remarks: '',
-        },
-      ],
+      code: String(newSummaryForm.code || selectedTemplate.code || '').trim() || `CHK-${Date.now().toString().slice(-4)}`,
+      department: String(newSummaryForm.department || userLoginDepartment || selectedTemplate.department || '').trim(),
+      revNo: String(newSummaryForm.revNo || selectedTemplate.revNo || '').trim() || 'Rev.No 01',
+      checkpoints: clonedCheckpoints,
+      sourceTemplateId: selectedTemplate.id,
       isCustom: true,
       createdAt: new Date().toISOString(),
     };
@@ -2762,8 +3161,20 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       try { localStorage.setItem('process_audit_summary_custom_sheets_v1', JSON.stringify(next)); } catch {}
       return next;
     });
-    setNewSummaryForm({ title: '', code: '', department: '', revNo: 'Rev.No 01' });
+    setNewSummaryForm({
+      selectedTemplateId: '',
+      title: '',
+      code: '',
+      department: userLoginDepartment || '',
+      revNo: 'Rev.No 01',
+    });
     setIsCreateSummaryModalOpen(false);
+    setActiveDoc({
+      ...newSheet,
+      folderId: 'check-sheet',
+      formKey: 'Process Audit Check Sheet',
+      unit: selectedUnit || 'Bawal',
+    });
     showToast?.(`✓ Created check sheet "${title}"`);
   };
   const [isAuditorPlanFormOpen, setIsAuditorPlanFormOpen] = useState(false);
@@ -4547,8 +4958,8 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
         })}
       </div>
 
-      {/* 3. Search Bar + Action Buttons (hidden on Procedure Audit and Auditor List) */}
-      {activeTab !== 'procedure' && activeTab !== 'auditer-list' && (
+      {/* 3. Search Bar + Action Buttons (hidden on Procedure Audit, Auditor List, Auditor Plan, and Process Audit Check Sheet) */}
+      {activeTab !== 'procedure' && activeTab !== 'auditer-list' && activeTab !== 'auditer-plan' && activeTab !== 'check-sheet' && (
         <div className="w-full min-w-0 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-3.5 rounded-2xl border border-[#ECEFF3] shadow-[0_2px_6px_rgba(0,0,0,0.02)]">
           <div className="relative flex-1 min-w-0">
             <Search className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
@@ -5362,10 +5773,68 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                 <span>All Sheets</span>
               </button>
             </div>
+
+            <div className="flex flex-wrap flex-1 min-w-[260px] items-center gap-2.5">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search check sheets by title, process, or code..."
+                  className="w-full bg-[#F8FAFC] border border-[#E5E7EB] rounded-xl pl-10 pr-14 py-2 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600 px-1.5 py-0.5 rounded bg-slate-200 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleExportCurrentTab}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-xl text-xs font-semibold border border-blue-200 transition-colors cursor-pointer shrink-0"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-blue-600" />
+                <span>Export Excel</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (isUnitDefault) {
+                    showToast?.('Please select a unit first');
+                    return;
+                  }
+                  handleOpenCreateModal('check-sheet');
+                }}
+                className="flex items-center gap-1.5 px-4 py-2 text-white rounded-xl text-xs font-semibold shadow-md bg-[#2563EB] hover:bg-blue-700 shadow-blue-500/20 transition-all cursor-pointer shrink-0"
+              >
+                <Plus className="w-4 h-4 stroke-[2.5]" />
+                <span>Add Check Sheet</span>
+              </button>
+            </div>
+
             {checkSheetMainPage === 'summary' && (
               <button
                 type="button"
-                onClick={() => setIsCreateSummaryModalOpen(true)}
+                onClick={() => {
+                  setIsProcessWiseDropdownOpen(false);
+                  setProcessWiseDropdownSearch('');
+                  setNewSummaryForm({
+                    selectedTemplateId: '',
+                    title: '',
+                    code: '',
+                    department: userLoginDepartment || '',
+                    revNo: 'Rev.No 01',
+                  });
+                  setIsCreateSummaryModalOpen(true);
+                }}
                 className="flex items-center gap-1.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white px-4 py-2 text-xs sm:text-sm font-bold shadow-xs transition active:scale-95 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
@@ -5390,15 +5859,24 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F1F3F5] text-sm">
-                    {[...customAuditSummarySheets, ...auditSummaryChecksheets]
-                      .filter((sheet) => {
+                    {(() => {
+                      const filteredSummarySheets = customAuditSummarySheets.filter((sheet) => {
                         const q = searchQuery.trim().toLowerCase();
                         if (!q) return true;
                         return [sheet.title, sheet.code, sheet.department, sheet.processName]
                           .filter(Boolean)
                           .some((v) => String(v).toLowerCase().includes(q));
-                      })
-                      .map((sheet, idx) => (
+                      });
+                      if (filteredSummarySheets.length === 0) {
+                        return (
+                          <tr>
+                            <td colSpan={7} className="py-10 text-center text-sm text-slate-400">
+                              No Audit Summary sheets created yet. Click &quot;+ Create Sheet&quot; above to select a Process Wise Sheet and create one.
+                            </td>
+                          </tr>
+                        );
+                      }
+                      return filteredSummarySheets.map((sheet, idx) => (
                         <tr
                           key={sheet.id}
                           onClick={() =>
@@ -5439,7 +5917,8 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                           </td>
                           <td className="py-3.5 px-4 text-xs font-semibold text-slate-600">{selectedUnit || 'Bawal'}</td>
                         </tr>
-                      ))}
+                      ));
+                    })()}
                   </tbody>
                 </table>
               </div>
@@ -5479,48 +5958,68 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                       <thead>
                         <tr className="border-b border-[#F1F3F5] bg-[#FAFAFC] text-[11px] uppercase tracking-wider text-slate-500 font-bold">
                           <th className="py-3.5 px-4 text-center w-14">S.No</th>
-                          <th className="py-3.5 px-4">Document / Check Sheet</th>
+                          <th className="py-3.5 px-4">Check Sheet / Process Name</th>
                           <th className="py-3.5 px-4">Reference</th>
-                          <th className="py-3.5 px-4">Revision Date</th>
+                          <th className="py-3.5 px-4">Rev. No</th>
+                          <th className="py-3.5 px-4">Department</th>
+                          <th className="py-3.5 px-4 text-center">Checkpoints</th>
                           <th className="py-3.5 px-4">Unit</th>
-                          <th className="py-3.5 px-4 text-center">Type</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#F1F3F5] text-sm">
-                        {currentTabDocuments.map((doc, idx) => (
-                          <tr
-                            key={doc.id}
-                            onClick={() => setActiveDoc(doc)}
-                            className="group hover:bg-[#F8FAFC] transition-colors cursor-pointer"
-                          >
-                            <td className="py-3.5 px-4 text-center font-bold text-slate-400">{idx + 1}</td>
-                            <td className="py-3.5 px-4">
-                              <div className="flex items-center gap-3">
-                                <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                                  <FileSpreadsheet className="w-4 h-4" />
+                        {(() => {
+                          const filteredProcessWise = auditSummaryChecksheets.filter((sheet) => {
+                            const q = searchQuery.trim().toLowerCase();
+                            if (!q) return true;
+                            return [sheet.title, sheet.code, sheet.department, sheet.processName]
+                              .filter(Boolean)
+                              .some((v) => String(v).toLowerCase().includes(q));
+                          });
+                          if (filteredProcessWise.length === 0) {
+                            return (
+                              <tr>
+                                <td colSpan={7} className="py-10 text-center text-sm text-slate-400">
+                                  No Process Wise check sheets found for {selectedUnit}.
+                                </td>
+                              </tr>
+                            );
+                          }
+                          return filteredProcessWise.map((sheet, idx) => (
+                            <tr
+                              key={sheet.id}
+                              onClick={() =>
+                                setActiveDoc({
+                                  ...sheet,
+                                  folderId: 'check-sheet',
+                                  formKey: 'Process Audit Check Sheet',
+                                  unit: selectedUnit || 'Bawal',
+                                })
+                              }
+                              className="group hover:bg-[#F8FAFC] transition-colors cursor-pointer"
+                            >
+                              <td className="py-3.5 px-4 text-center font-bold text-slate-400">{idx + 1}</td>
+                              <td className="py-3.5 px-4">
+                                <div className="flex items-center gap-3">
+                                  <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                                    <FileSpreadsheet className="w-4 h-4" />
+                                  </div>
+                                  <div className="font-bold text-slate-800 group-hover:text-blue-600 transition-colors">
+                                    {sheet.title}
+                                  </div>
                                 </div>
-                                <div className="font-bold text-slate-800 group-hover:text-blue-600 transition-colors">
-                                  {doc.title}
-                                </div>
-                              </div>
-                            </td>
-                            <td className="py-3.5 px-4 font-mono text-xs text-slate-600">{doc.code || '-'}</td>
-                            <td className="py-3.5 px-4 text-xs text-slate-600">{doc.revDate || '-'}</td>
-                            <td className="py-3.5 px-4 text-xs font-semibold text-slate-600">{doc.unit || selectedUnit || 'Bawal'}</td>
-                            <td className="py-3.5 px-4 text-center">
-                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700">
-                                {doc.isDefault ? 'Standard' : 'Custom'}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                        {currentTabDocuments.length === 0 && (
-                          <tr>
-                            <td colSpan={6} className="py-10 text-center text-sm text-slate-400">
-                              No Process Wise check sheets found for {selectedUnit}.
-                            </td>
-                          </tr>
-                        )}
+                              </td>
+                              <td className="py-3.5 px-4 font-mono text-xs text-slate-600">{sheet.code || '-'}</td>
+                              <td className="py-3.5 px-4 text-xs text-slate-600">{sheet.revNo || '-'}</td>
+                              <td className="py-3.5 px-4 text-xs text-slate-700">{sheet.department || '-'}</td>
+                              <td className="py-3.5 px-4 text-center">
+                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+                                  {Array.isArray(sheet.checkpoints) ? sheet.checkpoints.length : 0}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 text-xs font-semibold text-slate-600">{selectedUnit || 'Bawal'}</td>
+                            </tr>
+                          ));
+                        })()}
                       </tbody>
                     </table>
                   </div>
@@ -5627,21 +6126,165 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
             <div
               className="fixed inset-0 z-[260] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
               onClick={(e) => {
-                if (e.target === e.currentTarget) setIsCreateSummaryModalOpen(false);
+                if (e.target === e.currentTarget) {
+                  setIsProcessWiseDropdownOpen(false);
+                  setIsCreateSummaryModalOpen(false);
+                }
               }}
             >
-              <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
-                <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50">
+              <div
+                className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-visible"
+                onClick={() => {
+                  if (isProcessWiseDropdownOpen) setIsProcessWiseDropdownOpen(false);
+                }}
+              >
+                <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50 rounded-t-2xl">
                   <h3 className="text-sm font-bold text-slate-900">Create Audit Summary Sheet</h3>
                   <button
                     type="button"
-                    onClick={() => setIsCreateSummaryModalOpen(false)}
+                    onClick={() => {
+                      setIsProcessWiseDropdownOpen(false);
+                      setIsCreateSummaryModalOpen(false);
+                    }}
                     className="rounded-lg p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-600 cursor-pointer"
                   >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
                 <form onSubmit={handleCreateAuditSummarySheet} className="p-5 space-y-3.5">
+                  <div className="relative" onClick={(e) => e.stopPropagation()}>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      Process Wise Sheet <span className="text-rose-500">*</span>
+                    </label>
+                    {(() => {
+                      const selectedTpl = auditSummaryChecksheets.find(
+                        (s) => s.id === newSummaryForm.selectedTemplateId
+                      );
+                      const q = processWiseDropdownSearch.trim().toLowerCase();
+                      const filteredTemplates = auditSummaryChecksheets.filter((s) => {
+                        if (!q) return true;
+                        return [s.title, s.code, s.department]
+                          .filter(Boolean)
+                          .some((v) => String(v).toLowerCase().includes(q));
+                      });
+                      return (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setIsProcessWiseDropdownOpen((o) => !o)}
+                            className={`w-full flex items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-left transition cursor-pointer ${
+                              isProcessWiseDropdownOpen
+                                ? 'border-blue-500 ring-2 ring-blue-500/20 bg-white'
+                                : 'border-slate-300 bg-white hover:border-slate-400'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                              <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                                selectedTpl ? 'bg-blue-50 text-blue-600' : 'bg-slate-100 text-slate-500'
+                              }`}>
+                                <FileSpreadsheet className="w-4 h-4" />
+                              </span>
+                              {selectedTpl ? (
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-sm font-semibold text-slate-800 truncate">
+                                    {selectedTpl.title}
+                                  </div>
+                                  <div className="text-[11px] font-mono text-slate-500 truncate">
+                                    {selectedTpl.code}
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-sm text-slate-400 truncate">
+                                  -- Select Process Wise Sheet --
+                                </span>
+                              )}
+                            </div>
+                            <ChevronDown
+                              className={`w-4 h-4 text-slate-500 shrink-0 transition-transform duration-150 ${
+                                isProcessWiseDropdownOpen ? 'rotate-180 text-blue-600' : ''
+                              }`}
+                            />
+                          </button>
+
+                          {isProcessWiseDropdownOpen && (
+                            <div className="absolute left-0 right-0 top-full mt-1.5 z-50 rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+                              <div className="p-2 border-b border-slate-100 bg-slate-50/80">
+                                <div className="relative">
+                                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                  <input
+                                    type="text"
+                                    value={processWiseDropdownSearch}
+                                    onChange={(e) => setProcessWiseDropdownSearch(e.target.value)}
+                                    placeholder="Search sheet by name or code..."
+                                    autoFocus
+                                    className="w-full rounded-lg border border-slate-200 bg-white pl-8 pr-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+                                  />
+                                </div>
+                              </div>
+                              <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                                {filteredTemplates.length === 0 ? (
+                                  <div className="px-3 py-4 text-center text-xs text-slate-400">
+                                    No matching Process Wise Sheet found.
+                                  </div>
+                                ) : (
+                                  filteredTemplates.map((sheet) => {
+                                    const isSelected = sheet.id === newSummaryForm.selectedTemplateId;
+                                    const cpCount = Array.isArray(sheet.checkpoints) ? sheet.checkpoints.length : 0;
+                                    return (
+                                      <button
+                                        key={sheet.id}
+                                        type="button"
+                                        onClick={() => {
+                                          setNewSummaryForm((prev) => ({
+                                            ...prev,
+                                            selectedTemplateId: sheet.id,
+                                            title: sheet.title,
+                                            code: sheet.code,
+                                            revNo: sheet.revNo || 'Rev.No 01',
+                                          }));
+                                          setIsProcessWiseDropdownOpen(false);
+                                          setProcessWiseDropdownSearch('');
+                                        }}
+                                        className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 text-left transition cursor-pointer ${
+                                          isSelected
+                                            ? 'bg-blue-50/90 hover:bg-blue-50'
+                                            : 'hover:bg-slate-50'
+                                        }`}
+                                      >
+                                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                          <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                                            isSelected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
+                                          }`}>
+                                            <FileSpreadsheet className="w-3.5 h-3.5" />
+                                          </span>
+                                          <div className="min-w-0 flex-1">
+                                            <div className={`text-xs font-semibold truncate ${
+                                              isSelected ? 'text-blue-700' : 'text-slate-800'
+                                            }`}>
+                                              {sheet.title}
+                                            </div>
+                                            <div className="flex items-center gap-2 mt-0.5">
+                                              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                                                {sheet.code}
+                                              </span>
+                                              <span className="text-[10px] text-slate-400">
+                                                {cpCount} checkpoints
+                                              </span>
+                                            </div>
+                                          </div>
+                                        </div>
+                                        {isSelected && <Check className="w-4 h-4 text-blue-600 shrink-0" />}
+                                      </button>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
+                  </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
                       Process / Sheet Title <span className="text-rose-500">*</span>
@@ -5651,21 +6294,11 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                       required
                       value={newSummaryForm.title}
                       onChange={(e) => setNewSummaryForm((p) => ({ ...p, title: e.target.value }))}
-                      placeholder="e.g. Ultrasonic Welding Process"
+                      placeholder="Select a Process Wise Sheet above"
                       className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">Reference Code</label>
-                      <input
-                        type="text"
-                        value={newSummaryForm.code}
-                        onChange={(e) => setNewSummaryForm((p) => ({ ...p, code: e.target.value }))}
-                        placeholder="CHK-WH-QA-050"
-                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
-                      />
-                    </div>
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">Revision No.</label>
                       <input
@@ -5676,16 +6309,16 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                         className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
                       />
                     </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Department</label>
-                    <input
-                      type="text"
-                      value={newSummaryForm.department}
-                      onChange={(e) => setNewSummaryForm((p) => ({ ...p, department: e.target.value }))}
-                      placeholder="e.g. C&C / Assembly"
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
-                    />
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Department</label>
+                      <input
+                        type="text"
+                        value={newSummaryForm.department}
+                        onChange={(e) => setNewSummaryForm((p) => ({ ...p, department: e.target.value }))}
+                        placeholder="Fetched from login info"
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
                   </div>
                   <div className="flex items-center justify-end gap-2 pt-2">
                     <button
@@ -5718,6 +6351,16 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
           currentUser={currentAuditUser}
           onOpenDoc={(doc) => setActiveDoc(doc)}
           onCreateDoc={() => handleOpenCreateModal('auditer-plan')}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onExportExcel={handleExportCurrentTab}
+          onAddPlan={() => {
+            if (isUnitDefault) {
+              showToast?.('Please select a unit first');
+              return;
+            }
+            handleOpenCreateModal('auditer-plan');
+          }}
           onFormOpenChange={(isOpen) => {
             setIsAuditorPlanFormOpen(isOpen);
             onFormOpenChange?.(isOpen);

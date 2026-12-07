@@ -8,7 +8,8 @@ import {
   ChevronDown,
   ChevronRight,
   ArrowLeft,
-  Factory
+  Factory,
+  Wrench
 } from 'lucide-react';
 
 const SUB_SIDEBAR_ITEMS = [
@@ -38,6 +39,15 @@ const SUB_SIDEBAR_ITEMS = [
     icon: Building2,
     color: '#8b5cf6',
     bg: '#ede9fe'
+  },
+  {
+    id: 'YY8',
+    label: 'YY8 Line',
+    fullName: 'YY8 Line Section',
+    description: 'Ferrule crimping process & operational checksheets',
+    icon: Wrench,
+    color: '#d97706',
+    bg: '#fef3c7'
   }
 ];
 
@@ -89,7 +99,9 @@ export default function OperationalUnitSelectionPage() {
         </div>
 
         <div className="flex flex-col gap-2">
-          {SUB_SIDEBAR_ITEMS.map((item) => {
+          {SUB_SIDEBAR_ITEMS.filter(
+            (item) => !(item.id === 'YY8' && selectedUnitLocation.toLowerCase() !== 'gujrat')
+          ).map((item) => {
             const ItemIcon = item.icon;
             const isCnc = item.id === 'CNC';
             const isGujrat = selectedUnitLocation.toLowerCase() === 'gujrat';
@@ -151,7 +163,7 @@ export default function OperationalUnitSelectionPage() {
               Please Select a Section for {selectedUnitLocation} Unit
             </h3>
             <p className="text-xs text-slate-500 leading-relaxed m-0">
-              Select an operational section (CNC, Assembly, or SRC) below to view its machine checksheets and real-time telemetry.
+              Select an operational section (CNC, Assembly, SRC, or YY8 Line) below to view its machine checksheets and real-time telemetry.
             </p>
           </div>
         </div>

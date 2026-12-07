@@ -3,6 +3,7 @@ import { useParams, Navigate } from 'react-router-dom';
 import CnCLayout from './units/c&c/c&cLayout';
 import AssemblyLayout from './units/assembly/assemblyLayout';
 import SrcLayout from './units/src/srcLayout';
+import Yy8Layout from './units/yy8/yy8Layout';
 
 export default function OperationalUnitRouter() {
   const { operationalUnit, unit } = useParams();
@@ -18,6 +19,10 @@ export default function OperationalUnitRouter() {
 
   if (normalized === 'SRC') {
     return <SrcLayout />;
+  }
+
+  if (normalized === 'YY8' || normalized === 'YY8-LINE' || normalized === 'YY8 LINE') {
+    return <Yy8Layout />;
   }
 
   return <Navigate to={`/cms/man-machine-interlink/${unit || 'Bawal'}`} replace />;

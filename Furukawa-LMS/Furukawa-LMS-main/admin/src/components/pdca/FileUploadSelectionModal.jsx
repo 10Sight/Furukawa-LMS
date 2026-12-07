@@ -15,13 +15,17 @@ export default function FileUploadSelectionModal({
   onClose,
   onSelectType,
   onUploadSuccess,
-  columnTitle = "Image (Before)"
+  columnTitle = "Image (Before)",
+  maxFileSizeMb = 15,
+  includeVideo = true,
+  allowedTypes = null,
 }) {
   const [isImageDragOver, setIsImageDragOver] = useState(false);
   const [imagePreviews, setImagePreviews] = useState([]);
   const imageInputRef = useRef(null);
   const selectTypeRef = useRef(onSelectType);
-  const showImageDropZone = columnTitle === 'Image Upload' || columnTitle === 'Image (Before)' || columnTitle === 'Image (After)';
+  const isImageAllowed = !Array.isArray(allowedTypes) || allowedTypes.length === 0 || allowedTypes.includes('image');
+  const showImageDropZone = (columnTitle === 'Image Upload' || columnTitle === 'Image (Before)' || columnTitle === 'Image (After)') && isImageAllowed;
   selectTypeRef.current = onSelectType;
   useEffect(() => () => imagePreviews.forEach((preview) => URL.revokeObjectURL(preview.url)), [imagePreviews]);
 
@@ -33,9 +37,9 @@ export default function FileUploadSelectionModal({
       window.alert(`Invalid file type: "${invalid.name}". Please select image files only (JPG, JPEG, PNG, WEBP, SVG).`);
       return;
     }
-    const oversized = imageFiles.find((f) => f.size > 15 * 1024 * 1024);
+    const oversized = imageFiles.find((f) => f.size > maxFileSizeMb * 1024 * 1024);
     if (oversized) {
-      window.alert(`File "${oversized.name}" exceeds the maximum allowed limit of 15 MB.`);
+      window.alert(`File "${oversized.name}" exceeds the maximum allowed limit of ${maxFileSizeMb} MB.`);
       return;
     }
     setImagePreviews((prev) => [...prev, ...imageFiles.map((file) => ({ name: file.name, url: URL.createObjectURL(file) }))]);
@@ -141,13 +145,21 @@ export default function FileUploadSelectionModal({
     }
   ];
 
+  const visibleUploadOptions = uploadOptions.filter((opt) => {
+    if (!includeVideo && opt.id === 'video') return false;
+    if (Array.isArray(allowedTypes) && allowedTypes.length > 0) {
+      return allowedTypes.includes(opt.id);
+    }
+    return true;
+  });
+
   const handleFileChange = (opt, e) => {
     const rawFiles = e.target.files;
     if (!rawFiles || rawFiles.length === 0) return;
     const files = Array.from(rawFiles);
     const isVideo = opt.id === 'video';
-    const MAX_SIZE = isVideo ? 200 * 1024 * 1024 : 15 * 1024 * 1024; // 200 MB limit for video, 15 MB for others
-    const maxMbLabel = isVideo ? '200 MB' : '15 MB';
+    const MAX_SIZE = isVideo ? 200 * 1024 * 1024 : maxFileSizeMb * 1024 * 1024;
+    const maxMbLabel = isVideo ? '200 MB' : `${maxFileSizeMb} MB`;
 
     if (opt.id === 'image') {
       // Validate that all selected files are valid images
@@ -308,6 +320,13 @@ export default function FileUploadSelectionModal({
 
         {/* 5 Interactive Cards (Upload Image, Upload PDF, Upload PPT, Upload Excel, Upload Video) */}
         <div className="p-4 sm:p-5">
+          {Array.isArray(allowedTypes) && allowedTypes.length === 1 && (
+            <div className="mb-3 rounded-xl border border-blue-200 bg-blue-50/80 px-3.5 py-2 text-xs font-semibold text-blue-800 flex items-center gap-2">
+              <span>
+                Same-format rule: <span className="uppercase font-bold">{allowedTypes[0]}</span> is required to match Image (Before).
+              </span>
+            </div>
+          )}
           {showImageDropZone ? (
             <div
               className={`mb-4 rounded-xl border-2 border-dashed p-5 text-center transition-colors ${isImageDragOver ? 'border-blue-500 bg-blue-50' : 'border-slate-300 bg-slate-50'}`}
@@ -324,7 +343,7 @@ export default function FileUploadSelectionModal({
             >
               <UploadCloud className="mx-auto mb-2 h-6 w-6 text-blue-600" />
               <p className="text-sm font-semibold text-slate-700">Drag and drop images here</p>
-              <p className="mt-1 text-xs text-slate-500">Drop images here, choose Upload Image below, or paste a copied image with Ctrl+V. JPG, PNG, WEBP, SVG, up to 15 MB each.</p>
+              <p className="mt-1 text-xs text-slate-500">Drop images here, choose Upload Image below, or paste a copied image with Ctrl+V. JPG, PNG, WEBP, SVG, up to {maxFileSizeMb} MB each.</p>
               {imagePreviews.length > 0 && (
                 <div className="mt-3 flex flex-wrap justify-center gap-2">
                   {imagePreviews.map((preview, index) => <img key={`${preview.name}-${index}`} src={preview.url} alt={preview.name} title={preview.name} className="h-14 w-14 rounded border border-slate-200 bg-white object-cover" />)}
@@ -332,8 +351,14 @@ export default function FileUploadSelectionModal({
               )}
             </div>
           ) : null}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            {uploadOptions.map((opt) => {
+          <div className={`grid gap-3 ${
+            visibleUploadOptions.length === 1
+              ? 'grid-cols-1 max-w-xs mx-auto'
+              : visibleUploadOptions.length === 4
+                ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4'
+                : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'
+          }`}>
+            {visibleUploadOptions.map((opt) => {
               const IconComp = opt.icon;
               return (
                 <label
@@ -386,7 +411,11 @@ export default function FileUploadSelectionModal({
 
         {/* Footer */}
         <div className="px-5 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-          <span>Supported: Images, PDF, PowerPoint (.ppt, .pptx), Excel (.xlsx, .csv), Video (limit 200 MB)</span>
+          <span>
+            {includeVideo
+              ? `Supported: Images, PDF, PowerPoint (.ppt, .pptx), Excel (.xlsx, .csv), Video (limit 200 MB)`
+              : `Supported: Images, PDF, PowerPoint (.ppt, .pptx), Excel (.xlsx, .xls, .csv) (max ${maxFileSizeMb} MB)`}
+          </span>
           <button
             onClick={onClose}
             className="px-3 py-1 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-200/60 rounded-md transition-colors cursor-pointer"

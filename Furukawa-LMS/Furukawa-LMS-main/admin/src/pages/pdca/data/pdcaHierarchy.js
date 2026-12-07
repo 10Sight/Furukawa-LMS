@@ -109,7 +109,7 @@ export function getSectionsForDepartment(deptName, sectionsList) {
   if (!deptName) return [];
   const list = Array.isArray(sectionsList) && sectionsList.length > 0
     ? sectionsList
-    : (getCachedDbSections() || VERIFIED_SECTIONS_WITH_LINES || VERIFIED_SECTION_MASTER);
+    : ((typeof getCachedDbSections === 'function' ? getCachedDbSections() : null) || VERIFIED_SECTIONS_WITH_LINES || VERIFIED_SECTION_MASTER);
 
   const depts = Array.isArray(deptName) ? deptName.filter(Boolean) : [deptName];
   if (depts.length === 0) return [];
@@ -125,7 +125,7 @@ export function getLineAreasForSection(sectionIdentifier, sectionsList) {
   if (!sectionIdentifier) return [];
   const list = Array.isArray(sectionsList) && sectionsList.length > 0
     ? sectionsList
-    : (getCachedDbSections() || VERIFIED_SECTIONS_WITH_LINES);
+    : ((typeof getCachedDbSections === 'function' ? getCachedDbSections() : null) || VERIFIED_SECTIONS_WITH_LINES);
 
   const sec = list.find(s =>
     String(s.id) === String(sectionIdentifier) ||

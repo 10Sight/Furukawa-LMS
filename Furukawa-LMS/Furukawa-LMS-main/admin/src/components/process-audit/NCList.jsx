@@ -1,15 +1,25 @@
 import FormZoomControls from '../shared/FormZoomControls';
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft, Plus, Trash2, Upload, X, ZoomIn, ZoomOut, RotateCcw,
   Save, Image as ImageIcon, ChevronDown, Folder, FolderOpen,
   Calendar, BarChart3, FileText, Clock, ChevronRight, ExternalLink, Layers,
+  FileSpreadsheet, Presentation, Users, Search,
 } from 'lucide-react';
 import { SubNavTabs, getTodayDateStr } from './AuditorPlan';
+import { PDCA_DEPARTMENTS, PDCA_UNITS } from '../../pages/pdca/data/pdcaConstants.js';
+import { getSectionsForDepartment, getLineAreasForSection, VERIFIED_SECTIONS_WITH_LINES } from '../../pages/pdca/data/pdcaHierarchy.js';
+import { employeeApi } from '../../pages/ptm/services/api';
+import FileUploadSelectionModal from '../pdca/FileUploadSelectionModal';
+import ControlPlanSheet from './control-plan/ControlPlanSheet';
+import { DEFAULT_CONTROL_PLAN_DOCUMENTS } from './control-plan/controlPlanInitialData';
+import PfmeaSheet from './pfmea/PfmeaSheet';
+import { DEFAULT_PFMEA_DOCUMENTS } from './pfmea/pfmeaInitialData';
 
-/* ─────────────────────────────────────────────────────────
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
    CONSTANTS
-──────────────────────────────────────────────────────────*/
+â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -18,9 +28,167 @@ const MONTHS = [
 const CURRENT_YEAR = new Date().getFullYear();
 const FIRST_YEARLY_FOLDER = 2024;
 
-/* ─────────────────────────────────────────────────────────
+function loadPeModelsByPage(pageId) {
+  try {
+    const raw = localStorage.getItem('pe_documents_structure_v1');
+    const parsed = raw ? JSON.parse(raw) : {};
+    const models = parsed?.[pageId]?.models || [];
+    const defaultDocs = pageId === 'pfmea' ? DEFAULT_PFMEA_DOCUMENTS : DEFAULT_CONTROL_PLAN_DOCUMENTS;
+    return models.map((model) => {
+      const sheets = [];
+      (model.lines || []).forEach((line) => {
+        const lineSheets =
+          line.checkSheets && line.checkSheets.length > 0
+            ? line.checkSheets
+            : defaultDocs.map((doc, idx) => ({
+                ...doc,
+                id: `${pageId}_${model.id}_${line.id}_${doc.id || idx}`,
+                title: doc.title || doc.partName || doc.model || `${pageId === 'pfmea' ? 'PFMEA' : 'Control Plan YHB Floor'} #${idx + 1}`,
+                subtitle: doc.partNo || doc.docNo || doc.line || 'Check Sheet',
+                createdAt: doc.createdAt || new Date().toISOString().slice(0, 10),
+              }));
+        lineSheets.forEach((sheet) => {
+          sheets.push({
+            ...sheet,
+            model: sheet.model || model.name,
+            modelId: model.id,
+            line: sheet.line || line.name,
+            lineId: line.id,
+            title: sheet.title || sheet.partName || `${model.name} - ${line.name}`,
+          });
+        });
+      });
+      return { id: model.id, name: model.name, lines: model.lines || [], sheets };
+    });
+  } catch {
+    return [];
+  }
+}
+
+function NcCheckboxMultiSelect({ value = [], options = [], onChange, placeholder = 'Select...', disabled = false }) {
+  const [open, setOpen] = useState(false);
+  const [menuPosition, setMenuPosition] = useState(null);
+  const buttonRef = useRef(null);
+  const menuRef = useRef(null);
+  const selected = Array.isArray(value) ? value.map(String) : (value ? String(value).split(',').map((s) => s.trim()).filter(Boolean) : []);
+  const selectedLabels = selected.map((item) => options.find((o) => String(o.value) === item)?.label || item);
+  const label = selectedLabels.length ? selectedLabels.join(', ') : placeholder;
+
+  const updateMenuPosition = () => {
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const pad = 8;
+    const width = Math.min(Math.max(rect.width, 190), window.innerWidth - pad * 2);
+    const left = Math.max(pad, Math.min(rect.left, window.innerWidth - width - pad));
+    const expectedHeight = Math.min(220, Math.max(48, options.length * 32 + 12));
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    const spaceBelow = vh - rect.bottom - pad;
+    const spaceAbove = rect.top - pad;
+    const openAbove = spaceBelow < expectedHeight && spaceAbove >= expectedHeight;
+    const maxHeight = Math.max(40, Math.min(220, openAbove ? spaceAbove : spaceBelow));
+    const top = Math.max(pad, Math.min(openAbove ? rect.top - Math.min(expectedHeight, maxHeight) - 4 : rect.bottom + 4, vh - Math.min(expectedHeight, maxHeight) - pad));
+    setMenuPosition({ left, width, maxHeight, top });
+  };
+
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    updateMenuPosition();
+    const closeOutside = (e) => {
+      if (!buttonRef.current?.contains(e.target) && !menuRef.current?.contains(e.target)) setOpen(false);
+    };
+    const closeEsc = (e) => { if (e.key === 'Escape') setOpen(false); };
+    const closeScroll = (e) => {
+      if (menuRef.current && e?.target && menuRef.current.contains(e.target)) return;
+      setOpen(false);
+    };
+    window.addEventListener('resize', updateMenuPosition);
+    window.addEventListener('scroll', closeScroll, true);
+    document.addEventListener('mousedown', closeOutside);
+    document.addEventListener('keydown', closeEsc);
+    return () => {
+      window.removeEventListener('resize', updateMenuPosition);
+      window.removeEventListener('scroll', closeScroll, true);
+      document.removeEventListener('mousedown', closeOutside);
+      document.removeEventListener('keydown', closeEsc);
+    };
+  }, [open, options.length]);
+
+  return (
+    <div className="w-full min-w-0">
+      {selectedLabels.length > 1 ? (
+        <button
+          ref={buttonRef}
+          type="button"
+          disabled={disabled}
+          onClick={() => !disabled && setOpen((c) => !c)}
+          title={selectedLabels.join('\n')}
+          className={`flex flex-col w-full rounded-md border text-left leading-tight transition-colors border-blue-200 bg-blue-50/40 text-slate-800 divide-y divide-blue-200/70 overflow-hidden ${disabled ? 'cursor-default opacity-80' : 'cursor-pointer'} ${open ? 'border-blue-400 ring-1 ring-blue-100' : disabled ? '' : 'hover:border-blue-300'}`}
+        >
+          {selectedLabels.map((lbl, idx) => (
+            <div key={idx} className="flex items-center justify-between gap-1 px-1.5 py-1 text-[11px] font-medium text-slate-800 min-h-[24px]">
+              <span className="min-w-0 flex-1 truncate">{lbl}</span>
+              {idx === 0 && (
+                <span className="flex items-center gap-0.5 shrink-0 ml-1">
+                  <span className="rounded-full bg-blue-100 px-1 text-[9px] font-semibold text-blue-700">({selectedLabels.length})</span>
+                  <ChevronDown className={`h-3 w-3 text-slate-400 transition-transform ${open ? 'rotate-180 text-blue-600' : ''}`} />
+                </span>
+              )}
+            </div>
+          ))}
+        </button>
+      ) : (
+        <button
+          ref={buttonRef}
+          type="button"
+          disabled={disabled}
+          onClick={() => !disabled && setOpen((c) => !c)}
+          title={label}
+          className={`flex w-full min-h-[30px] items-center justify-between gap-1 rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight transition-colors ${disabled ? 'cursor-default opacity-80' : 'cursor-pointer'} ${selected.length ? 'border-blue-200 bg-blue-50/60 text-slate-800' : 'border-slate-200 bg-white text-slate-400'} ${open ? 'border-blue-400 ring-1 ring-blue-100' : disabled ? '' : 'hover:border-blue-300'}`}
+        >
+          <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
+          <ChevronDown className={`h-3 w-3 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180 text-blue-600' : ''}`} />
+        </button>
+      )}
+      {open && menuPosition && createPortal(
+        <div
+          ref={menuRef}
+          role="listbox"
+          aria-multiselectable="true"
+          className="overflow-y-auto rounded-lg border border-slate-200 bg-white p-1.5 text-left shadow-xl ring-1 ring-slate-900/5"
+          style={{ position: 'fixed', zIndex: 10000, top: menuPosition.top, left: menuPosition.left, width: menuPosition.width, maxHeight: menuPosition.maxHeight }}
+        >
+          {options.length === 0 ? (
+            <div className="px-2 py-2 text-[11px] text-slate-400 text-center">No options available</div>
+          ) : (
+            options.map((option) => {
+              const optionValue = String(option.value);
+              const checked = selected.includes(optionValue);
+              return (
+                <label
+                  key={optionValue}
+                  className={`flex min-h-7 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-[11px] transition-colors ${checked ? 'bg-blue-50 text-blue-800 font-semibold' : 'text-slate-700 hover:bg-slate-50'}`}
+                >
+                  <input
+                    className="h-3.5 w-3.5 shrink-0 accent-blue-600 cursor-pointer"
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => onChange(checked ? selected.filter((item) => item !== optionValue) : [...selected, optionValue])}
+                  />
+                  <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                </label>
+              );
+            })
+          )}
+        </div>,
+        document.body
+      )}
+    </div>
+  );
+}
+
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
    STORAGE HELPERS
-──────────────────────────────────────────────────────────*/
+â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
 function storageKeyMonthly(unit, year, monthIdx) {
   return `nc_list_monthly_${unit || 'All'}_${year}_${monthIdx}`;
 }
@@ -67,9 +235,9 @@ function buildInitialIndex(unit) {
   return [];
 }
 
-/* ─────────────────────────────────────────────────────────
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
    IMAGE POPUP EDITOR
-──────────────────────────────────────────────────────────*/
+â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
 function ImagePopup({ images, onClose, onSave }) {
   const [localImages, setLocalImages] = useState(images || []);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -176,78 +344,157 @@ function ImagePopup({ images, onClose, onSave }) {
   );
 }
 
-/* ─────────────────────────────────────────────────────────
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
    EVIDENCE CELL
-──────────────────────────────────────────────────────────*/
-function EvidenceCell({ value, images, onValueChange, onImagesChange, compact = false }) {
+â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
+function EvidenceCell({ value, images = [], files = [], onValueChange, onImagesChange, onFilesChange, compact = false, readOnly = false }) {
   const [popupOpen, setPopupOpen] = useState(false);
   const [dropOpen, setDropOpen] = useState(false);
-  const fileRef = useRef(null);
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
 
   const handleSelect = (opt) => {
     onValueChange(opt);
     setDropOpen(false);
-    if (opt === 'Image Upload') fileRef.current?.click();
+    if (opt === 'Image Upload' || opt === 'File Upload') {
+      setUploadModalOpen(true);
+    }
   };
 
-  const handleFileChange = (e) => {
-    const files = Array.from(e.target.files || []);
-    Promise.all(files.map((file) => new Promise((res) => {
+  const handleUploadTypeSelect = (type, payload) => {
+    if (type === 'image') {
+      const selectedFiles = Array.isArray(payload) ? payload : [payload];
+      Promise.all(selectedFiles.map((file) => new Promise((res) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => res({ src: ev.target.result, name: file.name });
+        reader.readAsDataURL(file);
+      }))).then((newImgs) => {
+        onImagesChange([...(images || []), ...newImgs]);
+        onValueChange('Image Upload');
+        setUploadModalOpen(false);
+        setPopupOpen(true);
+      });
+    } else if (payload) {
+      const file = payload;
       const reader = new FileReader();
-      reader.onload = (ev) => res({ src: ev.target.result, name: file.name });
+      reader.onload = (ev) => {
+        const newDoc = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          name: file.name,
+          type,
+          size: file.size,
+          src: ev.target.result,
+        };
+        onFilesChange?.([...(files || []), newDoc]);
+        onValueChange('File Upload');
+        setUploadModalOpen(false);
+      };
       reader.readAsDataURL(file);
-    }))).then((newImgs) => { onImagesChange([...(images || []), ...newImgs]); setPopupOpen(true); });
-    e.target.value = '';
+    }
   };
 
   const imageCount = images?.length || 0;
-  const isImage = value === 'Image Upload';
+  const fileCount = files?.length || 0;
+  const totalCount = imageCount + fileCount;
+  const isUpload = value === 'Image Upload' || value === 'File Upload' || totalCount > 0;
   const isNA = value === 'Not Available';
-  const label = isImage ? `Image Upload${imageCount > 0 ? ` (${imageCount})` : ''}` : value || 'Select...';
+  const label = isUpload
+    ? `Upload${totalCount > 0 ? ` (${totalCount})` : ''}`
+    : value || 'Select...';
 
   return (
-    <div className={`relative flex flex-col items-center gap-1 ${compact ? 'min-w-0' : 'min-w-[110px]'}`}>
-      <div className="relative w-full">
-        <button type="button" onClick={() => setDropOpen((o) => !o)}
-          className={`flex w-full items-center justify-between gap-1 rounded-lg border ${compact ? 'px-1 py-1 text-[9px]' : 'px-2 py-1.5 text-[11px]'} font-bold transition cursor-pointer ${
-            isImage ? 'border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100'
-            : isNA ? 'border-slate-300 bg-slate-50 text-slate-500 hover:bg-slate-100'
-            : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'}`}>
-          <span className="truncate">{label}</span>
-          <ChevronDown className="h-3 w-3 shrink-0" />
-        </button>
-        {dropOpen && (
-          <div className="absolute left-0 top-full mt-1 z-50 w-40 bg-white rounded-xl shadow-xl border border-slate-200 py-1 text-xs font-semibold">
-            <button type="button" onClick={() => handleSelect('Image Upload')}
-              className="flex w-full items-center gap-2 px-3 py-2 hover:bg-blue-50 hover:text-blue-700 text-slate-700 transition">
-              <Upload className="h-3.5 w-3.5 text-blue-600" />Image Upload
-            </button>
-            <button type="button" onClick={() => handleSelect('Not Available')}
-              className="flex w-full items-center gap-2 px-3 py-2 hover:bg-slate-100 text-slate-500 transition">
-              <X className="h-3.5 w-3.5 text-slate-400" />Not Available
-            </button>
-          </div>
-        )}
-      </div>
+    <div className={`relative flex flex-col items-center gap-1 ${compact ? 'min-w-0' : 'min-w-[118px]'}`}>
+      {!readOnly && (
+        <div className="relative w-full">
+          <button type="button" onClick={() => setDropOpen((o) => !o)}
+            className={`flex w-full items-center justify-between gap-1 rounded-lg border ${compact ? 'px-1 py-1 text-[9px]' : 'px-2 py-1.5 text-[11px]'} font-bold transition cursor-pointer ${
+              isUpload ? 'border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100'
+              : isNA ? 'border-slate-300 bg-slate-50 text-slate-500 hover:bg-slate-100'
+              : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'}`}>
+            <span className="truncate">{label}</span>
+            <ChevronDown className="h-3 w-3 shrink-0" />
+          </button>
+          {dropOpen && (
+            <div className="absolute left-0 top-full mt-1 z-50 w-44 bg-white rounded-xl shadow-xl border border-slate-200 py-1 text-xs font-semibold">
+              <button type="button" onClick={() => handleSelect('File Upload')}
+                className="flex w-full items-center gap-2 px-3 py-2 hover:bg-blue-50 hover:text-blue-700 text-slate-700 transition cursor-pointer">
+                <Upload className="h-3.5 w-3.5 text-blue-600" />Upload Evidence
+              </button>
+              <button type="button" onClick={() => handleSelect('Not Available')}
+                className="flex w-full items-center gap-2 px-3 py-2 hover:bg-slate-100 text-slate-500 transition cursor-pointer">
+                <X className="h-3.5 w-3.5 text-slate-400" />Not Available
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {readOnly && totalCount === 0 && (
+        <span className="text-[11px] text-slate-400">{isNA ? 'Not Available' : 'â€”'}</span>
+      )}
 
-      {isImage && imageCount > 0 && (
+      {imageCount > 0 && (
         <button type="button" onClick={() => setPopupOpen(true)}
-          className="relative flex w-full items-center justify-center overflow-hidden rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 transition" title="Edit / view images">
-          <img src={images[0].src} alt="evidence" className="h-16 w-full object-cover" />
+          className="relative flex w-full items-center justify-center overflow-hidden rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 transition cursor-pointer" title="Edit / view images">
+          <img src={images[0].src} alt="evidence" className="h-14 w-full object-cover" />
           {imageCount > 1 && (
             <span className="absolute bottom-1 right-1 rounded-full bg-blue-600 text-white text-[10px] font-bold px-1.5 py-0.5">+{imageCount - 1}</span>
           )}
         </button>
       )}
 
-      {isImage && imageCount === 0 && (
-        <button type="button" onClick={() => fileRef.current?.click()}
-          className="flex w-full items-center justify-center gap-1 rounded-lg border border-dashed border-blue-300 bg-blue-50/50 hover:bg-blue-100 text-blue-600 text-[11px] font-bold py-2 transition">
-          <Upload className="h-3 w-3" />Upload
+      {fileCount > 0 && (
+        <div className="w-full space-y-1">
+          {files.map((f) => {
+            const Icon = f.type === 'pdf' ? FileText : f.type === 'ppt' ? Presentation : FileSpreadsheet;
+            const badgeCls = f.type === 'pdf'
+              ? 'border-rose-200 bg-rose-50 text-rose-700'
+              : f.type === 'ppt'
+                ? 'border-amber-200 bg-amber-50 text-amber-700'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-700';
+            return (
+              <div key={f.id || f.name} className={`flex items-center justify-between gap-1 rounded-md border px-1.5 py-1 text-[10px] font-semibold ${badgeCls}`}>
+                <a
+                  href={f.src}
+                  download={f.name}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center gap-1 min-w-0 flex-1 truncate hover:underline"
+                  title={f.name}
+                >
+                  <Icon className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{f.name}</span>
+                </a>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => onFilesChange?.(files.filter((item) => (item.id || item.name) !== (f.id || f.name)))}
+                    className="shrink-0 text-slate-400 hover:text-rose-600 cursor-pointer"
+                    title="Remove file"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {!readOnly && isUpload && (
+        <button type="button" onClick={() => setUploadModalOpen(true)}
+          className="flex w-full items-center justify-center gap-1 rounded-lg border border-dashed border-blue-300 bg-blue-50/50 hover:bg-blue-100 text-blue-600 text-[10px] font-bold py-1.5 transition cursor-pointer">
+          <Upload className="h-3 w-3" />{totalCount > 0 ? 'Add More' : 'Upload'}
         </button>
       )}
 
-      <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={handleFileChange} />
+      <FileUploadSelectionModal
+        isOpen={uploadModalOpen}
+        onClose={() => setUploadModalOpen(false)}
+        onSelectType={handleUploadTypeSelect}
+        columnTitle="Evidence"
+        maxFileSizeMb={50}
+        includeVideo={false}
+      />
+
       {popupOpen && (
         <ImagePopup images={images || []} onClose={() => setPopupOpen(false)}
           onSave={(imgs) => { onImagesChange(imgs); setPopupOpen(false); }} />
@@ -256,53 +503,895 @@ function EvidenceCell({ value, images, onValueChange, onImagesChange, compact = 
   );
 }
 
-/* ─────────────────────────────────────────────────────────
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
    TEXT CELL
-──────────────────────────────────────────────────────────*/
-function TextCell({ value, onChange, placeholder = '', centered = false }) {
+â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
+function TextCell({ value, onChange, placeholder = '', centered = false, disabled = false }) {
   return (
-    <textarea value={value || ''} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} rows={centered ? 1 : 3} style={centered ? {textAlign:'center'} : undefined}
-      className="w-full resize-none rounded-md border border-transparent bg-transparent px-1 py-1 text-[11px] text-slate-800 focus:border-blue-300 focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-300 transition placeholder-slate-300" />
+    <textarea
+      value={value || ''}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={disabled ? '' : placeholder}
+      rows={centered ? 1 : 3}
+      style={centered ? { textAlign: 'center' } : undefined}
+      className="w-full resize-none rounded-md border border-transparent bg-transparent px-1 py-1 text-[11px] text-slate-800 focus:border-blue-300 focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-300 transition placeholder-slate-300 disabled:cursor-default"
+    />
   );
 }
 
 function emptyRow(id) {
-  return { id, auditDate: '', lineAreaName: '', controlPlan: '', pfmea: '', processName: '', observations: '', evidence1Value: '', evidence1Images: [], preventiveActions: '', evidence2Value: '', evidence2Images: [], targetDateCA: '', targetDatePA: '', resp: '', statusCA: '', statusPA: '', verification: '' };
+  return {
+    id,
+    auditDate: '',
+    departments: [],
+    sections: [],
+    lineAreas: [],
+    lineAreaName: '',
+    controlPlan: '',
+    controlPlanLink: null,
+    pfmea: '',
+    pfmeaLink: null,
+    processName: '',
+    observations: '',
+    evidence1Value: '',
+    evidence1Images: [],
+    evidence1Files: [],
+    preventiveActions: '',
+    evidence2Value: '',
+    evidence2Images: [],
+    evidence2Files: [],
+    targetDateCA: '',
+    targetDatePA: '',
+    resp: '',
+    respUnits: [],
+    respDeptsByUnit: {},
+    respStaffByUnit: {},
+    statusCA: '',
+    statusPA: '',
+    verification: '',
+  };
 }
 
-/* ─────────────────────────────────────────────────────────
-   MONTH DATA ENTRY FORM
-──────────────────────────────────────────────────────────*/
-function MonthForm({ unit, year, monthIdx, onBack, onViewChange }) {
-  const monthLabel = `${MONTHS[monthIdx]} ${year}`;
-  const [rows, setRows] = useState(() => {
-    const saved = loadMonthRows(unit, year, monthIdx);
-    return saved || [emptyRow(Date.now())];
+function NCDataTable({
+  rows = [],
+  readOnly = false,
+  showMonthColumn = false,
+  employees = [],
+  onUpdateRow,
+  onUpdateRowFields,
+  onDeleteRow,
+  onAddRow,
+  addRowLabel = 'Add Row',
+  emptyMessage = 'No NC records found.',
+}) {
+  const [pePicker, setPePicker] = useState({ isOpen: false, rowId: null, pageId: 'control-plan', selectedModelId: '' });
+  const [peViewer, setPeViewer] = useState({ pageId: 'control-plan', doc: null });
+  const [peRemoveConfirm, setPeRemoveConfirm] = useState({ isOpen: false, rowId: null, pageId: 'control-plan' });
+  const [staffPicker, setStaffPicker] = useState({
+    isOpen: false,
+    rowId: null,
+    unitKey: '__default__',
+    search: '',
+    showCustomInput: false,
+    customName: '',
   });
 
-  const updateRow = (id, field, value) => {
-    setRows((prev) => {
-      const next = prev.map((r) => r.id === id ? { ...r, [field]: value } : r);
-      saveMonthRows(unit, year, monthIdx, next);
-      return next;
-    });
+  const pePickerModels = useMemo(() => {
+    if (!pePicker.isOpen) return [];
+    return loadPeModelsByPage(pePicker.pageId);
+  }, [pePicker.isOpen, pePicker.pageId]);
+
+  const unitOptions = useMemo(() => PDCA_UNITS.map((u) => ({ value: u, label: u })), []);
+  const departmentOptions = useMemo(() => PDCA_DEPARTMENTS.map((d) => ({ value: d, label: d })), []);
+
+  const extractSectionLabel = (s) =>
+    typeof s === 'string' ? s.trim() : String(s?.name || s?.section || '').trim();
+
+  const extractLineLabel = (l) =>
+    typeof l === 'string' ? l.trim() : String(l?.name || l?.lineName || '').trim();
+
+  const getSectionOptionsForRow = (row) => {
+    const depts = Array.isArray(row.departments) ? row.departments : [];
+    const rawSecs = depts.length > 0
+      ? depts.flatMap((d) => getSectionsForDepartment(d, VERIFIED_SECTIONS_WITH_LINES))
+      : VERIFIED_SECTIONS_WITH_LINES;
+    const uniqueNames = Array.from(new Set(rawSecs.map(extractSectionLabel).filter(Boolean)));
+    return uniqueNames.map((s) => ({ value: s, label: s }));
   };
 
-  const addRow = () => setRows((prev) => {
-    const next = [...prev, emptyRow(Date.now())];
-    saveMonthRows(unit, year, monthIdx, next);
-    return next;
-  });
-
-  const deleteRow = (id) => setRows((prev) => {
-    const next = prev.filter((r) => r.id !== id);
-    saveMonthRows(unit, year, monthIdx, next);
-    return next;
-  });
+  const getLineAreaOptionsForRow = (row) => {
+    const secs = Array.isArray(row.sections) ? row.sections : [];
+    const depts = Array.isArray(row.departments) ? row.departments : [];
+    let rawLines = [];
+    if (secs.length > 0) {
+      rawLines = secs.flatMap((s) => getLineAreasForSection(s, VERIFIED_SECTIONS_WITH_LINES));
+    } else if (depts.length > 0) {
+      const deptSecs = depts.flatMap((d) => getSectionsForDepartment(d, VERIFIED_SECTIONS_WITH_LINES));
+      rawLines = deptSecs.flatMap((s) => (Array.isArray(s?.lines) ? s.lines : getLineAreasForSection(extractSectionLabel(s), VERIFIED_SECTIONS_WITH_LINES)));
+    } else {
+      rawLines = VERIFIED_SECTIONS_WITH_LINES.flatMap((s) => s.lines || []);
+    }
+    const uniqueNames = Array.from(new Set(rawLines.map(extractLineLabel).filter(Boolean)));
+    return uniqueNames.map((l) => ({ value: l, label: l }));
+  };
 
   const hdr = 'border border-slate-700 bg-slate-800 text-white text-[10px] font-bold uppercase tracking-wide px-1.5 py-2 text-center align-middle';
   const sub = 'border border-slate-600 bg-slate-700 text-white text-[10px] font-bold px-1.5 py-1.5 text-center align-middle';
   const dc = 'border border-slate-200 px-1.5 py-1 align-top text-center';
+  const totalCols = showMonthColumn ? 21 : 20;
+
+  return (
+    <>
+      <div className="h-full overflow-auto rounded-xl border border-slate-300 bg-white shadow-sm">
+        <div className="min-w-[2160px]">
+          <table className="w-full border-collapse table-fixed text-[11px]">
+            <colgroup>
+              <col style={{ width: '40px' }} />
+              {showMonthColumn && <col style={{ width: '95px' }} />}
+              <col style={{ width: '95px' }} />
+              <col style={{ width: '135px' }} />
+              <col style={{ width: '155px' }} />
+              <col style={{ width: '145px' }} />
+              <col style={{ width: '145px' }} />
+              <col style={{ width: '145px' }} />
+              <col style={{ width: '115px' }} />
+              <col style={{ width: '155px' }} />
+              <col style={{ width: '135px' }} />
+              <col style={{ width: '155px' }} />
+              <col style={{ width: '135px' }} />
+              <col style={{ width: '90px' }} />
+              <col style={{ width: '90px' }} />
+              <col style={{ width: '110px' }} />
+              <col style={{ width: '115px' }} />
+              <col style={{ width: '155px' }} />
+              <col style={{ width: '80px' }} />
+              <col style={{ width: '80px' }} />
+              <col style={{ width: '90px' }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th className={hdr} rowSpan={2}>S No.</th>
+                {showMonthColumn && <th className={hdr} rowSpan={2}>Month</th>}
+                <th className={hdr} rowSpan={2}>Audit Date</th>
+                <th className={hdr} rowSpan={2}>Department</th>
+                <th className={hdr} rowSpan={2}>Section</th>
+                <th className={hdr} rowSpan={2}>Line / Area Name</th>
+                <th className={hdr} rowSpan={2}>Control Plan</th>
+                <th className={hdr} rowSpan={2}>PFMEA</th>
+                <th className={hdr} rowSpan={2}>Process Name</th>
+                <th className={hdr} rowSpan={2}>Observations</th>
+                <th className={hdr} rowSpan={2}>Evidence</th>
+                <th className={hdr} rowSpan={2}>Preventive Actions</th>
+                <th className={hdr} rowSpan={2}>Evidence</th>
+                <th className={hdr} colSpan={2}>Target Date</th>
+                <th className={hdr} colSpan={3}>Responsible Person</th>
+                <th className={hdr} colSpan={3}>Status</th>
+              </tr>
+              <tr>
+                <th className={sub}>CA</th>
+                <th className={sub}>PA</th>
+                <th className={sub}>Unit</th>
+                <th className={sub}>Dept</th>
+                <th className={sub}>Staff Name *</th>
+                <th className={sub}>CA</th>
+                <th className={sub}>PA</th>
+                <th className={sub}>Verification</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, idx) => {
+                const respUnits = Array.isArray(row.respUnits) ? row.respUnits : [];
+                const unitKeys = respUnits.length > 0 ? respUnits : ['__default__'];
+                const deptsByUnit = row.respDeptsByUnit || {};
+                const staffByUnit = row.respStaffByUnit || {};
+
+                return (
+                  <tr key={`${row._monthLabel || 'row'}-${row.id}`} className="hover:bg-blue-50/30 group/row transition">
+                    <td className={`${dc} text-slate-500 font-bold`}>
+                      <div className="flex flex-col items-center gap-1">
+                        <span>{idx + 1}</span>
+                        {!readOnly && onDeleteRow && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteRow(row.id)}
+                            className="opacity-0 group-hover/row:opacity-100 p-0.5 rounded text-red-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                            title="Delete row"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                    {showMonthColumn && (
+                      <td className={`${dc} font-bold text-blue-700 !align-middle`}>{row._monthLabel || 'â€”'}</td>
+                    )}
+                    <td className={dc}>
+                      <input
+                        type="date"
+                        disabled={readOnly}
+                        value={row.auditDate || ''}
+                        onChange={(e) => onUpdateRow?.(row.id, 'auditDate', e.target.value)}
+                        className="w-full rounded border border-transparent bg-transparent text-[11px] text-slate-800 focus:border-blue-300 focus:bg-white focus:outline-none px-1 py-1 cursor-pointer disabled:cursor-default"
+                      />
+                    </td>
+                    <td className={dc}>
+                      <NcCheckboxMultiSelect
+                        disabled={readOnly}
+                        value={row.departments || []}
+                        options={departmentOptions}
+                        placeholder="Dept..."
+                        onChange={(vals) => onUpdateRowFields?.(row.id, { departments: vals })}
+                      />
+                    </td>
+                    <td className={dc}>
+                      <NcCheckboxMultiSelect
+                        disabled={readOnly}
+                        value={row.sections || []}
+                        options={getSectionOptionsForRow(row)}
+                        placeholder="Section..."
+                        onChange={(vals) => onUpdateRowFields?.(row.id, { sections: vals })}
+                      />
+                    </td>
+                    <td className={dc}>
+                      <NcCheckboxMultiSelect
+                        disabled={readOnly}
+                        value={row.lineAreas || (row.lineAreaName ? [row.lineAreaName] : [])}
+                        options={getLineAreaOptionsForRow(row)}
+                        placeholder="Line/Area..."
+                        onChange={(vals) => onUpdateRowFields?.(row.id, { lineAreas: vals, lineAreaName: vals.join(', ') })}
+                      />
+                    </td>
+                    <td className={dc}>
+                      {row.controlPlanLink ? (
+                        <div className="flex items-center justify-between gap-1.5 w-full min-h-[30px] px-1">
+                          <button
+                            type="button"
+                            onClick={() => setPeViewer({ pageId: 'control-plan', doc: row.controlPlanLink })}
+                            className="text-left text-[11px] font-bold text-blue-600 hover:text-blue-800 underline underline-offset-2 whitespace-normal break-words leading-snug cursor-pointer flex-1 min-w-0"
+                            title={`Open ${row.controlPlanLink.title}`}
+                          >
+                            {row.controlPlanLink.title}
+                            {row.controlPlanLink.line ? ` (${row.controlPlanLink.line})` : ''}
+                          </button>
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              onClick={() => setPeRemoveConfirm({ isOpen: true, rowId: row.id, pageId: 'control-plan' })}
+                              className="shrink-0 inline-flex items-center justify-center w-5 h-5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer"
+                              title="Remove attached Control Plan"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-1 w-full min-h-[30px] px-1">
+                          <span className="text-[11px] text-slate-400 truncate flex-1 min-w-0">
+                            {row.controlPlan || (readOnly ? 'â€”' : 'Select Control Plan')}
+                          </span>
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              onClick={() => setPePicker({ isOpen: true, rowId: row.id, pageId: 'control-plan', selectedModelId: '' })}
+                              className="shrink-0 inline-flex items-center justify-center rounded border border-slate-300 bg-slate-50 hover:bg-blue-50 px-1.5 py-1 text-slate-700 cursor-pointer"
+                              title="Select Control Plan from PE-Documents"
+                            >
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                    <td className={dc}>
+                      {row.pfmeaLink ? (
+                        <div className="flex items-center justify-between gap-1.5 w-full min-h-[30px] px-1">
+                          <button
+                            type="button"
+                            onClick={() => setPeViewer({ pageId: 'pfmea', doc: row.pfmeaLink })}
+                            className="text-left text-[11px] font-bold text-blue-600 hover:text-blue-800 underline underline-offset-2 whitespace-normal break-words leading-snug cursor-pointer flex-1 min-w-0"
+                            title={`Open ${row.pfmeaLink.title}`}
+                          >
+                            {row.pfmeaLink.title}
+                            {row.pfmeaLink.line ? ` (${row.pfmeaLink.line})` : ''}
+                          </button>
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              onClick={() => setPeRemoveConfirm({ isOpen: true, rowId: row.id, pageId: 'pfmea' })}
+                              className="shrink-0 inline-flex items-center justify-center w-5 h-5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer"
+                              title="Remove attached PFMEA"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-1 w-full min-h-[30px] px-1">
+                          <span className="text-[11px] text-slate-400 truncate flex-1 min-w-0">
+                            {row.pfmea || (readOnly ? 'â€”' : 'Select PFMEA')}
+                          </span>
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              onClick={() => setPePicker({ isOpen: true, rowId: row.id, pageId: 'pfmea', selectedModelId: '' })}
+                              className="shrink-0 inline-flex items-center justify-center rounded border border-slate-300 bg-slate-50 hover:bg-blue-50 px-1.5 py-1 text-slate-700 cursor-pointer"
+                              title="Select PFMEA from PE-Documents"
+                            >
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                    <td className={dc}>
+                      <TextCell disabled={readOnly} value={row.processName} onChange={(v) => onUpdateRow?.(row.id, 'processName', v)} placeholder="Process..." />
+                    </td>
+                    <td className={dc}>
+                      <TextCell disabled={readOnly} value={row.observations} onChange={(v) => onUpdateRow?.(row.id, 'observations', v)} placeholder="Describe observation..." />
+                    </td>
+                    <td className={dc}>
+                      <EvidenceCell
+                        readOnly={readOnly}
+                        value={row.evidence1Value}
+                        images={row.evidence1Images}
+                        files={row.evidence1Files || []}
+                        onValueChange={(v) => onUpdateRow?.(row.id, 'evidence1Value', v)}
+                        onImagesChange={(imgs) => onUpdateRow?.(row.id, 'evidence1Images', imgs)}
+                        onFilesChange={(fls) => onUpdateRow?.(row.id, 'evidence1Files', fls)}
+                      />
+                    </td>
+                    <td className={dc}>
+                      <TextCell disabled={readOnly} value={row.preventiveActions} onChange={(v) => onUpdateRow?.(row.id, 'preventiveActions', v)} placeholder="Actions taken..." />
+                    </td>
+                    <td className={dc}>
+                      <EvidenceCell
+                        readOnly={readOnly}
+                        value={row.evidence2Value}
+                        images={row.evidence2Images}
+                        files={row.evidence2Files || []}
+                        onValueChange={(v) => onUpdateRow?.(row.id, 'evidence2Value', v)}
+                        onImagesChange={(imgs) => onUpdateRow?.(row.id, 'evidence2Images', imgs)}
+                        onFilesChange={(fls) => onUpdateRow?.(row.id, 'evidence2Files', fls)}
+                      />
+                    </td>
+                    <td className={dc}>
+                      <input
+                        type="date"
+                        disabled={readOnly}
+                        value={row.targetDateCA || ''}
+                        onChange={(e) => onUpdateRow?.(row.id, 'targetDateCA', e.target.value)}
+                        className="w-full rounded border border-transparent bg-transparent text-[11px] text-slate-800 focus:border-blue-300 focus:bg-white focus:outline-none px-1 py-1 cursor-pointer disabled:cursor-default"
+                      />
+                    </td>
+                    <td className={dc}>
+                      <input
+                        type="date"
+                        disabled={readOnly}
+                        value={row.targetDatePA || ''}
+                        onChange={(e) => onUpdateRow?.(row.id, 'targetDatePA', e.target.value)}
+                        className="w-full rounded border border-transparent bg-transparent text-[11px] text-slate-800 focus:border-blue-300 focus:bg-white focus:outline-none px-1 py-1 cursor-pointer disabled:cursor-default"
+                      />
+                    </td>
+
+                    {/* Responsible Person: Unit | Dept | Staff Name * (divided horizontally when multiple Units selected) */}
+                    <td colSpan={3} className="border border-slate-200 p-0 align-top">
+                      <div className="divide-y divide-slate-200">
+                        {unitKeys.map((uKey, uIdx) => {
+                          const isDefaultSlot = uKey === '__default__';
+                          const rowDepts = Array.isArray(deptsByUnit[uKey]) ? deptsByUnit[uKey] : [];
+                          const rowStaff = Array.isArray(staffByUnit[uKey]) ? staffByUnit[uKey] : [];
+                          return (
+                            <div key={`${uKey}-${uIdx}`} className="grid grid-cols-[110px_115px_155px] divide-x divide-slate-200">
+                              {/* Unit */}
+                              <div className="p-1 flex items-center">
+                                {uIdx === 0 || isDefaultSlot ? (
+                                  <NcCheckboxMultiSelect
+                                    disabled={readOnly}
+                                    value={respUnits}
+                                    options={unitOptions}
+                                    placeholder="Unit..."
+                                    onChange={(nextUnits) => {
+                                      const prevUnits = respUnits;
+                                      const nextDeptsByUnit = { ...deptsByUnit };
+                                      const nextStaffByUnit = { ...staffByUnit };
+                                      if (prevUnits.length === 0 && nextUnits.length > 0 && nextDeptsByUnit.__default__) {
+                                        nextDeptsByUnit[nextUnits[0]] = nextDeptsByUnit.__default__;
+                                        delete nextDeptsByUnit.__default__;
+                                      }
+                                      if (prevUnits.length === 0 && nextUnits.length > 0 && nextStaffByUnit.__default__) {
+                                        nextStaffByUnit[nextUnits[0]] = nextStaffByUnit.__default__;
+                                        delete nextStaffByUnit.__default__;
+                                      }
+                                      onUpdateRowFields?.(row.id, {
+                                        respUnits: nextUnits,
+                                        respDeptsByUnit: nextDeptsByUnit,
+                                        respStaffByUnit: nextStaffByUnit,
+                                      });
+                                    }}
+                                  />
+                                ) : (
+                                  <NcCheckboxMultiSelect
+                                    disabled={readOnly}
+                                    value={respUnits}
+                                    options={unitOptions}
+                                    placeholder="Unit..."
+                                    onChange={(nextUnits) => onUpdateRowFields?.(row.id, { respUnits: nextUnits })}
+                                  />
+                                )}
+                              </div>
+                              {/* Dept */}
+                              <div className="p-1 flex items-center">
+                                <NcCheckboxMultiSelect
+                                  disabled={readOnly}
+                                  value={rowDepts}
+                                  options={departmentOptions}
+                                  placeholder="Dept..."
+                                  onChange={(nextDepts) => {
+                                    onUpdateRowFields?.(row.id, {
+                                      respDeptsByUnit: { ...deptsByUnit, [uKey]: nextDepts },
+                                    });
+                                  }}
+                                />
+                              </div>
+                              {/* Staff Name * */}
+                              <div className="p-1 flex flex-col justify-center gap-1 min-w-0">
+                                {rowStaff.length > 0 ? (
+                                  <div className="space-y-0.5">
+                                    {rowStaff.map((stName) => (
+                                      <div key={stName} className="flex items-center justify-between gap-1 text-[11px] font-bold text-slate-800 uppercase">
+                                        <span className="truncate flex-1 text-left" title={stName}>{stName}</span>
+                                        {!readOnly && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const nextStaff = rowStaff.filter((s) => s !== stName);
+                                              onUpdateRowFields?.(row.id, {
+                                                respStaffByUnit: { ...staffByUnit, [uKey]: nextStaff },
+                                              });
+                                            }}
+                                            className="text-slate-400 hover:text-rose-600 shrink-0 cursor-pointer"
+                                            title="Remove staff"
+                                          >
+                                            <X className="w-3 h-3" />
+                                          </button>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : readOnly ? (
+                                  <span className="text-[11px] text-slate-400">{row.resp || 'â€”'}</span>
+                                ) : null}
+                                {!readOnly && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setStaffPicker({
+                                        isOpen: true,
+                                        rowId: row.id,
+                                        unitKey: uKey,
+                                        search: '',
+                                        showCustomInput: false,
+                                        customName: '',
+                                      })
+                                    }
+                                    className="text-[11px] font-bold text-blue-600 hover:text-blue-700 hover:underline text-center cursor-pointer"
+                                  >
+                                    + Add Employee
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </td>
+
+                    {['statusCA', 'statusPA'].map((field) => (
+                      <td key={field} className={`${dc} !align-middle !text-center`}>
+                        <select
+                          disabled={readOnly}
+                          value={row[field] || ''}
+                          onChange={(e) => onUpdateRow?.(row.id, field, e.target.value)}
+                          className="w-full rounded-lg border border-slate-200 bg-white px-1 py-1.5 text-center text-[11px] text-slate-700 focus:border-blue-400 focus:outline-none cursor-pointer disabled:cursor-default disabled:bg-slate-50"
+                        >
+                          <option value="">â€”</option>
+                          <option value="Open">Open</option>
+                          <option value="Closed">Closed</option>
+                          <option value="In Progress">In Progress</option>
+                        </select>
+                      </td>
+                    ))}
+                    <td className={`${dc} !align-middle !text-center`}>
+                      <TextCell disabled={readOnly} centered value={row.verification} onChange={(v) => onUpdateRow?.(row.id, 'verification', v)} placeholder="Verified by..." />
+                    </td>
+                  </tr>
+                );
+              })}
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={totalCols} className="py-10 text-center text-xs text-slate-400 font-semibold">
+                    {emptyMessage}
+                  </td>
+                </tr>
+              )}
+              {!readOnly && onAddRow && (
+                <tr>
+                  <td colSpan={totalCols} className="border border-slate-200 px-3 py-2 bg-slate-50">
+                    <button
+                      type="button"
+                      onClick={onAddRow}
+                      className="flex items-center gap-1.5 rounded-lg border border-dashed border-blue-300 bg-white px-3 py-1.5 text-xs font-bold text-blue-600 hover:border-blue-500 hover:bg-blue-50 transition cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>{addRowLabel}</span>
+                    </button>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {pePicker.isOpen && (
+        <div
+          className="fixed inset-0 z-[310] flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPePicker({ isOpen: false, rowId: null, pageId: 'control-plan', selectedModelId: '' });
+          }}
+        >
+          <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Attach {pePicker.pageId === 'pfmea' ? 'PFMEA' : 'Control Plan'} (PE-Documents)
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Select a Model from {pePicker.pageId === 'pfmea' ? 'PFMEA' : 'Control Plan YHB Floor'} to view all Line sheets
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPePicker({ isOpen: false, rowId: null, pageId: 'control-plan', selectedModelId: '' })}
+                className="p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Select Model</label>
+                <select
+                  value={pePicker.selectedModelId}
+                  onChange={(e) => setPePicker((prev) => ({ ...prev, selectedModelId: e.target.value }))}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">-- Choose a Model --</option>
+                  {pePickerModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.lines.length} {m.lines.length === 1 ? 'Line' : 'Lines'})
+                    </option>
+                  ))}
+                </select>
+                {pePickerModels.length === 0 && (
+                  <p className="mt-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                    No Models found under {pePicker.pageId === 'pfmea' ? 'PFMEA' : 'Control Plan YHB Floor'} in PE-Documents.
+                  </p>
+                )}
+              </div>
+
+              {pePicker.selectedModelId && (() => {
+                const chosenModel = pePickerModels.find((m) => m.id === pePicker.selectedModelId);
+                const modelSheets = chosenModel?.sheets || [];
+                return (
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold text-slate-600">
+                      Sheets across all Lines ({modelSheets.length})
+                    </div>
+                    {modelSheets.length === 0 ? (
+                      <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-3 text-center">
+                        No lines or sheets found for this Model.
+                      </p>
+                    ) : (
+                      <div className="max-h-64 overflow-y-auto space-y-2 pr-1">
+                        {modelSheets.map((sheet) => (
+                          <div
+                            key={sheet.id}
+                            className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 hover:bg-blue-50/40 transition"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-bold text-slate-800 truncate">{sheet.title}</div>
+                              <div className="text-[11px] text-slate-500 truncate">
+                                Line: <span className="font-semibold text-slate-700">{sheet.line || 'â€”'}</span>
+                                {sheet.controlPlanNo ? ` â€¢ ${sheet.controlPlanNo}` : sheet.pfmeaNo ? ` â€¢ ${sheet.pfmeaNo}` : ''}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const label = sheet.line ? `${sheet.title} (${sheet.line})` : sheet.title;
+                                if (pePicker.pageId === 'pfmea') {
+                                  onUpdateRowFields?.(pePicker.rowId, { pfmeaLink: sheet, pfmea: label });
+                                } else {
+                                  onUpdateRowFields?.(pePicker.rowId, { controlPlanLink: sheet, controlPlan: label });
+                                }
+                                setPePicker({ isOpen: false, rowId: null, pageId: 'control-plan', selectedModelId: '' });
+                              }}
+                              className="shrink-0 rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 text-xs font-bold shadow-xs cursor-pointer transition active:scale-95"
+                            >
+                              Attach
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {peRemoveConfirm.isOpen && (
+        <div
+          className="fixed inset-0 z-[320] flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPeRemoveConfirm({ isOpen: false, rowId: null, pageId: 'control-plan' });
+          }}
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">
+                Remove Attached {peRemoveConfirm.pageId === 'pfmea' ? 'PFMEA' : 'Control Plan'}?
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPeRemoveConfirm({ isOpen: false, rowId: null, pageId: 'control-plan' })}
+                className="p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Are you sure you want to remove the attached {peRemoveConfirm.pageId === 'pfmea' ? 'PFMEA' : 'Control Plan'} sheet link from this row?
+              </p>
+            </div>
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPeRemoveConfirm({ isOpen: false, rowId: null, pageId: 'control-plan' })}
+                className="px-3.5 py-1.5 text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 rounded-xl cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (peRemoveConfirm.pageId === 'pfmea') {
+                    onUpdateRowFields?.(peRemoveConfirm.rowId, { pfmeaLink: null, pfmea: '' });
+                  } else {
+                    onUpdateRowFields?.(peRemoveConfirm.rowId, { controlPlanLink: null, controlPlan: '' });
+                  }
+                  setPeRemoveConfirm({ isOpen: false, rowId: null, pageId: 'control-plan' });
+                }}
+                className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl cursor-pointer"
+              >
+                Remove Sheet
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {peViewer.doc && (
+        <div className="fixed inset-0 z-[330] flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-3 sm:p-5">
+          <div className="relative flex h-[92vh] w-[96vw] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl border border-slate-300 [&>main]:static [&>main]:h-full [&>main]:w-full">
+            {peViewer.pageId === 'pfmea' ? (
+              <PfmeaSheet
+                key={peViewer.doc.id}
+                doc={peViewer.doc}
+                readOnly={true}
+                onBack={() => setPeViewer({ pageId: 'control-plan', doc: null })}
+              />
+            ) : (
+              <ControlPlanSheet
+                key={peViewer.doc.id}
+                doc={peViewer.doc}
+                readOnly={true}
+                onBack={() => setPeViewer({ pageId: 'control-plan', doc: null })}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {staffPicker.isOpen && (() => {
+        const targetRow = rows.find((r) => r.id === staffPicker.rowId);
+        const staffMap = targetRow?.respStaffByUnit || {};
+        const selectedStaff = Array.isArray(staffMap[staffPicker.unitKey]) ? staffMap[staffPicker.unitKey] : [];
+        const q = staffPicker.search.trim().toLowerCase();
+        const filteredEmps = employees.filter((emp) => {
+          if (!q) return true;
+          return [emp.name, emp.code, emp.department]
+            .filter(Boolean)
+            .some((v) => String(v).toLowerCase().includes(q));
+        });
+        const toggleStaff = (empName) => {
+          const exists = selectedStaff.some((s) => s.toLowerCase() === empName.toLowerCase());
+          const nextStaff = exists
+            ? selectedStaff.filter((s) => s.toLowerCase() !== empName.toLowerCase())
+            : [...selectedStaff, empName];
+          onUpdateRowFields?.(staffPicker.rowId, {
+            respStaffByUnit: { ...staffMap, [staffPicker.unitKey]: nextStaff },
+          });
+        };
+        return (
+          <div
+            className="fixed inset-0 z-[320] flex items-center justify-center bg-slate-900/45 backdrop-blur-[1px] p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setStaffPicker({ isOpen: false, rowId: null, unitKey: '__default__', search: '', showCustomInput: false, customName: '' });
+              }
+            }}
+          >
+            <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-white">
+                <div className="flex items-center gap-2">
+                  <Users className="w-4 h-4 text-blue-600" />
+                  <h3 className="text-xs font-extrabold tracking-wide text-slate-800 uppercase">
+                    Select Staff Name
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setStaffPicker({ isOpen: false, rowId: null, unitKey: '__default__', search: '', showCustomInput: false, customName: '' })}
+                  className="p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-3 space-y-2.5">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={staffPicker.search}
+                    onChange={(e) => setStaffPicker((p) => ({ ...p, search: e.target.value }))}
+                    placeholder="Search staff name or ID..."
+                    autoFocus
+                    className="w-full rounded-xl border-2 border-blue-500 bg-white pl-9 pr-8 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none"
+                  />
+                  {staffPicker.search && (
+                    <button
+                      type="button"
+                      onClick={() => setStaffPicker((p) => ({ ...p, search: '' }))}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="max-h-[260px] overflow-y-auto space-y-1 pr-1">
+                  {filteredEmps.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-slate-400">No matching employees found.</div>
+                  ) : (
+                    filteredEmps.map((emp, idx) => {
+                      const isChecked = selectedStaff.some((s) => s.toLowerCase() === emp.name.toLowerCase());
+                      return (
+                        <label
+                          key={`${emp.id || emp.code || emp.name}-${idx}`}
+                          className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl cursor-pointer transition border ${
+                            isChecked ? 'bg-blue-50/80 border-blue-200' : 'bg-white border-transparent hover:bg-slate-50'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleStaff(emp.name)}
+                            className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
+                          />
+                          <span className="text-xs font-bold text-slate-800 uppercase truncate flex-1 min-w-0">
+                            {emp.name}
+                          </span>
+                          {emp.code && (
+                            <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[10px] font-mono font-semibold text-slate-600 shrink-0">
+                              {emp.code}
+                            </span>
+                          )}
+                          {emp.department && (
+                            <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-600 shrink-0 max-w-[90px] truncate">
+                              {emp.department}
+                            </span>
+                          )}
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+
+                {staffPicker.showCustomInput ? (
+                  <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={staffPicker.customName}
+                      onChange={(e) => setStaffPicker((p) => ({ ...p, customName: e.target.value }))}
+                      placeholder="Enter custom staff name..."
+                      className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const trimmed = staffPicker.customName.trim();
+                        if (trimmed && !selectedStaff.some((s) => s.toLowerCase() === trimmed.toLowerCase())) {
+                          onUpdateRowFields?.(staffPicker.rowId, {
+                            respStaffByUnit: { ...staffMap, [staffPicker.unitKey]: [...selectedStaff, trimmed] },
+                          });
+                        }
+                        setStaffPicker((p) => ({ ...p, showCustomInput: false, customName: '' }));
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Add
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setStaffPicker((p) => ({ ...p, showCustomInput: true }))}
+                    className="w-full pt-2 border-t border-slate-100 flex items-center justify-center gap-1.5 py-1.5 text-xs font-bold text-blue-600 hover:text-blue-700 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>+ Add / Enter Custom Staff Details</span>
+                  </button>
+                )}
+              </div>
+              <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-500">{selectedStaff.length} selected</span>
+                <div className="flex items-center gap-2">
+                  {selectedStaff.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateRowFields?.(staffPicker.rowId, {
+                          respStaffByUnit: { ...staffMap, [staffPicker.unitKey]: [] },
+                        })
+                      }
+                      className="px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setStaffPicker({ isOpen: false, rowId: null, unitKey: '__default__', search: '', showCustomInput: false, customName: '' })}
+                    className="px-3.5 py-1 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+    </>
+  );
+}
+
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+   MONTH DATA ENTRY FORM
+â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
+function MonthForm({ unit, year, monthIdx, onBack, onViewChange, employees = [] }) {
+  const monthLabel = `${MONTHS[monthIdx]} ${year}`;
+  const [rows, setRows] = useState(() => loadMonthRows(unit, year, monthIdx) || []);
+
+  useEffect(() => {
+    setRows(loadMonthRows(unit, year, monthIdx) || []);
+  }, [unit, year, monthIdx]);
 
   return (
     <main className="nc-form fixed inset-0 z-[200] flex h-screen w-screen flex-col overflow-hidden bg-slate-100">
@@ -320,144 +1409,48 @@ function MonthForm({ unit, year, monthIdx, onBack, onViewChange }) {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <div className="hidden lg:flex items-center gap-1 text-[11px] font-medium text-emerald-600 bg-emerald-50 px-2 py-1 rounded-md border border-emerald-200">
-            <span>✓ Auto-saved</span>
-          </div>
-          <button type="button" onClick={addRow}
-            className="flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-1.5 text-xs font-bold shadow-md shadow-blue-500/25 transition active:scale-95">
-            <Plus className="h-3.5 w-3.5" />Add Row
-          </button>
+          <span className="rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1 text-[11px] font-bold text-amber-700">
+            Read-Only · Synced from Weekly
+          </span>
         </div>
-      <SubNavTabs currentView="monthly" onViewChange={onViewChange} />
-      <FormZoomControls /></header>
+        <SubNavTabs currentView="monthly" onViewChange={onViewChange} />
+        <FormZoomControls />
+      </header>
 
       <div className="flex flex-1 min-h-0 flex-col overflow-hidden p-2 md:p-3">
-        <div className="h-full overflow-auto rounded-xl border border-slate-300 bg-white shadow-sm">
-          <div className="min-w-[1500px]">
-            <table className="w-full border-collapse table-fixed text-[11px]">
-              <colgroup>
-                <col style={{ width: '40px' }} /><col style={{ width: '80px' }} /><col style={{ width: '80px' }} />
-                <col style={{ width: '110px' }} /><col style={{ width: '110px' }} /><col style={{ width: '100px' }} />
-                <col style={{ width: '160px' }} /><col style={{ width: '130px' }} /><col style={{ width: '160px' }} />
-                <col style={{ width: '130px' }} /><col style={{ width: '80px' }} /><col style={{ width: '80px' }} />
-                <col style={{ width: '80px' }} /><col style={{ width: '80px' }} /><col style={{ width: '80px' }} />
-                <col style={{ width: '90px' }} />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th className={hdr} rowSpan={2}>S No.</th>
-                  <th className={hdr} rowSpan={2}>Audit Date</th>
-                  <th className={hdr} rowSpan={2}>Line / Area Name</th>
-                  <th className={hdr} rowSpan={2}>Control Plan</th>
-                  <th className={hdr} rowSpan={2}>PFMEA</th>
-                  <th className={hdr} rowSpan={2}>Process Name</th>
-                  <th className={hdr} rowSpan={2}>Observations</th>
-                  <th className={hdr} rowSpan={2}>Evidence</th>
-                  <th className={hdr} rowSpan={2}>Preventive Actions</th>
-                  <th className={hdr} rowSpan={2}>Evidence</th>
-                  <th className={hdr} colSpan={2}>Target Date</th>
-                  <th className={hdr} rowSpan={2}>Resp.</th>
-                  <th className={hdr} colSpan={3}>Status</th>
-                </tr>
-                <tr>
-                  <th className={sub}>CA</th><th className={sub}>PA</th>
-                  <th className={sub}>CA</th><th className={sub}>PA</th><th className={sub}>Verification</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row, idx) => (
-                  <tr key={row.id} className="hover:bg-blue-50/30 group/row transition">
-                    <td className={`${dc} text-slate-500 font-bold`}>
-                      <div className="flex flex-col items-center gap-1">
-                        <span>{idx + 1}</span>
-                        <button type="button" onClick={() => deleteRow(row.id)}
-                          className="opacity-0 group-hover/row:opacity-100 p-0.5 rounded text-red-400 hover:text-red-600 hover:bg-red-50 transition"><Trash2 className="h-3 w-3" /></button>
-                      </div>
-                    </td>
-                    <td className={dc}>
-                      <input type="date" value={row.auditDate} onChange={(e) => updateRow(row.id, 'auditDate', e.target.value)}
-                        className="w-full rounded border border-transparent bg-transparent text-[11px] text-slate-800 focus:border-blue-300 focus:bg-white focus:outline-none px-1 py-1 cursor-pointer" />
-                    </td>
-                    <td className={dc}><TextCell value={row.lineAreaName} onChange={(v) => updateRow(row.id, 'lineAreaName', v)} placeholder="Area..." /></td>
-                    <td className={dc}><TextCell value={row.controlPlan} onChange={(v) => updateRow(row.id, 'controlPlan', v)} placeholder="CP No." /></td>
-                    <td className={dc}><TextCell value={row.pfmea} onChange={(v) => updateRow(row.id, 'pfmea', v)} placeholder="PFMEA No." /></td>
-                    <td className={dc}><TextCell value={row.processName} onChange={(v) => updateRow(row.id, 'processName', v)} placeholder="Process..." /></td>
-                    <td className={dc}><TextCell value={row.observations} onChange={(v) => updateRow(row.id, 'observations', v)} placeholder="Describe observation..." /></td>
-                    <td className={dc}>
-                      <EvidenceCell value={row.evidence1Value} images={row.evidence1Images}
-                        onValueChange={(v) => updateRow(row.id, 'evidence1Value', v)}
-                        onImagesChange={(imgs) => updateRow(row.id, 'evidence1Images', imgs)} />
-                    </td>
-                    <td className={dc}><TextCell value={row.preventiveActions} onChange={(v) => updateRow(row.id, 'preventiveActions', v)} placeholder="Actions taken..." /></td>
-                    <td className={dc}>
-                      <EvidenceCell value={row.evidence2Value} images={row.evidence2Images}
-                        onValueChange={(v) => updateRow(row.id, 'evidence2Value', v)}
-                        onImagesChange={(imgs) => updateRow(row.id, 'evidence2Images', imgs)} />
-                    </td>
-                    <td className={dc}>
-                      <input type="date" value={row.targetDateCA} onChange={(e) => updateRow(row.id, 'targetDateCA', e.target.value)}
-                        className="w-full rounded border border-transparent bg-transparent text-[11px] text-slate-800 focus:border-blue-300 focus:bg-white focus:outline-none px-1 py-1 cursor-pointer" />
-                    </td>
-                    <td className={dc}>
-                      <input type="date" value={row.targetDatePA} onChange={(e) => updateRow(row.id, 'targetDatePA', e.target.value)}
-                        className="w-full rounded border border-transparent bg-transparent text-[11px] text-slate-800 focus:border-blue-300 focus:bg-white focus:outline-none px-1 py-1 cursor-pointer" />
-                    </td>
-                    <td className={dc}><TextCell value={row.resp} onChange={(v) => updateRow(row.id, 'resp', v)} placeholder="Resp." /></td>
-                    {['statusCA', 'statusPA'].map((field) => (
-                      <td key={field} className={`${dc} !align-middle !text-center`}>
-                        <select value={row[field]} onChange={(e) => updateRow(row.id, field, e.target.value)}
-                          className="w-full rounded-lg border border-slate-200 bg-white px-1 py-1.5 text-center text-[11px] text-slate-700 focus:border-blue-400 focus:outline-none cursor-pointer">
-                          <option value="">—</option>
-                          <option value="Open">Open</option>
-                          <option value="Closed">Closed</option>
-                          <option value="In Progress">In Progress</option>
-                        </select>
-                      </td>
-                    ))}
-                    <td className={`${dc} !align-middle !text-center`}><TextCell centered value={row.verification} onChange={(v) => updateRow(row.id, 'verification', v)} placeholder="Verified by..." /></td>
-                  </tr>
-                ))}
-                <tr>
-                  <td colSpan={16} className="border border-slate-200 px-3 py-2">
-                    <button type="button" onClick={addRow}
-                      className="flex items-center gap-1.5 rounded-lg border border-dashed border-blue-300 px-3 py-1.5 text-xs font-bold text-blue-600 hover:border-blue-500 hover:bg-blue-50 transition">
-                      <Plus className="h-3.5 w-3.5" />Add Row
-                    </button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <NCDataTable
+          rows={rows}
+          readOnly={true}
+          employees={employees}
+          emptyMessage={`No NC records found for ${monthLabel}. Update the Weekly sheet to populate Monthly records.`}
+        />
       </div>
     </main>
   );
 }
 
 /* ─────────────────────────────────────────────────────────
-   YEARLY VIEW  (reads all months and shows aggregated table)
+   YEARLY VIEW  (reads all months and shows aggregated table — Read-Only)
 ──────────────────────────────────────────────────────────*/
-function YearlyView({ unit, index, year, onBack, onViewChange }) {
-  const [refreshKey, setRefreshKey] = useState(0);
+function YearlyView({ unit, index, year, onBack, onViewChange, employees = [] }) {
   const allRows = useMemo(() => {
     const monthEntries = (index || []).filter((e) => e.year === year);
-    return monthEntries.flatMap((entry) => {
+    const seenMonths = new Set(monthEntries.map((e) => e.monthIdx));
+    const entries = [...monthEntries];
+    for (let m = 0; m < 12; m += 1) {
+      if (!seenMonths.has(m)) {
+        const saved = loadMonthRows(unit, year, m);
+        if (saved && saved.length > 0) {
+          entries.push({ year, monthIdx: m, label: `${MONTHS[m]} ${year}` });
+        }
+      }
+    }
+    entries.sort((a, b) => a.monthIdx - b.monthIdx);
+    return entries.flatMap((entry) => {
       const rows = loadMonthRows(unit, entry.year, entry.monthIdx) || [];
       return rows.map((r) => ({ ...r, _monthLabel: entry.label, _monthIdx: entry.monthIdx }));
     });
-  }, [index, unit, year, refreshKey]);
-
-  const updateYearlyEvidence = (row, field, value) => {
-    const rows = loadMonthRows(unit, year, row._monthIdx) || [];
-    saveMonthRows(unit, year, row._monthIdx, rows.map((item) => item.id === row.id ? { ...item, [field]: value } : item));
-    setRefreshKey((current) => current + 1);
-  };
-
-  const hdr = 'border border-slate-700 bg-slate-800 text-white text-[10px] font-bold uppercase tracking-wide px-1.5 py-2 text-center align-middle';
-  const sub = 'border border-slate-600 bg-slate-700 text-white text-[10px] font-bold px-1.5 py-1.5 text-center align-middle';
-  const dc = 'border border-slate-100 px-1.5 py-2 align-top text-center text-[11px] text-slate-700';
-  const closed = allRows.filter((r) => r.statusCA === 'Closed').length;
-  const open = allRows.filter((r) => r.statusCA === 'Open').length;
+  }, [index, unit, year]);
 
   return (
     <main className="nc-form fixed inset-0 z-[200] flex h-screen w-screen flex-col overflow-hidden bg-slate-100">
@@ -473,97 +1466,30 @@ function YearlyView({ unit, index, year, onBack, onViewChange }) {
           {unit && <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700 border border-slate-200 shrink-0">Unit: {unit}</span>}
         </div>
         <div className="flex items-center gap-2">
+          <span className="rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1 text-[11px] font-bold text-amber-700">
+            Read-Only · Synced from Monthly
+          </span>
           <span className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700">{year}</span>
         </div>
-      <SubNavTabs currentView="yearly" onViewChange={onViewChange} />
-      <FormZoomControls /></header>
+        <SubNavTabs currentView="yearly" onViewChange={onViewChange} />
+        <FormZoomControls />
+      </header>
 
       <div className="flex flex-1 min-h-0 flex-col overflow-hidden p-2 md:p-3 gap-3">
-
-        {/* Table */}
-        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden rounded-xl border border-slate-300 bg-white shadow-sm">
-          <div className="w-full">
-            <table className="w-full border-collapse table-fixed text-[10px]">
-              <colgroup>
-                <col style={{ width: '3%' }} /><col style={{ width: '5%' }} /><col style={{ width: '6%' }} />
-                <col style={{ width: '5%' }} /><col style={{ width: '7%' }} /><col style={{ width: '6%' }} />
-                <col style={{ width: '8%' }} /><col style={{ width: '9%' }} /><col style={{ width: '7%' }} />
-                <col style={{ width: '9%' }} /><col style={{ width: '7%' }} />
-                <col style={{ width: '4%' }} /><col style={{ width: '4%' }} /><col style={{ width: '4%' }} />
-                <col style={{ width: '4%' }} /><col style={{ width: '4%' }} /><col style={{ width: '8%' }} />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th className={hdr} rowSpan={2}>S No.</th>
-                  <th className={hdr} rowSpan={2}>Month</th>
-                  <th className={hdr} rowSpan={2}>Audit Date</th>
-                  <th className={hdr} rowSpan={2}>Line / Area</th>
-                  <th className={hdr} rowSpan={2}>Control Plan</th>
-                  <th className={hdr} rowSpan={2}>PFMEA</th>
-                  <th className={hdr} rowSpan={2}>Process Name</th>
-                  <th className={hdr} rowSpan={2}>Observations</th>
-                  <th className={hdr} rowSpan={2}>Evidence</th>
-                  <th className={hdr} rowSpan={2}>Preventive Actions</th>
-                  <th className={hdr} rowSpan={2}>Action Evidence</th>
-                  <th className={hdr} colSpan={2}>Target Date</th>
-                  <th className={hdr} rowSpan={2}>Resp.</th>
-                  <th className={hdr} colSpan={2}>Status</th>
-                  <th className={hdr} rowSpan={2}>Verification</th>
-                </tr>
-                <tr>
-                  <th className={sub}>CA</th><th className={sub}>PA</th>
-                  <th className={sub}>CA</th><th className={sub}>PA</th>
-                </tr>
-              </thead>
-              <tbody>
-                {allRows.length === 0 ? (
-                  <tr><td colSpan={17} className="py-12 text-center text-slate-400 text-sm font-semibold border border-slate-100">
-                    No data found for {year}. Add data via Monthly folder.
-                  </td></tr>
-                ) : allRows.map((row, idx) => {
-                  const caColor = row.statusCA === 'Closed' ? 'text-emerald-600 font-bold' : row.statusCA === 'Open' ? 'text-amber-600 font-bold' : 'text-violet-600 font-bold';
-                  return (
-                    <tr key={`${row._monthLabel}-${row.id}`} className="hover:bg-blue-50/30 transition">
-                      <td className={dc}>{idx + 1}</td>
-                      <td className={`${dc} font-bold text-blue-700`}>{row._monthLabel}</td>
-                      <td className={dc}>{row.auditDate || '—'}</td>
-                      <td className={dc}>{row.lineAreaName || '—'}</td>
-                      <td className={dc}>{row.controlPlan || '—'}</td>
-                      <td className={dc}>{row.pfmea || '—'}</td>
-                      <td className={dc}>{row.processName || '—'}</td>
-                      <td className={`${dc} text-left`}>{row.observations || '—'}</td>
-                      <td className={dc}>
-                        <EvidenceCell compact value={row.evidence1Value} images={row.evidence1Images}
-                          onValueChange={(value) => updateYearlyEvidence(row, 'evidence1Value', value)}
-                          onImagesChange={(images) => updateYearlyEvidence(row, 'evidence1Images', images)} />
-                      </td>
-                      <td className={`${dc} text-left`}>{row.preventiveActions || '—'}</td>
-                      <td className={dc}>
-                        <EvidenceCell compact value={row.evidence2Value} images={row.evidence2Images}
-                          onValueChange={(value) => updateYearlyEvidence(row, 'evidence2Value', value)}
-                          onImagesChange={(images) => updateYearlyEvidence(row, 'evidence2Images', images)} />
-                      </td>
-                      <td className={dc}>{row.targetDateCA || '—'}</td>
-                      <td className={dc}>{row.targetDatePA || '—'}</td>
-                      <td className={dc}>{row.resp || '—'}</td>
-                      <td className={`${dc} ${caColor} !align-middle !text-center`}>{row.statusCA || '—'}</td>
-                      <td className={`${dc} ${row.statusPA === 'Closed' ? 'text-emerald-600 font-bold' : row.statusPA === 'Open' ? 'text-amber-600 font-bold' : ''}`}>{row.statusPA || '—'}</td>
-                      <td className={`${dc} !align-middle !text-center`}>{row.verification || '—'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <NCDataTable
+          rows={allRows}
+          readOnly={true}
+          showMonthColumn={true}
+          employees={employees}
+          emptyMessage={`No data found for ${year}. Add or update records in the Weekly sheet.`}
+        />
       </div>
     </main>
   );
 }
-
-/* ─────────────────────────────────────────────────────────
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
    CREATE MONTH MODAL
-──────────────────────────────────────────────────────────*/
+â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
 function YearlyFolderView({ unit, index, onBack, onOpenYear }) {
   const years = useMemo(() => {
     const dataYears = (index || []).map((entry) => Number(entry.year)).filter(Number.isFinite);
@@ -585,7 +1511,7 @@ function YearlyFolderView({ unit, index, onBack, onOpenYear }) {
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-100 text-indigo-600"><FolderOpen className="h-4 w-4" /></div>
             <div>
               <h1 className="text-base font-bold text-slate-800">Yearly NC Records</h1>
-              <p className="text-[11px] text-slate-500">Open a year folder to view its audit records{unit ? ` · ${unit} Unit` : ''}</p>
+              <p className="text-[11px] text-slate-500">Open a year folder to view its audit records{unit ? ` Â· ${unit} Unit` : ''}</p>
             </div>
           </div>
         </div>
@@ -651,7 +1577,7 @@ function CreateMonthModal({ isOpen, existingEntries, onClose, onConfirm }) {
           </div>
           {alreadyExists && (
             <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-700">
-              ⚠ A record for {MONTHS[monthIdx]} {year} already exists. Opening it will show existing data.
+              âš  A record for {MONTHS[monthIdx]} {year} already exists. Opening it will show existing data.
             </div>
           )}
         </div>
@@ -669,9 +1595,9 @@ function CreateMonthModal({ isOpen, existingEntries, onClose, onConfirm }) {
   );
 }
 
-/* ─────────────────────────────────────────────────────────
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
    MONTHLY FOLDER VIEW
-──────────────────────────────────────────────────────────*/
+â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
 function MonthlyFolderView({ unit, index, onBack, onOpenMonth, onCreateMonth }) {
   return (
     <main className="flex h-full min-h-0 w-full flex-col overflow-y-auto bg-[#F4F6F9] p-4 md:p-6 space-y-5">
@@ -712,11 +1638,11 @@ function MonthlyFolderView({ unit, index, onBack, onOpenMonth, onCreateMonth }) 
               return <tr key={`${entry.year}-${entry.monthIdx}`} tabIndex={0} role="button" onClick={openMonth} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openMonth(); } }} className="group cursor-pointer transition hover:bg-blue-50/60 focus:bg-blue-50/60 focus:outline-none">
                 <td className="px-4 py-3"><div className="flex items-center gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600"><Calendar className="h-4 w-4" /></span><span className="font-semibold text-slate-800 group-hover:text-blue-700">{entry.label}</span></div></td>
                 <td className="px-4 py-3 text-sm text-slate-600">{entry.year}</td><td className="px-4 py-3 text-sm text-slate-600">{rows.length}</td>
-                <td className="px-4 py-3 text-xs"><span className="font-semibold text-emerald-700">{closed} closed</span><span className="mx-2 text-slate-300">·</span><span className="font-semibold text-amber-700">{open} open</span></td>
-                <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{entry.createdAt ? new Date(entry.createdAt).toLocaleDateString('en-GB') : '—'}</td>
+                <td className="px-4 py-3 text-xs"><span className="font-semibold text-emerald-700">{closed} closed</span><span className="mx-2 text-slate-300">Â·</span><span className="font-semibold text-amber-700">{open} open</span></td>
+                <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{entry.createdAt ? new Date(entry.createdAt).toLocaleDateString('en-GB') : 'â€”'}</td>
               </tr>;
             })}
-            {(index || []).length === 0 && <tr><td colSpan={5} className="px-4 py-12 text-center text-sm text-slate-500">No monthly records yet. Use “Create Month” to add the first folder.</td></tr>}
+            {(index || []).length === 0 && <tr><td colSpan={5} className="px-4 py-12 text-center text-sm text-slate-500">No monthly records yet. Use â€œCreate Monthâ€ to add the first folder.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -724,10 +1650,10 @@ function MonthlyFolderView({ unit, index, onBack, onOpenMonth, onCreateMonth }) 
   );
 }
 
-/* ─────────────────────────────────────────────────────────
-   TODAY NC VIEW — View and log NCs for Today's date
-──────────────────────────────────────────────────────────*/
-function TodayNCView({ unit }) {
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+   TODAY NC VIEW â€” View and log NCs for Today's date
+â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
+function TodayNCView({ unit, onBack, onViewChange, employees = [], onEnsureMonthIndexed }) {
   const todayStr = getTodayDateStr();
   const todayHuman = new Date().toLocaleDateString('en-GB', {
     weekday: 'long',
@@ -740,14 +1666,31 @@ function TodayNCView({ unit }) {
 
   const [allMonthRows, setAllMonthRows] = useState(() => {
     const saved = loadMonthRows(unit, currentYear, currentMonthIdx);
-    if (saved && saved.length > 0) return saved;
-    return [];
+    return Array.isArray(saved) ? saved : [];
   });
+
+  useEffect(() => {
+    const saved = loadMonthRows(unit, currentYear, currentMonthIdx);
+    setAllMonthRows(Array.isArray(saved) ? saved : []);
+  }, [unit, currentYear, currentMonthIdx]);
+
+  const persistRows = (next) => {
+    saveMonthRows(unit, currentYear, currentMonthIdx, next);
+    onEnsureMonthIndexed?.(currentYear, currentMonthIdx);
+  };
 
   const updateRow = (id, field, value) => {
     setAllMonthRows((prev) => {
       const next = prev.map((r) => (r.id === id ? { ...r, [field]: value } : r));
-      saveMonthRows(unit, currentYear, currentMonthIdx, next);
+      persistRows(next);
+      return next;
+    });
+  };
+
+  const updateRowFields = (id, patch) => {
+    setAllMonthRows((prev) => {
+      const next = prev.map((r) => (r.id === id ? { ...r, ...patch } : r));
+      persistRows(next);
       return next;
     });
   };
@@ -764,7 +1707,7 @@ function TodayNCView({ unit }) {
         },
         ...prev,
       ];
-      saveMonthRows(unit, currentYear, currentMonthIdx, next);
+      persistRows(next);
       return next;
     });
   };
@@ -772,7 +1715,7 @@ function TodayNCView({ unit }) {
   const deleteRow = (id) => {
     setAllMonthRows((prev) => {
       const next = prev.filter((r) => r.id !== id);
-      saveMonthRows(unit, currentYear, currentMonthIdx, next);
+      persistRows(next);
       return next;
     });
   };
@@ -781,197 +1724,68 @@ function TodayNCView({ unit }) {
     return allMonthRows.filter((r) => r.auditDate === todayStr);
   }, [allMonthRows, todayStr]);
 
-  const closedCount = todayRows.filter((r) => r.statusCA === 'Closed').length;
-  const inProgressCount = todayRows.filter((r) => r.statusCA === 'In Progress').length;
-  const openCount = todayRows.filter((r) => r.statusCA === 'Open' || !r.statusCA).length;
-
-  const hdr = 'border border-slate-700 bg-slate-800 text-white text-[10px] font-bold uppercase tracking-wide px-1.5 py-2 text-center align-middle';
-  const sub = 'border border-slate-600 bg-slate-700 text-white text-[10px] font-bold px-1.5 py-1.5 text-center align-middle';
-  const dc = 'border border-slate-200 px-1.5 py-1 align-top text-center';
-
   return (
-    <div className="w-full space-y-4 animate-fade-in">
-      {/* Clean Today NC Header (no banners, no KPI cards, no cross-links) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
-        <div>
-          <h2 className="text-base font-bold text-slate-800 flex items-center gap-2">
-            <Clock className="h-5 w-5 text-orange-600" />
-            <span>Today's Non-Conformances (NC - List)</span>
-            <span className="text-xs font-normal text-slate-500">({todayHuman})</span>
-          </h2>
-          {unit && <span className="text-[11px] text-slate-400">Unit: {unit}</span>}
-        </div>
-        <button
-          type="button"
-          onClick={addRow}
-          className="flex items-center gap-1.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white px-3.5 py-2 text-xs font-bold shadow-md shadow-orange-500/25 transition active:scale-95 cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-          <span>Log NC for Today</span>
-        </button>
-      </div>
-
-      {/* Today's NC Table */}
-      <div className="w-full overflow-hidden rounded-2xl border border-slate-300 bg-white shadow-sm">
-        <div className="overflow-x-auto">
-          <div className="min-w-[1500px]">
-            <table className="w-full border-collapse table-fixed text-[11px]">
-              <colgroup>
-                <col style={{ width: '40px' }} /><col style={{ width: '80px' }} /><col style={{ width: '80px' }} />
-                <col style={{ width: '110px' }} /><col style={{ width: '110px' }} /><col style={{ width: '100px' }} />
-                <col style={{ width: '160px' }} /><col style={{ width: '130px' }} /><col style={{ width: '160px' }} />
-                <col style={{ width: '130px' }} /><col style={{ width: '80px' }} /><col style={{ width: '80px' }} />
-                <col style={{ width: '80px' }} /><col style={{ width: '80px' }} /><col style={{ width: '80px' }} />
-                <col style={{ width: '90px' }} />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th className={hdr} rowSpan={2}>S No.</th>
-                  <th className={hdr} rowSpan={2}>Audit Date</th>
-                  <th className={hdr} rowSpan={2}>Line / Area Name</th>
-                  <th className={hdr} rowSpan={2}>Control Plan</th>
-                  <th className={hdr} rowSpan={2}>PFMEA</th>
-                  <th className={hdr} rowSpan={2}>Process Name</th>
-                  <th className={hdr} rowSpan={2}>Observations</th>
-                  <th className={hdr} rowSpan={2}>Evidence</th>
-                  <th className={hdr} rowSpan={2}>Preventive Actions</th>
-                  <th className={hdr} rowSpan={2}>Evidence</th>
-                  <th className={hdr} colSpan={2}>Target Date</th>
-                  <th className={hdr} rowSpan={2}>Resp.</th>
-                  <th className={hdr} colSpan={3}>Status</th>
-                </tr>
-                <tr>
-                  <th className={sub}>CA</th><th className={sub}>PA</th>
-                  <th className={sub}>CA</th><th className={sub}>PA</th><th className={sub}>Verification</th>
-                </tr>
-              </thead>
-              <tbody>
-                {todayRows.map((row, idx) => (
-                  <tr key={row.id} className="hover:bg-blue-50/30 group/row transition">
-                    <td className={`${dc} text-slate-500 font-bold`}>
-                      <div className="flex flex-col items-center gap-1">
-                        <span>{idx + 1}</span>
-                        <button
-                          type="button"
-                          onClick={() => deleteRow(row.id)}
-                          className="opacity-0 group-hover/row:opacity-100 p-0.5 rounded text-red-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-                          title="Delete row"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      </div>
-                    </td>
-                    <td className={dc}>
-                      <input
-                        type="date"
-                        value={row.auditDate}
-                        onChange={(e) => updateRow(row.id, 'auditDate', e.target.value)}
-                        className="w-full rounded border border-transparent bg-transparent text-[11px] text-slate-800 focus:border-blue-300 focus:bg-white focus:outline-hidden px-1 py-1 cursor-pointer"
-                      />
-                    </td>
-                    <td className={dc}>
-                      <TextCell value={row.lineAreaName} onChange={(v) => updateRow(row.id, 'lineAreaName', v)} placeholder="Area..." />
-                    </td>
-                    <td className={dc}>
-                      <TextCell value={row.controlPlan} onChange={(v) => updateRow(row.id, 'controlPlan', v)} placeholder="CP No." />
-                    </td>
-                    <td className={dc}>
-                      <TextCell value={row.pfmea} onChange={(v) => updateRow(row.id, 'pfmea', v)} placeholder="PFMEA No." />
-                    </td>
-                    <td className={dc}>
-                      <TextCell value={row.processName} onChange={(v) => updateRow(row.id, 'processName', v)} placeholder="Process..." />
-                    </td>
-                    <td className={dc}>
-                      <TextCell value={row.observations} onChange={(v) => updateRow(row.id, 'observations', v)} placeholder="Describe observation..." />
-                    </td>
-                    <td className={dc}>
-                      <EvidenceCell
-                        value={row.evidence1Value}
-                        images={row.evidence1Images}
-                        onValueChange={(v) => updateRow(row.id, 'evidence1Value', v)}
-                        onImagesChange={(imgs) => updateRow(row.id, 'evidence1Images', imgs)}
-                      />
-                    </td>
-                    <td className={dc}>
-                      <TextCell value={row.preventiveActions} onChange={(v) => updateRow(row.id, 'preventiveActions', v)} placeholder="Actions taken..." />
-                    </td>
-                    <td className={dc}>
-                      <EvidenceCell
-                        value={row.evidence2Value}
-                        images={row.evidence2Images}
-                        onValueChange={(v) => updateRow(row.id, 'evidence2Value', v)}
-                        onImagesChange={(imgs) => updateRow(row.id, 'evidence2Images', imgs)}
-                      />
-                    </td>
-                    <td className={dc}>
-                      <input
-                        type="date"
-                        value={row.targetDateCA}
-                        onChange={(e) => updateRow(row.id, 'targetDateCA', e.target.value)}
-                        className="w-full rounded border border-transparent bg-transparent text-[11px] text-slate-800 focus:border-blue-300 focus:bg-white focus:outline-hidden px-1 py-1 cursor-pointer"
-                      />
-                    </td>
-                    <td className={dc}>
-                      <input
-                        type="date"
-                        value={row.targetDatePA}
-                        onChange={(e) => updateRow(row.id, 'targetDatePA', e.target.value)}
-                        className="w-full rounded border border-transparent bg-transparent text-[11px] text-slate-800 focus:border-blue-300 focus:bg-white focus:outline-hidden px-1 py-1 cursor-pointer"
-                      />
-                    </td>
-                    <td className={dc}>
-                      <TextCell value={row.resp} onChange={(v) => updateRow(row.id, 'resp', v)} placeholder="Resp." />
-                    </td>
-                    {['statusCA', 'statusPA'].map((field) => (
-                      <td key={field} className={`${dc} !align-middle !text-center`}>
-                        <select
-                          value={row[field]}
-                          onChange={(e) => updateRow(row.id, field, e.target.value)}
-                          className="w-full rounded-lg border border-slate-200 bg-white px-1 py-1.5 text-center text-[11px] text-slate-700 focus:border-blue-400 focus:outline-hidden cursor-pointer"
-                        >
-                          <option value="">—</option>
-                          <option value="Open">Open</option>
-                          <option value="Closed">Closed</option>
-                          <option value="In Progress">In Progress</option>
-                        </select>
-                      </td>
-                    ))}
-                    <td className={dc}>
-                      <TextCell centered value={row.verification} onChange={(v) => updateRow(row.id, 'verification', v)} placeholder="Verified by..." />
-                    </td>
-                  </tr>
-                ))}
-                {todayRows.length === 0 && (
-                  <tr>
-                    <td colSpan={16} className="py-8 text-center text-xs text-slate-400">
-                      No NC records found for today. Click "Add Today's NC Row" to log a non-conformance.
-                    </td>
-                  </tr>
-                )}
-                <tr>
-                  <td colSpan={16} className="border border-slate-200 px-3 py-2 bg-slate-50">
-                    <button
-                      type="button"
-                      onClick={addRow}
-                      className="flex items-center gap-1.5 rounded-lg border border-dashed border-blue-300 bg-white px-3 py-1.5 text-xs font-bold text-blue-600 hover:border-blue-500 hover:bg-blue-50 transition cursor-pointer"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>Add Today's NC Row</span>
-                    </button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+    <main className="nc-form fixed inset-0 z-[200] flex h-screen w-screen flex-col overflow-hidden bg-slate-100">
+      <header className="flex min-h-13 flex-wrap gap-2 py-2 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-3 md:px-5 shadow-xs z-30">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={onBack}
+            className="flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 transition active:scale-95 shadow-xs cursor-pointer"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Back</span>
+          </button>
+          <div className="h-4 w-px bg-slate-300 hidden sm:block" />
+          <div className="flex items-center gap-2 min-w-0">
+            <Clock className="h-4 w-4 text-orange-600 shrink-0" />
+            <span className="truncate text-xs md:text-sm font-bold text-slate-800">
+              Weekly NC - List ({todayHuman})
+            </span>
+            {unit && (
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700 border border-slate-200 shrink-0">
+                Unit: {unit}
+              </span>
+            )}
           </div>
         </div>
+        <div className="flex items-center gap-2">
+          <div className="hidden lg:flex items-center gap-1 text-[11px] font-medium text-emerald-600 bg-emerald-50 px-2 py-1 rounded-md border border-emerald-200">
+            <span>âœ“ Auto-synced to Monthly &amp; Yearly</span>
+          </div>
+          <button
+            type="button"
+            onClick={addRow}
+            className="flex items-center gap-1.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white px-3.5 py-1.5 text-xs font-bold shadow-md shadow-orange-500/25 transition active:scale-95 cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Log NC for Today</span>
+          </button>
+        </div>
+        <SubNavTabs currentView="today" onViewChange={onViewChange} />
+        <FormZoomControls />
+      </header>
+
+      <div className="flex flex-1 min-h-0 flex-col overflow-hidden p-2 md:p-3">
+        <NCDataTable
+          rows={todayRows}
+          readOnly={false}
+          employees={employees}
+          onUpdateRow={updateRow}
+          onUpdateRowFields={updateRowFields}
+          onDeleteRow={deleteRow}
+          onAddRow={addRow}
+          addRowLabel="Add Today's NC Row"
+          emptyMessage="No NC records found for today. Click &quot;Add Today's NC Row&quot; to log a non-conformance."
+        />
       </div>
-    </div>
+    </main>
   );
 }
 
-/* ─────────────────────────────────────────────────────────
-   NC-LIST ROOT — 3 Linked Pages (Monthly | Yearly | Today)
-──────────────────────────────────────────────────────────*/
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+   NC-LIST ROOT â€” 3 Linked Pages (Monthly | Yearly | Today)
+â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
 export default function NCList({
   onBack,
   unit,
@@ -994,6 +1808,29 @@ export default function NCList({
   const [activeMonthEntry, setActiveMonthEntry] = useState(null);
   const [selectedYear, setSelectedYear] = useState(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [allEmployees, setAllEmployees] = useState([]);
+
+  useEffect(() => {
+    let mounted = true;
+    employeeApi.getAll().then((emps) => {
+      if (!mounted || !Array.isArray(emps)) return;
+      const normalized = emps
+        .map((emp, idx) => {
+          const name = String(emp?.name || emp?.fullName || emp?.username || '').trim();
+          if (!name) return null;
+          const code = String(emp?.employeeId || emp?.empId || emp?.code || '').trim();
+          const rawDept = emp?.department || emp?.dept || emp?.departmentName || emp?.section || '';
+          const department =
+            typeof rawDept === 'object' && rawDept !== null
+              ? String(rawDept.name || rawDept.title || '').trim()
+              : String(rawDept || '').trim();
+          return { id: emp?.id || emp?._id || `${name}-${idx}`, name, code, department };
+        })
+        .filter(Boolean);
+      setAllEmployees(normalized);
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, []);
 
   useEffect(() => {
     if (unit) {
@@ -1013,8 +1850,19 @@ export default function NCList({
   }, [initialSubView]);
 
   useEffect(() => {
-    onFormOpenChange?.(view === 'form');
+    onFormOpenChange?.(view === 'form' || view === 'yearly-records' || view === 'today');
   }, [view, onFormOpenChange]);
+
+  const ensureMonthIndexed = useCallback((year, monthIdx) => {
+    setIndex((prev) => {
+      if (prev.some((e) => e.year === year && e.monthIdx === monthIdx)) return prev;
+      const label = `${MONTHS[monthIdx]} ${year}`;
+      const entry = { year, monthIdx, label, createdAt: new Date().toISOString() };
+      const next = [...prev, entry].sort((a, b) => (a.year !== b.year ? b.year - a.year : b.monthIdx - a.monthIdx));
+      saveIndex(unit, next);
+      return next;
+    });
+  }, [unit]);
 
   const handleSubViewSwitch = (newView) => {
     setView(newView);
@@ -1046,7 +1894,7 @@ export default function NCList({
     handleOpenMonth(year, monthIdx);
   };
 
-  // 1. Form view (Full editable sheet for a single month)
+  // 1. Form view (Read-Only sheet for a single month, synced from Weekly)
   if (view === 'form' && activeMonthEntry) {
     return (
       <MonthForm
@@ -1054,6 +1902,7 @@ export default function NCList({
         unit={unit}
         year={activeMonthEntry.year}
         monthIdx={activeMonthEntry.monthIdx}
+        employees={allEmployees}
         onBack={() => {
           setView('monthly');
           setActiveMonthEntry(null);
@@ -1062,7 +1911,7 @@ export default function NCList({
     );
   }
 
-  // 2. Records inside one year folder
+  // 2. Records inside one year folder (Read-Only, synced from Monthly)
   if (view === 'yearly-records' && selectedYear) {
     return (
       <YearlyView
@@ -1070,7 +1919,21 @@ export default function NCList({
         unit={unit}
         index={index}
         year={selectedYear}
+        employees={allEmployees}
         onBack={() => setView('yearly')}
+      />
+    );
+  }
+
+  // 3. Weekly NC Sheet (Full-Screen, Editable)
+  if (view === 'today') {
+    return (
+      <TodayNCView
+        unit={unit}
+        employees={allEmployees}
+        onBack={() => handleSubViewSwitch('monthly')}
+        onViewChange={handleSubViewSwitch}
+        onEnsureMonthIndexed={ensureMonthIndexed}
       />
     );
   }
@@ -1110,8 +1973,8 @@ export default function NCList({
                   NC - List <span className="text-xs font-normal text-slate-500">(Non Conformance List)</span>
                 </h1>
                 <p className="text-[11px] text-slate-500">
-                  {unit && <span className="font-bold text-slate-700">{unit} Unit · </span>}
-                  Choose a view — Monthly, Yearly, or Today's NCs
+                  {unit && <span className="font-bold text-slate-700">{unit} Unit Â· </span>}
+                  Choose a view â€” Monthly, Yearly, or Today's NCs
                 </p>
               </div>
             </div>

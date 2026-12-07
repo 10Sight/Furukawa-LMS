@@ -105,3 +105,35 @@ export function buildMachineStatusMap(records = []) {
   }
   return map;
 }
+
+export async function fetchYy8FerruelRecords({
+  page = 1,
+  limit = 20,
+  date = "",
+  shift = "",
+  status = "",
+  search = "",
+} = {}) {
+  const params = new URLSearchParams({
+    page: String(page),
+    limit: String(limit),
+  });
+  if (date) params.set("date", date);
+  if (shift) params.set("shift", shift);
+  if (status) params.set("status", status);
+  if (search) params.set("search", search);
+
+  const res = await fetch(`${MMI_API_BASE}/yy8/records?${params.toString()}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch YY8 Ferruel records (${res.status})`);
+  }
+  return res.json();
+}
+
+export function getYy8ImageUrl(relPath) {
+  if (!relPath) return "";
+  const clean = String(relPath).replace(/^\/+/, "");
+  return `${MMI_API_BASE}/yy8/uploads/${clean}`;
+}

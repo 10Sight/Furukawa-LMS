@@ -1,0 +1,276 @@
+import { executeQuery } from "../../db/mssqlHelper.js";
+import migrationHelper from "../../db/migrationHelper.js";
+import logger from "../../logger/winston.logger.js";
+
+const MIN_RECORD_DATE = "2026-12-01";
+
+export function computeShiftFromTime(timeStr) {
+    if (!timeStr) return "";
+    const parts = String(timeStr).trim().split(":");
+    const hh = Number.parseInt(parts[0], 10);
+    const mm = Number.parseInt(parts[1] || "0", 10);
+    if (!Number.isFinite(hh) || !Number.isFinite(mm)) return "";
+    const mins = hh * 60 + mm;
+    if (mins >= 360 && mins < 870) return "A";
+    if (mins >= 870 && mins < 1380) return "B";
+    return "C";
+}
+
+class Yy8FerruelRecord {
+    static async init() {
+        try {
+            if (!(await migrationHelper.tableExists("mmi_yy8_ferruel_records"))) {
+                await executeQuery(`
+                    CREATE TABLE mmi_yy8_ferruel_records (
+                        id INT IDENTITY(1,1) PRIMARY KEY,
+                        recordDate DATE NOT NULL,
+                        displayDate NVARCHAR(20) NOT NULL,
+                        recordTime NVARCHAR(20) NOT NULL,
+                        shift NVARCHAR(10) NOT NULL,
+                        partNumber NVARCHAR(100) NOT NULL DEFAULT '',
+                        lotNo NVARCHAR(100) NOT NULL DEFAULT '',
+                        circuitNo NVARCHAR(100) NOT NULL DEFAULT '',
+                        wireType NVARCHAR(100) NOT NULL DEFAULT '',
+                        innerFerruel NVARCHAR(100) NOT NULL DEFAULT '',
+                        outerFerruel NVARCHAR(100) NOT NULL DEFAULT '',
+                        innerPresence NVARCHAR(20) NOT NULL DEFAULT '',
+                        outerPresence NVARCHAR(20) NOT NULL DEFAULT '',
+                        crimpHeightMin NVARCHAR(30) NOT NULL DEFAULT '',
+                        crimpHeightMax NVARCHAR(30) NOT NULL DEFAULT '',
+                        crimpHeightObserved NVARCHAR(30) NOT NULL DEFAULT '',
+                        pullForceMin NVARCHAR(30) NOT NULL DEFAULT '',
+                        pullForceMax NVARCHAR(30) NOT NULL DEFAULT '',
+                        pullForceObserve NVARCHAR(30) NOT NULL DEFAULT '',
+                        visualCheck1 NVARCHAR(20) NOT NULL DEFAULT '',
+                        visualCheck2 NVARCHAR(20) NOT NULL DEFAULT '',
+                        remark NVARCHAR(255) NOT NULL DEFAULT '',
+                        imageLabel NVARCHAR(255) NOT NULL DEFAULT '',
+                        check1ImagePath NVARCHAR(500) NULL,
+                        check2ImagePath NVARCHAR(500) NULL,
+                        sourceFile NVARCHAR(255) NULL,
+                        createdAt DATETIME DEFAULT GETDATE(),
+                        CONSTRAINT UQ_mmi_yy8_ferruel_row UNIQUE (recordDate, recordTime, partNumber, lotNo, circuitNo)
+                    )
+                `);
+            }
+            await migrationHelper.ensureIndexExists(
+                "mmi_yy8_ferruel_records",
+                "IX_mmi_yy8_date_time",
+                "CREATE INDEX IX_mmi_yy8_date_time ON mmi_yy8_ferruel_records(recordDate DESC, recordTime DESC)"
+            );
+            await migrationHelper.ensureIndexExists(
+                "mmi_yy8_ferruel_records",
+                "IX_mmi_yy8_shift_date",
+                "CREATE INDEX IX_mmi_yy8_shift_date ON mmi_yy8_ferruel_records(shift, recordDate DESC)"
+            );
+            logger.info("mmi_yy8_ferruel_records table verified/created in MSSQL.");
+        } catch (err) {
+            logger.error("Failed to initialize mmi_yy8_ferruel_records:", err.message);
+        }
+    }
+
+    static async upsertBatch(records = []) {
+        let upserted = 0;
+        const mergeSql = `
+            MERGE mmi_yy8_ferruel_records AS target
+            USING (
+                SELECT
+                    CAST(? AS DATE) AS recordDate,
+                    ? AS recordTime,
+                    ? AS partNumber,
+                    ? AS lotNo,
+                    ? AS circuitNo
+            ) AS src
+            ON target.recordDate = src.recordDate
+               AND target.recordTime = src.recordTime
+               AND target.partNumber = src.partNumber
+               AND target.lotNo = src.lotNo
+               AND target.circuitNo = src.circuitNo
+            WHEN MATCHED THEN
+                UPDATE SET
+                    displayDate = ?,
+                    shift = ?,
+                    wireType = ?,
+                    innerFerruel = ?,
+                    outerFerruel = ?,
+                    innerPresence = ?,
+                    outerPresence = ?,
+                    crimpHeightMin = ?,
+                    crimpHeightMax = ?,
+                    crimpHeightObserved = ?,
+                    pullForceMin = ?,
+                    pullForceMax = ?,
+                    pullForceObserve = ?,
+                    visualCheck1 = ?,
+                    visualCheck2 = ?,
+                    remark = ?,
+                    imageLabel = ?,
+                    check1ImagePath = COALESCE(?, target.check1ImagePath),
+                    check2ImagePath = COALESCE(?, target.check2ImagePath),
+                    sourceFile = COALESCE(?, target.sourceFile)
+            WHEN NOT MATCHED THEN
+                INSERT (
+                    recordDate, displayDate, recordTime, shift,
+                    partNumber, lotNo, circuitNo, wireType,
+                    innerFerruel, outerFerruel, innerPresence, outerPresence,
+                    crimpHeightMin, crimpHeightMax, crimpHeightObserved,
+                    pullForceMin, pullForceMax, pullForceObserve,
+                    visualCheck1, visualCheck2, remark, imageLabel,
+                    check1ImagePath, check2ImagePath, sourceFile
+                )
+                VALUES (
+                    src.recordDate, ?, src.recordTime, ?,
+                    src.partNumber, src.lotNo, src.circuitNo, ?,
+                    ?, ?, ?, ?,
+                    ?, ?, ?,
+                    ?, ?, ?,
+                    ?, ?, ?, ?,
+                    ?, ?, ?
+                );
+        `;
+
+        for (const rec of records) {
+            if (!rec.recordDate || rec.recordDate < MIN_RECORD_DATE) continue;
+            const shift = computeShiftFromTime(rec.recordTime) || rec.shift || "";
+            await executeQuery(mergeSql, [
+                rec.recordDate,
+                rec.recordTime,
+                rec.partNumber,
+                rec.lotNo,
+                rec.circuitNo,
+                // UPDATE
+                rec.displayDate,
+                shift,
+                rec.wireType,
+                rec.innerFerruel,
+                rec.outerFerruel,
+                rec.innerPresence,
+                rec.outerPresence,
+                rec.crimpHeightMin,
+                rec.crimpHeightMax,
+                rec.crimpHeightObserved,
+                rec.pullForceMin,
+                rec.pullForceMax,
+                rec.pullForceObserve,
+                rec.visualCheck1,
+                rec.visualCheck2,
+                rec.remark,
+                rec.imageLabel,
+                rec.check1ImagePath || null,
+                rec.check2ImagePath || null,
+                rec.sourceFile || null,
+                // INSERT
+                rec.displayDate,
+                shift,
+                rec.wireType,
+                rec.innerFerruel,
+                rec.outerFerruel,
+                rec.innerPresence,
+                rec.outerPresence,
+                rec.crimpHeightMin,
+                rec.crimpHeightMax,
+                rec.crimpHeightObserved,
+                rec.pullForceMin,
+                rec.pullForceMax,
+                rec.pullForceObserve,
+                rec.visualCheck1,
+                rec.visualCheck2,
+                rec.remark,
+                rec.imageLabel,
+                rec.check1ImagePath || null,
+                rec.check2ImagePath || null,
+                rec.sourceFile || null,
+            ]);
+            upserted += 1;
+        }
+        return upserted;
+    }
+
+    static async getPaginated({
+        page = 1,
+        limit = 20,
+        date = "",
+        shift = "",
+        status = "",
+        search = "",
+    } = {}) {
+        const safePage = Math.max(1, Number.parseInt(page, 10) || 1);
+        const safeLimit = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 20));
+        const offset = (safePage - 1) * safeLimit;
+
+        const whereParts = ["recordDate >= CAST(? AS DATE)"];
+        const params = [MIN_RECORD_DATE];
+
+        if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+            whereParts.push("recordDate = CAST(? AS DATE)");
+            params.push(date);
+        }
+        if (shift && ["A", "B", "C"].includes(shift.toUpperCase())) {
+            whereParts.push("shift = ?");
+            params.push(shift.toUpperCase());
+        }
+        if (status && status.toUpperCase() === "NG") {
+            whereParts.push("(visualCheck1 = 'NG' OR visualCheck2 = 'NG')");
+        } else if (status && status.toUpperCase() === "OK") {
+            whereParts.push("(visualCheck1 = 'OK' AND (visualCheck2 = 'OK' OR visualCheck2 = ''))");
+        }
+        if (search && search.trim()) {
+            const like = `%${search.trim()}%`;
+            whereParts.push("(partNumber LIKE ? OR lotNo LIKE ? OR circuitNo LIKE ? OR remark LIKE ?)");
+            params.push(like, like, like, like);
+        }
+
+        const whereSql = whereParts.join(" AND ");
+
+        const [countRows] = await executeQuery(
+            `SELECT COUNT(*) AS total FROM mmi_yy8_ferruel_records WHERE ${whereSql}`,
+            params
+        );
+        const total = Number(countRows?.[0]?.total || 0);
+
+        const [rows] = await executeQuery(
+            `SELECT
+                id,
+                CONVERT(VARCHAR(10), recordDate, 23) AS recordDate,
+                displayDate,
+                recordTime,
+                shift,
+                partNumber,
+                lotNo,
+                circuitNo,
+                wireType,
+                innerFerruel,
+                outerFerruel,
+                innerPresence,
+                outerPresence,
+                crimpHeightMin,
+                crimpHeightMax,
+                crimpHeightObserved,
+                pullForceMin,
+                pullForceMax,
+                pullForceObserve,
+                visualCheck1,
+                visualCheck2,
+                remark,
+                imageLabel,
+                check1ImagePath,
+                check2ImagePath,
+                sourceFile
+             FROM mmi_yy8_ferruel_records
+             WHERE ${whereSql}
+             ORDER BY recordDate DESC, recordTime DESC, id DESC
+             OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`,
+            [...params, offset, safeLimit]
+        );
+
+        return {
+            records: rows || [],
+            total,
+            page: safePage,
+            limit: safeLimit,
+            totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+        };
+    }
+}
+
+export default Yy8FerruelRecord;

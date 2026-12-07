@@ -1,4 +1,5 @@
-import { Router } from "express";
+import fs from "fs";
+import express, { Router } from "express";
 import {
     ingestMachineStatus,
     getMachinesSnapshot,
@@ -6,6 +7,15 @@ import {
     getMachineSummary,
     updateMachineSummary,
 } from "../controllers/machineStatus.controller.js";
+import {
+    ingestYy8Records,
+    getYy8Records,
+    YY8_UPLOADS_DIR,
+} from "../controllers/yy8Ferruel.controller.js";
+
+if (!fs.existsSync(YY8_UPLOADS_DIR)) {
+    fs.mkdirSync(YY8_UPLOADS_DIR, { recursive: true });
+}
 
 const router = Router();
 
@@ -14,5 +24,9 @@ router.get("/machines", getMachinesSnapshot);
 router.get("/stream", streamMachineStatus);
 router.get("/summary", getMachineSummary);
 router.put("/summary", updateMachineSummary);
+
+router.post("/yy8/ingest", ingestYy8Records);
+router.get("/yy8/records", getYy8Records);
+router.use("/yy8/uploads", express.static(YY8_UPLOADS_DIR, { maxAge: "7d" }));
 
 export default router;

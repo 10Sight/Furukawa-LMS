@@ -38,7 +38,9 @@ const FORM_TYPE_TABS = [
     { key: 'src', label: 'SRC', description: 'SRC Machine Fix', icon: IconCpu },
     { key: 'crimping', label: 'Cutting & Crimping', description: 'Crimping Machine Fix', icon: IconScissors },
 ];
-const DEFAULT_BODY_ROWS = 5;
+// Sheets always open with 1 row (rows are added on the sheet). The value is still stored
+// because the server validates it on save.
+const DEFAULT_BODY_ROWS = 1;
 const PREVIEW_SAMPLE_ROWS = 2;
 
 const ZOOM_MIN = 0.5;
@@ -244,15 +246,6 @@ const Daily5MLayoutEditor = () => {
         });
     };
 
-    const setBodyRows = (value) => {
-        setConfig(prev => {
-            if (!prev?.[activeType]) return prev;
-            const next = clone(prev);
-            next[activeType].bodyRows = value;
-            return next;
-        });
-    };
-
     const fetchHistory = async () => {
         if (!hasScope) return;
         try {
@@ -274,11 +267,6 @@ const Daily5MLayoutEditor = () => {
         if (!config) return;
         if (!docNo.trim() || !revNo.trim()) {
             toast.error("Document No. and Revision No. are required before saving");
-            return;
-        }
-        const badRows = FORM_TYPES.find(t => config[t] && !(Number.isInteger(Number(config[t].bodyRows)) && Number(config[t].bodyRows) >= 1 && Number(config[t].bodyRows) <= 100));
-        if (badRows) {
-            toast.error(`Default rows for ${FORM_TYPE_TABS.find(t => t.key === badRows)?.label} must be between 1 and 100`);
             return;
         }
         setRemarkText("");
@@ -476,17 +464,6 @@ const Daily5MLayoutEditor = () => {
                                 <div className="flex items-center justify-between flex-wrap gap-3">
                                     <div className="flex items-center gap-3 flex-wrap">
                                         <Label className="text-xs font-bold uppercase tracking-wide">Live Sheet Preview</Label>
-                                        <label className="flex items-center gap-2 text-xs">
-                                            Default rows per new sheet
-                                            <Input
-                                                type="number"
-                                                min={1}
-                                                max={100}
-                                                className="h-7 w-20 text-xs"
-                                                value={activeConfig.bodyRows ?? ''}
-                                                onChange={(e) => setBodyRows(e.target.value === '' ? '' : Number(e.target.value))}
-                                            />
-                                        </label>
                                         <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => updateNotes(n => n.push({ term: "* New term:", definition: "Definition" }))}>
                                             <Plus size={12} /> Note
                                         </Button>
@@ -524,7 +501,7 @@ const Daily5MLayoutEditor = () => {
                                                         <tr key={i}>
                                                             <td colSpan={sheetColumns} className="border border-black h-10 text-center text-[11px] italic text-slate-400 bg-slate-50/60">
                                                                 {i === 0
-                                                                    ? `Data entry row (fixed fields) — new sheets start with ${activeConfig.bodyRows || '?'} rows`
+                                                                    ? 'Data entry row (fixed fields) — new sheets start with 1 row; more are added on the sheet'
                                                                     : '…'}
                                                             </td>
                                                         </tr>

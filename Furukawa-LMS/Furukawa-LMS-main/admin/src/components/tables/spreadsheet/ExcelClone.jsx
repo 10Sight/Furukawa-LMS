@@ -74,11 +74,14 @@ import {
 } from "../../../utils/spreadsheets/commentEngine.js";
 import {
     parseDelimitedText, gridSize, buildClipboardPayload, isOwnClip, usedBoundsWithin, clearCellBlock, readClipboardHtmlStyles,
-    mergesAfterPaste, shapesForPaste, growBoundsToMerges, mergesWithin, MAX_PASTE_CELLS, DENSE_WALK_CELLS, MAX_STYLED_PASTE_CELLS
+    mergesAfterPaste, shapesForPaste, growBoundsToMerges, mergesWithin, MAX_PASTE_CELLS, DENSE_WALK_CELLS, MAX_STYLED_PASTE_CELLS,
+    buildMediaClipboardPayload, cloneMediaSnapshot, mediaWithin, removeMediaByIds, pasteRangeMedia, placeStandaloneMedia, MEDIA_PASTE_NUDGE,
 } from "../../../utils/spreadsheets/clipboardInterop.js";
 import { normalizeAngle, snapAngle, pointerAngle, toLocalDelta, resizeRotatedBox, rotatedBounds } from "../../../utils/spreadsheets/mediaGeometry.js";
 import { cn } from "@/utils/classNames.js";
 import FullScreenFrame from "./FullScreenFrame.jsx";
+import { useStickyHScroll } from "./useStickyHScroll.js";
+import StickyHScrollbar from "./StickyHScrollbar.jsx";
 import {
     RibbonGroup, RibbonStack, RibbonRow, RibbonDivider, RibbonBtn, RibbonDropdown, RibbonSplit,
     MenuItem, MenuSub, MenuSeparator, MenuHeader, MenuClose, ColorSplitButton, ColorPalette, RibbonCombo,
@@ -968,7 +971,7 @@ const shapeDataUrl = (item, width = SHAPE_DEFAULT_SIZE, height = SHAPE_DEFAULT_S
 // A shape's text is edited in place (`isEditingText`, which ExcelClone holds so
 // the keyboard can start an edit as well as a double-click). Like a drag, the
 // typing stays local and reaches the sheet once, when the edit ends.
-const DraggableMedia = ({ item, colOffsets, rowOffsets, columnCount, rowCount, onUpdate, onDelete, readOnly, zoom, isSelected, onSelect, isEditingText, onEditText, onOpenFormat }) => {
+const DraggableMedia = ({ item, colOffsets, rowOffsets, columnCount, rowCount, onUpdate, onDelete, readOnly, zoom, isSelected, isCut = false, onSelect, isEditingText, onEditText, onOpenFormat }) => {
     const [textDraft, setTextDraft] = useState(null); // the text being typed; null until the first keystroke of an edit
     const textInset = shapeTextInset(item);
     const draftText = textDraft ?? item.text ?? "";
@@ -1018,7 +1021,8 @@ const DraggableMedia = ({ item, colOffsets, rowOffsets, columnCount, rowCount, o
     const startDrag = useCallback((e) => {
         e.stopPropagation();
         onSelect?.();
-        if (readOnly) return;
+        // Any button selects it; only the left one moves it (the right one opens the menu).
+        if (readOnly || e.button !== 0) return;
         e.preventDefault();
         gestureRef.current = { startX: e.clientX, startY: e.clientY };
         const onMove = (ev) => {
@@ -1162,13 +1166,20 @@ const DraggableMedia = ({ item, colOffsets, rowOffsets, columnCount, rowCount, o
             {/* Everything that turns with the picture. The buttons further down sit
                 outside this layer, so they stay upright and in the same place
                 whatever the angle. */}
-            <div className="relative w-full h-full pointer-events-auto" style={rotation ? { transform: `rotate(${rotation}deg)` } : undefined}>
+            <div
+                className="relative w-full h-full pointer-events-auto"
+                style={rotation ? { transform: `rotate(${rotation}deg)` } : undefined}
+                // A right-click anywhere on it (a video's own controls too) is about it.
+                onContextMenu={() => onSelect?.()}
+            >
             <div
                 className={cn(
                     "relative w-full h-full border rounded",
                     // A shape shows the cells behind it; pictures sit on white.
                     item.type === "shape" ? "bg-transparent" : "overflow-hidden bg-white",
-                    isSelected ? "border-indigo-500 ring-2 ring-indigo-500 ring-offset-1" : "border-transparent group-hover:border-indigo-400"
+                    isSelected ? "border-indigo-500 ring-2 ring-indigo-500 ring-offset-1" : isCut ? "border-indigo-500" : "border-transparent group-hover:border-indigo-400",
+                    // Cut and waiting to be pasted somewhere else.
+                    isCut && "border-dashed opacity-60"
                 )}
             >
                 {isSelected && !isCropping && (
@@ -1600,6 +1611,28 @@ const extractWorksheetImages = async (workbook, worksheet, colWidthPx, rowHeight
 // button). Best effort: this route needs a secure page and the browser's leave, and
 // resolves to whether it worked. Ctrl+C doesn't come through here — see the
 // clipboard effect in ExcelClone.
+// Puts a copy made in the grid on the system clipboard — through the copy/cut event's
+// own `clipboardData` when there is one, otherwise the Clipboard API — and keeps
+// note of it in `ownClipRef` so a paste can tell it's still there (see isOwnClip).
+// Whether it was written there at once, which is when the event's default must be
+// prevented.
+const writeOwnClip = (ownClipRef, payload, clipboardData) => {
+    const own = { id: payload.id, text: payload.text, written: false };
+    ownClipRef.current = own;
+    if (clipboardData) {
+        try {
+            clipboardData.setData("text/plain", payload.text);
+            if (payload.html) clipboardData.setData("text/html", payload.html);
+            own.written = true;
+        } catch {
+            // Left unwritten: pasting inside the grid still works.
+        }
+        return own.written;
+    }
+    writeSystemClipboard(payload).then((ok) => { if (ok) own.written = true; });
+    return false;
+};
+
 const writeSystemClipboard = async ({ text, html }) => {
     try {
         if (html && navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
@@ -1784,7 +1817,7 @@ const GridRow = React.memo(function GridRow({ rowIdx, renderRow }) {
 // `scrollPageFirst`: on a page that scrolls around the grid (a meeting's page),
 // scrolling down over the grid moves the page first, until it's at its end, and
 // only then the grid; the grid is sized to fill the page's height there.
-const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOnly = false, onDataChange, scrollPageFirst = false }, ref) {
+const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOnly = false, onDataChange, scrollPageFirst = false, initialWorkbookBuffer = null, onSaveToPtm = null, isSavingToPtm = false, saveToPtmLabel = "Save To PTM" }, ref) {
     const { data: sectionSheetData, isLoading: isSectionLoading } = useGetDailyMeetingSheetQuery(sectionId, { skip: !sectionId || !!meetingId });
     const { data: meetingSheetData, isLoading: isMeetingLoading, refetch: refetchMeeting } = useGetDailyMorningMeetingDetailQuery(meetingId, { skip: !meetingId });
     const [saveSectionSheet, { isLoading: isSavingSection }] = useSaveDailyMeetingSheetMutation();
@@ -1840,7 +1873,10 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
     const [replaceText, setReplaceText] = useState("");
     const [matchIndex, setMatchIndex] = useState(0);
 
-    const [clipboard, setClipboard] = useState(null); // { cellsByRelPos, height, width, type, sourceBounds }
+    // What was last copied or cut in the grid: `kind` "cells" ({ cellsByRelPos,
+    // height, width, type, sourceBounds, media, ... }: see copySelection) or "media"
+    // (one picture, shape or video: { type, sourceSheetName, sourceId, item }).
+    const [clipboard, setClipboard] = useState(null);
     // The same copy as it went to the system clipboard — { id, text, written } — so a
     // paste can tell whether it is still what's there (see isOwnClip).
     const ownClipRef = useRef(null);
@@ -3393,6 +3429,16 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
     // goes to other programs stops at the last used row and column of whole rows or
     // columns, as it does out of Excel.
     const copySelection = useCallback((type, clipboardData) => {
+        // A picture, shape or video selected: that's what's copied, not the cells.
+        const selectedItem = selectedMediaId ? media.find((m) => m.id === selectedMediaId) : null;
+        if (selectedItem) {
+            if (type === "cut" && (readOnly || isSheetReadOnly)) {
+                if (!readOnly) toast.info("This is a PivotTable — edit the source data instead.");
+                return false;
+            }
+            setClipboard({ kind: "media", type, sourceSheetName: activeSheetName, sourceId: selectedItem.id, item: cloneMediaSnapshot(selectedItem) });
+            return writeOwnClip(ownClipRef, buildMediaClipboardPayload(), clipboardData);
+        }
         if (!selectionBounds) return false;
         if (hasMultipleRanges) toast.info("Copy works on one range at a time — only the active range was copied.");
         const { minRow, maxRow, minCol, maxCol } = selectionBounds;
@@ -3427,8 +3473,11 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
         // The merged cells inside the copy go with it, to a paste here and to other programs.
         const copiedMerges = mergesWithin(merges, selectionBounds);
         setClipboard({
+            kind: "cells",
             cellsByRelPos, valuesByRelPos, height, width, type, sourceBounds: selectionBounds, sourceSheetName: activeSheetName,
             merges: copiedMerges,
+            // The pictures, shapes and videos on the copied cells (by their top-left corner).
+            media: mediaWithin(media, selectionBounds),
             // The comment threads on the copied cells; a paste gives each cell one of its own.
             commentsByRelPos: commentAnchorsInBlock(commentAnchors, selectionBounds),
         });
@@ -3439,21 +3488,8 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
             const id = getCellId(minRow + r, minCol + c);
             return cells[id] || conditionalMap[id] ? cellInlineCss(cells[id], conditionalMap[id]) : "";
         }, copiedMerges);
-        const own = { id: payload.id, text: payload.text, written: false };
-        ownClipRef.current = own;
-        if (clipboardData) {
-            try {
-                clipboardData.setData("text/plain", payload.text);
-                if (payload.html) clipboardData.setData("text/html", payload.html);
-                own.written = true;
-            } catch {
-                // Left unwritten: pasting inside the grid still works.
-            }
-            return own.written;
-        }
-        writeSystemClipboard(payload).then((ok) => { if (ok) own.written = true; });
-        return false;
-    }, [selectionBounds, hasMultipleRanges, cells, rawGrid, evaluation, displayGrid, rowCount, columnCount, activeSheetName, commentAnchors, conditionalMap, merges]);
+        return writeOwnClip(ownClipRef, payload, clipboardData);
+    }, [selectionBounds, hasMultipleRanges, cells, rawGrid, evaluation, displayGrid, rowCount, columnCount, activeSheetName, commentAnchors, conditionalMap, merges, media, selectedMediaId, readOnly, isSheetReadOnly]);
     const copySelectionRef = useRef(copySelection);
     copySelectionRef.current = copySelection;
 
@@ -3501,6 +3537,36 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
     // exist are visited, so whole rows and columns cost what they hold.
     const handlePaste = useCallback(() => {
         if (!clipboard || !selectionBounds) return;
+        if (clipboard.kind === "media") {
+            if (readOnly) return;
+            if (isSheetReadOnly) { toast.info("This is a PivotTable — edit the source data instead."); return; }
+            const cut = clipboard.type === "cut";
+            const sameSheet = clipboard.sourceSheetName === activeSheetName;
+            // Pasted next to the item selected here, if one is (so pasting again and
+            // again fans the copies out), otherwise on the active cell. A cut pasted
+            // while its own original is still selected just stays where it was.
+            const beside = selectedMediaId ? media.find((m) => m.id === selectedMediaId) || null : null;
+            const placed = placeStandaloneMedia(clipboard.item, {
+                row: selectionBounds.minRow, col: selectionBounds.minCol, beside,
+                nudge: cut && sameSheet && beside?.id === clipboard.sourceId ? 0 : MEDIA_PASTE_NUDGE,
+                maxRow: GRID_MAX_ROWS - 1, maxCol: GRID_MAX_COLS - 1, newId: newMediaId,
+            });
+            // One commit, so that one undo puts a cut back on the sheet it came from.
+            updateSheets((workbook) => {
+                const sheet = workbook[activeSheetName];
+                if (!sheet) return;
+                const fromSheet = sameSheet ? sheet : workbook[clipboard.sourceSheetName];
+                if (cut && fromSheet?.media && !fromSheet.pivotConfig) {
+                    const kept = removeMediaByIds(fromSheet.media, [clipboard.sourceId]);
+                    if (kept !== fromSheet.media) fromSheet.media = kept;
+                }
+                if (!sheet.media) sheet.media = [];
+                sheet.media.push(placed);
+            });
+            setSelectedMediaId(placed.id);
+            if (cut) setClipboard(null);
+            return;
+        }
         const targetRow = selectionBounds.minRow, targetCol = selectionBounds.minCol;
         const src = clipboard.sourceBounds;
         const rowOffset = targetRow - src.minRow;
@@ -3550,6 +3616,20 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                 if (moveFrom && fromRules.length) moveFrom.conditionalRules = clearRulesFromBounds(fromRules, [src]);
             }
 
+            // The pictures, shapes and videos on the copied cells go where the cells
+            // go (a cut's originals taken away first, since it may land partly on
+            // itself); those already where they land stay, as in Excel. A copy pasted
+            // back onto itself changes nothing, so adds no second set on top.
+            if (clipboard.media?.length && (cut || !sameSheet || rowOffset !== 0 || colOffset !== 0)) {
+                if (moveFrom?.media) {
+                    const kept = removeMediaByIds(moveFrom.media, clipboard.media.map((m) => m.sourceId));
+                    if (kept !== moveFrom.media) moveFrom.media = kept;
+                }
+                sheet.media = pasteRangeMedia(sheet.media, clipboard.media, {
+                    row: targetRow, col: targetCol, maxRow: GRID_MAX_ROWS - 1, maxCol: GRID_MAX_COLS - 1, newId: newMediaId,
+                });
+            }
+
             // A move takes the cells' comments along (a copy gives the new cells
             // comments of their own — see pasteCopiedComments).
             if (!moveFrom) return;
@@ -3581,7 +3661,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
         });
         if (cut) setClipboard(null);
         else pasteCopiedComments(activeSheetName, targetRow, targetCol, clipboard.commentsByRelPos);
-    }, [clipboard, selectionBounds, updateSheets, activeSheetName, isSheetReadOnly, setSelection, pasteCopiedComments]);
+    }, [clipboard, selectionBounds, updateSheets, activeSheetName, isSheetReadOnly, setSelection, pasteCopiedComments, readOnly, selectedMediaId, media]);
 
     // Pastes cells copied in another program (Excel, Google Sheets, a text editor),
     // read from the clipboard's text: one line per row, tabs between cells. Values go
@@ -4192,6 +4272,8 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
 
     // The selected shape, of any kind: what the Shape Format tab is for, and shows
     // for. Leaving the shape leaves the tab; selecting another one stays on it.
+    // The picture, shape or video the grid's right-click menu is about, if any.
+    const menuMediaItem = selectedMediaId ? media.find((m) => m.id === selectedMediaId) || null : null;
     const formatShape = selectedMediaId && !readOnly ? media.find((m) => m.id === selectedMediaId && m.type === "shape") || null : null;
     const hasFormatShape = !!formatShape;
     useEffect(() => { if (!hasFormatShape) setShapeTabOpen(false); }, [hasFormatShape]);
@@ -5039,18 +5121,15 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
     const excelHeightToPx = (points) => Math.round((points * 4) / 3);
     const pxToExcelHeight = (px) => Math.round((px * 3) / 4);
 
-    // Writes every sheet in the workbook to its own worksheet, in tab order.
-    const handleExport = async () => {
-        setIoProgress({ title: "Exporting Spreadsheet", label: "Preparing workbook…", current: 0, total: 0 });
-        try {
-            const ExcelJS = (await import("exceljs")).default;
-            const workbook = new ExcelJS.Workbook();
-            const sheetEntries = Object.entries(sheets);
-            const totalRows = sheetEntries.reduce((sum, [, s]) => sum + (s.rowCount || 0), 0);
-            const usedNames = new Set();
-            let processedRows = 0;
-            let skippedMedia = 0;
-            const stopIfTrueBySheetId = {}; // ExcelJS worksheet id -> rule priorities flagged Stop If True
+    const buildWorkbookBuffer = async () => {
+        const ExcelJS = (await import("exceljs")).default;
+        const workbook = new ExcelJS.Workbook();
+        const sheetEntries = Object.entries(sheets);
+        const totalRows = sheetEntries.reduce((sum, [, s]) => sum + (s.rowCount || 0), 0);
+        const usedNames = new Set();
+        let processedRows = 0;
+        let skippedMedia = 0;
+        const stopIfTrueBySheetId = {}; // ExcelJS worksheet id -> rule priorities flagged Stop If True
 
             for (let sheetIdx = 0; sheetIdx < sheetEntries.length; sheetIdx++) {
                 const [sheetName, sheet] = sheetEntries[sheetIdx];
@@ -5207,6 +5286,24 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                     buffer = await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
                 } catch { /* the export is still good, just without the Stop If True flags */ }
             }
+            return { buffer, skippedMedia };
+    };
+
+    const exportWorkbookBuffer = async () => {
+        if (editingCell) commitEdit();
+        try {
+            const { buffer } = await buildWorkbookBuffer();
+            return buffer;
+        } finally {
+            setIoProgress(null);
+        }
+    };
+
+    // Writes every sheet in the workbook to its own worksheet, in tab order.
+    const handleExport = async () => {
+        setIoProgress({ title: "Exporting Spreadsheet", label: "Preparing workbook…", current: 0, total: 0 });
+        try {
+            const { buffer, skippedMedia } = await buildWorkbookBuffer();
             const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
@@ -5229,34 +5326,29 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
 
     const handleImportClick = () => fileInputRef.current?.click();
 
-    // Reads every worksheet into its own sheet and replaces the whole workbook
-    // with them in a single updateSheets call, so one Ctrl+Z undoes the import.
-    const handleImportFile = (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        setIoProgress({ title: "Importing Spreadsheet", label: "Reading file…", current: 0, total: 0 });
-        const reader = new FileReader();
-        reader.onload = async (evt) => {
-            try {
-                const ExcelJS = (await import("exceljs")).default;
-                const workbook = new ExcelJS.Workbook();
-                setIoProgress({ title: "Importing Spreadsheet", label: "Parsing workbook…", current: 0, total: 0 });
-                await workbook.xlsx.load(evt.target.result);
-                const worksheets = workbook.worksheets || [];
-                if (worksheets.length === 0) throw new Error("No worksheet found in file");
+    const importFromArrayBuffer = async (arrayBuffer, { silent = false } = {}) => {
+        if (!silent) {
+            setIoProgress({ title: "Importing Spreadsheet", label: "Parsing workbook…", current: 0, total: 0 });
+        }
+        try {
+            const ExcelJS = (await import("exceljs")).default;
+            const workbook = new ExcelJS.Workbook();
+            await workbook.xlsx.load(arrayBuffer);
+            const worksheets = workbook.worksheets || [];
+            if (worksheets.length === 0) throw new Error("No worksheet found in file");
 
-                const totalRows = worksheets.reduce((sum, ws) => sum + (ws.rowCount || 0), 0);
-                const importedSheets = {};
-                const usedNames = new Set();
-                let processedRows = 0;
-                let importedImageCount = 0, skippedUnsupportedImages = 0, skippedLargeImages = 0;
-                let importedRuleCount = 0, skippedRuleCount = 0, approximatedRuleCount = 0;
-                // ExcelJS doesn't read "Stop If True" on conditional formatting; it comes from the file's XML.
-                let stopIfTrueBySheet = {};
-                try {
-                    const JSZip = (await import("jszip")).default;
-                    stopIfTrueBySheet = await readStopIfTrue(await JSZip.loadAsync(evt.target.result));
-                } catch { /* the rules still import, without the flag */ }
+            const totalRows = worksheets.reduce((sum, ws) => sum + (ws.rowCount || 0), 0);
+            const importedSheets = {};
+            const usedNames = new Set();
+            let processedRows = 0;
+            let importedImageCount = 0, skippedUnsupportedImages = 0, skippedLargeImages = 0;
+            let importedRuleCount = 0, skippedRuleCount = 0, approximatedRuleCount = 0;
+            // ExcelJS doesn't read "Stop If True" on conditional formatting; it comes from the file's XML.
+            let stopIfTrueBySheet = {};
+            try {
+                const JSZip = (await import("jszip")).default;
+                stopIfTrueBySheet = await readStopIfTrue(await JSZip.loadAsync(arrayBuffer));
+            } catch { /* conditional formatting still loads, just without Stop If True flags */ }
 
                 for (let wsIdx = 0; wsIdx < worksheets.length; wsIdx++) {
                     const worksheet = worksheets[wsIdx];
@@ -5271,7 +5363,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                     let maxRow = 0, maxCol = 0;
 
                     const sheetRows = worksheet.rowCount || 0;
-                    setIoProgress({ title: "Importing Spreadsheet", label: progressLabel, current: processedRows, total: totalRows });
+                    if (!silent) setIoProgress({ title: "Importing Spreadsheet", label: progressLabel, current: processedRows, total: totalRows });
                     for (let rowNumber = 1; rowNumber <= sheetRows; rowNumber++) {
                         const row = worksheet.getRow(rowNumber);
                         const rIdx = rowNumber - 1;
@@ -5293,7 +5385,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                         });
                         processedRows++;
                         if (rowNumber % IO_CHUNK_SIZE === 0 || rowNumber === sheetRows) {
-                            setIoProgress({ title: "Importing Spreadsheet", label: progressLabel, current: processedRows, total: totalRows });
+                            if (!silent) setIoProgress({ title: "Importing Spreadsheet", label: progressLabel, current: processedRows, total: totalRows });
                             await yieldToUI();
                         }
                     }
@@ -5311,7 +5403,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                         if (parseCellRef(start) && parseCellRef(end)) importedMerges.push({ start, end });
                     }
 
-                    setIoProgress({ title: "Importing Spreadsheet", label: `Reading images in "${sheetName}"…`, current: processedRows, total: totalRows });
+                    if (!silent) setIoProgress({ title: "Importing Spreadsheet", label: `Reading images in "${sheetName}"…`, current: processedRows, total: totalRows });
                     const images = await extractWorksheetImages(
                         workbook,
                         worksheet,
@@ -5365,25 +5457,27 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                 setSelectedMediaId(null);
 
                 const count = worksheets.length;
-                const imageNote = importedImageCount > 0 ? ` and ${importedImageCount} image${importedImageCount === 1 ? "" : "s"}` : "";
-                const ruleNote = importedRuleCount > 0 ? `${imageNote ? "," : " with"} ${importedRuleCount} conditional formatting rule${importedRuleCount === 1 ? "" : "s"}` : "";
-                const importedCellCount = countWorkbookCells(importedSheets);
-                const savable = importedCellCount <= MAX_SAVED_CELLS;
-                toast.success(`Imported ${count} sheet${count === 1 ? "" : "s"}${imageNote}${ruleNote}.${savable ? ` Click Save to persist ${count === 1 && !imageNote && !ruleNote ? "it" : "them"}.` : ""}`);
-                if (!savable) {
-                    toast.warning(`This workbook has ${importedCellCount.toLocaleString()} cells. You can view and edit it, but it can't be saved — the limit is about ${MAX_SAVED_CELLS.toLocaleString()}.`);
-                }
-                if (skippedRuleCount > 0) {
-                    toast.warning(`${skippedRuleCount} conditional formatting rule${skippedRuleCount === 1 ? " was" : "s were"} skipped — no equivalent here.`);
-                }
-                if (approximatedRuleCount > 0) {
-                    toast.warning(`${approximatedRuleCount} conditional formatting rule${approximatedRuleCount === 1 ? " was" : "s were"} imported with a colour that couldn't be read from the file — check ${approximatedRuleCount === 1 ? "its" : "their"} formatting.`);
-                }
-                if (skippedUnsupportedImages > 0) {
-                    toast.warning(`${skippedUnsupportedImages} image${skippedUnsupportedImages === 1 ? " was" : "s were"} skipped — format not supported in the browser (e.g. EMF/WMF/TIFF).`);
-                }
-                if (skippedLargeImages > 0) {
-                    toast.warning(`${skippedLargeImages} image${skippedLargeImages === 1 ? " was" : "s were"} skipped — larger than 8MB.`);
+                if (!silent) {
+                    const imageNote = importedImageCount > 0 ? ` and ${importedImageCount} image${importedImageCount === 1 ? "" : "s"}` : "";
+                    const ruleNote = importedRuleCount > 0 ? `${imageNote ? "," : " with"} ${importedRuleCount} conditional formatting rule${importedRuleCount === 1 ? "" : "s"}` : "";
+                    const importedCellCount = countWorkbookCells(importedSheets);
+                    const savable = importedCellCount <= MAX_SAVED_CELLS;
+                    toast.success(`Imported ${count} sheet${count === 1 ? "" : "s"}${imageNote}${ruleNote}.${savable ? ` Click Save to persist ${count === 1 && !imageNote && !ruleNote ? "it" : "them"}.` : ""}`);
+                    if (!savable) {
+                        toast.warning(`This workbook has ${importedCellCount.toLocaleString()} cells. You can view and edit it, but it can't be saved — the limit is about ${MAX_SAVED_CELLS.toLocaleString()}.`);
+                    }
+                    if (skippedRuleCount > 0) {
+                        toast.warning(`${skippedRuleCount} conditional formatting rule${skippedRuleCount === 1 ? " was" : "s were"} skipped — no equivalent here.`);
+                    }
+                    if (approximatedRuleCount > 0) {
+                        toast.warning(`${approximatedRuleCount} conditional formatting rule${approximatedRuleCount === 1 ? " was" : "s were"} imported with a colour that couldn't be read from the file — check ${approximatedRuleCount === 1 ? "its" : "their"} formatting.`);
+                    }
+                    if (skippedUnsupportedImages > 0) {
+                        toast.warning(`${skippedUnsupportedImages} image${skippedUnsupportedImages === 1 ? " was" : "s were"} skipped — format not supported in the browser (e.g. EMF/WMF/TIFF).`);
+                    }
+                    if (skippedLargeImages > 0) {
+                        toast.warning(`${skippedLargeImages} image${skippedLargeImages === 1 ? " was" : "s were"} skipped — larger than 8MB.`);
+                    }
                 }
             } catch (err) {
                 console.error("Excel import failed:", err);
@@ -5391,6 +5485,34 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
             } finally {
                 setIoProgress(null);
             }
+    };
+
+    useEffect(() => {
+        if (!initialWorkbookBuffer) return;
+        let cancelled = false;
+        (async () => {
+            if (cancelled) return;
+            await importFromArrayBuffer(initialWorkbookBuffer, { silent: true });
+            if (!cancelled) {
+                loadedRef.current = true;
+                historyPast.current = [];
+                historyFuture.current = [];
+                bumpHistory();
+                setIsDirty(false);
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [initialWorkbookBuffer]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Reads every worksheet into its own sheet and replaces the whole workbook
+    // with them in a single updateSheets call, so one Ctrl+Z undoes the import.
+    const handleImportFile = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        setIoProgress({ title: "Importing Spreadsheet", label: "Reading file…", current: 0, total: 0 });
+        const reader = new FileReader();
+        reader.onload = async (evt) => {
+            await importFromArrayBuffer(evt.target.result, { silent: false });
         };
         reader.readAsArrayBuffer(file);
         e.target.value = "";
@@ -5567,9 +5689,16 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
         const page = scrollParentOf(rootRef.current);
         setTabBarBottom(-(parseFloat(getComputedStyle(page).paddingBottom) || 0));
     }, [isFullScreen, isLoading]);
+    // A horizontal scrollbar pinned above the sheet tabs, for while the grid's own
+    // is out of sight below them (see useStickyHScroll).
+    const { tabBarRef, proxyRef: hScrollProxyRef, bar: stickyHScroll } = useStickyHScroll({
+        gridRef: gridContainerRef, rootRef, isFullScreen, isLoading, activeSheetName,
+        contentWidth: colOffsets[columnCount], zoom,
+    });
     // How far the pinned tabs are kept below the top of the grid: its column-header
-    // row (A, B, C...) as drawn at the current zoom, plus its top border.
-    const tabBarClearance = Math.ceil(HEADER_ROW_HEIGHT * zoom) + 1;
+    // row (A, B, C...) as drawn at the current zoom, plus its top border, and the
+    // scrollbar pinned above them while it shows.
+    const tabBarClearance = Math.ceil(HEADER_ROW_HEIGHT * zoom) + 1 + (stickyHScroll.visible ? stickyHScroll.height : 0);
 
     // -2 for the grid wrapper's top/bottom border.
     const gridMaxHeight = isFullScreen && gridAreaHeight > 0
@@ -6133,6 +6262,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
     const applyPasteSpecial = ({ paste, operation, skipBlanks, transpose }) => {
         focusGrid();
         if (!clipboard) { toast.info("Copy some cells first (Ctrl+C)."); return; }
+        if (clipboard.kind === "media") { toast.info("Paste Special works with cells. To paste a picture or shape, use Paste (Ctrl+V)."); return; }
         if (clipboard.type === "cut") { toast.error("Paste Special works with copied cells, not cut ones."); return; }
         if (!guardEditable() || !selectionBounds) return;
         const { height, width, cellsByRelPos, valuesByRelPos = {}, sourceBounds } = clipboard;
@@ -6151,6 +6281,14 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
             if ((paste === "all" || paste === "formats") && operation === "none") {
                 const copied = (clipboard.merges || []).map((m) => (transpose ? { row: m.col, col: m.row, rowSpan: m.colSpan, colSpan: m.rowSpan } : m));
                 sheet.merges = mergesAfterPaste(plainOf(sheet.merges) || [], copied, { row: targetRow, col: targetCol, height: outHeight, width: outWidth });
+            }
+            // "All" (as it is, not turned) brings the pictures, shapes and videos on the
+            // copied cells too — except onto the cells they were copied from.
+            const ontoItself = clipboard.sourceSheetName === activeSheetName && targetRow === sourceBounds.minRow && targetCol === sourceBounds.minCol;
+            if (paste === "all" && operation === "none" && !transpose && clipboard.media?.length && !ontoItself) {
+                sheet.media = pasteRangeMedia(sheet.media, clipboard.media, {
+                    row: targetRow, col: targetCol, maxRow: GRID_MAX_ROWS - 1, maxCol: GRID_MAX_COLS - 1, newId: newMediaId,
+                });
             }
             for (let r = 0; r < outHeight; r++) {
                 for (let c = 0; c < outWidth; c++) {
@@ -6324,6 +6462,24 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
 
     // --- The dispatcher ---
 
+    // Ctrl+D with a picture, shape or video selected: a copy of it, just below and
+    // to the right, selected in its place (as in Excel).
+    const duplicateSelectedMedia = () => {
+        const item = selectedMediaId ? media.find((m) => m.id === selectedMediaId) : null;
+        if (!item || !guardEditable()) return;
+        const placed = placeStandaloneMedia(cloneMediaSnapshot(item), {
+            row: item.row ?? 0, col: item.col ?? 0, beside: item,
+            maxRow: GRID_MAX_ROWS - 1, maxCol: GRID_MAX_COLS - 1, newId: newMediaId,
+        });
+        updateSheets((workbook) => {
+            const sheet = workbook[activeSheetName];
+            if (!sheet) return;
+            if (!sheet.media) sheet.media = [];
+            sheet.media.push(placed);
+        });
+        setSelectedMediaId(placed.id);
+    };
+
     const handleKeyDown = (e) => {
         if (e.defaultPrevented || e.nativeEvent?.isComposing) return;
         const target = e.target;
@@ -6416,7 +6572,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                 case "KeyB": if (!shift) { handled(); if (guardEditable()) toggleStyle("bold"); return; } break;
                 case "KeyI": if (!shift) { handled(); if (guardEditable()) toggleStyle("italic"); return; } break;
                 case "KeyU": if (!shift) { handled(); if (guardEditable()) toggleStyle("underline"); return; } break;
-                case "KeyD": if (!shift) { handled(); fillFromEdge("down"); return; } break;
+                case "KeyD": if (!shift) { handled(); if (selectedMediaId) { if (edit) duplicateSelectedMedia(); } else fillFromEdge("down"); return; } break;
                 case "KeyR": if (!shift) { handled(); fillFromEdge("right"); return; } break;
                 case "KeyL": handled(); if (shift) toggleAutoFilter(); else formatAsTableShortcut(); return;
                 case "KeyT": if (!shift) { handled(); formatAsTableShortcut(); return; } break;
@@ -7013,6 +7169,25 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                 <Button variant="outline" size="sm" className="h-8 cursor-pointer" onClick={handleExport} disabled={!!ioProgress} title="Export to Excel">
                     <IconDownload className="w-4 h-4" /> Export
                 </Button>
+                {typeof onSaveToPtm === "function" && (
+                    <Button
+                        size="sm"
+                        className="h-8 cursor-pointer bg-[#217346] hover:bg-[#1a5c38] text-white font-semibold"
+                        onClick={async () => {
+                            try {
+                                const buffer = await exportWorkbookBuffer();
+                                await onSaveToPtm(buffer);
+                            } catch (err) {
+                                console.error("Save To PTM failed:", err);
+                                toast.error("Failed to prepare Excel file for PTM.");
+                            }
+                        }}
+                        disabled={isSavingToPtm || !!ioProgress}
+                        title="Save changes back to PTM Deliverable cell"
+                    >
+                        <IconDeviceFloppy className="w-4 h-4" /> {isSavingToPtm ? "Saving..." : saveToPtmLabel}
+                    </Button>
+                )}
                 <div className="w-[1px] h-6 bg-slate-200 mx-1 shrink-0" />
                 <Button variant="ghost" size="icon" className="h-8 w-8 cursor-pointer text-slate-500 hover:bg-slate-100 shrink-0" onClick={() => setCheatSheetOpen(true)} title="Shortcuts & functions cheat sheet (F1)">
                     <IconHelpCircle className="w-4 h-4" />
@@ -7160,7 +7335,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                         menuTitle="Paste options"
                     >
                         <MenuItem icon={IconClipboard} label="Paste" shortcut="Ctrl+V" onClick={pasteFromButton} />
-                        <MenuItem icon={IconClipboardList} label="Paste Special..." shortcut="Ctrl+Alt+V" onClick={() => setPasteSpecialOpen(true)} disabled={!clipboard} />
+                        <MenuItem icon={IconClipboardList} label="Paste Special..." shortcut="Ctrl+Alt+V" onClick={() => setPasteSpecialOpen(true)} disabled={!clipboard || clipboard.kind === "media"} />
                     </RibbonSplit>
                     <RibbonStack>
                         <RibbonBtn title="Cut (Ctrl+X)" onClick={() => copySelection("cut")}><IconScissors className="w-4 h-4" strokeWidth={1.5} /></RibbonBtn>
@@ -7874,6 +8049,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                         readOnly={readOnly}
                         zoom={zoom}
                         isSelected={selectedMediaId === item.id}
+                        isCut={clipboard?.kind === "media" && clipboard.type === "cut" && clipboard.sourceSheetName === activeSheetName && clipboard.sourceId === item.id}
                         onSelect={() => {
                             setSelectedMediaId(item.id);
                             // Route Delete/Backspace through handleKeyDown, which
@@ -8010,7 +8186,17 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                             <IconClipboard className="w-3.5 h-3.5" /> Paste
                         </ContextMenuItem>
                     )}
-                    {!readOnly && selectionBounds && (() => {
+                    {/* A picture, shape or video right-clicked (selected by the click): the
+                        row, column and comment actions are for cells, so they're left out. */}
+                    {!readOnly && menuMediaItem && (
+                        <>
+                            <ContextMenuSeparator />
+                            <ContextMenuItem onClick={() => handleDeleteMedia(menuMediaItem.id)} className="cursor-pointer">
+                                <IconTrash className="w-3.5 h-3.5" /> Delete
+                            </ContextMenuItem>
+                        </>
+                    )}
+                    {!readOnly && !menuMediaItem && selectionBounds && (() => {
                         const { minRow, maxRow, minCol, maxCol } = selectionBounds;
                         const wholeRows = minCol === 0 && maxCol === columnCount - 1;
                         const wholeCols = minRow === 0 && maxRow === rowCount - 1;
@@ -8054,7 +8240,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                             </>
                         );
                     })()}
-                    {!!meetingId && (() => {
+                    {!!meetingId && !menuMediaItem && (() => {
                         const cellId = resolveToAnchor(activeCell);
                         const thread = commentThreadAt(cellId);
                         const open = () => { menuCommentCell.current = cellId; };
@@ -8100,9 +8286,11 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                 the bottom of the screen while the sheet is in view, rather than showing
                 only once the page has scrolled down past the grid. */}
             <div
+                ref={tabBarRef}
                 className={cn("flex items-center justify-between gap-2 px-2 py-1.5 border-t border-slate-200 bg-slate-50 rounded-b-lg select-none", !isFullScreen && "sticky z-30")}
                 style={isFullScreen ? undefined : { bottom: tabBarBottom }}
             >
+            {!isFullScreen && <StickyHScrollbar proxyRef={hScrollProxyRef} bar={stickyHScroll} />}
             <div
                 className="flex items-center gap-1 overflow-x-auto flex-1 min-w-0"
                 // Out of the tab strip altogether: no tab is the landing place any more.

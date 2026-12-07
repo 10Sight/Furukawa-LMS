@@ -7,6 +7,7 @@ import ENV from "../configs/env.config.js";
 import { slugify } from "../utils/slugify.js";
 import { buildStatusHistoryEntry } from "../utils/statusHistory.js";
 import { fixJoiningAfterLeavingDates } from "../utils/joiningLeavingDateFix.js";
+import { userAuthCache } from "../utils/ttlCache.js";
 
 // Cascades NULLs down the section -> line -> subSection -> station hierarchy (and the
 // mirrored target* chain used for temporary users) on a plain object carrying those keys.
@@ -1099,6 +1100,9 @@ class User {
     // and the assignments FOR JSON PATH subquery that findById() needs for full profiles.
     static async findByIdLight(id) {
         if (!id || isNaN(id)) return null;
+        const cacheKey = String(id);
+        const cached = userAuthCache.get(cacheKey);
+        if (cached) return cached;
         const query = `
             SELECT u.*, d.name as deptName
             FROM users u
@@ -1107,7 +1111,9 @@ class User {
         `;
         const [rows] = await executeQuery(query, [id]);
         if (rows.length === 0) return null;
-        return new User(rows[0]);
+        const user = new User(rows[0]);
+        userAuthCache.set(cacheKey, user);
+        return user;
     }
 
     static async findById(id) {
@@ -1370,6 +1376,9 @@ class User {
             subSectionId: this.subSectionId,
             stationId: this.stationId,
         };
+        if (this.id) {
+            userAuthCache.delete(String(this.id));
+        }
         return this;
     }
 

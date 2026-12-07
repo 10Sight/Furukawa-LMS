@@ -219,8 +219,8 @@ export default function PTMMonthlyGraph({
     notStarted: true
   });
 
-  // Leading cumulative slot visibility toggles
-  const [visibleCumul, setVisibleCumul] = useState({ live: true, prev: true });
+  // Leading cumulative slot visibility toggles (Past Cumulative only; Live slot removed)
+  const [visibleCumul, setVisibleCumul] = useState({ prev: true });
 
   const toggleSeries = (key) => {
     setVisibleSeries(prev => {
@@ -397,12 +397,6 @@ export default function PTMMonthlyGraph({
       }
     }
 
-    const liveSlot = makeCumulSlot(
-      'live',
-      `${MONTH_NAMES[selectedMonth]} Live`,
-      `Live Cumulative (${FULL_MONTH_NAMES[selectedMonth]} ${selectedYear})`
-    );
-
     const days = [];
     for (let d = 1; d <= daysInSelectedMonth; d++) {
       const dateKey = toDateKey(selectedYear, selectedMonth, d);
@@ -424,18 +418,16 @@ export default function PTMMonthlyGraph({
         const slot = monthSlots.get(item.month);
         if (slot) addToBucket(slot, item.category);
       } else if (item.year === selectedYear && item.month === selectedMonth) {
-        addToBucket(liveSlot, item.category);
         if (item.day >= 1 && item.day <= days.length) addToBucket(days[item.day - 1], item.category);
       }
     });
 
-    // Single requested change: Only include dates/slots that actually contain data (total > 0)
+    // Only include dates/slots that actually contain data (total > 0), with Past Cumulative + data-wise bars
     const populatedYearSlots = [...yearSlots.values()].filter(s => s.total > 0);
     const populatedMonthSlots = [...monthSlots.values()].filter(s => s.total > 0);
-    const populatedLiveSlots = liveSlot.total > 0 ? [liveSlot] : [];
     const populatedDays = days.filter(d => d.total > 0);
 
-    return [...populatedYearSlots, ...populatedMonthSlots, ...populatedLiveSlots, ...populatedDays];
+    return [...populatedYearSlots, ...populatedMonthSlots, ...populatedDays];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeItems, ptmStart, selectedYear, selectedMonth, daysInSelectedMonth, targetTodayStr, realTodayStr, yesterdayStr]);
 
@@ -456,21 +448,16 @@ export default function PTMMonthlyGraph({
     return data;
   }, [activeItems, selectedYear]);
 
-  // Monthly view dataset: only include cumulative slots and months that contain data (total > 0)
+  // Monthly view dataset: only include past cumulative slots and months that contain data (total > 0)
   const monthlyDataset = useMemo(() => {
     const yearSlots = buildPastYearSlots(selectedYear);
-    const liveSlot = makeCumulSlot('live', `${selectedYear} Live`, `Live Cumulative (${selectedYear})`);
     activeItems.forEach(item => {
       const slot = yearSlots.get(item.year);
       if (slot) addToBucket(slot, item.category);
     });
-    monthlyStats.forEach(m => {
-      SERIES.forEach(s => { liveSlot[s.key] += m[s.key]; });
-    });
     const populatedYearSlots = [...yearSlots.values()].filter(s => s.total > 0);
-    const populatedLiveSlots = liveSlot.total > 0 ? [liveSlot] : [];
     const populatedMonths = monthlyStats.filter(m => m.total > 0);
-    return [...populatedYearSlots, ...populatedLiveSlots, ...populatedMonths];
+    return [...populatedYearSlots, ...populatedMonths];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeItems, ptmStart, monthlyStats, selectedYear]);
 
@@ -638,7 +625,6 @@ export default function PTMMonthlyGraph({
       : String(yearlyStats[0]?.year ?? selectedYear);
 
   const cumulLabels = {
-    live: viewTimeframe === 'daily' ? `Live Cumul (${MONTH_NAMES[selectedMonth]})` : `Live Cumul (${selectedYear})`,
     prev: 'Past Cumul'
   };
 
@@ -864,19 +850,6 @@ export default function PTMMonthlyGraph({
                     <span className="w-2.5 h-2.5 rounded-xs border border-dashed border-slate-500 bg-slate-200" />
                     <span>{cumulLabels.prev}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => toggleCumul('live')}
-                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-bold transition-all cursor-pointer ${
-                      visibleCumul.live
-                        ? 'bg-indigo-50 text-indigo-800 border border-indigo-300'
-                        : 'bg-slate-100 text-slate-400 border border-slate-200 line-through opacity-60'
-                    }`}
-                    title="Show / hide the live cumulative bars"
-                  >
-                    <span className="w-2.5 h-2.5 rounded-xs border border-indigo-500 bg-indigo-200" />
-                    <span>{cumulLabels.live}</span>
-                  </button>
                 </>
               )}
 
@@ -1073,15 +1046,14 @@ export default function PTMMonthlyGraph({
               <div className="flex-1 min-w-0 flex flex-col">
                 <div ref={scrollContainerRef} className="w-full overflow-x-auto pb-3.5 pt-1 flex-1 flex flex-col justify-end">
                   <div
-                    style={isCompactChart ? { width: `${svgWidth}px` } : { minWidth: `${Math.max(680, svgWidth)}px` }}
-                    className={`flex flex-col mb-1.5 ${isCompactChart ? 'mx-auto shrink-0' : 'flex-1'}`}
+                    style={{ width: `${svgWidth}px`, height: `${svgHeight}px` }}
+                    className="flex flex-col mb-1.5 mr-auto shrink-0"
                   >
                     <svg
                       viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-                      width={isCompactChart ? svgWidth : undefined}
-                      height={isCompactChart ? svgHeight : undefined}
-                      className={isCompactChart ? 'select-none' : 'w-full h-auto select-none flex-1'}
-                      style={isCompactChart ? undefined : { minHeight: '395px' }}
+                      width={svgWidth}
+                      height={svgHeight}
+                      className="select-none block"
                     >
                       <defs>
                         <linearGradient id="ptmTotalGrad" x1="0" y1="0" x2="0" y2="1">

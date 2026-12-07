@@ -1,4 +1,3 @@
-import { createDemoAdapter, demoModeEnabled } from "../../../../shared/demoData.js";
 import { authSession } from "../../utils/authSession.js";
 import axios from "axios";
 
@@ -9,6 +8,42 @@ export const BASE_URL = ENV_BASE || `http://${hostname}:3000`;
 // const BASE_URL = "https://swargaya-learning-management-system-3vcz.onrender.com";
 
 const axiosInstance = axios.create({ baseURL: BASE_URL, withCredentials: true });
+
+let cachedUserRaw = null;
+let cachedUserHeaders = null;
+
+const getUserFallbackHeaders = (userRaw) => {
+    if (!userRaw) return null;
+    if (typeof userRaw === 'string' && userRaw === cachedUserRaw && cachedUserHeaders) {
+        return cachedUserHeaders;
+    }
+    try {
+        const u = typeof userRaw === 'object' ? userRaw : JSON.parse(userRaw);
+        const headers = {};
+        const code = u.employeeId || u.empId || u.code || u.userName;
+        if (code) headers['X-User-Code'] = code;
+        if (u.id || u._id) headers['X-User-Id'] = u.id || u._id;
+        if (u.name || u.fullName) headers['X-User-Name'] = u.name || u.fullName;
+        const deptCandidates = [
+            u.department?.name || (typeof u.department === 'string' ? u.department : ''),
+            u.deptName,
+            u.actualDeptName,
+            ...(Array.isArray(u.departments) ? u.departments.map(d => (typeof d === 'string' ? d : (d?.name || d?.deptName || ''))) : []),
+            ...(Array.isArray(u.assignments) ? u.assignments.map(a => a?.deptName || a?.department || '') : []),
+            u.section?.name || u.sectionName || (typeof u.section === 'string' ? u.section : '')
+        ].map(v => String(v || '').trim()).filter(Boolean);
+        const uniqueDepts = Array.from(new Set(deptCandidates));
+        if (uniqueDepts.length > 0) headers['X-User-Department'] = uniqueDepts.join(',');
+
+        if (typeof userRaw === 'string') {
+            cachedUserRaw = userRaw;
+            cachedUserHeaders = headers;
+        }
+        return headers;
+    } catch {
+        return null;
+    }
+};
 
 // Request interceptor - for authentication token handling
 axiosInstance.interceptors.request.use(
@@ -25,15 +60,10 @@ axiosInstance.interceptors.request.use(
 
         // Also pass X-User-Code and X-User-Id headers as fallback for iframe context
         try {
-            const userRaw = authSession.getItem('user') || sessionStorage.getItem('user');
-            if (userRaw) {
-                const u = typeof userRaw === 'object' ? userRaw : JSON.parse(userRaw);
-                const code = u.employeeId || u.empId || u.code || u.userName;
-                if (code) config.headers['X-User-Code'] = code;
-                if (u.id || u._id) config.headers['X-User-Id'] = u.id || u._id;
-                if (u.name || u.fullName) config.headers['X-User-Name'] = u.name || u.fullName;
-                const dept = u.department?.name || (typeof u.department === 'string' ? u.department : '') || u.deptName || (Array.isArray(u.departments) ? (typeof u.departments[0] === 'string' ? u.departments[0] : (u.departments[0]?.name || '')) : '') || u.section?.name || u.sectionName || (typeof u.section === 'string' ? u.section : '') || '';
-                if (dept) config.headers['X-User-Department'] = dept;
+            const userRaw = authSession.getItem('user') || sessionStorage.getItem('user') || localStorage.getItem('user');
+            const fallbackHeaders = getUserFallbackHeaders(userRaw);
+            if (fallbackHeaders) {
+                Object.assign(config.headers, fallbackHeaders);
             }
         } catch {}
 
@@ -73,9 +103,5 @@ axiosInstance.interceptors.response.use(
         return Promise.reject(error);
     }
 );
-
-if (demoModeEnabled(import.meta.env)) {
-    axiosInstance.defaults.adapter = createDemoAdapter(() => authSession.getItem("token"));
-}
 
 export default axiosInstance;

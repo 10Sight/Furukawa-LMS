@@ -69,6 +69,40 @@ export function getRejectedRows(recordData) {
     return rows;
 }
 
+// Returns a copy of `recordData` without the given rows (0-based indices). Later rows move up to
+// close the gaps, so `rec_3_*` becomes `rec_2_*` when row 2 is removed. Keys that are not row
+// fields are kept as they are. Used by the sheet when a row is deleted and by the server to line
+// up the saved version with the incoming one before comparing them row by row.
+export function removeRowsFromRecordData(recordData, indicesToRemove) {
+    if (!recordData || typeof recordData !== 'object') return {};
+    const removed = [...new Set(Array.from(indicesToRemove || [], Number))]
+        .filter(Number.isInteger)
+        .sort((a, b) => a - b);
+    const result = {};
+    for (const [key, value] of Object.entries(recordData)) {
+        const match = /^rec_(\d+)_(.+)$/.exec(key);
+        if (!match) {
+            result[key] = value;
+            continue;
+        }
+        const index = Number(match[1]);
+        if (removed.includes(index)) continue;
+        const shift = removed.filter(r => r < index).length;
+        result[rowKey(index - shift, match[2])] = value;
+    }
+    return result;
+}
+
+// All fields of one row (keys without the `rec_N_` prefix), e.g. to record a deleted row in the audit log.
+export function getRowFields(recordData, rowIndex) {
+    const prefix = `rec_${rowIndex}_`;
+    const fields = {};
+    for (const [key, value] of Object.entries(recordData || {})) {
+        if (key.startsWith(prefix)) fields[key.slice(prefix.length)] = value;
+    }
+    return fields;
+}
+
 // Server-side enforcement, run on every save. Mutates `recordData` in place:
 //  - a row newly moved to REJECTED must carry a valid reason (stored normalized);
 //  - a row that was already REJECTED keeps its saved reason (it cannot be rewritten later);

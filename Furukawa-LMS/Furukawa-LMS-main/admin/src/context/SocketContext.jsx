@@ -1,5 +1,4 @@
-import { demoModeEnabled } from "../../../shared/demoData.js";
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { toast } from 'sonner';
 import axiosInstance from "@/services/requests/axiosInstance.js";
@@ -22,19 +21,18 @@ export const SocketProvider = ({ children }) => {
 
     // Get auth data from Redux store
     const { user, isLoggedIn } = useSelector((state) => state.auth);
+    const userId = user?.id || user?._id || null;
+    const userNameRef = useRef(user?.name || user?.fullName || 'Unknown User');
+    userNameRef.current = user?.name || user?.fullName || 'Unknown User';
 
     useEffect(() => {
         // Only initialize socket if user is authenticated
+        let isCancelled = false;
         let cleanup;
         const init = async () => {
-            if (demoModeEnabled(import.meta.env)) {
-                setSocket(null);
-                setIsConnected(false);
-                setNotifications(isLoggedIn ? [{ id: "demo-notification", message: "Sample training and meeting data are ready to explore.", from: "Local demo", timestamp: new Date().toISOString(), type: "info", read: false }] : []);
-                return;
-            }
-            if (isLoggedIn && user) {
+            if (isLoggedIn && userId) {
                 const { io } = await import('socket.io-client');
+                if (isCancelled) return;
                 // Prefer explicit env, fall back to API base URL, then localhost
                 const envUrl = import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_SERVER_URL;
                 const apiBase = axiosInstance?.defaults?.baseURL;
@@ -215,6 +213,10 @@ export const SocketProvider = ({ children }) => {
                     setSocket(null);
                     setIsConnected(false);
                 };
+                if (isCancelled) {
+                    cleanup();
+                    cleanup = undefined;
+                }
             } else {
                 // Disconnect socket if user logs out
                 if (socket) {
@@ -226,78 +228,81 @@ export const SocketProvider = ({ children }) => {
             }
         };
         init();
-        return () => cleanup && cleanup();
-    }, [isLoggedIn, user]);
+        return () => {
+            isCancelled = true;
+            if (cleanup) cleanup();
+        };
+    }, [isLoggedIn, userId]);
 
     // Helper functions
-    const joinRoom = (roomId) => {
+    const joinRoom = useCallback((roomId) => {
         if (socket && isConnected) {
             socket.emit('join-room', roomId);
         }
-    };
+    }, [socket, isConnected]);
 
-    const leaveRoom = (roomId) => {
+    const leaveRoom = useCallback((roomId) => {
         if (socket && isConnected) {
             socket.emit('leave-room', roomId);
         }
-    };
+    }, [socket, isConnected]);
 
-    const sendNotification = (targetRoom, message, type = 'info') => {
+    const sendNotification = useCallback((targetRoom, message, type = 'info') => {
         if (socket && isConnected) {
             socket.emit('send-notification', {
                 targetRoom,
                 message,
                 type,
-                from: user?.name || 'Unknown User'
+                from: userNameRef.current
             });
         }
-    };
+    }, [socket, isConnected]);
 
-    const notifyQuizStarted = (departmentId, quizData) => {
+    const notifyQuizStarted = useCallback((departmentId, quizData) => {
         if (socket && isConnected) {
             socket.emit('quiz-started', {
                 departmentId,
                 quizData
             });
         }
-    };
+    }, [socket, isConnected]);
 
-    const notifyQuizSubmitted = (departmentId, submissionData) => {
+    const notifyQuizSubmitted = useCallback((departmentId, submissionData) => {
         if (socket && isConnected) {
             socket.emit('quiz-submitted', {
                 departmentId,
                 submissionData
             });
         }
-    };
+    }, [socket, isConnected]);
 
-    const notifyAssignmentCreated = (departmentId, assignmentData) => {
+    const notifyAssignmentCreated = useCallback((departmentId, assignmentData) => {
         if (socket && isConnected) {
             socket.emit('assignment-created', {
                 departmentId,
                 assignmentData
             });
         }
-    };
+    }, [socket, isConnected]);
 
-    const notifyAssignmentSubmitted = (departmentId, submissionData) => {
+    const notifyAssignmentSubmitted = useCallback((departmentId, submissionData) => {
         if (socket && isConnected) {
             socket.emit('assignment-submitted', {
                 departmentId,
                 submissionData
             });
         }
-    };
+    }, [socket, isConnected]);
 
-    const clearNotifications = () => {
+    const clearNotifications = useCallback(() => {
         setNotifications([]);
-    };
+    }, []);
 
-    const removeNotification = (index) => {
+    const removeNotification = useCallback((index) => {
         setNotifications(prev => prev.filter((_, i) => i !== index));
-    };
+    }, []);
 
-    const contextValue = {
+    const contextValue = useMemo(() => ({
         socket,
         isConnected,
         notifications,
@@ -310,7 +315,20 @@ export const SocketProvider = ({ children }) => {
         notifyAssignmentSubmitted,
         clearNotifications,
         removeNotification,
-    };
+    }), [
+        socket,
+        isConnected,
+        notifications,
+        joinRoom,
+        leaveRoom,
+        sendNotification,
+        notifyQuizStarted,
+        notifyQuizSubmitted,
+        notifyAssignmentCreated,
+        notifyAssignmentSubmitted,
+        clearNotifications,
+        removeNotification,
+    ]);
 
     return (
         <SocketContext.Provider value={contextValue}>

@@ -19,7 +19,7 @@ const PERIOD_OPTIONS = [
 ];
 
 const PERIOD_DESCRIPTIONS = {
-  daily: 'Daily scores',
+  daily: 'All data-wise daily scores',
   monthly: 'Monthly scores',
   yearly: 'Yearly scores'
 };
@@ -464,6 +464,24 @@ export default function LpaPerformanceChartCard({
                 fill: #ffffff !important;
                 fill-opacity: 1 !important;
                 opacity: 1 !important;
+              }
+              .highcharts-scrolling {
+                scrollbar-width: auto !important;
+                scrollbar-color: #64748b #e2e8f0 !important;
+              }
+              .highcharts-scrolling::-webkit-scrollbar {
+                height: 10px !important;
+              }
+              .highcharts-scrolling::-webkit-scrollbar-track {
+                background: #e2e8f0 !important;
+                border-radius: 6px;
+              }
+              .highcharts-scrolling::-webkit-scrollbar-thumb {
+                background: #64748b !important;
+                border-radius: 6px;
+              }
+              .highcharts-scrolling::-webkit-scrollbar-thumb:hover {
+                background: #334155 !important;
               }
             `}</style>
             <div className="relative">

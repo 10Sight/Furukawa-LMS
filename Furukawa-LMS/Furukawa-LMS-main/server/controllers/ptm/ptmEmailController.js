@@ -1,4 +1,5 @@
-import db from '../../db/ptm/database.js';
+import { executeQuery } from '../../db/mssqlHelper.js';
+import PTMModel from '../../models/ptm/ptm.model.js';
 import sendMail from '../../utils/mail.util.js';
 import ENV from '../../configs/env.config.js';
 import logger from '../../logger/winston.logger.js';
@@ -239,23 +240,15 @@ function buildPtmEmailHtml(ptmSheet, portalBaseUrl, remarks = '', ptmMetrics = n
   return { html, ptmUrl };
 }
 
-function ensurePtmDefaultMailTable() {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS ptm_default_mail_recipients (
-      user_id TEXT PRIMARY KEY,
-      email_addresses TEXT NOT NULL,
-      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
-}
-
-export function getPtmDefaultMails(req, res) {
+export async function getPtmDefaultMails(req, res) {
   try {
-    ensurePtmDefaultMailTable();
+    await PTMModel.ensureInitialized();
     const userId = resolveUserId(req);
-    const row = db
-      .prepare('SELECT email_addresses FROM ptm_default_mail_recipients WHERE user_id = ?')
-      .get(userId);
+    const [rows] = await executeQuery(
+      'SELECT email_addresses FROM dbo.ptm_default_mail_recipients WHERE user_id = ?',
+      [userId]
+    );
+    const row = rows?.[0];
     let stored = {};
     try {
       stored = row?.email_addresses ? JSON.parse(row.email_addresses) : {};
@@ -275,9 +268,9 @@ export function getPtmDefaultMails(req, res) {
   }
 }
 
-export function savePtmDefaultMails(req, res) {
+export async function savePtmDefaultMails(req, res) {
   try {
-    ensurePtmDefaultMailTable();
+    await PTMModel.ensureInitialized();
     const userId = resolveUserId(req);
     const toIncoming = req.body?.to ?? req.body?.emails ?? [];
     const ccIncoming = req.body?.cc ?? [];
@@ -291,16 +284,19 @@ export function savePtmDefaultMails(req, res) {
     }
 
     const payload = JSON.stringify({ to, cc });
-    const existing = db
-      .prepare('SELECT user_id FROM ptm_default_mail_recipients WHERE user_id = ?')
-      .get(userId);
-    if (existing) {
-      db.prepare('UPDATE ptm_default_mail_recipients SET email_addresses = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
-        .run(payload, userId);
-    } else {
-      db.prepare('INSERT INTO ptm_default_mail_recipients (user_id, email_addresses) VALUES (?, ?)')
-        .run(userId, payload);
-    }
+    await executeQuery(
+      `
+      MERGE dbo.ptm_default_mail_recipients AS target
+      USING (SELECT ? AS user_id) AS src
+      ON target.user_id = src.user_id
+      WHEN MATCHED THEN
+        UPDATE SET email_addresses = ?, updated_at = GETDATE()
+      WHEN NOT MATCHED THEN
+        INSERT (user_id, email_addresses)
+        VALUES (?, ?);
+      `,
+      [userId, payload, userId, payload]
+    );
 
     return res.json({
       success: true,
@@ -360,9 +356,12 @@ export async function sendPtmEmail(req, res) {
   try {
     let sheetRows = Array.isArray(ptmSheet.rows) ? ptmSheet.rows : null;
     if (ptmSheet.sheetKey) {
-      const dbSheet = db
-        .prepare('SELECT rows_data FROM ptm_sheets WHERE sheet_key = ?')
-        .get(String(ptmSheet.sheetKey));
+      await PTMModel.ensureInitialized();
+      const [dbSheetRows] = await executeQuery(
+        'SELECT rows_data FROM dbo.ptm_sheets WHERE sheet_key = ?',
+        [String(ptmSheet.sheetKey)]
+      );
+      const dbSheet = dbSheetRows?.[0];
       if (dbSheet?.rows_data) {
         try {
           const parsedRows = JSON.parse(dbSheet.rows_data);

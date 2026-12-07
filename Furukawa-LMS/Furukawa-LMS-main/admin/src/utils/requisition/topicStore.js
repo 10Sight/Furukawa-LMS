@@ -10,10 +10,18 @@ export const createEmptyFormData = () => ({
     nosOfSample: '',
     requestedName: '',
     receivedBy: '',
+    receivedByName: '',
     purpose: '',
     deptt: '',
     requestBy: '',
     approvedBy: '',
+    approvalStatus: '',
+    approvalName: '',
+    approvalDate: '',
+    rejectionReason: '',
+    acceptanceStatus: '',
+    acceptanceName: '',
+    acceptanceDate: '',
 });
 
 export const createEmptyRows = (count = 5) =>
@@ -23,6 +31,7 @@ export const createEmptyRows = (count = 5) =>
         specified: '',
         actual: '',
         status: '',
+        machineName: '',
         remarks: '',
     }));
 
@@ -49,34 +58,47 @@ export const createEmptyEventTestFormData = () => ({
     fasUniquePart: '',
     customerDirectedPart: '',
     supplierInspectionReport: '',
+    supplierInspectionReportSubOption: '',
+    supplierInspectionReportAttachment: null,
     mtcReceived: '',
     partApplicabilityMatrixReceived: '',
     testingStandardReceived: '',
     testingMethod: '',
+    testingMethodSubOption: '',
+    testingMethodAttachment: null,
     jigFixtureRequirement: '',
     ppapDocApplicable: '',
     ppapDocReceived: '',
     requestedName: '',
     receivedBy: '',
+    receivedByName: '',
     purposeForTesting: '',
     deptt: '',
     requestBy: '',
     checkedBy: '',
     verifiedBy: '',
     approvedBy: '',
+    approvalStatus: '',
+    approvalName: '',
+    approvalDate: '',
+    rejectionReason: '',
+    acceptanceStatus: '',
+    acceptanceName: '',
+    acceptanceDate: '',
 });
 
 export const RECEIVED_BY_OPTIONS = [
-    'Joy Dastidar',
-    'Bhavesh Patel',
-    'Yadvendar Yadav',
-    'Amit Kumar',
+    'QA Lab Incharge',
+    'QA Lab Inspector',
+    'QA Lab Technician',
+    'QA Lead',
+];
+
+export const RECEIVED_BY_NAME_OPTIONS = [
     'Rakesh Sharma',
-    'Sunil Verma',
-    'Vikram Singh',
+    'Amit Kumar',
     'Pankaj Kumar',
-    'Rahul Verma',
-    'Deepak Sharma',
+    'Joy Dastidar',
 ];
 
 export const createEmptyEventTestRows = (count = 5) =>
@@ -86,6 +108,7 @@ export const createEmptyEventTestRows = (count = 5) =>
         standardName: '',
         actual: '',
         status: '',
+        machineName: '',
         remarks: '',
     }));
 
@@ -119,166 +142,34 @@ export const createBlankTopicSheets = () => {
     };
 };
 
-const DEFAULT_TOPICS = [
-    // Event Test Requisitions
-    {
-        id: '57c2c5da-515b-4009-80a2-8af5a841134e',
-        unit: 'Bawal',
-        category: 'Plant',
-        requisitionType: 'Event Test Requisition',
-        eventTrigger: 'New Development',
-        topic: 'DFVASFA',
-        description: 'ASDV',
-        date: '14 Oct 2026',
-        time: '04:33 PM',
-        createdByName: 'JOY DASTIDAR (ST08...)',
-        createdById: 'ST080014',
-        avatarText: 'JD',
-        avatarBg: 'bg-rose-100 text-rose-700 border-rose-200',
-        sheets: createBlankTopicSheets(),
-    },
-    {
-        id: '7b8e142c-4901-4ec1-9871-3329188a1001',
-        unit: 'Bawal',
-        category: 'Plant',
-        requisitionType: 'Event Test Requisition',
-        eventTrigger: 'New Applicator',
-        topic: 'New Applicator Validation - YP3',
-        description: 'Terminal crimp pull-off force validation test',
-        date: '15 Oct 2026',
-        time: '10:15 AM',
-        createdByName: 'JOY DASTIDAR (ST08...)',
-        createdById: 'ST080014',
-        avatarText: 'JD',
-        avatarBg: 'bg-indigo-100 text-indigo-700 border-indigo-200',
-        sheets: createBlankTopicSheets(),
-    },
-    {
-        id: '4f67a21b-8012-4aa3-bf72-1188392a5502',
-        unit: 'Bawal',
-        category: 'Plant',
-        requisitionType: 'Event Test Requisition',
-        eventTrigger: 'CARV',
-        topic: 'CARV Line Changeover Test',
-        description: 'Connector cross-section & insertion test for harness changeover',
-        date: '15 Oct 2026',
-        time: '11:40 AM',
-        createdByName: 'JOY DASTIDAR (ST08...)',
-        createdById: 'ST080014',
-        avatarText: 'JD',
-        avatarBg: 'bg-amber-100 text-amber-700 border-amber-200',
-        sheets: createBlankTopicSheets(),
-    },
-    {
-        id: '992a14e1-2091-4cf1-8812-7801a2399120',
-        unit: 'Gujrat',
-        category: 'Plant',
-        requisitionType: 'Event Test Requisition',
-        eventTrigger: 'Running Part',
-        topic: 'SMG Quality Batch',
-        description: 'High Voltage Harness Inspection',
-        date: '14 Oct 2026',
-        time: '11:15 AM',
-        createdByName: 'BHAVESH PATEL (GJ02...)',
-        createdById: 'GJ020088',
-        avatarText: 'BP',
-        avatarBg: 'bg-emerald-100 text-emerald-700 border-emerald-200',
-        sheets: createBlankTopicSheets(),
-    },
-    {
-        id: '1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d',
-        unit: 'Gujrat',
-        category: 'Plant',
-        requisitionType: 'Event Test Requisition',
-        eventTrigger: 'New Development',
-        topic: 'Pre-Production Sample - YP5',
-        description: 'Pre-production harness sample electrical continuity testing',
-        date: '15 Oct 2026',
-        time: '09:30 AM',
-        createdByName: 'BHAVESH PATEL (GJ02...)',
-        createdById: 'GJ020088',
-        avatarText: 'BP',
-        avatarBg: 'bg-cyan-100 text-cyan-700 border-cyan-200',
-        sheets: createBlankTopicSheets(),
-    },
+const DEFAULT_TOPICS = [];
 
-    // General Test Requisitions
-    {
-        id: '3c51467e-d96b-47cf-9558-f94db9d80f42',
-        unit: 'Bawal',
-        category: 'Plant',
-        requisitionType: 'General Test Requisition',
-        topic: 'Testing',
-        description: 'Routine QA Lab Requisition Testing',
-        date: '14 Oct 2026',
-        time: '02:25 PM',
-        createdByName: 'JOY DASTIDAR (ST08...)',
-        createdById: 'ST080014',
-        avatarText: 'JD',
-        avatarBg: 'bg-blue-100 text-blue-700 border-blue-200',
-        sheets: createBlankTopicSheets(),
-    },
-    {
-        id: 'bce363ac-6309-432c-9827-79e6018848bd',
-        unit: 'Bawal',
-        category: 'Plant',
-        requisitionType: 'General Test Requisition',
-        topic: 'Testing 2',
-        description: 'Standard Daily Harness Batch Requisition',
-        date: '14 Oct 2026',
-        time: '02:23 PM',
-        createdByName: 'JOY DASTIDAR (ST08...)',
-        createdById: 'ST080014',
-        avatarText: 'JD',
-        avatarBg: 'bg-purple-100 text-purple-700 border-purple-200',
-        sheets: createBlankTopicSheets(),
-    },
-    {
-        id: '8d7e6f5a-4b3c-2d1e-0f9a-8b7c6d5e4f3a',
-        unit: 'Bawal',
-        category: 'Plant',
-        requisitionType: 'General Test Requisition',
-        topic: 'Periodic Tensile Strength Check',
-        description: 'Weekly terminal pull-force routine check for Main Line',
-        date: '15 Oct 2026',
-        time: '01:10 PM',
-        createdByName: 'JOY DASTIDAR (ST08...)',
-        createdById: 'ST080014',
-        avatarText: 'JD',
-        avatarBg: 'bg-teal-100 text-teal-700 border-teal-200',
-        sheets: createBlankTopicSheets(),
-    },
-    {
-        id: '7c8d9e0f-1a2b-3c4d-5e6f-7a8b9c0d1e2f',
-        unit: 'Gujrat',
-        category: 'Plant',
-        requisitionType: 'General Test Requisition',
-        topic: 'SMG General QA Laboratory Verification',
-        description: 'Daily in-process routine sample testing for Shift A',
-        date: '14 Oct 2026',
-        time: '03:45 PM',
-        createdByName: 'BHAVESH PATEL (GJ02...)',
-        createdById: 'GJ020088',
-        avatarText: 'BP',
-        avatarBg: 'bg-orange-100 text-orange-700 border-orange-200',
-        sheets: createBlankTopicSheets(),
-    },
-    {
-        id: '6f5e4d3c-2b1a-0f9e-8d7c-6b5a4f3e2d1c',
-        unit: 'Gujrat',
-        category: 'Plant',
-        requisitionType: 'General Test Requisition',
-        topic: 'Routine Insulation Breakdown Check',
-        description: 'Weekly dielectric insulation resistance routine testing',
-        date: '15 Oct 2026',
-        time: '12:05 PM',
-        createdByName: 'BHAVESH PATEL (GJ02...)',
-        createdById: 'GJ020088',
-        avatarText: 'BP',
-        avatarBg: 'bg-violet-100 text-violet-700 border-violet-200',
-        sheets: createBlankTopicSheets(),
-    },
-];
+const MOCK_TOPIC_NAMES = new Set([
+    'dfvasfa',
+    'asdv',
+    'testing',
+    'testing 2',
+    'new applicator validation - yp3',
+    'carv line changeover test',
+    'smg quality batch',
+    'pre-production sample - yp5',
+    'periodic tensile strength check',
+    'smg general qa laboratory verification',
+    'routine insulation breakdown check'
+]);
+
+const MOCK_IDS = new Set([
+    '57c2c5da-515b-4009-80a2-8af5a841134e',
+    '7b8e142c-4901-4ec1-9871-3329188a1001',
+    '4f67a21b-8012-4aa3-bf72-1188392a5502',
+    '992a14e1-2091-4cf1-8812-7801a2399120',
+    '1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d',
+    '3c51467e-d96b-47cf-9558-f94db9d80f42',
+    'bce363ac-6309-432c-9827-79e6018848bd',
+    '8d7e6f5a-4b3c-2d1e-0f9a-8b7c6d5e4f3a',
+    '7c8d9e0f-1a2b-3c4d-5e6f-7a8b9c0d1e2f',
+    '6f5e4d3c-2b1a-0f9e-8d7c-6b5a4f3e2d1c',
+]);
 
 export function normalizeSheetRows(rows, isEventTest = false) {
     if (!Array.isArray(rows) || rows.length === 0) {
@@ -315,13 +206,14 @@ export function normalizeSheetRows(rows, isEventTest = false) {
         const nextIdx = clamped.length;
         clamped.push(
             isEventTest
-                ? { sNo: `${nextIdx + 1}`, requiredTest: '', standardName: '', actual: '', status: '', remarks: '' }
-                : { sNo: `${nextIdx + 1}`, characteristics: '', specified: '', actual: '', status: '', remarks: '' }
+                ? { sNo: `${nextIdx + 1}`, requiredTest: '', standardName: '', actual: '', status: '', machineName: '', remarks: '' }
+                : { sNo: `${nextIdx + 1}`, characteristics: '', specified: '', actual: '', status: '', machineName: '', remarks: '' }
         );
     }
 
     // Always re-index sNo sequentially to match current array positions
     return clamped.map((r, idx) => ({
+        machineName: '',
         ...r,
         sNo: `${idx + 1}`,
     }));
@@ -413,30 +305,25 @@ export function loadStoredTopics() {
                     return item;
                 });
 
-                // Ensure both tabs have sample items even if old storage only had a few
-                const hasEvent = normalized.some((t) => t.requisitionType === 'Event Test Requisition');
-                const hasGeneral = normalized.some((t) => t.requisitionType === 'General Test Requisition');
+                // Filter out any mock legacy records from storage
+                const cleaned = normalized.filter((item) => {
+                    if (!item) return false;
+                    if (MOCK_IDS.has(item.id)) return false;
+                    const name = (item.topic || item.requisitionName || '').trim().toLowerCase();
+                    if (MOCK_TOPIC_NAMES.has(name)) return false;
+                    return true;
+                });
 
-                if (!hasEvent || !hasGeneral) {
-                    const missing = DEFAULT_TOPICS.filter(
-                        (dt) =>
-                            (!hasEvent && dt.requisitionType === 'Event Test Requisition') ||
-                            (!hasGeneral && dt.requisitionType === 'General Test Requisition')
-                    );
-                    normalized.push(...missing);
-                    updated = true;
+                if (cleaned.length !== normalized.length || updated) {
+                    saveStoredTopics(cleaned);
                 }
-
-                if (updated) {
-                    saveStoredTopics(normalized);
-                }
-                return normalized;
+                return cleaned;
             }
         }
     } catch {
-        // Ignore fallback to defaults
+        // Ignore fallback to empty array
     }
-    return DEFAULT_TOPICS;
+    return [];
 }
 
 export function saveStoredTopics(topics) {
@@ -445,4 +332,200 @@ export function saveStoredTopics(topics) {
     } catch {
         // Ignore quota errors
     }
+}
+
+/**
+ * Resolves normalized approval details (`Approved`, `Pending`, or `Reject`)
+ * from either top-level API fields or nested checksheet `formData`.
+ */
+export function getRequisitionApprovalInfo(item) {
+    if (!item || typeof item !== 'object') {
+        return {
+            tabStatus: 'Pending',
+            approvalStatus: 'Pending',
+            approvalName: '',
+            approvalDate: '',
+            rejectionReason: '',
+            approvedBy: '',
+        };
+    }
+
+    const candidates = [
+        item,
+        item.formData,
+        item.sheets?.['General Test']?.formData,
+        item.sheets?.['Event Test']?.formData,
+        item.sheets?.['Sheet 1']?.formData,
+        item.sheets?.['Sheet 3']?.formData,
+    ].filter(Boolean);
+
+    let approvalStatus = '';
+    let approvalName = '';
+    let approvalDate = '';
+    let rejectionReason = '';
+    let approvedBy = '';
+
+    for (const src of candidates) {
+        if (!approvalStatus && src.approvalStatus) {
+            const norm = String(src.approvalStatus).trim().toLowerCase();
+            if (norm === 'approved') approvalStatus = 'Approved';
+            else if (norm === 'rejected' || norm === 'reject') approvalStatus = 'Rejected';
+        }
+        if (!approvalName && src.approvalName) approvalName = String(src.approvalName).trim();
+        if (!approvalDate && src.approvalDate) approvalDate = String(src.approvalDate).trim();
+        if (!rejectionReason && src.rejectionReason) rejectionReason = String(src.rejectionReason).trim();
+        if (!approvedBy && (src.approvedBy || src.approved_by)) {
+            approvedBy = String(src.approvedBy || src.approved_by).trim();
+        }
+    }
+
+    if ((!approvalStatus || !approvalName || !approvalDate) && approvedBy) {
+        const match = approvedBy.match(
+            /^(.*?)\s*\(([^)]+)\)\s*-\s*(Approved|Rejected)(?:\s*\|\s*Reason:\s*(.*))?$/i
+        );
+        if (match) {
+            if (!approvalStatus) {
+                approvalStatus = match[3].toLowerCase() === 'approved' ? 'Approved' : 'Rejected';
+            }
+            if (!approvalName) approvalName = match[1].trim();
+            if (!approvalDate) approvalDate = match[2].trim();
+            if (!rejectionReason && match[4]) rejectionReason = match[4].trim();
+        }
+    }
+
+    if (!approvalStatus && item.status) {
+        const st = String(item.status).trim().toLowerCase();
+        if (st === 'approved') approvalStatus = 'Approved';
+        else if (st === 'rejected' || st === 'reject') approvalStatus = 'Rejected';
+    }
+
+    const tabStatus =
+        approvalStatus === 'Approved'
+            ? 'Approved'
+            : approvalStatus === 'Rejected'
+                ? 'Reject'
+                : 'Pending';
+
+    return {
+        tabStatus,
+        approvalStatus: approvalStatus || 'Pending',
+        approvalName,
+        approvalDate,
+        rejectionReason,
+        approvedBy,
+    };
+}
+
+/**
+ * Resolves normalized completion status (`Ongoing` or `Complete`)
+ * from either top-level record fields or nested checksheet `formData`.
+ */
+const ACTIVE_ROW_TEXT_FIELDS = [
+    'characteristics',
+    'specified',
+    'requiredTest',
+    'standardName',
+    'actual',
+    'machineName',
+    'remarks',
+];
+
+export function areAllActiveRowsDone(rows = []) {
+    if (!Array.isArray(rows) || rows.length === 0) return false;
+    const activeRows = rows.filter((row) => {
+        if (!row || typeof row !== 'object') return false;
+        const normStatus = String(row.status || '').trim().toLowerCase();
+        if (normStatus === 'in-progress' || normStatus === 'done') return true;
+        return ACTIVE_ROW_TEXT_FIELDS.some((field) => String(row[field] || '').trim() !== '');
+    });
+    if (activeRows.length === 0) return false;
+    return activeRows.every((row) => String(row.status || '').trim().toLowerCase() === 'done');
+}
+
+export function getRequisitionCompletionStatus(item) {
+    if (!item || typeof item !== 'object') return 'Ongoing';
+
+    const candidates = [
+        item.completionStatus,
+        item.formData?.completionStatus,
+        item.sheets?.['General Test']?.formData?.completionStatus,
+        item.sheets?.['Event Test']?.formData?.completionStatus,
+        item.sheets?.['Sheet 1']?.formData?.completionStatus,
+        item.sheets?.['Sheet 3']?.formData?.completionStatus,
+        item.status,
+    ];
+
+    for (const val of candidates) {
+        const norm = String(val || '').trim().toLowerCase();
+        if (norm === 'complete' || norm === 'completed') {
+            return 'Complete';
+        }
+    }
+
+    const rowSets = [
+        item.rows,
+        item.sheets?.['General Test']?.rows,
+        item.sheets?.['Event Test']?.rows,
+        item.sheets?.['Sheet 1']?.rows,
+        item.sheets?.['Sheet 3']?.rows,
+    ];
+    for (const rows of rowSets) {
+        if (areAllActiveRowsDone(rows)) {
+            return 'Complete';
+        }
+    }
+    return 'Ongoing';
+}
+
+/**
+ * Checks whether the current logged-in user has Admin or Role-Based authority
+ * to approve/reject requisition checksheets and view Approved/Pending/Rejected pages.
+ */
+export function hasRequisitionAdminAuthority(user) {
+    if (!user) return false;
+    if (
+        user.isAdmin === true ||
+        user.isAdmin === 1 ||
+        user.isSuperAdmin === true ||
+        user.isSuperAdmin === 1 ||
+        user.role === 'ADMIN' ||
+        user.role === 'SUPERADMIN'
+    ) {
+        return true;
+    }
+
+    const layout = String(user.customRole?.targetLayout || '').toLowerCase();
+    if (layout === 'admin' || layout === 'superadmin') {
+        return true;
+    }
+
+    const perms = user.customRole?.permissions;
+    if (Array.isArray(perms) && perms.includes('requisition:approve')) {
+        return true;
+    }
+    if (typeof perms === 'string') {
+        try {
+            const parsed = JSON.parse(perms);
+            if (Array.isArray(parsed) && parsed.includes('requisition:approve')) return true;
+        } catch {
+            // Ignore malformed permissions JSON
+        }
+    }
+
+    return false;
+}
+
+/**
+ * Resolves Event Test row status:
+ * - 'Done' is preserved when selected manually.
+ * - 'Not Started' and 'In-Progress' are derived automatically from test progress fields.
+ */
+export function resolveEventRowStatus(row = {}) {
+    if (String(row?.status || '').trim() === 'Done') {
+        return 'Done';
+    }
+    const hasProgress = ['actual', 'machineName', 'remarks'].some(
+        (key) => String(row?.[key] || '').trim() !== ''
+    );
+    return hasProgress ? 'In-Progress' : 'Not Started';
 }

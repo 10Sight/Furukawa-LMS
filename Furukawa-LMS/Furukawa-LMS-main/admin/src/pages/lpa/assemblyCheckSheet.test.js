@@ -709,3 +709,15 @@ test('30. Create LPA Modal supports multi-select checkboxes for Section and Line
   assert.ok(modalSource.includes('selectedSections.includes(s.name)'));
 });
 
+test('31. Create LPA Modal locks Audit Date to current date and prevents user editing', () => {
+  const modalSource = fs.readFileSync(new URL('../../components/lpa/CreateLpaModal.jsx', import.meta.url), 'utf-8');
+  // Always initializes and refreshes date from getLocalIsoDate()
+  assert.ok(modalSource.includes('useState(() => getLocalIsoDate())'));
+  assert.ok(modalSource.includes('setDate(getLocalIsoDate())'));
+  assert.ok(modalSource.includes('const currentDate = getLocalIsoDate()'));
+  assert.ok(modalSource.includes('date: currentDate'));
+  // Date input is non-editable (readOnly + disabled) and has no onChange setter
+  assert.equal(modalSource.includes('setDate(e.target.value)'), false);
+  assert.match(modalSource, /type="date"[\s\S]*?readOnly[\s\S]*?disabled/);
+});
+

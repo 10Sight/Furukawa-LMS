@@ -77,33 +77,38 @@ const calculateHealthScore = ({ recentErrors, memoryUsage, dbHealth, uptime }) =
 // Get dashboard statistics
 export const getDashboardStats = asyncHandler(async (req, res) => {
     try {
-        // Counts
-        const totalStudents = await User.countDocuments({ role: "STUDENT" });
-        const totalInstructors = await User.countDocuments({ role: "INSTRUCTOR" });
-        const totalCourses = await Course.countDocuments();
-
-        // Departments: isDeleted != true. In MySQL typically isDeleted = 1 or 0.
-        // Assuming isDeleted defaults to 0 (false).
-        const [deptRows] = await executeQuery("SELECT COUNT(*) as count FROM departments WHERE isDeleted = 0 OR isDeleted IS NULL");
-        const totalDepartments = deptRows[0].count;
-
-        // Active counts
-        const activeStudents = await User.countDocuments({ role: "STUDENT", status: "PRESENT" });
-
-        const [activeDeptRows] = await executeQuery("SELECT COUNT(*) as count FROM departments WHERE status = 'ONGOING' AND (isDeleted = 0 OR isDeleted IS NULL)");
-        const activeDepartments = activeDeptRows[0].count;
-
-        const [publishedCourseRows] = await executeQuery("SELECT COUNT(*) as count FROM courses WHERE (isDeleted = 0 OR isDeleted IS NULL)");
-        const publishedCourses = publishedCourseRows[0].count;
-
-        // Recent activity
         const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+        const isAdminUser = Boolean(req.user && req.user.role === 'ADMIN');
+
+        // Run independent count queries in parallel
+        const [
+            totalStudents,
+            totalInstructors,
+            totalCourses,
+            [deptRows],
+            activeStudents,
+            [activeDeptRows],
+            [publishedCourseRows],
+            superAdmins
+        ] = await Promise.all([
+            User.countDocuments({ role: "STUDENT" }),
+            User.countDocuments({ role: "INSTRUCTOR" }),
+            Course.countDocuments(),
+            executeQuery("SELECT COUNT(*) as count FROM departments WHERE isDeleted = 0 OR isDeleted IS NULL"),
+            User.countDocuments({ role: "STUDENT", status: "PRESENT" }),
+            executeQuery("SELECT COUNT(*) as count FROM departments WHERE status = 'ONGOING' AND (isDeleted = 0 OR isDeleted IS NULL)"),
+            executeQuery("SELECT COUNT(*) as count FROM courses WHERE (isDeleted = 0 OR isDeleted IS NULL)"),
+            isAdminUser ? User.find({ role: 'SUPERADMIN' }) : Promise.resolve([])
+        ]);
+
+        const totalDepartments = deptRows[0].count;
+        const activeDepartments = activeDeptRows[0].count;
+        const publishedCourses = publishedCourseRows[0].count;
 
         let auditSql = "SELECT COUNT(*) as count FROM audits WHERE createdAt >= ?";
         let auditParams = [sevenDaysAgo];
 
-        if (req.user && req.user.role === 'ADMIN') {
-            const superAdmins = await User.find({ role: 'SUPERADMIN' });
+        if (isAdminUser) {
             const superAdminIds = superAdmins.map(u => u.id);
 
             // MSSQL doesn't have REGEXP, using multiple NOT LIKE

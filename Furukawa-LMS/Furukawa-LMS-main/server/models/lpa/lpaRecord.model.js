@@ -33,6 +33,7 @@ export class LpaRecord {
     await initLpaTables();
     await this.seedDefaultTemplates();
     await this.syncDiskStoreToSql();
+    await this.syncSqlToDiskStore();
   }
 
   static async syncDiskStoreToSql() {
@@ -112,6 +113,110 @@ export class LpaRecord {
       return { synced };
     } catch (err) {
       logger.warn("LpaRecord disk-to-SQL sync note:", err.message);
+      return { synced: 0 };
+    }
+  }
+
+  static async syncSqlToDiskStore() {
+    try {
+      const dbActive = await isDbConnected();
+      if (!dbActive) return { synced: 0 };
+
+      const [rows] = await executeQuery(
+        "SELECT * FROM lpa_records ORDER BY auditDate DESC, createdAt DESC"
+      );
+      if (!rows || rows.length === 0) return { synced: 0 };
+
+      const recordIds = rows.map(r => r.id);
+      let auditorsMap = {};
+      if (recordIds.length > 0) {
+        const [auditorRows] = await executeQuery(
+          `SELECT * FROM lpa_record_auditors WHERE recordId IN (${recordIds.map(() => '?').join(',')}) ORDER BY auditorIndex ASC`,
+          recordIds
+        );
+        for (const a of (auditorRows || [])) {
+          if (!auditorsMap[a.recordId]) auditorsMap[a.recordId] = [];
+          auditorsMap[a.recordId].push(a.auditorName);
+        }
+      }
+
+      const store = readLpaStore();
+      const existingRecords = Array.isArray(store.records) ? store.records : [];
+      const recordMap = new Map();
+      for (const rec of existingRecords) {
+        const key = String(rec?.id || rec?.recordId || '').trim();
+        if (key) recordMap.set(key, rec);
+      }
+
+      let synced = 0;
+      for (const r of rows) {
+        const recId = String(r.recordId || r.id || '').trim();
+        if (!recId) continue;
+
+        let parsedWorkbook = null;
+        if (r.fullWorkbookJson) {
+          try { parsedWorkbook = JSON.parse(r.fullWorkbookJson); } catch { }
+        }
+        const resolvedDate = formatDbDate(
+          parsedWorkbook?.sheets?.[0]?.auditDate ||
+          parsedWorkbook?.sheets?.[0]?.date ||
+          parsedWorkbook?.auditDate ||
+          r.auditDate
+        );
+        const auditors = auditorsMap[r.id] || parsedWorkbook?.sheets?.[0]?.auditors || [r.createdBy || ''];
+
+        const sqlRecord = {
+          id: recId,
+          dbId: r.id,
+          section: r.section,
+          name: r.name,
+          unit: r.unit,
+          level: r.level,
+          levels: parsedWorkbook?.levels || (r.level ? [r.level] : ['L3']),
+          shifts: parsedWorkbook?.shifts || (r.shift ? [r.shift] : ['A']),
+          auditDate: resolvedDate,
+          date: resolvedDate,
+          shift: r.shift,
+          department: r.department,
+          sectionName: r.sectionName,
+          line: r.line,
+          status: r.status,
+          totalMarks: r.totalMarks,
+          totalScore: r.totalScore,
+          percentage: r.percentage,
+          scorePercentage: r.percentage,
+          version: r.version,
+          ownerId: r.ownerId,
+          createdBy: r.createdBy,
+          createdById: r.createdById,
+          updatedBy: r.updatedBy,
+          updatedById: r.updatedById,
+          auditors,
+          auditor: auditors.join(', '),
+          sheets: parsedWorkbook?.sheets || [],
+          createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : r.createdAt,
+          updatedAt: r.updatedAt instanceof Date ? r.updatedAt.toISOString() : r.updatedAt
+        };
+
+        if (!recordMap.has(recId)) {
+          synced += 1;
+        }
+        recordMap.set(recId, sqlRecord);
+      }
+
+      store.records = Array.from(recordMap.values()).sort(
+        (a, b) =>
+          String(b.auditDate || b.date || '').localeCompare(String(a.auditDate || a.date || '')) ||
+          String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+      );
+      writeLpaStore(store);
+
+      if (synced > 0) {
+        logger.info(`✅ Synced ${synced} LPA record(s) from SQL Server to lpa_persistence_store.json.`);
+      }
+      return { synced };
+    } catch (err) {
+      logger.warn("LpaRecord SQL-to-disk sync note:", err.message);
       return { synced: 0 };
     }
   }
@@ -262,16 +367,17 @@ export class LpaRecord {
 
         const whereSql = whereClauses.join(" AND ");
         const countQuery = `SELECT COUNT(*) as total FROM lpa_records WHERE ${whereSql}`;
-        const [countRows] = await executeQuery(countQuery, params);
-        const total = countRows?.[0]?.total || 0;
-
         const selectQuery = `
           SELECT * FROM lpa_records 
           WHERE ${whereSql}
           ORDER BY auditDate DESC, createdAt DESC
           OFFSET ${offset} ROWS FETCH NEXT ${limit} ROWS ONLY
         `;
-        const [rows] = await executeQuery(selectQuery, params);
+        const [[countRows], [rows]] = await Promise.all([
+          executeQuery(countQuery, params),
+          executeQuery(selectQuery, params)
+        ]);
+        const total = countRows?.[0]?.total || 0;
 
         // Fetch auditors for these records
         const recordIds = rows.map(r => r.id);
@@ -1107,6 +1213,10 @@ export class LpaRecord {
   }
 
   static async getDropdowns() {
+    const { referenceCache } = await import("../../utils/ttlCache.js");
+    const cached = referenceCache.get("lpa_dropdowns");
+    if (cached) return cached;
+
     const dbActive = await isDbConnected();
     let departments = [];
     let sections = [];
@@ -1114,27 +1224,23 @@ export class LpaRecord {
     let auditors = [];
 
     if (dbActive) {
-      try {
-        const [dRows] = await executeQuery("SELECT id, name FROM departments ORDER BY name ASC");
-        departments = dRows || [];
-      } catch { }
-      try {
-        const [sRows] = await executeQuery("SELECT id, name, departmentId FROM sections ORDER BY name ASC");
-        sections = sRows || [];
-      } catch { }
-      try {
-        const [lRows] = await executeQuery("SELECT id, name, lineName, sectionId FROM lines ORDER BY name ASC");
-        lines = lRows || [];
-      } catch { }
-      try {
-        const [uRows] = await executeQuery("SELECT id, fullName, userName, email, role FROM users WHERE status = 'PRESENT' OR status IS NULL ORDER BY fullName ASC");
-        auditors = (uRows || []).map(u => ({
+      const [dRes, sRes, lRes, uRes] = await Promise.allSettled([
+        executeQuery("SELECT id, name FROM departments ORDER BY name ASC"),
+        executeQuery("SELECT id, name, departmentId FROM sections ORDER BY name ASC"),
+        executeQuery("SELECT id, name, lineName, sectionId FROM lines ORDER BY name ASC"),
+        executeQuery("SELECT id, fullName, userName, email, role FROM users WHERE status = 'PRESENT' OR status IS NULL ORDER BY fullName ASC")
+      ]);
+      if (dRes.status === "fulfilled") departments = dRes.value?.[0] || [];
+      if (sRes.status === "fulfilled") sections = sRes.value?.[0] || [];
+      if (lRes.status === "fulfilled") lines = lRes.value?.[0] || [];
+      if (uRes.status === "fulfilled") {
+        auditors = (uRes.value?.[0] || []).map(u => ({
           id: u.id,
           name: u.fullName || u.userName,
           code: u.userName,
           email: u.email
         }));
-      } catch { }
+      }
     }
 
     if (departments.length === 0) {
@@ -1155,7 +1261,7 @@ export class LpaRecord {
       ];
     }
 
-    return {
+    const result = {
       departments,
       sections,
       lines,
@@ -1165,6 +1271,8 @@ export class LpaRecord {
       observationOptions: ['Ο', 'Δ', 'Χ', 'NA'],
       auditors
     };
+    referenceCache.set("lpa_dropdowns", result);
+    return result;
   }
 }
 

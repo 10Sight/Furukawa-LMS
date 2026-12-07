@@ -1,4 +1,5 @@
-import db, { snapshotSheetRevision } from '../../db/ptm/database.js';
+import { executeQuery } from '../../db/mssqlHelper.js';
+import { pool } from '../../db/connectDB.js';
 import PTMModel from '../../models/ptm/ptm.model.js';
 import { isUserAdmin } from '../../utils/ptm/authCheck.js';
 
@@ -11,20 +12,23 @@ const stripHeavyRowPayloads = (rows) => {
   });
 };
 
-export function getAllPTM(req, res) {
+export async function getAllPTM(req, res) {
   try {
-    const rows = db.prepare('SELECT * FROM ptm_items ORDER BY created_at DESC').all();
-    const sheetRows = db.prepare('SELECT sheet_key, header_info, rows_data FROM ptm_sheets').all();
+    await PTMModel.ensureInitialized();
+    const [[rows], [sheetRows]] = await Promise.all([
+      executeQuery('SELECT * FROM dbo.ptm_items ORDER BY created_at DESC'),
+      executeQuery("SELECT sheet_key, header_info, rows_data FROM dbo.ptm_sheets WHERE sheet_key LIKE 'item_%'")
+    ]);
     const sheetMap = new Map();
     for (const s of sheetRows) {
       let parsedHeader = null;
       let parsedRows = [];
       try {
         if (s.header_info) parsedHeader = JSON.parse(s.header_info);
-      } catch { }
+      } catch {}
       try {
         if (s.rows_data) parsedRows = stripHeavyRowPayloads(JSON.parse(s.rows_data));
-      } catch { }
+      } catch {}
       sheetMap.set(s.sheet_key, { headerInfo: parsedHeader, rows: parsedRows });
     }
 
@@ -63,8 +67,9 @@ export function getAllPTM(req, res) {
   }
 }
 
-export function createPTM(req, res) {
+export async function createPTM(req, res) {
   try {
+    await PTMModel.ensureInitialized();
     const {
       id,
       topic,
@@ -85,44 +90,26 @@ export function createPTM(req, res) {
     const avatarBg = createdBy.avatarBg || 'bg-blue-100 text-blue-700';
     const initials = createdBy.initials || 'NA';
 
-    const insert = db.prepare(`
-      INSERT INTO ptm_items (id, topic, description, plant, scope, department, date, time, owner_name, owner_code, avatar_bg, initials, is_blank_ptm, is_self)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-
-    insert.run(
-      itemId,
-      topic,
-      description,
-      plant,
-      scope,
-      department,
-      date,
-      time,
-      ownerName,
-      ownerCode,
-      avatarBg,
-      initials,
-      isBlankPTM ? 1 : 0,
-      isSelf ? 1 : 0
+    await executeQuery(
+      `INSERT INTO dbo.ptm_items (id, topic, description, plant, scope, department, date, time, owner_name, owner_code, avatar_bg, initials, is_blank_ptm, is_self)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        itemId,
+        topic,
+        description,
+        plant,
+        scope,
+        department,
+        date,
+        time,
+        ownerName,
+        ownerCode,
+        avatarBg,
+        initials,
+        isBlankPTM ? 1 : 0,
+        isSelf ? 1 : 0,
+      ]
     );
-
-    PTMModel.upsertItem({
-      id: itemId,
-      topic,
-      description,
-      plant,
-      scope,
-      department,
-      date,
-      time,
-      owner_name: ownerName,
-      owner_code: ownerCode,
-      avatar_bg: avatarBg,
-      initials,
-      is_blank_ptm: isBlankPTM ? 1 : 0,
-      is_self: isSelf ? 1 : 0,
-    });
 
     const createdItem = {
       id: itemId,
@@ -150,8 +137,9 @@ export function createPTM(req, res) {
   }
 }
 
-export function updatePTM(req, res) {
+export async function updatePTM(req, res) {
   try {
+    await PTMModel.ensureInitialized();
     const { id } = req.params;
     const {
       topic,
@@ -170,45 +158,27 @@ export function updatePTM(req, res) {
     const avatarBg = createdBy.avatarBg || 'bg-blue-100 text-blue-700';
     const initials = createdBy.initials || 'NA';
 
-    const update = db.prepare(`
-      UPDATE ptm_items
-      SET topic = ?, description = ?, plant = ?, scope = ?, department = ?, date = ?, time = ?,
-          owner_name = ?, owner_code = ?, avatar_bg = ?, initials = ?, is_self = ?, updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?
-    `);
-
-    update.run(
-      topic,
-      description,
-      plant,
-      scope,
-      department,
-      date,
-      time,
-      ownerName,
-      ownerCode,
-      avatarBg,
-      initials,
-      isSelf ? 1 : 0,
-      id
+    await executeQuery(
+      `UPDATE dbo.ptm_items
+       SET topic = ?, description = ?, plant = ?, scope = ?, department = ?, date = ?, time = ?,
+           owner_name = ?, owner_code = ?, avatar_bg = ?, initials = ?, is_self = ?, updated_at = GETDATE()
+       WHERE id = ?`,
+      [
+        topic,
+        description,
+        plant,
+        scope,
+        department,
+        date,
+        time,
+        ownerName,
+        ownerCode,
+        avatarBg,
+        initials,
+        isSelf ? 1 : 0,
+        id,
+      ]
     );
-
-    PTMModel.upsertItem({
-      id,
-      topic,
-      description,
-      plant,
-      scope,
-      department,
-      date,
-      time,
-      owner_name: ownerName,
-      owner_code: ownerCode,
-      avatar_bg: avatarBg,
-      initials,
-      is_blank_ptm: 1,
-      is_self: isSelf ? 1 : 0,
-    });
 
     return res.json({
       success: true,
@@ -236,26 +206,35 @@ export function updatePTM(req, res) {
   }
 }
 
-export function deletePTM(req, res) {
+export async function deletePTM(req, res) {
   try {
-    if (!isUserAdmin(req)) {
+    await PTMModel.ensureInitialized();
+    if (!(await isUserAdmin(req))) {
       return res.status(403).json({
         success: false,
-        message: 'Forbidden: Only administrators have permission to delete PTM sheets.'
+        message: 'Forbidden: Only administrators have permission to delete PTM sheets.',
       });
     }
     const { id } = req.params;
-    snapshotSheetRevision(`item_${id}`, {
+    await PTMModel.snapshotSheetRevision(`item_${id}`, {
       savedBy: req.headers['x-user-name'] || '',
       reason: 'delete',
     });
-    db.prepare('DELETE FROM ptm_items WHERE id = ?').run(id);
-    db.prepare('DELETE FROM ptm_sheets WHERE sheet_key = ?').run(`item_${id}`);
-    PTMModel.deleteItem(id);
+
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      await conn.query('DELETE FROM dbo.ptm_items WHERE id = ?', [id]);
+      await conn.query('DELETE FROM dbo.ptm_sheets WHERE sheet_key = ?', [`item_${id}`]);
+      await conn.commit();
+    } catch (txErr) {
+      await conn.rollback();
+      throw txErr;
+    }
+
     return res.json({ success: true, message: 'PTM item deleted' });
   } catch (error) {
     console.error('Error deleting PTM item:', error);
     return res.status(500).json({ success: false, message: 'Failed to delete PTM item' });
   }
 }
-

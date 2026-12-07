@@ -198,6 +198,7 @@ const AuditLogs = () => {
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
 
       toast.success('Audit logs exported successfully!');
     } catch (error) {

@@ -11,10 +11,11 @@ const DEFAULT_PERIOD = 'daily';
 const DEFAULT_TAB = 'assembly';
 
 // Period -> default date window and bar grouping.
-// Daily: each day of the current month. Monthly: each month of the current year.
-// Yearly: each year on record. A Custom From / To range replaces the default window.
+// Daily: all audit dates on record (data-wise, not restricted to current month).
+// Monthly: each month of the current year. Yearly: each year on record.
+// A Custom From / To range replaces the default window.
 const PERIODS = {
-  daily: { range: 'month', groupBy: 'day' },
+  daily: { range: 'all', groupBy: 'day' },
   monthly: { range: 'year', groupBy: 'month' },
   yearly: { range: 'all', groupBy: 'year' }
 };

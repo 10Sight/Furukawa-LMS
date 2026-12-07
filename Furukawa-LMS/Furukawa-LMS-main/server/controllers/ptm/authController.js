@@ -1,7 +1,9 @@
-import db from '../../db/ptm/database.js';
+import { executeQuery } from '../../db/mssqlHelper.js';
+import PTMModel from '../../models/ptm/ptm.model.js';
 
-export function login(req, res) {
+export async function login(req, res) {
   try {
+    await PTMModel.ensureInitialized();
     const { username, password } = req.body;
     if (!username || !password) {
       return res.status(400).json({ success: false, message: 'Username and password are required' });
@@ -10,13 +12,16 @@ export function login(req, res) {
     const trimmedUser = String(username).trim();
     const trimmedPass = String(password).trim();
 
-    const user = db.prepare('SELECT * FROM users WHERE LOWER(username) = LOWER(?)').get(trimmedUser);
+    const [rows] = await executeQuery(
+      'SELECT * FROM dbo.ptm_users WHERE LOWER(username) = LOWER(?)',
+      [trimmedUser]
+    );
+    const user = rows?.[0];
 
     if (!user || user.password !== trimmedPass) {
       return res.status(401).json({ success: false, message: 'Invalid username or password' });
     }
 
-    // Return user info
     return res.json({
       success: true,
       message: 'Login successful',
@@ -35,11 +40,15 @@ export function login(req, res) {
   }
 }
 
-export function getCurrentUser(req, res) {
+export async function getCurrentUser(req, res) {
   try {
-    // In a demo/lightweight environment, check query/header or default to primary user
+    await PTMModel.ensureInitialized();
     const username = req.query.username || 'Shivampanday';
-    const user = db.prepare('SELECT * FROM users WHERE LOWER(username) = LOWER(?)').get(username);
+    const [rows] = await executeQuery(
+      'SELECT * FROM dbo.ptm_users WHERE LOWER(username) = LOWER(?)',
+      [String(username).trim()]
+    );
+    const user = rows?.[0];
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
@@ -55,6 +64,7 @@ export function getCurrentUser(req, res) {
       },
     });
   } catch (error) {
+    console.error('getCurrentUser error:', error);
     return res.status(500).json({ success: false, message: 'Internal server error' });
   }
 }
@@ -62,4 +72,3 @@ export function getCurrentUser(req, res) {
 export function logout(req, res) {
   return res.json({ success: true, message: 'Logged out successfully' });
 }
-

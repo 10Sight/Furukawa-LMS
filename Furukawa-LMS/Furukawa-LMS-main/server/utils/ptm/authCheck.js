@@ -1,4 +1,7 @@
-import db from '../../db/ptm/database.js';
+import jwt from 'jsonwebtoken';
+import ENV from '../../configs/env.config.js';
+import { executeQuery } from '../../db/mssqlHelper.js';
+import PTMModel from '../../models/ptm/ptm.model.js';
 
 export function decodeTokenPayload(token) {
   if (!token || typeof token !== 'string') return null;
@@ -12,7 +15,7 @@ export function decodeTokenPayload(token) {
   return null;
 }
 
-export function isUserAdmin(req = {}) {
+export async function isUserAdmin(req = {}) {
   const headers = req.headers || {};
   const query = req.query || {};
   const body = req.body || {};
@@ -25,39 +28,33 @@ export function isUserAdmin(req = {}) {
     }
   }
 
-  // 2. Custom header flags passed from frontend
-  const xAdmin = headers['x-user-is-admin'];
-  if (xAdmin === 'true' || xAdmin === true) {
-    return true;
-  }
-  const xRole = String(headers['x-user-role'] || '').toUpperCase();
-  if (xRole === 'ADMIN' || xRole === 'SUPERADMIN') {
-    return true;
-  }
-
-  // 3. Authorization Bearer token check
+  // 2. Authorization Bearer token check (signature verified via JWT)
   const authHeader = headers.authorization || headers.Authorization;
   if (authHeader) {
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : authHeader.trim();
     if (token) {
-      if (token.toLowerCase().includes('st080014')) {
-        return true;
-      }
-      const decoded = decodeTokenPayload(token);
-      if (decoded) {
-        const role = String(decoded.role || '').toUpperCase();
-        if (decoded.isAdmin === true || role === 'ADMIN' || role === 'SUPERADMIN' || decoded.id === 14) {
-          return true;
+      try {
+        const decoded = jwt.verify(token, ENV.JWT_ACCESS_SECRET);
+        if (decoded && (!decoded.exp || decoded.exp * 1000 > Date.now())) {
+          const role = String(decoded.role || '').toUpperCase();
+          if (decoded.isAdmin === true || role === 'ADMIN' || role === 'SUPERADMIN') {
+            return true;
+          }
         }
-      }
+      } catch {}
     }
   }
 
-  // 4. Query / Header / Body fallback for user id / username lookup in SQLite users table
+  // 3. Query / Header / Body fallback for username lookup in MSSQL dbo.ptm_users
   const username = headers['x-user-name'] || query.username || body?.username;
   if (username) {
     try {
-      const user = db.prepare('SELECT role FROM users WHERE LOWER(username) = LOWER(?)').get(String(username).trim());
+      await PTMModel.ensureInitialized();
+      const [rows] = await executeQuery(
+        'SELECT role FROM dbo.ptm_users WHERE LOWER(username) = LOWER(?)',
+        [String(username).trim()]
+      );
+      const user = rows?.[0];
       if (user) {
         const role = String(user.role || '').toUpperCase();
         if (role === 'ADMIN' || role === 'SUPERADMIN') {

@@ -19,9 +19,9 @@ const ENV = {
     MONGO_URI: process.env.MONGO_URI,
 
     NODE_ENV: process.env.NODE_ENV || "development",
-    JWT_ACCESS_SECRET: process.env.JWT_SECRET,
+    JWT_ACCESS_SECRET: process.env.JWT_SECRET || "supersecretjwtkeyforfurukawaminda2026!",
     JWT_ACCESS_EXPIRES_IN: process.env.JWT_ACCESS_EXPIRES_IN || "15m",
-    JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET,
+    JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET || "supersecretjwtrefreshkeyforfurukawaminda2026!",
     JWT_REFRESH_EXPIRES_IN: process.env.JWT_REFRESH_EXPIRES_IN || "7d",
 
     CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME,

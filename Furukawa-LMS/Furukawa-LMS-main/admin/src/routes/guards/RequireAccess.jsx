@@ -28,7 +28,7 @@ const RequireAccess = ({ children, allow }) => {
         const allowedPages = user.customRole?.allowedPages;
         const normalizedPages = typeof allowedPages === 'string' ? JSON.parse(allowedPages || '[]') : (allowedPages || []);
 
-        if (normalizedPages.length > 0) {
+        if (normalizedPages.length > 0 || (normalizedPages.length === 0 && !allowList.includes('isAdmin'))) {
             hasLayoutPermission = true;
         }
     } else if (user.customRole?.targetLayout) {

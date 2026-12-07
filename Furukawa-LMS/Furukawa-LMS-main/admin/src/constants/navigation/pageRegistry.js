@@ -68,10 +68,12 @@ export const hasRestrictions = (user) => {
 
     if (isMasterAdmin) return false;
 
-    // Trainers and Employees (Operators) are ALWAYS restricted to their assigned pages.
-    // Custom roles are also restricted unless they are explicitly assigned to system Admin roles.
-    if (user.isTrainer || user.isEmployee || user.role === 'CUSTOM') {
+    // Trainers, Employees (Operators), and custom-role users are restricted only when specific allowedPages are configured (empty [] = all pages).
+    if (user.isTrainer || user.isEmployee) {
         return true;
+    }
+    if (user.role === 'CUSTOM' || user.customRoleId || user.customRole) {
+        return normalizeAllowedPages(user).length > 0;
     }
 
     return false;
@@ -233,8 +235,8 @@ export const getSidebarTabs = (currentLayout, user, t, hasPrivilege = () => true
         }
 
         // Condition 2: If we are in the unified 'custom' layout, show pages across
-        // all layouts that are explicitly granted via the custom role, or globally visible pages.
-        const isExplicitlyAllowed = isPtm || (user?.customRole && allowedKeys.has(p.key));
+        // all layouts that are explicitly granted via the custom role (or all when unrestricted).
+        const isExplicitlyAllowed = !isRestricted || isPtm || (user?.customRole && allowedKeys.has(p.key));
         return isExplicitlyAllowed && isPrivileged && !isOtherLayoutDashboard;
     });
 
@@ -413,7 +415,7 @@ export const PAGE_REGISTRY = [
     { key: "cms-pdca", label: "PDCA", layout: "cms", link: "/cms/pdca", icon: "IconRepeat" },
     { key: "cms-process-audit", label: "Process Audit", layout: "cms", link: "/cms/process-audit", icon: "IconCircleCheck" },
     { key: "cms-p-documents", label: "PE-Documents", layout: "cms", link: "/cms/p-documents", icon: "IconFileText" },
-    { key: "cms-requisition", label: "Requisition", layout: "cms", link: "/cms/requisition", icon: "IconFileText" },
+    { key: "cms-requisition", label: "QA-LAB", layout: "cms", link: "/cms/requisition", icon: "IconFileText" },
     { key: "cms-lpa", label: "LPA", layout: "cms", link: "/cms/lpa", icon: "IconTable" },
     { key: "cms-suggestion-checksheet", label: "Suggestion Checksheet", labelKey: "nav.suggestionChecksheet", layout: "cms", link: "/cms/suggestion-checksheet", icon: "IconClipboardCheck" },
     { key: "cms-calibration", label: "Calibration", labelKey: "nav.calibration", layout: "cms", link: "/cms/calibration", icon: "IconGauge" },

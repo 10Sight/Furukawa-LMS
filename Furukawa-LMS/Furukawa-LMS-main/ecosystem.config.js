@@ -10,7 +10,7 @@ module.exports = {
       watch: false,
       max_memory_restart: "1G",
       env: {
-        NODE_ENV: "development",
+        NODE_ENV: "production",
         PORT: 3000
       }
     },
@@ -18,14 +18,14 @@ module.exports = {
       name: "lms-frontend",
       cwd: "./admin",
       script: "./node_modules/vite/bin/vite.js",
-      args: "--host --port 5174", 
+      args: "preview --host --port 5174",
       instances: 1,
       exec_mode: "fork",
       autorestart: true,
       watch: false,
       env: {
-        NODE_ENV: "development",
-        VITE_BASE_URL: "" 
+        NODE_ENV: "production",
+        VITE_BASE_URL: ""
       }
     }
   ]

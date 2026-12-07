@@ -30,3 +30,10 @@ db/**/*.json
 db/*.json
 ptm/data/*.db*
 ptm/data/*.sqlite*
+db/ptm/*.db*
+db/ptm/data/*.db*
+db/ptm/data/*.sqlite*
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm

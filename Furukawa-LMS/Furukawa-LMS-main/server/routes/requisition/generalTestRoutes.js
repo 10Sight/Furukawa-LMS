@@ -1,4 +1,5 @@
 import express from 'express';
+import verifyJWT from '../../middlewares/auth.middleware.js';
 import {
     getGeneralTests,
     getGeneralTestById,
@@ -13,7 +14,7 @@ router.get('/', getGeneralTests);
 router.get('/:id', getGeneralTestById);
 router.post('/', createGeneralTest);
 router.put('/:id', updateGeneralTest);
-router.delete('/:id', deleteGeneralTest);
+router.delete('/:id', verifyJWT, deleteGeneralTest);
 
 export default router;
 

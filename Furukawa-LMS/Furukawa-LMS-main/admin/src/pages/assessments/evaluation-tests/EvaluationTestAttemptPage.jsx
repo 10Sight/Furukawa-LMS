@@ -11,6 +11,11 @@ import {
 import { useGetAllUsersQuery } from "@/services/api/UserApi.js";
 import { useLogActionMutation } from "@/services/api/AuditApi.js";
 import useRevisionInfo from "@/hooks/useRevisionInfo.js";
+import {
+    EVALUATION_TEST_SHEET_KEY,
+    LEGACY_EVAL_DOC_CONTROL,
+    evaluationTestDocControl,
+} from "@/utils/evaluationTestDocControl.js";
 import { Button } from "@/components/common/ui/button.jsx";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/common/ui/card.jsx";
 import {
@@ -150,6 +155,9 @@ const EvaluationTestAttemptPage = ({
     // Operator lookup states
     const [traineeSearch, setTraineeSearch] = useState("");
     const [showDropdown, setShowDropdown] = useState(false);
+    // The user picked from the trainee dropdown (new attempts), used only to preview the
+    // department-wise document control the attempt will be saved with.
+    const [selectedTrainee, setSelectedTrainee] = useState(null);
 
     // Asynchronously synchronize details once the logged-in user finishes loading from Redux
     useEffect(() => {
@@ -186,17 +194,41 @@ const EvaluationTestAttemptPage = ({
     const activeTemplate = (isView || isEdit) ? attemptResponse?.data : templateResponse?.data;
     const testTitle = activeTemplate?.title || activeTemplate?.testTitle || "Evaluation Test";
 
-    // The doc header is read live from the Revision Table (attempts keep no copy, by design).
-    // A saved attempt (view/edit) resolves it for the trainee's department/section; while a new
-    // attempt is being graded there's no saved trainee link yet, so it uses the test's own
-    // department — not the global default — so the header doesn't jump when the attempt is saved.
-    const revisionInfo = useRevisionInfo(
-        "evaluation-test-attempt",
-        { docNo: "ST-S16-01 FORMAT 4 -E", revNo: "01", revDate: "28.02.2025", issueDate: "17.01.2024" },
-        (isView || isEdit)
-            ? { departmentId: attemptResponse?.data?.departmentId, sectionId: attemptResponse?.data?.sectionId }
-            : { departmentId: templateResponse?.data?.departmentId || undefined }
+    // Document control (Doc. No. / Rev. No. / dates) for the sheet header.
+    // - Saved attempt (view/edit): the values frozen on the attempt, returned by the server as
+    //   attempt.docControl — later test or Revision Table edits never change them.
+    // - New attempt: what the server will freeze on save — the test's own values when it uses
+    //   per-test document control, otherwise the Revision Table for the trainee's department/
+    //   section (the test's department while no registered trainee is matched).
+    const previewTrainee = useMemo(() => {
+        if (isView || isEdit) return null;
+        const code = String(employeeNo || "").trim().toUpperCase();
+        if (!code) return null;
+        const matches = (u) => !!u && [u.userName, u.empId].some((c) => c && String(c).toUpperCase() === code);
+        if (matches(selectedTrainee)) return selectedTrainee;
+        if (matches(user)) return user;
+        return null;
+    }, [isView, isEdit, employeeNo, selectedTrainee, user]);
+    const template = templateResponse?.data;
+    const usesLiveRevisionTable = !isView && !isEdit && !template?.hasOwnDocControl;
+    const liveRevisionInfo = useRevisionInfo(
+        EVALUATION_TEST_SHEET_KEY,
+        LEGACY_EVAL_DOC_CONTROL,
+        usesLiveRevisionTable
+            ? {
+                departmentId: previewTrainee?.departmentId
+                    || (previewTrainee?.isTemporary ? previewTrainee?.targetDeptId : undefined)
+                    || template?.departmentId
+                    || undefined,
+                sectionId: previewTrainee?.sectionId
+                    || (previewTrainee?.isTemporary ? previewTrainee?.targetSectionId : undefined)
+                    || undefined,
+            }
+            : {}
     );
+    const activeDocControl = (isView || isEdit)
+        ? (attemptResponse?.data?.docControl || LEGACY_EVAL_DOC_CONTROL)
+        : (template?.hasOwnDocControl ? evaluationTestDocControl(template) : liveRevisionInfo);
     const contentStructure = React.useMemo(() => {
         return normalizeContentStructure(activeTemplate?.contentStructure || [], testTitle);
     }, [activeTemplate, testTitle]);
@@ -599,10 +631,10 @@ const EvaluationTestAttemptPage = ({
                             <div className="font-semibold text-[10px] sm:text-xs">FURUKAWA ELECTRICAL INDIA PVT. LTD.</div>
                         </div>
                         <div className="text-right text-[10px] sm:text-xs leading-tight font-mono">
-                            <div>{revisionInfo.docNo}</div>
-                            <div>Revision No. {revisionInfo.revNo}</div>
-                            <div>Revision Date : {revisionInfo.revDate}</div>
-                            <div>Issue date : {revisionInfo.issueDate}</div>
+                            <div>{activeDocControl.docNo || "—"}</div>
+                            <div>Revision No. {activeDocControl.revNo || "—"}</div>
+                            <div>Revision Date : {activeDocControl.revDate || "—"}</div>
+                            <div>Issue date : {activeDocControl.issueDate || "—"}</div>
                         </div>
                     </div>
 
@@ -755,6 +787,7 @@ const EvaluationTestAttemptPage = ({
                                                                     setTraineeSearch(u.fullName || "");
                                                                     const displayCode = (u.userName || u.empId || "").toUpperCase();
                                                                     setEmployeeNo(displayCode);
+                                                                    setSelectedTrainee(u);
                                                                     setShowDropdown(false);
                                                                 }}
                                                                 className="w-full text-left p-2.5 hover:bg-blue-50 cursor-pointer flex items-center justify-between transition-colors border-0 outline-none"

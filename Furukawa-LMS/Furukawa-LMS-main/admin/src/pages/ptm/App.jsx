@@ -575,12 +575,82 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
   const historyRef = useRef({ undo: [], redo: [] });
   const [, refreshHistory] = useState(0);
   const [isSendMailOpen, setIsSendMailOpen] = useState(false);
+  const bodyScrollRef = useRef(null);
   const sheetScrollRef = useRef(null);
   const stickyScrollbarRef = useRef(null);
   const zoomSurfaceRef = useRef(null);
   const isSyncingSheetScrollRef = useRef(false);
   const [sheetScrollWidth, setSheetScrollWidth] = useState(3200);
   const [hasSheetHorizontalOverflow, setHasSheetHorizontalOverflow] = useState(true);
+
+  useEffect(() => {
+    if (currentView !== 'form') return undefined;
+    const bodyEl = bodyScrollRef.current;
+    const sheetEl = sheetScrollRef.current;
+    if (!bodyEl || !sheetEl) return undefined;
+
+    const hasInnerDownwardScroll = (target) => {
+      let node = target;
+      while (node && node !== sheetEl) {
+        if (node instanceof HTMLElement) {
+          const style = window.getComputedStyle(node);
+          const canScrollY = style.overflowY === 'auto' || style.overflowY === 'scroll';
+          if (canScrollY && node.scrollHeight > node.clientHeight + 1 && node.scrollTop + node.clientHeight < node.scrollHeight - 1) {
+            return true;
+          }
+        }
+        node = node.parentElement;
+      }
+      return false;
+    };
+
+    const routeDownwardScrollToGraphFirst = (deltaY, target, prevent) => {
+      if (deltaY <= 0) return;
+      if (hasInnerDownwardScroll(target)) return;
+      const remaining = bodyEl.scrollHeight - bodyEl.clientHeight - bodyEl.scrollTop;
+      if (remaining > 1) {
+        prevent();
+        const consume = Math.min(deltaY, remaining);
+        bodyEl.scrollTop += consume;
+        const leftover = deltaY - consume;
+        if (leftover > 0) {
+          sheetEl.scrollTop += leftover;
+        }
+      }
+    };
+
+    const onWheel = (e) => {
+      if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      const pixelDeltaY =
+        e.deltaMode === 1
+          ? e.deltaY * 16
+          : e.deltaMode === 2
+            ? e.deltaY * bodyEl.clientHeight
+            : e.deltaY;
+      routeDownwardScrollToGraphFirst(pixelDeltaY, e.target, () => e.preventDefault());
+    };
+
+    let lastTouchY = null;
+    const onTouchStart = (e) => {
+      lastTouchY = e.touches.length === 1 ? e.touches[0].clientY : null;
+    };
+    const onTouchMove = (e) => {
+      if (lastTouchY === null || e.touches.length !== 1) return;
+      const y = e.touches[0].clientY;
+      const deltaY = lastTouchY - y;
+      lastTouchY = y;
+      routeDownwardScrollToGraphFirst(deltaY, e.target, () => e.preventDefault());
+    };
+
+    sheetEl.addEventListener('wheel', onWheel, { passive: false });
+    sheetEl.addEventListener('touchstart', onTouchStart, { passive: true });
+    sheetEl.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      sheetEl.removeEventListener('wheel', onWheel);
+      sheetEl.removeEventListener('touchstart', onTouchStart);
+      sheetEl.removeEventListener('touchmove', onTouchMove);
+    };
+  }, [currentView]);
 
   useEffect(() => {
     if (currentView !== 'form') return undefined;
@@ -1691,7 +1761,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
             </div>
 
             {/* Scrollable body: graph + sheet scroll under the fixed toolbar */}
-            <div className="ptm-body-scroll-container w-full min-w-0 flex-1 min-h-0 flex flex-col gap-2.5 overflow-x-hidden overflow-y-auto">
+            <div ref={bodyScrollRef} className="ptm-body-scroll-container w-full min-w-0 flex-1 min-h-0 flex flex-col gap-2.5 overflow-x-hidden overflow-y-auto">
               {/* PTM Status Analytics Graph (Data-wise) */}
               <PTMGraphSection
                 rows={ptmRows}
@@ -1741,6 +1811,11 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
                       selectedHeaderRank={headerInfo?.rank || ''}
                       selectedHeaderPhase={headerInfo?.phase || ''}
                       onRequestAddPhaseAtRow={(rowIdx) => setAddPhaseModalRowIndex(rowIdx)}
+                      sheetKey={selectedTopicItem?.id ? `item_${selectedTopicItem.id}` : `unit_${selectedUnit || 'Bawal'}`}
+                      onEnsureSheetSaved={async () => {
+                        const key = selectedTopicItem?.id ? `item_${selectedTopicItem.id}` : `unit_${selectedUnit || 'Bawal'}`;
+                        await sheetApi.save(key, { headerInfo, rows: ptmRows });
+                      }}
                     />
                   </div>
                 </div>

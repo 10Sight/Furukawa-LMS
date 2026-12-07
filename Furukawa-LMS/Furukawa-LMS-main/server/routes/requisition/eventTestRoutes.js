@@ -1,4 +1,5 @@
 import express from 'express';
+import verifyJWT from '../../middlewares/auth.middleware.js';
 import {
     getEventTests,
     getEventTestById,
@@ -13,7 +14,7 @@ router.get('/', getEventTests);
 router.get('/:id', getEventTestById);
 router.post('/', createEventTest);
 router.put('/:id', updateEventTest);
-router.delete('/:id', deleteEventTest);
+router.delete('/:id', verifyJWT, deleteEventTest);
 
 export default router;
 

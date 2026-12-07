@@ -70,9 +70,9 @@ export default function PDCATable({
               {tableHeaders.map((heading) => (
                 <th
                   key={heading}
-                  className={`py-3 px-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap ${
-                    heading === 'S.No' ? 'pl-3 pr-2 w-10 text-center' : ''
-                  } ${heading === 'Actions' ? 'text-center w-12' : ''} ${
+                  className={`py-3 px-2 text-[13px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap ${
+                    heading === 'S.No' ? 'pl-3 pr-2 w-14 text-center' : ''
+                  } ${heading === 'Actions' ? 'text-center w-14' : ''} ${
                     heading === 'Description' ? 'max-w-[130px] xl:max-w-[160px]' : ''
                   } ${heading === 'Topic' ? 'min-w-[140px] max-w-[200px]' : ''}`}
                 >
@@ -91,7 +91,7 @@ export default function PDCATable({
               >
                 {/* S.No */}
                 <td className="py-3 pl-3 pr-2 whitespace-nowrap text-center">
-                  <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold flex items-center justify-center mx-auto">
+                  <span className="w-7 h-7 rounded-full bg-slate-100 text-slate-600 text-[13px] font-bold flex items-center justify-center mx-auto">
                     {pageStartIndex + idx + 1}
                   </span>
                 </td>
@@ -102,7 +102,7 @@ export default function PDCATable({
                     <button
                       type="button"
                       onClick={() => onTopicClick?.(row)}
-                      className="text-left font-semibold text-blue-600 hover:text-blue-800 hover:underline text-xs leading-snug line-clamp-2 cursor-pointer transition-colors"
+                      className="text-left font-bold text-blue-600 hover:text-blue-800 hover:underline text-[17px] leading-snug line-clamp-2 cursor-pointer transition-colors"
                       title="Open Detail View"
                     >
                       {row.topic}
@@ -112,21 +112,21 @@ export default function PDCATable({
 
                 {/* Description */}
                 <td className="py-3 px-2 min-w-0">
-                  <p className="text-xs text-slate-600 leading-snug line-clamp-2 break-words" title={row.description}>
+                  <p className="text-sm text-slate-600 leading-snug line-clamp-2 break-words" title={row.description}>
                     {row.description}
                   </p>
                 </td>
 
                 {/* Date */}
                 <td className="py-3 px-2 whitespace-nowrap">
-                  <span className="text-xs font-semibold text-slate-700">
+                  <span className="text-sm font-semibold text-slate-700">
                     {row.date}
                   </span>
                 </td>
 
                 {/* Time */}
                 <td className="py-3 px-2 whitespace-nowrap">
-                  <span className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 px-1.5 py-0.5 rounded font-mono">
+                  <span className="text-[13px] text-slate-600 bg-slate-50 border border-slate-200 px-1.5 py-0.5 rounded font-mono">
                     {row.time}
                   </span>
                 </td>
@@ -135,15 +135,15 @@ export default function PDCATable({
                 <td className="py-3 px-2 whitespace-nowrap">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <div
-                      className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold flex-shrink-0 ${row.createdBy?.avatarBg || 'bg-blue-100 text-blue-700'}`}
+                      className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 ${row.createdBy?.avatarBg || 'bg-blue-100 text-blue-700'}`}
                     >
                       {row.createdBy?.initials || 'NA'}
                     </div>
                     <div className="flex flex-col min-w-0">
-                      <span className="text-xs font-semibold text-slate-800 truncate max-w-[85px] xl:max-w-[105px]" title={row.createdBy?.name || 'N/A'}>
+                      <span className="text-sm font-semibold text-slate-800 truncate max-w-[110px] xl:max-w-[140px]" title={row.createdBy?.name || 'N/A'}>
                         {row.createdBy?.name || 'N/A'}
                       </span>
-                      <span className="text-[9.5px] font-mono text-blue-600 bg-blue-50 px-1 py-px rounded border border-blue-100 mt-0.5 self-start">
+                      <span className="text-[11px] font-mono text-blue-600 bg-blue-50 px-1 py-px rounded border border-blue-100 mt-0.5 self-start">
                         {row.createdBy?.code || 'EMP'}
                       </span>
                     </div>
@@ -197,21 +197,21 @@ export default function PDCATable({
                     const statusSummary = classification.statusSummary;
                     return (
                       <div className="grid grid-cols-2 gap-1 w-full">
-                        <span className="inline-flex items-center justify-between gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+                        <span className="inline-flex items-center justify-between gap-1 px-1.5 py-0.5 rounded text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
                           <span>In-progress</span>
-                          <span className="px-1 py-0.2 rounded bg-amber-100/80 text-amber-900 font-bold text-[9px] leading-none">{statusSummary.inProgress}</span>
+                          <span className="px-1 py-0.2 rounded bg-amber-100/80 text-amber-900 font-bold text-[11px] leading-none">{statusSummary.inProgress}</span>
                         </span>
-                        <span className="inline-flex items-center justify-between gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                        <span className="inline-flex items-center justify-between gap-1 px-1.5 py-0.5 rounded text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
                           <span>Done</span>
-                          <span className="px-1 py-0.2 rounded bg-emerald-100/80 text-emerald-900 font-bold text-[9px] leading-none">{statusSummary.done}</span>
+                          <span className="px-1 py-0.2 rounded bg-emerald-100/80 text-emerald-900 font-bold text-[11px] leading-none">{statusSummary.done}</span>
                         </span>
-                        <span className="inline-flex items-center justify-between gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
+                        <span className="inline-flex items-center justify-between gap-1 px-1.5 py-0.5 rounded text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
                           <span>Delay</span>
-                          <span className="px-1 py-0.2 rounded bg-rose-100/80 text-rose-900 font-bold text-[9px] leading-none">{statusSummary.delay}</span>
+                          <span className="px-1 py-0.2 rounded bg-rose-100/80 text-rose-900 font-bold text-[11px] leading-none">{statusSummary.delay}</span>
                         </span>
-                        <span className="inline-flex items-center justify-between gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">
+                        <span className="inline-flex items-center justify-between gap-1 px-1.5 py-0.5 rounded text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">
                           <span>Not-Started</span>
-                          <span className="px-1 py-0.2 rounded bg-blue-100/80 text-blue-900 font-bold text-[9px] leading-none">{statusSummary.notStarted}</span>
+                          <span className="px-1 py-0.2 rounded bg-blue-100/80 text-blue-900 font-bold text-[11px] leading-none">{statusSummary.notStarted}</span>
                         </span>
                       </div>
                     );
@@ -228,7 +228,7 @@ export default function PDCATable({
                         title="Edit PDCA record"
                         className="p-1 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
                       >
-                        <Edit3 className="w-3.5 h-3.5" />
+                        <Edit3 className="w-4 h-4" />
                       </button>
                     )}
 
@@ -238,7 +238,7 @@ export default function PDCATable({
                       title="Download Sheet"
                       className="p-1 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
                     >
-                      <Download className="w-3.5 h-3.5" />
+                      <Download className="w-4 h-4" />
                     </button>
 
                     {/* Copy Link */}
@@ -247,7 +247,7 @@ export default function PDCATable({
                       title="Copy PDCA reference"
                       className="p-1 rounded text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer"
                     >
-                      <Copy className="w-3.5 h-3.5" />
+                      <Copy className="w-4 h-4" />
                     </button>
 
                     {/* Delete - Only visible to administrators */}
@@ -257,7 +257,7 @@ export default function PDCATable({
                         title="Delete"
                         className="p-1 rounded transition-colors cursor-pointer text-slate-400 hover:text-rose-600 hover:bg-rose-50"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     )}
                   </div>

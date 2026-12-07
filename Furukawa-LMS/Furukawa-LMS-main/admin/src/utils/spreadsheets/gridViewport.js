@@ -57,3 +57,45 @@ export const scrollParentOf = (el) => {
     }
     return document.scrollingElement || document.documentElement;
 };
+
+/**
+ * Where the stand-in horizontal scrollbar pinned above the sheet tabs goes, and
+ * whether it shows. It shows while the grid scrolls sideways and the grid's own
+ * horizontal scrollbar is hidden behind the pinned tabs; once the page has
+ * scrolled far enough for that scrollbar to come out above them, it takes over in
+ * the same place. Never in full screen, where the grid's own is always in view.
+ *
+ * The grid is drawn with CSS zoom, so its scroll sizes (`scrollWidth`,
+ * `clientWidth`, `offsetWidth`) are in its own unzoomed pixels and its box
+ * (`gridLeft`, `gridWidth`, `gridBottom`) in screen pixels, like the tab bar's.
+ * Only ratios of the first kind are used, so the zoom doesn't matter.
+ * @returns {{ visible: boolean, left: number, trackWidth: number, spacerWidth: number }}
+ *   `left` from the tab bar's left edge, `trackWidth` that of the grid's own
+ *   horizontal scrollbar (the grid less its vertical scrollbar), `spacerWidth` the
+ *   width of the content that gives the stand-in the grid's proportions.
+ */
+export const stickyHScrollMetrics = ({
+    isFullScreen, scrollWidth, clientWidth, offsetWidth,
+    gridLeft, gridWidth, gridBottom, tabBarLeft, tabBarTop,
+}) => {
+    const trackWidth = clientWidth > 0 && offsetWidth > 0 ? Math.floor(gridWidth * (clientWidth / offsetWidth)) : 0;
+    const spacerWidth = clientWidth > 0 ? Math.ceil(trackWidth * (scrollWidth / clientWidth)) : 0;
+    const overflows = scrollWidth > clientWidth + 1;
+    const ownScrollbarHidden = gridBottom > tabBarTop + 1;
+    return {
+        visible: !isFullScreen && overflows && ownScrollbarHidden && trackWidth > 0,
+        left: Math.round(gridLeft - tabBarLeft),
+        trackWidth,
+        spacerWidth,
+    };
+};
+
+/**
+ * A scroll position carried from one scroller to another by how far along it is,
+ * so two scrollers of different lengths (the grid and its stand-in scrollbar)
+ * stay in step. Kept within 0..targetMax.
+ */
+export const mapScrollPosition = (sourceScroll, sourceMax, targetMax) => {
+    if (!(sourceMax > 0) || !(targetMax > 0)) return 0;
+    return Math.min(targetMax, Math.max(0, (sourceScroll / sourceMax) * targetMax));
+};

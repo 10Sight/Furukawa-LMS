@@ -6,6 +6,15 @@
  */
 
 import { GeneralTestModel } from '../../models/requisition/generalTestModel.js';
+import { hasRequisitionAdminAuthority } from '../../models/requisition/approvalHelpers.js';
+import { poolPromise } from '../../db/connectDB.js';
+import {
+    listLocalRequisitions,
+    getLocalRequisitionById,
+    createLocalRequisition,
+    updateLocalRequisition,
+    deleteLocalRequisition,
+} from '../../db/requisition/requisitionLocalStore.js';
 
 /**
  * GET /api/general-tests
@@ -25,6 +34,19 @@ export const getGeneralTests = async (req, res) => {
             page = 1,
             limit = 10,
         } = req.query;
+
+        const dbPool = await poolPromise;
+        if (!dbPool) {
+            const items = listLocalRequisitions('general', { plant, department, search, status });
+            return res.json({
+                success: true,
+                message: 'General Test Requisitions retrieved successfully.',
+                appliedFilters: { plant, requisitionType, department: department || null, search: search || null, status: status || null },
+                pagination: { page: 1, limit: items.length || 10, total: items.length, totalPages: 1, hasNextPage: false, hasPrevPage: false },
+                count: items.length,
+                data: items,
+            });
+        }
 
         const result = await GeneralTestModel.getPaginated({
             plant,
@@ -62,7 +84,10 @@ export const getGeneralTests = async (req, res) => {
 export const getGeneralTestById = async (req, res) => {
     try {
         const { id } = req.params;
-        const record = await GeneralTestModel.getById(id);
+        const dbPool = await poolPromise;
+        const record = !dbPool
+            ? getLocalRequisitionById('general', id)
+            : await GeneralTestModel.getById(id);
 
         if (!record) {
             return res.status(404).json({
@@ -102,7 +127,10 @@ export const createGeneralTest = async (req, res) => {
             });
         }
 
-        const created = await GeneralTestModel.create(payload);
+        const dbPool = await poolPromise;
+        const created = !dbPool
+            ? createLocalRequisition('general', payload)
+            : await GeneralTestModel.create(payload);
 
         res.status(201).json({
             success: true,
@@ -126,7 +154,17 @@ export const createGeneralTest = async (req, res) => {
 export const updateGeneralTest = async (req, res) => {
     try {
         const { id } = req.params;
-        const updated = await GeneralTestModel.update(id, req.body);
+        const dbPool = await poolPromise;
+        const updated = !dbPool
+            ? updateLocalRequisition('general', id, req.body)
+            : await GeneralTestModel.update(id, req.body);
+
+        if (updated?.blockedComplete) {
+            return res.status(403).json({
+                success: false,
+                message: 'Completed checksheet cannot be modified.',
+            });
+        }
 
         if (!updated) {
             return res.status(404).json({
@@ -156,10 +194,24 @@ export const updateGeneralTest = async (req, res) => {
  */
 export const deleteGeneralTest = async (req, res) => {
     try {
+        if (!hasRequisitionAdminAuthority(req.user)) {
+            return res.status(403).json({
+                success: false,
+                message: 'Only admins can delete a checksheet.',
+            });
+        }
         const { id } = req.params;
         const deletedBy = req.body?.deletedBy || req.query?.deletedBy || 'System';
 
-        const success = await GeneralTestModel.delete(id, deletedBy);
+        const success = !(await poolPromise)
+            ? deleteLocalRequisition('general', id)
+            : await GeneralTestModel.delete(id, deletedBy);
+        if (success?.blockedComplete) {
+            return res.status(403).json({
+                success: false,
+                message: 'Completed checksheet cannot be deleted.',
+            });
+        }
         if (!success) {
             return res.status(404).json({
                 success: false,

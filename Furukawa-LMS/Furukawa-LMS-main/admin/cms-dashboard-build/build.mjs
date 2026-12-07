@@ -8,13 +8,16 @@ const adminRoot = path.resolve(buildRoot, '..');
 if (!existsSync(path.join(buildRoot, 'node_modules', 'tailwindcss'))) {
   throw new Error('cms-dashboard-build requires its local dependencies (Tailwind 3). Please run "npm install" inside "admin/cms-dashboard-build" first.');
 }
-// A toolchain argument permits using the original project's installed versions.
-const require = createRequire(path.join(process.argv[2] || buildRoot, 'package.json'));
-const load = name => import(pathToFileURL(require.resolve(name)).href);
-const { build } = await load('vite');
-const { default: react } = await load('@vitejs/plugin-react');
-const { default: tailwindcss } = await load('tailwindcss');
-const { default: autoprefixer } = await load('autoprefixer');
+// Toolchain loaders: use admin project's Vite/React tooling with buildRoot's Tailwind 3
+const adminRequire = createRequire(path.resolve(adminRoot, 'package.json'));
+const buildRequire = createRequire(path.resolve(buildRoot, 'package.json'));
+const loadAdmin = name => import(pathToFileURL(adminRequire.resolve(name)).href);
+const loadBuild = name => import(pathToFileURL(buildRequire.resolve(name)).href);
+
+const { build } = await loadAdmin('vite');
+const { default: react } = await loadAdmin('@vitejs/plugin-react');
+const { default: tailwindcss } = await loadBuild('tailwindcss');
+const { default: autoprefixer } = await loadBuild('autoprefixer');
 const { default: tailwindConfig } = await import(pathToFileURL(path.join(buildRoot, 'tailwind.config.js')).href);
 // Primary output: the admin app's public folder (dev server serves from here)
 const adminPublicRoot = path.join(adminRoot, 'public');
@@ -28,7 +31,7 @@ await build({
   base: '/cms-dashboard/',
   plugins: [react()],
   resolve: { alias: [
-    ...['react-dom/client', 'react-dom', 'react/jsx-runtime', 'react', 'react-router-dom', 'lucide-react'].map(name => ({ find: name, replacement: require.resolve(name) })),
+    ...['react-dom/client', 'react-dom', 'react/jsx-runtime', 'react', 'react-router-dom', 'lucide-react'].map(name => ({ find: name, replacement: adminRequire.resolve(name) })),
     { find: 'exceljs', replacement: path.resolve(adminRoot, 'node_modules/exceljs/dist/exceljs.min.js') },
     { find: '@', replacement: path.join(adminRoot, 'src') },
     { find: '@components', replacement: path.join(adminRoot, 'src/components') },

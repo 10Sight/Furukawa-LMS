@@ -53,73 +53,39 @@ async function resolveStudentId(studentId) {
 const populateDepartment = async (dept, fields = []) => {
     if (!dept) return null;
 
-    if (fields.includes('instructor') && dept.instructor) {
-        if (typeof dept.instructor !== 'object') {
+    const tasks = [];
+
+    if (fields.includes('instructor') && dept.instructor && typeof dept.instructor !== 'object') {
+        tasks.push((async () => {
             const instructorId = dept.instructor;
-            // Guard against "Assembly Quality" or other non-numeric IDs in numeric column query
-            const u = (!instructorId || isNaN(instructorId)) ? null : await User.findById(instructorId);
+            const u = (!instructorId || isNaN(instructorId)) ? null : await User.findByIdLight(instructorId);
             if (u) {
                 dept.instructor = { id: u.id, _id: u.id, fullName: u.fullName, email: u.email, slug: u.slug, createdAt: u.createdAt };
             } else if (!isNaN(instructorId)) {
-                // If it was a numeric ID but user not found, keep as null or ID
                 dept.instructor = null;
             }
-            // If it was "Assembly Quality", we leave it as is or null it? 
-            // Better to null it if the application expects an object/ID
-        }
+        })());
     }
 
-    if (fields.includes('courses') && dept.courses && dept.courses.length > 0) {
-        if (typeof dept.courses[0] !== 'object') {
+    if (fields.includes('courses') && dept.courses && dept.courses.length > 0 && typeof dept.courses[0] !== 'object') {
+        tasks.push((async () => {
             const [rows] = await executeQuery("SELECT id, title, slug, description, difficulty, status FROM courses WHERE id IN (?)", [dept.courses]);
             const courses = rows.map(c => ({ ...c, _id: c.id }));
             dept.courses = courses;
             if (!dept.course && courses.length > 0) dept.course = courses[0];
-        }
+        })());
     }
 
     if (fields.includes('course') && dept.course && typeof dept.course !== 'object') {
-        const [c] = await executeQuery("SELECT id, title, slug, description, difficulty, status FROM courses WHERE id = ?", [dept.course]);
-        if (c.length > 0) dept.course = { ...c[0], _id: c[0].id };
+        tasks.push((async () => {
+            const [c] = await executeQuery("SELECT id, title, slug, description, difficulty, status FROM courses WHERE id = ?", [dept.course]);
+            if (c.length > 0) dept.course = { ...c[0], _id: c[0].id };
+        })());
     }
 
-    if (fields.includes('studentCount')) {
-        const [countRows] = await executeQuery(`
-            SELECT COUNT(*) as count 
-            FROM users 
-            WHERE (departmentId = ? OR department = ? OR department = ?)
-            AND (isDeleted = 0 OR isDeleted IS NULL)
-            AND (isEmployee = 1)
-            AND (isTrainer = 0 OR isTrainer IS NULL)
-            AND (customRoleId IS NULL)
-            AND (status IS NULL OR status != 'LEFT')
-        `, [dept.id, String(dept.id), dept.name]);
-        dept.studentCount = countRows[0].count;
-    }
-
-    if (fields.includes('students')) {
-        // Load limited students for preview; use getDepartmentTrainees for full paginated list
-        const [students] = await executeQuery(`
-            SELECT TOP 50 id, fullName, email, slug, createdAt, avatar, userName, empId, currentLevel, currentSkill, status
-            FROM users
-            WHERE (departmentId = ? OR department = ? OR department = ?)
-            AND (isDeleted = 0 OR isDeleted IS NULL)
-            AND (isEmployee = 1)
-            AND (isTrainer = 0 OR isTrainer IS NULL)
-            AND (customRoleId IS NULL)
-            AND (status IS NULL OR status != 'LEFT')
-            ORDER BY fullName ASC
-        `, [dept.id, String(dept.id), dept.name]);
-        dept.students = students.map(s => {
-            let currentSkill = s.currentSkill;
-            if (typeof currentSkill === 'string') {
-                try { currentSkill = JSON.parse(currentSkill); } catch (e) { currentSkill = {}; }
-            }
-            return { ...s, _id: s.id, currentSkill: currentSkill || {} };
-        });
-
-        // Always ensure we have an accurate studentCount if we're showing the students list
-        if (!dept.studentCount) {
+    const needsStudentCount = fields.includes('studentCount') || fields.includes('students');
+    if (needsStudentCount && dept.studentCount === undefined) {
+        tasks.push((async () => {
             const [countRows] = await executeQuery(`
                 SELECT COUNT(*) as count 
                 FROM users 
@@ -131,7 +97,35 @@ const populateDepartment = async (dept, fields = []) => {
                 AND (status IS NULL OR status != 'LEFT')
             `, [dept.id, String(dept.id), dept.name]);
             dept.studentCount = countRows[0].count;
-        }
+        })());
+    }
+
+    if (fields.includes('students')) {
+        tasks.push((async () => {
+            // Load limited students for preview; use getDepartmentTrainees for full paginated list
+            const [students] = await executeQuery(`
+                SELECT TOP 50 id, fullName, email, slug, createdAt, avatar, userName, empId, currentLevel, currentSkill, status
+                FROM users
+                WHERE (departmentId = ? OR department = ? OR department = ?)
+                AND (isDeleted = 0 OR isDeleted IS NULL)
+                AND (isEmployee = 1)
+                AND (isTrainer = 0 OR isTrainer IS NULL)
+                AND (customRoleId IS NULL)
+                AND (status IS NULL OR status != 'LEFT')
+                ORDER BY fullName ASC
+            `, [dept.id, String(dept.id), dept.name]);
+            dept.students = students.map(s => {
+                let currentSkill = s.currentSkill;
+                if (typeof currentSkill === 'string') {
+                    try { currentSkill = JSON.parse(currentSkill); } catch (e) { currentSkill = {}; }
+                }
+                return { ...s, _id: s.id, currentSkill: currentSkill || {} };
+            });
+        })());
+    }
+
+    if (tasks.length > 0) {
+        await Promise.all(tasks);
     }
     return dept;
 };

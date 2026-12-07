@@ -103,7 +103,6 @@ import ptmRoutes from "./routes/ptm/ptmRoutes.js";
 import sheetRoutes from "./routes/ptm/sheetRoutes.js";
 import apqpRoutes from "./routes/ptm/apqpRoutes.js";
 import ptmAuthRoutes from "./routes/ptm/authRoutes.js";
-import { initDatabase as initPtmDatabase } from "./db/ptm/database.js";
 import PTMModel from "./models/ptm/ptm.model.js";
 import PDCAModel from "./models/pdca/pdca.model.js";
 import LpaRecord from "./models/lpa/lpaRecord.model.js";
@@ -245,9 +244,7 @@ app.use("/uploads", express.static(uploadPath, {
         if (typeMap[ext]) {
             res.setHeader('Content-Type', typeMap[ext]);
             res.setHeader('Content-Disposition', 'inline');
-            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-            res.setHeader('Pragma', 'no-cache');
-            res.setHeader('Expires', '0');
+            res.setHeader('Cache-Control', 'public, max-age=3600');
         }
     }
 }));
@@ -261,9 +258,9 @@ app.use((req, res, next) => {
     next();
 });
 
-// GLOBAL DEBUG LOGGER - TOP OF STACK
+// GLOBAL DEBUG LOGGER - TOP OF STACK (disabled in production unless DEBUG_HTTP=true)
 app.use((req, res, next) => {
-    if (req.url.startsWith('/api')) {
+    if ((ENV.NODE_ENV !== "production" || process.env.DEBUG_HTTP === "true") && req.url.startsWith('/api')) {
         console.log(`[DEBUG] API Request: ${req.method} ${req.url} - Query: ${JSON.stringify(req.query)}`);
         logger.info(`[DEBUG] API Request: ${req.method} ${req.url} - Query: ${JSON.stringify(req.query)}`);
     }
@@ -596,14 +593,6 @@ const startServer = async () => {
         server.listen(PORT, "0.0.0.0", () => {
             logger.info(`Server with Socket.IO running at http://localhost:${PORT}`);
         });
-
-        // Initialize PTM SQLite database
-        try {
-            initPtmDatabase();
-            logger.info("PTM SQLite database initialized successfully.");
-        } catch (ptmDbErr) {
-            logger.error("Failed to initialize PTM SQLite database:", ptmDbErr);
-        }
 
         // Every other table/migration init, plus the schedulers, run in the background after
         // the server is already accepting connections — only the users table blocks startup.

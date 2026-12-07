@@ -6,6 +6,11 @@
  */
 
 import { query } from '../../db/requisition/db.js';
+import {
+    parseApprovalDetails,
+    resolvePersistedApproval,
+    resolveCompletionStatus,
+} from './approvalHelpers.js';
 
 export const GeneralTestModel = {
     /**
@@ -103,6 +108,7 @@ export const GeneralTestModel = {
                 g.department,
                 g.section,
                 g.status,
+                g.approved_by AS approvedBy,
                 COALESCE(g.slip_date, CONVERT(NVARCHAR(30), g.created_at, 106)) AS date,
                 g.slip_date AS slipDate,
                 g.slip_time AS slipTime,
@@ -126,11 +132,20 @@ export const GeneralTestModel = {
         const dataRes = await query(dataSql, params);
         const rawItems = dataRes.recordset || [];
 
-        // Add 1-based sequential sNo for client display (matching Image 2)
-        const items = rawItems.map((item, idx) => ({
-            sNo: offset + idx + 1,
-            ...item,
-        }));
+        // Add 1-based sequential sNo and parsed approval status for client display
+        const items = rawItems.map((item, idx) => {
+            const parsedApproval = parseApprovalDetails(item.approvedBy, item.status);
+            const completionStatus = resolveCompletionStatus({ payload: item });
+            return {
+                sNo: offset + idx + 1,
+                ...item,
+                completionStatus,
+                approvalStatus: parsedApproval.approvalStatus || 'Pending',
+                approvalName: parsedApproval.approvalName,
+                approvalDate: parsedApproval.approvalDate,
+                rejectionReason: parsedApproval.rejectionReason,
+            };
+        });
 
         const totalPages = Math.ceil(total / limitNum) || 1;
 
@@ -187,15 +202,26 @@ export const GeneralTestModel = {
             { id }
         );
 
+        let parsedJsonRows = [];
+        if (r.rows_data) {
+            try {
+                parsedJsonRows = JSON.parse(r.rows_data);
+            } catch (e) {
+                parsedJsonRows = [];
+            }
+        }
+
         let testRows = rowsResult.recordset || [];
+        if (testRows.length > 0 && Array.isArray(parsedJsonRows) && parsedJsonRows.length > 0) {
+            testRows = testRows.map((row, idx) => ({
+                ...row,
+                machineName: row.machineName || parsedJsonRows[idx]?.machineName || '',
+            }));
+        }
 
         // Fallback to cached rows_data if general_test_rows has no rows
-        if (testRows.length === 0 && r.rows_data) {
-            try {
-                testRows = JSON.parse(r.rows_data);
-            } catch (e) {
-                testRows = [];
-            }
+        if (testRows.length === 0 && parsedJsonRows.length > 0) {
+            testRows = parsedJsonRows;
         }
 
         // Ensure at least 5 rows for UI layout standard
@@ -207,9 +233,13 @@ export const GeneralTestModel = {
                 specified: '',
                 actual: '',
                 status: '',
+                machineName: '',
                 remarks: '',
             });
         }
+
+        const parsedApproval = parseApprovalDetails(r.approved_by, r.status);
+        const completionStatus = resolveCompletionStatus({ payload: { status: r.status } });
 
         // Return structured format matching both frontend QA slip (Image 2) and dashboard table
         return {
@@ -224,6 +254,7 @@ export const GeneralTestModel = {
             plantCode: r.plant_code,
             requisitionType: 'General Test Requisition',
             status: r.status,
+            completionStatus,
             date: r.slip_date || '',
             createdByName: r.created_by,
             createdById: r.created_by_id,
@@ -249,6 +280,11 @@ export const GeneralTestModel = {
                 deptt: r.dept || r.department || '',
                 requestBy: r.request_by || '',
                 approvedBy: r.approved_by || '',
+                approvalStatus: parsedApproval.approvalStatus,
+                approvalName: parsedApproval.approvalName,
+                approvalDate: parsedApproval.approvalDate,
+                rejectionReason: parsedApproval.rejectionReason,
+                completionStatus,
                 revDocNo: r.rev_doc_no || 'FRM/QA/087',
                 revNo: r.rev_no || '00',
                 revDate: r.rev_date || '19.1.11',
@@ -282,11 +318,11 @@ export const GeneralTestModel = {
 
         const requisitionName = payload.requisitionName || payload.requisition_name || payload.topic || 'General Test Requisition';
         const description = payload.description || '';
-        const department = payload.department || formData.deptt || 'Quality Assurance (QA)';
-        const section = payload.section || 'QA Testing Lab';
-        const createdBy = payload.createdBy || payload.createdByName || payload.created_by || 'JOY DASTIDAR (ST08...)';
-        const createdById = payload.createdById || payload.created_by_id || 'ST080014';
-        const avatarText = payload.avatarText || 'JD';
+        const department = payload.department || formData.deptt || '';
+        const section = payload.section || '';
+        const createdBy = payload.createdBy || payload.createdByName || payload.created_by || 'Authorized User';
+        const createdById = payload.createdById || payload.created_by_id || 'USER';
+        const avatarText = payload.avatarText || (createdBy.slice(0, 2).toUpperCase() || 'GT');
         const avatarBg = payload.avatarBg || 'bg-blue-100 text-blue-700 border-blue-200';
 
         const slipDate = formData.date || payload.date || payload.slip_date || '';
@@ -303,7 +339,7 @@ export const GeneralTestModel = {
         const purpose = formData.purpose || payload.purpose || '';
         const dept = formData.deptt || payload.dept || department;
         const requestBy = formData.requestBy || payload.requestBy || payload.request_by || '';
-        const approvedBy = formData.approvedBy || payload.approvedBy || payload.approved_by || '';
+        const { approvedBy, status } = resolvePersistedApproval({ payload, formData });
         const revDocNo = formData.revDocNo || 'FRM/QA/087';
         const revNo = formData.revNo || '00';
         const revDate = formData.revDate || '19.1.11';
@@ -320,7 +356,7 @@ export const GeneralTestModel = {
                 created_at, updated_at
             )
             VALUES (
-                @id, @plantId, @requisitionName, @description, @department, @section, 'Active',
+                @id, @plantId, @requisitionName, @description, @department, @section, @status,
                 @createdBy, @createdById, @avatarText, @avatarBg,
                 @slipDate, @slipTime, @projectName, @submissionFrequency, @partName, @partNo,
                 @productType, @lotNo, @nosOfSample, @requestedName, @receivedBy, @purpose,
@@ -339,6 +375,7 @@ export const GeneralTestModel = {
             description,
             department,
             section,
+            status,
             createdBy,
             createdById,
             avatarText,
@@ -392,6 +429,9 @@ export const GeneralTestModel = {
     async update(id, payload) {
         const existing = await this.getById(id);
         if (!existing) return null;
+        if (resolveCompletionStatus({ payload: existing, formData: existing.formData }) === 'Complete') {
+            return { blockedComplete: true };
+        }
 
         const formData = payload.formData || {};
         const rows = Array.isArray(payload.rows) ? payload.rows : existing.rows;
@@ -401,7 +441,7 @@ export const GeneralTestModel = {
         const description = payload.description !== undefined ? payload.description : existing.description;
         const department = payload.department || formData.deptt || existing.department;
         const section = payload.section || existing.section;
-        const status = payload.status || existing.status;
+        const { approvedBy, status } = resolvePersistedApproval({ payload, formData, existing });
 
         const slipDate = formData.date !== undefined ? formData.date : (payload.date || existing.formData.date);
         const slipTime = formData.time !== undefined ? formData.time : (payload.time || existing.formData.time);
@@ -415,9 +455,8 @@ export const GeneralTestModel = {
         const requestedName = formData.requestedName !== undefined ? formData.requestedName : existing.formData.requestedName;
         const receivedBy = formData.receivedBy !== undefined ? formData.receivedBy : existing.formData.receivedBy;
         const purpose = formData.purpose !== undefined ? formData.purpose : existing.formData.purpose;
-        const dept = formData.deptt !== undefined ? formData.deptt : (payload.dept || existing.formData.deptt);
+        const dept = formData.deptt !== undefined ? formData.deptt : (payload.dept || payload.department || existing.formData.deptt);
         const requestBy = formData.requestBy !== undefined ? formData.requestBy : existing.formData.requestBy;
-        const approvedBy = formData.approvedBy !== undefined ? formData.approvedBy : existing.formData.approvedBy;
 
         const sqlText = `
             UPDATE general_test_requisitions
@@ -505,6 +544,9 @@ export const GeneralTestModel = {
     async delete(id, deletedBy = 'System') {
         const existing = await this.getById(id);
         if (!existing) return false;
+        if (resolveCompletionStatus({ payload: existing, formData: existing.formData }) === 'Complete') {
+            return { blockedComplete: true };
+        }
 
         await query(`DELETE FROM general_test_requisitions WHERE id = @id;`, { id });
         await query(`

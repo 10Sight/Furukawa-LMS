@@ -759,6 +759,7 @@ const AllUsersManagement = () => {
                         <SelectContent>
                           <SelectItem value="STUDENT">Student</SelectItem>
                           <SelectItem value="INSTRUCTOR">Instructor</SelectItem>
+                          <SelectItem value="CUSTOM">Custom Role</SelectItem>
                           <SelectItem value="ADMIN">Admin</SelectItem>
                           <SelectItem value="SUPERADMIN">Super Admin</SelectItem>
                         </SelectContent>
@@ -802,7 +803,14 @@ const AllUsersManagement = () => {
                     <Label htmlFor="customRole" className="text-sm font-medium">Custom Role (Optional)</Label>
                     <Select
                       value={newUser.customRoleId || "none"}
-                      onValueChange={(value) => setNewUser({ ...newUser, customRoleId: value === "none" ? "" : value })}
+                      onValueChange={(value) => {
+                        const nextCustomRoleId = value === "none" ? "" : value;
+                        setNewUser((prev) => ({
+                          ...prev,
+                          customRoleId: nextCustomRoleId,
+                          role: nextCustomRoleId && prev.role === "STUDENT" ? "CUSTOM" : prev.role,
+                        }));
+                      }}
                     >
                       <SelectTrigger className="w-full">
                         <SelectValue placeholder="Select custom role" />

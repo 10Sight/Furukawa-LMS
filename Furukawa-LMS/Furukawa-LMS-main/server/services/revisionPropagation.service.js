@@ -12,9 +12,12 @@ import logger from "../logger/winston.logger.js";
 // `json: true` means the values live inside a JSON `metadata` column rather than
 // in their own columns.
 //
-// Sheets not listed here (skill-matrix, skill-matrix-certificate,
-// evaluation-test-attempt, on-job-training) keep no copy — they read the live
-// record on every load via useRevisionInfo, so there's nothing to propagate.
+// Sheets not listed here (skill-matrix, skill-matrix-certificate, on-job-training)
+// keep no copy — they read the live record on every load via useRevisionInfo, so
+// there's nothing to propagate. test-paper and evaluation-test-attempt are also not
+// listed, deliberately: each attempt freezes the values it was created with
+// (attempted_quizzes.quiz*, evaluation_test_attempts.snapshotDoc*), and Revision
+// Table edits must not rewrite those graded sheets.
 const SNAPSHOT_TABLES = {
     "ten-cycle-sheet": {
         table: "ten_cycle_sheets",

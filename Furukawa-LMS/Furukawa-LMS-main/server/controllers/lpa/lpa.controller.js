@@ -17,17 +17,6 @@ const getUserContext = (req) => {
   try {
     const token = readAccessToken(req);
     if (token) {
-      if (token.includes("st080014")) {
-        return {
-          id: 14,
-          fullName: "Joy Dastidar (ST080014)",
-          userName: "st080014",
-          email: "st080014@furukawaminda.com",
-          role: "ADMIN",
-          isAdmin: true,
-          empId: "ST080014"
-        };
-      }
       const decoded = jwt.verify(token, ENV.JWT_ACCESS_SECRET);
       if (decoded && decoded.exp * 1000 > Date.now()) {
         const isAdmin = Boolean(
@@ -50,15 +39,12 @@ const getUserContext = (req) => {
   const headerName = req.headers?.['x-user-name'];
 
   if (headerCode || headerId || headerName) {
-    const isAdmin = String(headerCode || '').toUpperCase().includes('ST080014') ||
-      String(headerId) === '14' ||
-      String(headerCode || '').toLowerCase().includes('admin');
     return {
-      id: headerId || 14,
-      userName: headerCode || 'st080014',
-      fullName: headerName || 'User',
-      role: isAdmin ? 'ADMIN' : 'EMPLOYEE',
-      isAdmin
+      id: headerId || headerCode || 'current',
+      userName: headerCode || headerName || 'current',
+      fullName: headerName || headerCode || 'User',
+      role: 'EMPLOYEE',
+      isAdmin: false
     };
   }
 
@@ -66,8 +52,8 @@ const getUserContext = (req) => {
     id: 'current',
     userName: 'current',
     fullName: 'Current User',
-    role: 'ADMIN',
-    isAdmin: true
+    role: 'EMPLOYEE',
+    isAdmin: false
   };
 };
 
@@ -256,9 +242,7 @@ export const deleteRecord = asyncHandler(async (req, res) => {
     user.isAdmin === true ||
     user.isAdmin === 1 ||
     String(user.role || '').toUpperCase() === 'ADMIN' ||
-    String(user.role || '').toUpperCase() === 'SUPERADMIN' ||
-    String(user.empId || '').toUpperCase() === 'ST080014' ||
-    String(user.userName || '').toUpperCase() === 'ST080014'
+    String(user.role || '').toUpperCase() === 'SUPERADMIN'
   );
   const isCreator = Boolean(
     (existing.ownerId && String(existing.ownerId) === String(user.id)) ||
@@ -310,7 +294,7 @@ export const uploadExcel = asyncHandler(async (req, res) => {
   const unit = req.body.unit || "Bawal";
   const auditDate = req.body.auditDate || req.body.date || new Date().toISOString().slice(0, 10);
 
-  const fileBuffer = req.file.buffer || (req.file.path ? fs.readFileSync(req.file.path) : null);
+  const fileBuffer = req.file.buffer || (req.file.path ? await fs.promises.readFile(req.file.path) : null);
   if (!fileBuffer) {
     throw new ApiError("Failed to read uploaded file buffer.", 400);
   }

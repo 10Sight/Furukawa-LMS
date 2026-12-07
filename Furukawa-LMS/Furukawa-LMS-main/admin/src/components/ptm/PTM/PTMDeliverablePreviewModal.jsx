@@ -11,9 +11,7 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCcw,
-  Plus,
-  Trash2,
-  Save,
+  ExternalLink,
 } from 'lucide-react';
 
 function dataUrlToUint8Array(dataUrl) {
@@ -44,6 +42,8 @@ export default function PTMDeliverablePreviewModal({
   onClose,
   onSaveFile,
   readOnly = false,
+  editHref = '',
+  onBeforeOpenEdit = null,
 }) {
   const [excelSheets, setExcelSheets] = useState([]);
   const [activeSheetIdx, setActiveSheetIdx] = useState(0);
@@ -87,10 +87,10 @@ export default function PTMDeliverablePreviewModal({
           const maxCols = Math.max(8, ...rawRows.map((r) => (Array.isArray(r) ? r.length : 0)));
           const normalizedRows = rawRows.length > 0
             ? rawRows.map((r) => {
-                const arr = Array.isArray(r) ? r.map((v) => (v === null || v === undefined ? '' : String(v))) : [];
-                while (arr.length < maxCols) arr.push('');
-                return arr;
-              })
+              const arr = Array.isArray(r) ? r.map((v) => (v === null || v === undefined ? '' : String(v))) : [];
+              while (arr.length < maxCols) arr.push('');
+              return arr;
+            })
             : Array.from({ length: 10 }, () => Array(maxCols).fill(''));
           return { name: sheetName, rows: normalizedRows };
         });
@@ -227,28 +227,24 @@ export default function PTMDeliverablePreviewModal({
 
   const modalContent = (
     <div
-      className={`fixed inset-0 z-[10000] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center ${
-        isExcel ? 'p-0' : 'p-4'
-      } animate-in fade-in duration-150`}
+      className={`fixed inset-0 z-[10000] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center ${isExcel ? 'p-0' : 'p-4'
+        } animate-in fade-in duration-150`}
       onClick={onClose}
     >
       <div
-        className={`bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col animate-in zoom-in-95 duration-150 ${
-          isExcel ? 'w-screen h-screen rounded-none' : 'rounded-2xl w-full max-w-5xl max-h-[90vh]'
-        }`}
+        className={`bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col animate-in zoom-in-95 duration-150 ${isExcel ? 'w-screen h-screen rounded-none' : 'rounded-2xl w-full max-w-5xl max-h-[90vh]'
+          }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div
-          className={`px-4 py-2.5 border-b flex items-center justify-between gap-3 ${
-            isExcel ? 'bg-[#217346] text-white border-[#1a5c38]' : 'bg-slate-50 border-slate-200'
-          }`}
+          className={`px-4 py-2.5 border-b flex items-center justify-between gap-3 ${isExcel ? 'bg-[#217346] text-white border-[#1a5c38]' : 'bg-slate-50 border-slate-200'
+            }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <div
-              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                isExcel ? 'bg-white/15 text-white' : 'bg-white border border-slate-200'
-              }`}
+              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${isExcel ? 'bg-white/15 text-white' : 'bg-white border border-slate-200'
+                }`}
             >
               {isExcel ? (
                 <FileSpreadsheet className="w-4 h-4 text-white" />
@@ -265,50 +261,34 @@ export default function PTMDeliverablePreviewModal({
                 {file.name || 'Deliverable Preview'}
               </h3>
               <p className={`text-[11px] uppercase font-semibold ${isExcel ? 'text-emerald-100' : 'text-slate-500'}`}>
-                {isExcel ? (readOnly ? 'Excel Viewer' : 'Excel Editor (Full Screen)') : `${fileType} preview`}
+                {isExcel ? 'Excel Viewer' : `${fileType} preview`}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {isExcel && !excelError && !readOnly && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleAddRow}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Row</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleAddCol}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Col</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDeleteRow}
-                  disabled={!activeCell || currentSheet.rows.length <= 1}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-rose-600/80 disabled:opacity-40 text-white text-xs font-semibold cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete Row</span>
-                </button>
-                {onSaveFile && (
-                  <button
-                    type="button"
-                    onClick={handleSaveExcel}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#217346] hover:bg-emerald-50 text-xs font-bold cursor-pointer shadow-xs"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>Save</span>
-                  </button>
-                )}
-              </>
+            {isExcel && !excelError && !readOnly && editHref && (
+              <a
+                href={editHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={async (e) => {
+                  if (typeof onBeforeOpenEdit === 'function') {
+                    e.preventDefault();
+                    try {
+                      await onBeforeOpenEdit();
+                    } catch (err) {
+                      console.warn('Pre-save before opening Real Excel failed:', err);
+                    }
+                    window.open(editHref, '_blank', 'noopener,noreferrer');
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#217346] hover:bg-emerald-50 text-xs font-bold cursor-pointer shadow-xs no-underline"
+                title="Open in Real Excel Editor"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Edit</span>
+              </a>
             )}
             {fileType === 'image' && (
               <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-1.5 py-1">
@@ -344,9 +324,8 @@ export default function PTMDeliverablePreviewModal({
             <button
               type="button"
               onClick={handleDownload}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer shadow-xs ${
-                isExcel ? 'bg-white/15 hover:bg-white/25 text-white' : 'bg-blue-600 hover:bg-blue-700 text-white'
-              }`}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer shadow-xs ${isExcel ? 'bg-white/15 hover:bg-white/25 text-white' : 'bg-blue-600 hover:bg-blue-700 text-white'
+                }`}
             >
               <Download className="w-3.5 h-3.5" />
               <span>Download</span>
@@ -354,9 +333,8 @@ export default function PTMDeliverablePreviewModal({
             <button
               type="button"
               onClick={onClose}
-              className={`p-1.5 rounded-lg cursor-pointer ${
-                isExcel ? 'text-white/80 hover:text-white hover:bg-white/20' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-200/70'
-              }`}
+              className={`p-1.5 rounded-lg cursor-pointer ${isExcel ? 'text-white/80 hover:text-white hover:bg-white/20' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-200/70'
+                }`}
               title="Close"
             >
               <X className="w-4 h-4" />
@@ -373,11 +351,10 @@ export default function PTMDeliverablePreviewModal({
             <span className="font-serif italic text-slate-500 font-bold select-none px-1">fx</span>
             <input
               type="text"
-              readOnly={readOnly || !activeCell}
+              readOnly
               value={activeCellValue}
-              onChange={(e) => activeCell && handleCellChange(activeCell.r, activeCell.c, e.target.value)}
-              placeholder={activeCell ? 'Edit cell value...' : 'Click any cell to view or edit'}
-              className="flex-1 px-2.5 py-1 bg-white border border-slate-300 rounded text-xs text-slate-800 outline-none focus:border-[#217346]"
+              placeholder={activeCell ? '' : 'Click any cell to view'}
+              className="flex-1 px-2.5 py-1 bg-white border border-slate-300 rounded text-xs text-slate-800 outline-none"
             />
           </div>
         )}
@@ -438,9 +415,8 @@ export default function PTMDeliverablePreviewModal({
                         {Array.from({ length: colCount }, (_, cIdx) => (
                           <th
                             key={cIdx}
-                            className={`border border-slate-300 px-2 py-1 text-center text-[11px] font-bold min-w-[120px] ${
-                              activeCell?.c === cIdx ? 'bg-[#D3E3FD] text-[#1A56DB]' : 'text-slate-600'
-                            }`}
+                            className={`border border-slate-300 px-2 py-1 text-center text-[11px] font-bold min-w-[120px] ${activeCell?.c === cIdx ? 'bg-[#D3E3FD] text-[#1A56DB]' : 'text-slate-600'
+                              }`}
                           >
                             {getColLetter(cIdx)}
                           </th>
@@ -451,9 +427,8 @@ export default function PTMDeliverablePreviewModal({
                       {currentSheet.rows.map((row, rIdx) => (
                         <tr key={rIdx}>
                           <td
-                            className={`sticky left-0 z-10 border border-slate-300 px-2 py-1 text-center text-[11px] font-mono font-semibold w-10 ${
-                              activeCell?.r === rIdx ? 'bg-[#D3E3FD] text-[#1A56DB]' : 'bg-[#F8F9FA] text-slate-500'
-                            }`}
+                            className={`sticky left-0 z-10 border border-slate-300 px-2 py-1 text-center text-[11px] font-mono font-semibold w-10 ${activeCell?.r === rIdx ? 'bg-[#D3E3FD] text-[#1A56DB]' : 'bg-[#F8F9FA] text-slate-500'
+                              }`}
                           >
                             {rIdx + 1}
                           </td>
@@ -462,18 +437,16 @@ export default function PTMDeliverablePreviewModal({
                             return (
                               <td
                                 key={cIdx}
-                                className={`border border-slate-300 p-0 min-w-[120px] ${
-                                  isSelected ? 'ring-2 ring-inset ring-[#217346] bg-emerald-50/20' : 'bg-white'
-                                } ${rIdx === 0 ? 'font-bold bg-slate-50/70' : ''}`}
+                                className={`border border-slate-300 p-0 min-w-[120px] ${isSelected ? 'ring-2 ring-inset ring-[#217346] bg-emerald-50/20' : 'bg-white'
+                                  } ${rIdx === 0 ? 'font-bold bg-slate-50/70' : ''}`}
                                 onClick={() => setActiveCell({ r: rIdx, c: cIdx })}
                               >
                                 <input
                                   type="text"
-                                  readOnly={readOnly}
+                                  readOnly
                                   value={row[cIdx] ?? ''}
                                   onFocus={() => setActiveCell({ r: rIdx, c: cIdx })}
-                                  onChange={(e) => handleCellChange(rIdx, cIdx, e.target.value)}
-                                  className="w-full h-full px-2 py-1.5 text-xs text-slate-800 bg-transparent outline-none"
+                                  className="w-full h-full px-2 py-1.5 text-xs text-slate-800 bg-transparent outline-none cursor-default"
                                 />
                               </td>
                             );
@@ -496,11 +469,10 @@ export default function PTMDeliverablePreviewModal({
                         setActiveSheetIdx(idx);
                         setActiveCell(null);
                       }}
-                      className={`px-3 py-1 rounded-t-md text-xs font-semibold cursor-pointer whitespace-nowrap border ${
-                        idx === activeSheetIdx
-                          ? 'bg-white text-[#217346] border-slate-300 border-b-white font-bold'
-                          : 'bg-slate-200/70 text-slate-600 border-transparent hover:bg-slate-200'
-                      }`}
+                      className={`px-3 py-1 rounded-t-md text-xs font-semibold cursor-pointer whitespace-nowrap border ${idx === activeSheetIdx
+                        ? 'bg-white text-[#217346] border-slate-300 border-b-white font-bold'
+                        : 'bg-slate-200/70 text-slate-600 border-transparent hover:bg-slate-200'
+                        }`}
                     >
                       {s.name || `Sheet ${idx + 1}`}
                     </button>

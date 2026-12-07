@@ -23,7 +23,11 @@ import { useLazyGetAllUsersQuery } from "@/services/api/UserApi.js";
 import { useGetSubSectionsQuery } from "@/services/api/SubSectionApi.js";
 import { useLogActionMutation } from "@/services/api/AuditApi.js";
 import { canActOnRow as canActOnRowShared } from "../../../../../shared/daily5mRouting.js";
-import { ROW_STATUS, rowKey, isRejectedStatus, normalizeRejectReason } from "../../../../../shared/daily5mRowStatus.js";
+import { ROW_STATUS, rowKey, isRejectedStatus, normalizeRejectReason, removeRowsFromRecordData, DAILY_5M_MAX_ROWS } from "../../../../../shared/daily5mRowStatus.js";
+import {
+    getRowDimensionCheckState, getStageIndexForField, countCompletedDimChecks, getRowDimCheckLockedCount,
+    isLegacyDimLockStatus, findDimCheckSequenceError, findChangedLockedRows, findUnlockableCheckRows, DIM_CHECK_COUNT
+} from "../../../../../shared/daily5mDimensionCheck.js";
 import RejectReasonDialog from "./components/RejectReasonDialog.jsx";
 import RejectReasonRow from "./components/RejectReasonRow.jsx";
 import RejectedReasonsCell from "./components/RejectedReasonsCell.jsx";
@@ -49,8 +53,11 @@ import {
     IconMail,
     IconPhoto,
     IconDownload,
-    IconMinus
+    IconMinus,
+    IconClock,
+    IconLock
 } from "@tabler/icons-react";
+import Daily5MApprovalQueue from "./components/Daily5MApprovalQueue.jsx";
 import AssignmentSelect from "@/components/forms/filters/AssignmentSelect.jsx";
 import { Badge } from "@/components/common/ui/badge.jsx";
 import {
@@ -592,6 +599,8 @@ const StationSelect = ({ recIndex, selectedSubSectionDisplayName, departmentId, 
     const machines = machinesData?.data || [];
 
     useEffect(() => {
+        // Never auto-fill a row the user cannot edit (e.g. a locked row)
+        if (disabled) return;
         const currentProcess = formData[`rec_${recIndex}_Process`];
         const currentReqSkill = formData[`rec_${recIndex}_ReqSkill`];
         if (currentProcess && !currentReqSkill && machines.length > 0) {
@@ -601,7 +610,7 @@ const StationSelect = ({ recIndex, selectedSubSectionDisplayName, departmentId, 
                 onInputChange(recIndex, 'ReqSkill', machineLevel);
             }
         }
-    }, [machines, formData[`rec_${recIndex}_Process`], formData[`rec_${recIndex}_ReqSkill`], recIndex, onInputChange]);
+    }, [machines, formData[`rec_${recIndex}_Process`], formData[`rec_${recIndex}_ReqSkill`], recIndex, onInputChange, disabled]);
 
     const currentVal = formData[`rec_${recIndex}_Process`] || "";
     let displaySubSectionName = subSection?.name || "";
@@ -660,6 +669,8 @@ const ProcessSelect = ({ recIndex, selectedLineName, allLines, formData, onInput
     const machines = machinesData?.data || [];
 
     useEffect(() => {
+        // Never auto-fill a row the user cannot edit (e.g. a locked row)
+        if (disabled) return;
         const currentValue = formData[`rec_${recIndex}_Process`];
         if (currentValue && machines.length > 0) {
             const machine = machines.find(m => m.name === currentValue);
@@ -674,9 +685,10 @@ const ProcessSelect = ({ recIndex, selectedLineName, allLines, formData, onInput
                 }
             }
         }
-    }, [machines, formData[`rec_${recIndex}_Process`], recIndex, onInputChange]);
+    }, [machines, formData[`rec_${recIndex}_Process`], recIndex, onInputChange, disabled]);
 
     useEffect(() => {
+        if (disabled) return;
         const currentProcess = formData[`rec_${recIndex}_Process`];
         const currentReqSkill = formData[`rec_${recIndex}_ReqSkill`];
         if (currentProcess && !currentReqSkill && machines.length > 0) {
@@ -689,7 +701,7 @@ const ProcessSelect = ({ recIndex, selectedLineName, allLines, formData, onInput
                 onInputChange(recIndex, 'ReqSkill', machineLevel);
             }
         }
-    }, [machines, formData[`rec_${recIndex}_Process`], formData[`rec_${recIndex}_ReqSkill`], recIndex, onInputChange]);
+    }, [machines, formData[`rec_${recIndex}_Process`], formData[`rec_${recIndex}_ReqSkill`], recIndex, onInputChange, disabled]);
 
     const currentVal = formData[`rec_${recIndex}_Process`] || "";
     let displaySubSectionName = "";
@@ -1088,12 +1100,70 @@ const ChangeRowDecisionButton = ({ recIndex, rowStatus, handleActionRow }) => {
     );
 };
 
-const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange, departmentId, sectionId, canApprove, canChangeRowDecision, authUser, isLocked, isSubmitter, handleActionRow, skillLevels, canEditSubmitted5M, hasEditPermission, isReview, selectedDate, recordStatus, canEditApprovedDate, dateMin, dateMax }) => {
+// Content of a Dimension Check cell:
+//  - not reached yet: blurred, with a centred lock, until the earlier checks are complete;
+//  - saved and locked: sharp and readable, with a small corner lock (its tooltip says when and by whom);
+//  - otherwise as is.
+const DimCheckGate = ({ stage, children }) => {
+    if (stage?.blurred) {
+        return (
+            <div className="relative cursor-not-allowed" title={stage.hint}>
+                <div className="blur-[2px] opacity-50 pointer-events-none select-none print:blur-none print:opacity-100">{children}</div>
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none print:hidden">
+                    <IconLock size={14} className="text-slate-500" />
+                </div>
+            </div>
+        );
+    }
+    if (stage?.showSavedBadge) {
+        return (
+            <div className="relative bg-slate-50/70" title={stage.hint}>
+                {children}
+                <span className="absolute top-0 right-0 text-slate-400 pointer-events-none print:hidden" aria-label={`${stage.label} Check locked`}>
+                    <IconLock size={11} />
+                </span>
+            </div>
+        );
+    }
+    return children;
+};
+
+const dimLockTitle = (dim) => {
+    const at = dim?.lockedAt ? new Date(dim.lockedAt).toLocaleString() : null;
+    return `Locked after the 3rd Dimension Check was saved${at ? ` (${at}${dim.lockedBy ? `, ${dim.lockedBy}` : ''})` : ''}. Only an admin can change it.`;
+};
+
+// Sr. No. cell content: the row number, a lock mark for a locked row, plus a delete button when `onDeleteRow` is given.
+const RowNumberCell = ({ recIndex, onDeleteRow, dim }) => (
+    <div className="flex flex-col items-center justify-center gap-1">
+        <span>{recIndex + 1}</span>
+        {dim?.isFinalized && (
+            <span className="text-slate-500 print:hidden" title={dimLockTitle(dim)} aria-label={`Row ${recIndex + 1} is locked`}>
+                <IconLock size={14} />
+            </span>
+        )}
+        {onDeleteRow && (
+            <button
+                type="button"
+                onClick={() => onDeleteRow(recIndex)}
+                className="flex items-center justify-center h-6 w-6 rounded text-red-500 hover:text-red-700 hover:bg-red-50 print:hidden"
+                title={`Delete row ${recIndex + 1}`}
+                aria-label={`Delete row ${recIndex + 1}`}
+            >
+                <IconTrash size={14} />
+            </button>
+        )}
+    </div>
+);
+
+const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange, departmentId, sectionId, canApprove, canChangeRowDecision, authUser, isLocked, isSubmitter, handleActionRow, skillLevels, canEditSubmitted5M, hasEditPermission, isReview, selectedDate, recordStatus, canEditApprovedDate, dateMin, dateMax, onDeleteRow, dim }) => {
     const params = ['C/H', 'I/H', 'Strength', 'Length', 'Visual'];
     const rowStatus = formData[`rec_${recIndex}_RowStatus`];
+    // A row locked after its 3rd Dimension Check is read-only for everyone but admins
+    const dimLocked = !!dim?.lockedForUser;
     // The Date of an approved row is governed by its own permission, independent of the row lock
     const isDateApproved = rowStatus === 'APPROVED' || (recordStatus === 'APPROVED' && !!initialFormData[`rec_${recIndex}_Date`]);
-    const isDateLocked = isReview || !hasEditPermission || (isDateApproved ? !canEditApprovedDate : isLocked);
+    const isDateLocked = dimLocked || isReview || !hasEditPermission || (isDateApproved ? !canEditApprovedDate : isLocked);
     // Helper to determine if a specific containment field is locked
     const isFieldLocked = (field, isCheckField = false) => {
         if (isReview || !hasEditPermission) return true;
@@ -1102,15 +1172,18 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
         if (isCheckField && initialFormData[`rec_${recIndex}_${field}`] && !canEditSubmitted5M) return true;
         return false;
     };
-    const isRetroLocked = isFieldLocked();
+    const isRetroLocked = dimLocked || isFieldLocked();
     // Containment Action fields stay editable after the row is approved
-    const isContainmentLocked = isReview || !hasEditPermission;
+    const isContainmentLocked = dimLocked || isReview || !hasEditPermission;
+    // 2nd/3rd Dimension Check open once the check before it is complete
+    const stage = (n) => dim?.stages?.[n];
+    const isCheckLocked = (n) => isContainmentLocked || !!stage(n)?.lockedForUser;
 
     return (
         <>
             {/* Row 1: Common fields and first parameter */}
             <tr className="hover:bg-slate-50">
-                <td rowSpan="5" className="border border-black py-0.5 px-0 text-center w-10 min-w-[36px] max-w-[48px]">{recIndex + 1}</td>
+                <td rowSpan="5" className="border border-black py-0.5 px-0 text-center w-10 min-w-[36px] max-w-[48px]"><RowNumberCell recIndex={recIndex} onDeleteRow={onDeleteRow} dim={dim} /></td>
                 <td rowSpan="5" className="border border-black py-0.5 px-0"><input type="date" disabled={isDateLocked} className="w-full text-center bg-transparent h-7 text-[16px]" placeholder="Date" value={formData[`rec_${recIndex}_Date`] || ""} onChange={(e) => handleInputChange(recIndex, 'Date', e.target.value)} min={dateMin} max={dateMax} /></td>
                 <td rowSpan="5" className="border border-black py-0.5 px-0 text-center align-middle">
                     <SubSectionSelect
@@ -1345,27 +1418,33 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
 
                 {/* Dimension Check 1st */}
                 <td rowSpan="2" className="border border-black p-0.5 align-top">
+                    <DimCheckGate stage={stage(0)}>
                     <div className="flex flex-col text-[16px] p-0.5 h-full">
                         <div className="font-semibold mb-1">C/H:</div>
-                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Std1`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Std1', e.target.value)} disabled={isContainmentLocked} /></label>
-                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Obs1`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Obs1', e.target.value)} disabled={isContainmentLocked} /></label>
+                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Std1`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Std1', e.target.value)} disabled={isCheckLocked(0)} /></label>
+                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Obs1`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Obs1', e.target.value)} disabled={isCheckLocked(0)} /></label>
                     </div>
+                    </DimCheckGate>
                 </td>
                 {/* Dimension Check 2nd */}
                 <td rowSpan="2" className="border border-black p-0.5 align-top">
+                    <DimCheckGate stage={stage(1)}>
                     <div className="flex flex-col text-[16px] p-0.5 h-full">
                         <div className="font-semibold mb-1">C/H:</div>
-                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Std2`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Std2', e.target.value)} disabled={isContainmentLocked} /></label>
-                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Obs2`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Obs2', e.target.value)} disabled={isContainmentLocked} /></label>
+                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Std2`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Std2', e.target.value)} disabled={isCheckLocked(1)} /></label>
+                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Obs2`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Obs2', e.target.value)} disabled={isCheckLocked(1)} /></label>
                     </div>
+                    </DimCheckGate>
                 </td>
                 {/* Dimension Check 3rd */}
                 <td rowSpan="2" className="border border-black p-0.5 align-top">
+                    <DimCheckGate stage={stage(2)}>
                     <div className="flex flex-col text-[16px] p-0.5 h-full">
                         <div className="font-semibold mb-1">C/H:</div>
-                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Std3`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Std3', e.target.value)} disabled={isContainmentLocked} /></label>
-                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Obs3`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Obs3', e.target.value)} disabled={isContainmentLocked} /></label>
+                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Std3`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Std3', e.target.value)} disabled={isCheckLocked(2)} /></label>
+                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Obs3`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Obs3', e.target.value)} disabled={isCheckLocked(2)} /></label>
                     </div>
+                    </DimCheckGate>
                 </td>
                 <td rowSpan="5" className="border border-black py-0.5 px-0 w-20 min-w-[70px] max-w-[130px]"><AutoResizeTextarea placeholder="Remarks" value={formData[`rec_${recIndex}_Remarks`] || ""} onChange={(e) => handleInputChange(recIndex, 'Remarks', e.target.value)} disabled={isContainmentLocked} /></td>
 
@@ -1502,6 +1581,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                                 className="w-full text-center bg-transparent h-7 text-[16px]"
                                 value={formData[`rec_${recIndex}_Setup_${p}_OK`] || ""}
                                 onChange={(e) => handleInputChange(recIndex, `Setup_${p}_OK`, e.target.value)}
+                                disabled={isLocked}
                             >
                                 <option value="">-</option>
                                 <option value="OK">OK</option>
@@ -1511,10 +1591,10 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                     ) : (
                         <>
                             <td className="border border-black py-0.5 px-0">
-                                <AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Setup_${p}_F`] || ""} onChange={(e) => handleInputChange(recIndex, `Setup_${p}_F`, e.target.value)} />
+                                <AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Setup_${p}_F`] || ""} onChange={(e) => handleInputChange(recIndex, `Setup_${p}_F`, e.target.value)} disabled={isLocked} />
                             </td>
                             <td className="border border-black py-0.5 px-0">
-                                <AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Setup_${p}_R`] || ""} onChange={(e) => handleInputChange(recIndex, `Setup_${p}_R`, e.target.value)} />
+                                <AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Setup_${p}_R`] || ""} onChange={(e) => handleInputChange(recIndex, `Setup_${p}_R`, e.target.value)} disabled={isLocked} />
                             </td>
                         </>
                     )}
@@ -1523,25 +1603,31 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                     {p === 'Strength' && (
                         <>
                             <td rowSpan="2" className="border border-black p-0.5 align-top">
+                                <DimCheckGate stage={stage(0)}>
                                 <div className="flex flex-col text-[16px] p-0.5 h-full">
                                     <div className="font-semibold mb-1">Length:</div>
-                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Std1`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Std1', e.target.value)} disabled={isContainmentLocked} /></label>
-                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Obs1`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Obs1', e.target.value)} disabled={isContainmentLocked} /></label>
+                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Std1`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Std1', e.target.value)} disabled={isCheckLocked(0)} /></label>
+                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Obs1`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Obs1', e.target.value)} disabled={isCheckLocked(0)} /></label>
                                 </div>
+                                </DimCheckGate>
                             </td>
                             <td rowSpan="2" className="border border-black p-0.5 align-top">
+                                <DimCheckGate stage={stage(1)}>
                                 <div className="flex flex-col text-[16px] p-0.5 h-full">
                                     <div className="font-semibold mb-1">Length:</div>
-                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Std2`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Std2', e.target.value)} disabled={isContainmentLocked} /></label>
-                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Obs2`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Obs2', e.target.value)} disabled={isContainmentLocked} /></label>
+                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Std2`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Std2', e.target.value)} disabled={isCheckLocked(1)} /></label>
+                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Obs2`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Obs2', e.target.value)} disabled={isCheckLocked(1)} /></label>
                                 </div>
+                                </DimCheckGate>
                             </td>
                             <td rowSpan="2" className="border border-black p-0.5 align-top">
+                                <DimCheckGate stage={stage(2)}>
                                 <div className="flex flex-col text-[16px] p-0.5 h-full">
                                     <div className="font-semibold mb-1">Length:</div>
-                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Std3`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Std3', e.target.value)} disabled={isContainmentLocked} /></label>
-                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Obs3`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Obs3', e.target.value)} disabled={isContainmentLocked} /></label>
+                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Std3`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Std3', e.target.value)} disabled={isCheckLocked(2)} /></label>
+                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Obs3`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Obs3', e.target.value)} disabled={isCheckLocked(2)} /></label>
                                 </div>
+                                </DimCheckGate>
                             </td>
                         </>
                     )}
@@ -1558,6 +1644,8 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
         </>
     );
 };
+
+const APPROVAL_TABS = ['pending', 'approved', 'rejected'];
 
 const Daily5MRecording = () => {
     const [savedRevisionInfo, setSavedRevisionInfo] = useState(null);
@@ -1585,7 +1673,30 @@ const Daily5MRecording = () => {
     // Config State
     const [loadingConfig, setLoadingConfig] = useState(false);
     const [tableConfig, setTableConfig] = useState(null);
-    const [rowCount, setRowCount] = useState(5);
+    const [rowCount, setRowCount] = useState(1);
+    // One entry per row, kept in step with rowCount. `key` is a stable React key, so a row's own
+    // component state moves with it when a row above is deleted. `origin` is the row's index in the
+    // saved version this sheet was loaded from (null for rows added since); deletedOrigins collects
+    // those indices for deleted rows until the next save sends them to the server.
+    const rowKeySeq = React.useRef(0);
+    const newRowMeta = (origin = null) => ({ key: `row-${rowKeySeq.current++}`, origin });
+    const [rowMeta, setRowMeta] = useState(() => [newRowMeta()]);
+    const [deletedOrigins, setDeletedOrigins] = useState([]);
+    // True while a save request is in flight; rows can't be deleted then, since the save's
+    // response resets the row bookkeeping above.
+    const [isSavingRecord, setIsSavingRecord] = useState(false);
+    const resetRows = (count, fromSaved) => {
+        setRowCount(count);
+        setRowMeta(Array.from({ length: count }, (_, i) => newRowMeta(fromSaved ? i : null)));
+        setDeletedOrigins([]);
+    };
+    useEffect(() => {
+        setRowMeta(prev => {
+            if (prev.length === rowCount) return prev;
+            if (prev.length > rowCount) return prev.slice(0, rowCount);
+            return [...prev, ...Array.from({ length: rowCount - prev.length }, () => newRowMeta())];
+        });
+    }, [rowCount]);
     const [configError, setConfigError] = useState(null);
     const { data: activeConfigData } = useGetActiveConfigQuery();
     const skillLevels = activeConfigData?.data?.levels || [];
@@ -1666,6 +1777,33 @@ const Daily5MRecording = () => {
     // re-checks it, plus routing and self-approval, at save time).
     const canChangeRowDecision = isAdmin || authUser?.role === 'ADMIN' || authUser?.role === 'SUPERADMIN'
         || authUser?.customRole?.permissions?.includes('daily5m:change_row_status');
+    // Deleting rows needs admin or daily5m:delete_row; approved/rejected rows only admins can delete
+    // (the server enforces both when the sheet is saved).
+    const isFullAdmin = isAdmin || authUser?.role === 'ADMIN' || authUser?.role === 'SUPERADMIN';
+    const canDeleteRows = isFullAdmin || authUser?.customRole?.permissions?.includes('daily5m:delete_row');
+
+    // Pending / Approved / Rejected approval tabs (?tab=), for approvers only. 'records' is the
+    // recording view. The tab stays in the URL while a sheet is open, so going back returns to it.
+    const canUseApprovalQueue = isFullAdmin || authUser?.customRole?.permissions?.includes('daily5m:approve');
+    const requestedTab = searchParams.get('tab');
+    const activeTab = canUseApprovalQueue && APPROVAL_TABS.includes(requestedTab) ? requestedTab : 'records';
+    const listPath = activeTab === 'records' ? location.pathname : `${location.pathname}?tab=${activeTab}`;
+    const [approvalCounts, setApprovalCounts] = useState(null);
+    const [approvalRefreshKey, setApprovalRefreshKey] = useState(0);
+    const selectTab = (tab) => {
+        if (tab === activeTab) return;
+        navigate(tab === 'records' ? location.pathname : `${location.pathname}?tab=${tab}`);
+    };
+    const openApprovalRecord = (record) => {
+        navigate(`${location.pathname}?recordId=${record.id}&tab=${activeTab}`);
+    };
+    // Tab badges: refreshed on load and whenever the list comes back into view
+    const refreshApprovalCounts = () => {
+        if (!canUseApprovalQueue) return;
+        axiosInstance.get('/api/daily-5m/approvals/queue?tab=pending&limit=1')
+            .then(response => { if (response.data?.counts) setApprovalCounts(response.data.counts); })
+            .catch(() => { });
+    };
 
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
     const [isManagePeopleOpen, setIsManagePeopleOpen] = useState(false);
@@ -1749,6 +1887,15 @@ const Daily5MRecording = () => {
         }
     }, [isRestricted, assignableDepartments, assignableSections, selectedDepartment, selectedSection]);
 
+    // Approval queue and tab badges reload whenever the list is in view again (a sheet that was
+    // just approved moves from Pending to Approved).
+    useEffect(() => {
+        if (!showFormList || !canUseApprovalQueue) return;
+        refreshApprovalCounts();
+        setApprovalRefreshKey(key => key + 1);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [showFormList, canUseApprovalQueue]);
+
     // Back on the list after a routed (cross-department) sheet: the source department isn't one
     // this user can list records for, so return the filters to their own scope.
     useEffect(() => {
@@ -1816,7 +1963,6 @@ const Daily5MRecording = () => {
             if (response.data.success) {
                 const config = response.data.data.config;
                 setTableConfig(config);
-                if (config?.[formType]?.bodyRows) setRowCount(config[formType].bodyRows);
             } else {
                 setConfigError("Failed to load configuration.");
             }
@@ -2029,6 +2175,7 @@ const Daily5MRecording = () => {
             if (data.recordData) {
                 setFormData(data.recordData);
                 setInitialFormData(data.recordData);
+                updateRowCountFromData(data.recordData);
             }
             if (data.formType) {
                 setFormType(data.formType);
@@ -2145,8 +2292,8 @@ const Daily5MRecording = () => {
             setRecordStatus('PENDING');
             setSavedRevisionInfo(null);
 
-            // Load the new record configuration (handles row counts etc)
-            if (tableConfig?.[activeType]?.bodyRows) setRowCount(tableConfig[activeType].bodyRows);
+            // A new sheet starts with one row; more are added with "Add New Row"
+            resetRows(1, false);
 
             // Clear any stale recordId from the URL so the fetch-by-id effect
             // doesn't overwrite this fresh, not-yet-saved session.
@@ -2266,7 +2413,7 @@ const Daily5MRecording = () => {
                 setShowFormList(false);
 
                 // Determine rowCount from existing data keys
-                updateRowCountFromData(recordData, record.formType || 'standard');
+                updateRowCountFromData(recordData);
                 return true;
             }
             toast.error("Unable to load the requested 5M sheet.");
@@ -2275,22 +2422,93 @@ const Daily5MRecording = () => {
             toast.error(error.response?.data?.message || "Unable to load the requested 5M sheet.");
         }
         // Drop the unusable recordId (URL or navigation state) and fall back to the list view.
-        navigate(location.pathname, { replace: true });
+        navigate(listPath, { replace: true });
         setShowFormList(true);
         return false;
     };
 
-    const updateRowCountFromData = (recordData, type = formType) => {
-        const keys = Object.keys(recordData);
-        let maxIndex = tableConfig?.[type]?.bodyRows ? tableConfig[type].bodyRows - 1 : 4;
-        keys.forEach(key => {
+    // A loaded sheet shows rows up to its last row with any value (at least one row).
+    const updateRowCountFromData = (recordData) => {
+        let maxIndex = 0;
+        Object.entries(recordData || {}).forEach(([key, value]) => {
             const match = key.match(/^rec_(\d+)_/);
-            if (match) {
-                const idx = parseInt(match[1]);
-                if (idx > maxIndex) maxIndex = idx;
-            }
+            if (!match || value === '' || value === null || value === undefined) return;
+            maxIndex = Math.max(maxIndex, parseInt(match[1], 10));
         });
-        setRowCount(maxIndex + 1);
+        resetRows(maxIndex + 1, true);
+    };
+
+    const handleAddRow = () => {
+        if (rowCount >= DAILY_5M_MAX_ROWS) return;
+        setRowCount(rowCount + 1);
+        setRowMeta(prev => [...prev, newRowMeta()]);
+    };
+
+    // Dimension Check locks: read from the saved version (initialFormData) only, so typing a check
+    // never locks it; a check locks once the server stamps it on "Save Daily 5M" or submit.
+    // 1-2 locked checks lock those checks; 3 lock the whole row.
+    const legacyDimLock = isLegacyDimLockStatus(recordStatus);
+    const getDimLockedCount = (recIndex) => getRowDimCheckLockedCount(initialFormData, recIndex, formType, { legacyLock: legacyDimLock });
+    const isRowDimLocked = (recIndex) => getDimLockedCount(recIndex) >= DIM_CHECK_COUNT;
+
+    // What one row shows: per check whether it is locked for this user, blurred (not reached yet) or
+    // marked as saved-locked; and whether the whole row is locked for this user. Admins may change a
+    // saved-locked check or row (with a remark), never a check that is not reached yet. No blur or
+    // badges in the preview or while exporting, so printed and exported sheets stay clean.
+    const getDimView = (recIndex, isReview) => {
+        const state = getRowDimensionCheckState(formData, recIndex, formType, {
+            savedLockedCount: getDimLockedCount(recIndex),
+            lockedData: initialFormData,
+        });
+        const showGate = !isReview && !isGeneratingPDF;
+        return {
+            ...state,
+            lockedForUser: state.isFinalized && !isFullAdmin,
+            stages: state.stages.map(s => ({
+                ...s,
+                lockedForUser: (s.savedLocked && !isFullAdmin) || !s.openByPrefix,
+                blurred: s.blurred && showGate,
+                showSavedBadge: s.savedLocked && !state.isFinalized && showGate,
+            })),
+        };
+    };
+
+    // A pending row can be deleted by admins and daily5m:delete_row holders; an approved or
+    // rejected one, or one with a saved (locked) Dimension Check, only by admins. The last
+    // remaining row can't be deleted.
+    const canDeleteRowAt = (recIndex) => {
+        if (!canDeleteRows || !hasEditPermission || rowCount <= 1 || isSavingRecord) return false;
+        if (getDimLockedCount(recIndex) > 0 && !isFullAdmin) return false;
+        const status = formData[rowKey(recIndex, 'RowStatus')];
+        const decided = status === ROW_STATUS.APPROVED || isRejectedStatus(status);
+        return !decided || isFullAdmin;
+    };
+
+    // Removes the row on screen and moves the rows below it up. A saved row is only removed for
+    // good when the sheet is saved (the server re-checks permissions then).
+    const handleDeleteRow = (recIndex) => {
+        if (!canDeleteRowAt(recIndex)) return;
+        const rowNo = recIndex + 1;
+        const status = formData[rowKey(recIndex, 'RowStatus')];
+        const decided = status === ROW_STATUS.APPROVED || isRejectedStatus(status);
+        const prefix = `rec_${recIndex}_`;
+        const hasData = Object.entries(formData).some(([key, value]) =>
+            key.startsWith(prefix) && value !== '' && value !== null && value !== undefined);
+        const message = decided
+            ? `Row ${rowNo} is already ${isRejectedStatus(status) ? 'rejected' : 'approved'}. Delete it permanently?`
+            : `Delete Row ${rowNo}? The rows below it move up.`;
+        if ((hasData || decided) && !window.confirm(message)) return;
+
+        const origin = rowMeta[recIndex]?.origin;
+        setFormData(prev => removeRowsFromRecordData(prev, [recIndex]));
+        setInitialFormData(prev => removeRowsFromRecordData(prev, [recIndex]));
+        if (origin !== null && origin !== undefined) setDeletedOrigins(prev => [...prev, origin]);
+        setRowMeta(prev => prev.filter((_, i) => i !== recIndex));
+        setRowCount(prev => Math.max(1, prev - 1));
+        setRejectTargetRow(null);
+        toast.success(sessionId
+            ? `Row ${rowNo} removed. Save the sheet to apply the change.`
+            : `Row ${rowNo} removed.`);
     };
 
     const getOwnerField = (type) => type === 'crimping' ? 'Process_Owner' : 'Owner_Sign';
@@ -2399,6 +2617,14 @@ const Daily5MRecording = () => {
 
     const handleInputChange = (recIndex, field, value) => {
         setFormData(prev => {
+            // Saved Dimension Checks, and the whole row once all three are saved, only change for admins
+            const lockedCount = getDimLockedCount(recIndex);
+            if (lockedCount >= DIM_CHECK_COUNT && !isFullAdmin) return prev;
+            const checkIndex = getStageIndexForField(formType, field);
+            if (checkIndex >= 0 && checkIndex < lockedCount && !isFullAdmin) return prev;
+            // A Dimension Check stays closed until the checks before it are complete
+            if (checkIndex > countCompletedDimChecks(prev, recIndex, formType)) return prev;
+
             const newFormData = {
                 ...prev,
                 [`rec_${recIndex}_${field}`]: value
@@ -2440,7 +2666,16 @@ const Daily5MRecording = () => {
             const wasApproved = initialFormData[`rec_${i}_RowStatus`] === 'APPROVED' || (!!prevDate && String(recordStatus).toUpperCase() === 'APPROVED');
             return wasApproved && (dataToSave[`rec_${i}_Date`] || "") !== prevDate;
         });
-        if (((isAdminUser && lockedStatuses.includes(String(recordStatus).toUpperCase())) || approvedDateChanged) && !options.adminRemarks) {
+        // Dimension Checks must be filled in order (the server checks this too)
+        const dimSequenceError = findDimCheckSequenceError(dataToSave, initialFormData, formType);
+        if (dimSequenceError) {
+            toast.error(dimSequenceError.message, { duration: 7000 });
+            options.onAbort?.();
+            return;
+        }
+        // Changing a row locked after its 3rd Dimension Check needs an admin remark
+        const lockedRowChanged = findChangedLockedRows(dataToSave, initialFormData, formType, { legacyLock: legacyDimLock }).length > 0;
+        if (((isAdminUser && lockedStatuses.includes(String(recordStatus).toUpperCase())) || approvedDateChanged || lockedRowChanged) && !options.adminRemarks) {
             setPendingSaveParams({ currentData, options });
             setAdminRemarkText('');
             setIsAdminRemarkDialogOpen(true);
@@ -2500,10 +2735,18 @@ const Daily5MRecording = () => {
                 formType: formType,
                 recordData: dataToSave,
                 sessionId: sessionId,
-                adminRemarks: options.adminRemarks || null
+                adminRemarks: options.adminRemarks || null,
+                // The version this sheet was loaded from: the server refuses (409) to apply row
+                // deletions to a newer version saved by someone else in the meantime.
+                baseRecordId: sessionId ? currentRecordId : null,
+                deletedRowIndices: sessionId ? deletedOrigins : [],
+                // "Save Daily 5M" locks rows whose 3rd Dimension Check is complete; the save before the
+                // submit preview does not, so "Back to Edit" still works (submitting locks them)
+                finalizeDimChecks: !showPreview
             };
 
-            const response = await axiosInstance.post('/api/daily-5m/record/create', payload);
+            setIsSavingRecord(true);
+            const response = await axiosInstance.post('/api/daily-5m/record/create', payload).finally(() => setIsSavingRecord(false));
             // The server decides the session date (it follows row 0's date), so list under what was saved
             let listDate = selectedDate;
             if (response.data.success && response.data.data) {
@@ -2514,17 +2757,32 @@ const Daily5MRecording = () => {
                 }
                 setCurrentRecordId(saved.id);
                 setSessionId(saved.sessionId);
+                // The rows on screen are now the saved version, including lock stamps the server added
+                if (saved.recordData && typeof saved.recordData === 'object') {
+                    setFormData(saved.recordData);
+                    setInitialFormData(saved.recordData);
+                }
+                if (saved.status) setRecordStatus(saved.status);
+                setDeletedOrigins([]);
+                setRowMeta(prev => prev.map((meta, i) => ({ ...meta, origin: i })));
                 setSavedRevisionInfo({ docNo: saved.docNo, revNo: saved.revNo, revDate: saved.revDate });
                 if (String(urlRecordId) !== String(saved.id)) justSavedRecordIdRef.current = String(saved.id);
-                navigate(`${location.pathname}?recordId=${saved.id}`, { replace: true });
+                navigate(`${location.pathname}?recordId=${saved.id}${activeTab !== "records" ? `&tab=${activeTab}` : ""}`, { replace: true });
             }
 
             toast.success("Record saved successfully!");
+            // Checks only lock on a row the server counts as filled in
+            if (!showPreview) {
+                const unlockable = findUnlockableCheckRows(dataToSave, initialFormData, formType, rowCount, { legacyLock: legacyDimLock });
+                if (unlockable.length > 0) {
+                    toast.warning(`Row ${unlockable.join(', ')}: fill Date, Line, Station or Operator so the Dimension Check can be locked.`, { duration: 7000 });
+                }
+            }
 
             if (showPreview) {
                 setIsPreviewOpen(true);
             } else if (!skipNavigate) {
-                navigate(location.pathname, { replace: true });
+                navigate(listPath, { replace: true });
                 setShowFormList(true);
                 fetchTodayRecords(selectedDepartment, selectedSection, listDate);
             } else {
@@ -2595,7 +2853,7 @@ const Daily5MRecording = () => {
                 setRecordStatus('SUBMITTED'); // Update local state immediately
                 setIsPreviewOpen(false);
                 // Redirect back to list after successful submission
-                navigate(location.pathname, { replace: true });
+                navigate(listPath, { replace: true });
                 setShowFormList(true);
                 fetchTodayRecords(selectedDepartment, selectedSection, selectedDate);
             }
@@ -2616,7 +2874,7 @@ const Daily5MRecording = () => {
                 toast.success("Email notification sent successfully!");
                 setIsPreviewOpen(false);
                 // Return to list view
-                navigate(location.pathname, { replace: true });
+                navigate(listPath, { replace: true });
                 setShowFormList(true);
                 fetchTodayRecords(selectedDepartment, selectedSection, selectedDate);
             }
@@ -2715,7 +2973,7 @@ const Daily5MRecording = () => {
                         </thead>
                         <tbody>
                             {[...Array(rowCount)].map((_, recIndex) =>
-                                <React.Fragment key={recIndex}>
+                                <React.Fragment key={rowMeta[recIndex]?.key ?? `row-index-${recIndex}`}>
                                 {formType === 'crimping' ? (
                                     <CrimpingRecord
                                         recIndex={recIndex}
@@ -2727,7 +2985,8 @@ const Daily5MRecording = () => {
                                         canApprove={canApprove && !isReview}
                                         canChangeRowDecision={canChangeRowDecision}
                                         authUser={authUser}
-                                        isLocked={isReview || !hasEditPermission || (formData[`rec_${recIndex}_RowStatus`] === 'APPROVED' && !isAdmin) || ((!!formData[`rec_${recIndex}_RowStatus`] || checkIsRowFilled(initialFormData, recIndex)) && !canEditSubmitted5M)}
+                                        dim={getDimView(recIndex, isReview)}
+                                        isLocked={(isRowDimLocked(recIndex) && !isFullAdmin) || isReview || !hasEditPermission || (formData[`rec_${recIndex}_RowStatus`] === 'APPROVED' && !isAdmin) || ((!!formData[`rec_${recIndex}_RowStatus`] || checkIsRowFilled(initialFormData, recIndex)) && !canEditSubmitted5M)}
                                         isSubmitter={isSubmitter}
                                         handleActionRow={handleActionRow}
                                         skillLevels={skillLevels}
@@ -2739,23 +2998,29 @@ const Daily5MRecording = () => {
                                         canEditApprovedDate={canEditApprovedDate}
                                         dateMin={dateMin}
                                         dateMax={todayStr}
+                                        onDeleteRow={!isReview && canDeleteRowAt(recIndex) ? handleDeleteRow : null}
                                     />
                                 ) : (
                                         (() => {
                                             const rowStatus = formData[`rec_${recIndex}_RowStatus`];
                                             const isRowInitiallyFilled = checkIsRowFilled(initialFormData, recIndex);
-                                            const isLocked = isReview || !hasEditPermission || (rowStatus === 'APPROVED' && !isAdmin) || ((!!rowStatus || isRowInitiallyFilled) && !canEditSubmitted5M);
+                                            // A row locked after its 3rd Dimension Check is read-only for everyone but admins
+                                            const dim = getDimView(recIndex, isReview);
+                                            const dimLocked = dim.lockedForUser;
+                                            const isLocked = dimLocked || isReview || !hasEditPermission || (rowStatus === 'APPROVED' && !isAdmin) || ((!!rowStatus || isRowInitiallyFilled) && !canEditSubmitted5M);
                                             // The Date of an approved row is governed by its own permission, independent of the row lock
                                             const isDateApproved = rowStatus === 'APPROVED' || (recordStatus === 'APPROVED' && !!initialFormData[`rec_${recIndex}_Date`]);
-                                            const isDateLocked = isReview || !hasEditPermission || (isDateApproved ? !canEditApprovedDate : isLocked);
-                                            const isRetroLocked = isReview || !hasEditPermission || (rowStatus === 'APPROVED' && !isAdmin) || (rowStatus && !canEditSubmitted5M);
+                                            const isDateLocked = dimLocked || isReview || !hasEditPermission || (isDateApproved ? !canEditApprovedDate : isLocked);
+                                            const isRetroLocked = dimLocked || isReview || !hasEditPermission || (rowStatus === 'APPROVED' && !isAdmin) || (rowStatus && !canEditSubmitted5M);
                                             // Containment Action fields stay editable after the row is approved
-                                            const isContainmentLocked = isReview || !hasEditPermission;
+                                            const isContainmentLocked = dimLocked || isReview || !hasEditPermission;
+                                            // 2nd/3rd Dimension Check open once the check before it is complete
+                                            const isCheckLocked = (n) => isContainmentLocked || dim.stages[n].lockedForUser;
                                             return (
                                                 <>
                                                     {/* Row 1 of Record */}
                                                     <tr className="hover:bg-slate-50">
-                                                        <td rowSpan="3" className="border border-black py-0.5 px-0 text-center w-10 min-w-[36px] max-w-[48px]">{recIndex + 1}</td>
+                                                        <td rowSpan="3" className="border border-black py-0.5 px-0 text-center w-10 min-w-[36px] max-w-[48px]"><RowNumberCell recIndex={recIndex} dim={dim} onDeleteRow={!isReview && canDeleteRowAt(recIndex) ? handleDeleteRow : null} /></td>
                                                         <td rowSpan="3" className="border border-black py-0.5 px-0"><input type="date" disabled={isDateLocked} className="w-full text-center bg-transparent h-7 text-[16px]" placeholder="Date" value={formData[`rec_${recIndex}_Date`] || ""} onChange={(e) => handleInputChange(recIndex, 'Date', e.target.value)} min={dateMin} max={todayStr} /></td>
                                                         <td rowSpan="3" className="border border-black py-0.5 px-0 text-center align-middle">
                                                             <Daily5MLineSelect
@@ -2986,22 +3251,28 @@ const Daily5MRecording = () => {
                                                         <td rowSpan="2" className="border border-black py-0.5 px-0 w-12 min-w-[42px] max-w-[65px]"><AutoResizeTextarea className="text-center text-blue-600 font-semibold" value={formData[`rec_${recIndex}_Cont1_Day_2`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont1_Day_2', e.target.value)} disabled={isContainmentLocked} /></td>
 
                                                         <td rowSpan="2" className="border border-black p-0.5 align-top">
+                                                            <DimCheckGate stage={dim.stages[0]}>
                                                             <div className="flex flex-col text-[16px] p-0.5 text-blue-600">
                                                                 <div className="font-semibold mb-1 text-center border-b border-gray-300 pb-0.5 border-dashed text-black">Dim.</div>
-                                                                <AutoResizeTextarea className="text-center leading-tight whitespace-pre-wrap mt-0.5 bg-transparent" value={formData[`rec_${recIndex}_Cont_Dim_1`] !== undefined ? formData[`rec_${recIndex}_Cont_Dim_1`] : ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Dim_1', e.target.value)} disabled={isContainmentLocked} />
+                                                                <AutoResizeTextarea className="text-center leading-tight whitespace-pre-wrap mt-0.5 bg-transparent" value={formData[`rec_${recIndex}_Cont_Dim_1`] !== undefined ? formData[`rec_${recIndex}_Cont_Dim_1`] : ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Dim_1', e.target.value)} disabled={isCheckLocked(0)} />
                                                             </div>
+                                                            </DimCheckGate>
                                                         </td>
                                                         <td rowSpan="2" className="border border-black p-0.5 align-top">
+                                                            <DimCheckGate stage={dim.stages[1]}>
                                                             <div className="flex flex-col text-[16px] p-0.5 text-blue-600">
                                                                 <div className="font-semibold mb-1 text-center border-b border-gray-300 pb-0.5 border-dashed text-black">Dim.</div>
-                                                                <AutoResizeTextarea className="text-center leading-tight whitespace-pre-wrap mt-0.5 bg-transparent" value={formData[`rec_${recIndex}_Cont_Dim_2`] !== undefined ? formData[`rec_${recIndex}_Cont_Dim_2`] : ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Dim_2', e.target.value)} disabled={isContainmentLocked} />
+                                                                <AutoResizeTextarea className="text-center leading-tight whitespace-pre-wrap mt-0.5 bg-transparent" value={formData[`rec_${recIndex}_Cont_Dim_2`] !== undefined ? formData[`rec_${recIndex}_Cont_Dim_2`] : ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Dim_2', e.target.value)} disabled={isCheckLocked(1)} />
                                                             </div>
+                                                            </DimCheckGate>
                                                         </td>
                                                         <td rowSpan="2" className="border border-black p-0.5 align-top">
+                                                            <DimCheckGate stage={dim.stages[2]}>
                                                             <div className="flex flex-col text-[16px] p-0.5 text-blue-600">
                                                                 <div className="font-semibold mb-1 text-center border-b border-gray-300 pb-0.5 border-dashed text-black">Dim.</div>
-                                                                <AutoResizeTextarea className="text-center leading-tight whitespace-pre-wrap mt-0.5 bg-transparent" value={formData[`rec_${recIndex}_Cont_Dim_3`] !== undefined ? formData[`rec_${recIndex}_Cont_Dim_3`] : ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Dim_3', e.target.value)} disabled={isContainmentLocked} />
+                                                                <AutoResizeTextarea className="text-center leading-tight whitespace-pre-wrap mt-0.5 bg-transparent" value={formData[`rec_${recIndex}_Cont_Dim_3`] !== undefined ? formData[`rec_${recIndex}_Cont_Dim_3`] : ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Dim_3', e.target.value)} disabled={isCheckLocked(2)} />
                                                             </div>
+                                                            </DimCheckGate>
                                                         </td>
 
                                                         <td rowSpan="3" className="border border-black py-0.5 px-0">
@@ -3153,17 +3424,19 @@ const Daily5MRecording = () => {
                 </div>
                 <div className="h-[3px] bg-blue-700 w-full mt-0.5" />
 
-                {/* Add Row Button - Hidden in Print and Review */}
-                {!isReview && (
+                {/* Add Row Button - Hidden in Print and Review, and for users who can't edit */}
+                {!isReview && hasEditPermission && (
                     <div className="mt-4 flex justify-center print:hidden">
                         <Button
                             variant="outline"
                             size="sm"
                             className="flex items-center gap-2 border-dashed border-2 hover:border-solid"
-                            onClick={() => setRowCount(prev => prev + 1)}
+                            onClick={handleAddRow}
+                            disabled={rowCount >= DAILY_5M_MAX_ROWS}
+                            title={rowCount >= DAILY_5M_MAX_ROWS ? `A sheet can have at most ${DAILY_5M_MAX_ROWS} rows` : undefined}
                         >
                             <IconPlus className="w-4 h-4" />
-                            Add New Row
+                            {rowCount >= DAILY_5M_MAX_ROWS ? `Row limit reached (${DAILY_5M_MAX_ROWS})` : 'Add New Row'}
                         </Button>
                     </div>
                 )}
@@ -3187,7 +3460,7 @@ const Daily5MRecording = () => {
         if (location.state?.fromDashboard) {
             navigate(location.pathname.startsWith('/portal') ? '/portal/daily-5m-dashboard' : '/cms');
         } else {
-            navigate(location.pathname);
+            navigate(listPath);
             setShowFormList(true);
         }
     };
@@ -3476,6 +3749,44 @@ const Daily5MRecording = () => {
                 </div>
             </div>
 
+            {/* Recording / approval-queue tabs (approvers only). Above the department filters, so an
+                approver doesn't have to pick a department of their own to see sheets routed to them. */}
+            {canUseApprovalQueue && (
+                <div className="flex flex-wrap gap-2 bg-white p-1.5 rounded-xl border-2 shadow-sm w-fit print:hidden" role="tablist">
+                    {[
+                        { key: 'records', label: 'Recording', icon: IconClipboardList },
+                        { key: 'pending', label: 'Pending', icon: IconClock, badge: 'bg-amber-100 text-amber-800' },
+                        { key: 'approved', label: 'Approved', icon: IconCheck, badge: 'bg-emerald-100 text-emerald-800' },
+                        { key: 'rejected', label: 'Rejected', icon: IconX, badge: 'bg-red-100 text-red-800' },
+                    ].map(({ key, label, icon: Icon, badge }) => (
+                        <button
+                            key={key}
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === key}
+                            onClick={() => selectTab(key)}
+                            className={`flex items-center gap-2 px-4 h-9 rounded-lg text-sm font-semibold transition-colors ${activeTab === key ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}
+                        >
+                            <Icon size={16} />
+                            {label}
+                            {badge && approvalCounts && (
+                                <span className={`min-w-[22px] px-1.5 rounded-full text-[11px] font-bold ${activeTab === key ? 'bg-white/25 text-white' : badge}`}>
+                                    {approvalCounts[key] ?? 0}
+                                </span>
+                            )}
+                        </button>
+                    ))}
+                </div>
+            )}
+
+            {activeTab !== 'records' ? (
+                <Daily5MApprovalQueue
+                    tab={activeTab}
+                    refreshKey={approvalRefreshKey}
+                    onOpenRecord={openApprovalRecord}
+                    onCounts={setApprovalCounts}
+                />
+            ) : (<>
             {/* Content Area Switching */}
             <div className="bg-white p-4 rounded-xl border-2 shadow-sm flex flex-wrap items-end gap-6 print:hidden">
                 <div className="space-y-2 flex-1 min-w-[200px]">
@@ -3789,6 +4100,7 @@ const Daily5MRecording = () => {
                     </Dialog>
                 </div>
             ) : null /* State 5: an open recording sheet — rendered full-screen, portaled below */}
+            </>)}
 
             {/* Full-screen recording sheet — portaled to <body> so it escapes the layout's stacking
                 contexts and covers the sidebar and top navbar; Radix dialogs (print, preview,
@@ -3982,12 +4294,12 @@ const Daily5MRecording = () => {
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2 text-amber-700">
                             <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-amber-100 text-amber-600 text-sm font-bold">!</span>
-                            Editing Approved Sheet
+                            Editing Approved or Locked Rows
                         </DialogTitle>
                     </DialogHeader>
                     <div className="space-y-4 py-2">
                         <p className="text-sm text-slate-600">
-                            This sheet or row has already been <span className="font-semibold text-green-700">Approved</span>. Please provide a remark explaining what you changed and why. This will be logged for audit purposes.
+                            This sheet or row has already been <span className="font-semibold text-green-700">Approved</span>, submitted, or locked after its 3rd Dimension Check. Please provide a remark explaining what you changed and why. This will be logged for audit purposes.
                         </p>
                         <div className="space-y-2">
                             <Label htmlFor="admin-remark-input" className="text-sm font-semibold text-slate-700">

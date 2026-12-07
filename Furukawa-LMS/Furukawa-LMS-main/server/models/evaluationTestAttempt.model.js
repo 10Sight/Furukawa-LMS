@@ -2,6 +2,31 @@ import { executeQuery } from "../db/mssqlHelper.js";
 import logger from "../logger/winston.logger.js";
 import migrationHelper from "../db/migrationHelper.js";
 import { formatLocalDate } from "../utils/istDate.util.js";
+import {
+    EVALUATION_TEST_SHEET_KEY,
+    LEGACY_EVAL_DOC_CONTROL,
+    SNAPSHOT_COLUMN,
+} from "../utils/evaluationTestDocControl.constants.js";
+import {
+    resolveEvaluationTestDocControl,
+    resolveAttemptDocControl,
+    toAttemptSnapshot,
+} from "../utils/evaluationTestDocControl.util.js";
+
+const DOC_SNAPSHOT_COLUMNS = Object.values(SNAPSHOT_COLUMN);
+
+// Fields findById selects only to resolve docControl; removed before the row is returned.
+const DOC_RESOLVE_ONLY_FIELDS = [
+    ...DOC_SNAPSHOT_COLUMNS,
+    "testHasOwnDocControl", "testDocNo", "testRevNo", "testIssueDate", "testRevDate",
+];
+
+// The trainee's department/section as create() resolves it: their own, or the target
+// department/section while they are still temporary.
+const traineeScope = (u) => ({
+    departmentId: u ? (u.departmentId || (u.isTemporary ? u.targetDeptId : null)) : null,
+    sectionId: u ? (u.sectionId || (u.isTemporary ? u.targetSectionId : null)) : null,
+});
 
 // Mirrors normalizeContentStructure from EvaluationTestAttemptPage.jsx
 const normalizeContentStructure = (structure, fallbackTitle) => {
@@ -114,6 +139,14 @@ class EvaluationTestAttempt {
             await migrationHelper.ensureColumnExists('evaluation_test_attempts', 'snapshotContentStructure', 'NVARCHAR(MAX) NULL');
             await migrationHelper.ensureColumnExists('evaluation_test_attempts', 'snapshotPerformDateCount', 'INT NULL');
 
+            // Snapshot of the document control (Doc. No. / Rev. No. / Issue Date / Rev. Date) the
+            // attempt was created with, so later edits to the test or the Revision Table never
+            // rewrite a graded sheet. New attempts store "" for a blank field, so all-NULL means
+            // "no snapshot yet" (attempts created before these columns existed).
+            for (const col of DOC_SNAPSHOT_COLUMNS) {
+                await migrationHelper.ensureColumnExists('evaluation_test_attempts', col, 'NVARCHAR(255) NULL');
+            }
+
             // Prior to these indexes the only fast lookup was the PK, so every eligibility check
             // in getHandoverSheet/buildDojoHandoverPassedClause (`userId = ? AND isHandoverEligible = 1
             // AND testId IN (...)`, or the reverse `testId IN (...)` scan for interview prefill) had
@@ -161,16 +194,97 @@ class EvaluationTestAttempt {
                   AND a.userId IS NULL
                   AND a.employeeNo IS NOT NULL
             `);
+
+            await EvaluationTestAttempt.backfillDocSnapshots();
         } catch (error) {
             logger.error("Failed to initialize evaluation_test_attempts table", error);
             throw error;
         }
     }
 
+    // Freezes the document control every pre-snapshot attempt currently displays. Before
+    // snapshots existed, a saved attempt read the Revision Table live for the department/section
+    // findById reports (live user first, then the attempt's stored trainee scope), with each
+    // empty field falling back to the legacy value — this reproduces exactly that, so no
+    // historical sheet changes when the snapshot takes over.
+    //
+    // Runs on every boot but only touches rows with no snapshot (all four columns NULL); new
+    // attempts always store "" for blank fields, so once a row is stamped it is never matched
+    // again and a failed run is simply retried next boot. The user is picked with TOP 1 per
+    // attempt so a duplicated empId can't make the update nondeterministic. A failure here is
+    // logged, not thrown: un-stamped rows still resolve live in findById.
+    static async backfillDocSnapshots() {
+        try {
+            const [, meta] = await executeQuery(`
+                UPDATE a SET
+                    snapshotDocNo    = COALESCE(NULLIF(rr.docNo, ''), ?),
+                    snapshotRevNo     = COALESCE(NULLIF(rr.revNo, ''), ?),
+                    snapshotIssueDate = COALESCE(NULLIF(rr.issueDate, ''), ?),
+                    snapshotRevDate   = COALESCE(NULLIF(rr.revDate, ''), ?)
+                FROM evaluation_test_attempts a
+                -- Two separate lookups (by userId, else by empId) so each can seek; a single
+                -- OR'd lookup scans users per attempt and is ~40x slower.
+                OUTER APPLY (
+                    SELECT TOP 1 u.departmentId, u.sectionId, u.isTemporary, u.targetDeptId, u.targetSectionId
+                    FROM users u WHERE u.id = a.userId
+                ) ub
+                OUTER APPLY (
+                    SELECT TOP 1 u.departmentId, u.sectionId, u.isTemporary, u.targetDeptId, u.targetSectionId
+                    FROM users u
+                    WHERE a.userId IS NULL AND a.employeeNo <> '' AND u.empId = a.employeeNo
+                    ORDER BY u.id
+                ) ue
+                CROSS APPLY (
+                    SELECT
+                        CASE WHEN a.userId IS NOT NULL THEN ub.departmentId ELSE ue.departmentId END AS departmentId,
+                        CASE WHEN a.userId IS NOT NULL THEN ub.sectionId ELSE ue.sectionId END AS sectionId,
+                        CASE WHEN a.userId IS NOT NULL THEN ub.isTemporary ELSE ue.isTemporary END AS isTemporary,
+                        CASE WHEN a.userId IS NOT NULL THEN ub.targetDeptId ELSE ue.targetDeptId END AS targetDeptId,
+                        CASE WHEN a.userId IS NOT NULL THEN ub.targetSectionId ELSE ue.targetSectionId END AS targetSectionId
+                ) u
+                CROSS APPLY (
+                    SELECT
+                        COALESCE(u.departmentId, CASE WHEN u.isTemporary = 1 THEN u.targetDeptId ELSE NULL END, a.studentDeptId) AS deptId,
+                        COALESCE(u.sectionId, CASE WHEN u.isTemporary = 1 THEN u.targetSectionId ELSE NULL END, a.studentSectionId) AS secId
+                ) scope
+                OUTER APPLY (
+                    SELECT TOP 1 r.docNo, r.revNo, r.issueDate, r.revDate
+                    FROM [revision_records] r
+                    WHERE r.sheetKey = ?
+                      AND (
+                        (r.departmentId = scope.deptId AND r.sectionId = scope.secId) OR
+                        (r.departmentId = scope.deptId AND r.sectionId IS NULL) OR
+                        (r.departmentId IS NULL AND r.sectionId IS NULL)
+                      )
+                    ORDER BY r.sectionId DESC, r.departmentId DESC
+                ) rr
+                WHERE a.snapshotDocNo IS NULL AND a.snapshotRevNo IS NULL
+                  AND a.snapshotIssueDate IS NULL AND a.snapshotRevDate IS NULL
+            `, [
+                LEGACY_EVAL_DOC_CONTROL.docNo,
+                LEGACY_EVAL_DOC_CONTROL.revNo,
+                LEGACY_EVAL_DOC_CONTROL.issueDate,
+                LEGACY_EVAL_DOC_CONTROL.revDate,
+                EVALUATION_TEST_SHEET_KEY,
+            ]);
+            const affected = meta?.affectedRows;
+            if (affected) {
+                logger.info(`Migration: froze document control on ${affected} existing evaluation test attempt(s)`);
+            }
+        } catch (error) {
+            logger.error("Failed to backfill evaluation test attempt document control snapshots", error);
+        }
+    }
+
     // The test's current form: { contentStructure (parsed), performDateCount }, or null.
+    // Also carries the test's department and document control (departmentId, hasOwnDocControl,
+    // docNo, revNo, issueDate, revDate) so create() can snapshot the header without a second
+    // query. create() serialises only contentStructure/performDateCount from it — keep it that way.
     static async getTestForm(testId) {
         const [testRows] = await executeQuery(
-            "SELECT performDateCount, contentStructure FROM evaluation_tests WHERE id = ?",
+            `SELECT performDateCount, contentStructure, departmentId,
+                    hasOwnDocControl, docNo, revNo, issueDate, revDate
+             FROM evaluation_tests WHERE id = ?`,
             [testId]
         );
         if (!testRows || testRows.length === 0) return null;
@@ -182,7 +296,17 @@ class EvaluationTestAttempt {
         } catch {
             contentStructure = [];
         }
-        return { contentStructure, performDateCount: testRows[0].performDateCount };
+        const t = testRows[0];
+        return {
+            contentStructure,
+            performDateCount: t.performDateCount,
+            departmentId: t.departmentId ?? null,
+            hasOwnDocControl: !!t.hasOwnDocControl,
+            docNo: t.docNo ?? null,
+            revNo: t.revNo ?? null,
+            issueDate: t.issueDate ?? null,
+            revDate: t.revDate ?? null,
+        };
     }
 
     // Determines if a given attemptData qualifies for handover eligibility.
@@ -266,14 +390,26 @@ class EvaluationTestAttempt {
             }
         }
 
+        // Freeze the document control this attempt prints with. `formSnapshot` (getTestForm)
+        // carries the test's department and doc-control mode; an unregistered trainee has no
+        // department of their own, so the test's department is used — the same header that
+        // was shown while the attempt was being graded.
+        const docSnapshot = toAttemptSnapshot(
+            await resolveEvaluationTestDocControl(data.formSnapshot, {
+                departmentId: studentDeptId,
+                sectionId: studentSectionId,
+            })
+        );
+
         const query = `
             INSERT INTO evaluation_test_attempts (
                 testId, traineeName, employeeNo, educatorName, attemptData, createdBy, userId, isHandoverEligible, passedDate,
                 studentIsTemporary, studentDeptId, studentSectionId, studentLineId, studentSubSectionId,
-                snapshotContentStructure, snapshotPerformDateCount
+                snapshotContentStructure, snapshotPerformDateCount,
+                snapshotDocNo, snapshotRevNo, snapshotIssueDate, snapshotRevDate
             )
             OUTPUT INSERTED.*
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `;
         const attemptDataStr = JSON.stringify(data.attemptData || {});
         const [rows] = await executeQuery(query, [
@@ -292,7 +428,11 @@ class EvaluationTestAttempt {
             studentLineId,
             studentSubSectionId,
             data.formSnapshot ? JSON.stringify(data.formSnapshot.contentStructure || []) : null,
-            data.formSnapshot ? (data.formSnapshot.performDateCount ?? null) : null
+            data.formSnapshot ? (data.formSnapshot.performDateCount ?? null) : null,
+            docSnapshot.snapshotDocNo,
+            docSnapshot.snapshotRevNo,
+            docSnapshot.snapshotIssueDate,
+            docSnapshot.snapshotRevDate
         ]);
         return new EvaluationTestAttempt(rows[0]);
     }
@@ -300,6 +440,8 @@ class EvaluationTestAttempt {
     static async findById(id) {
         const query = `
             SELECT a.*, t.title as testTitle, t.processType, t.departmentId as testDepartmentId,
+                   t.hasOwnDocControl as testHasOwnDocControl, t.docNo as testDocNo, t.revNo as testRevNo,
+                   t.issueDate as testIssueDate, t.revDate as testRevDate,
                    COALESCE(a.snapshotPerformDateCount, t.performDateCount) as performDateCount,
                    COALESCE(a.snapshotContentStructure, t.contentStructure) as contentStructure,
                    CASE WHEN a.snapshotContentStructure IS NULL THEN 0 ELSE 1 END as hasFormSnapshot,
@@ -335,6 +477,22 @@ class EvaluationTestAttempt {
         // Already folded into contentStructure / performDateCount above.
         delete row.snapshotContentStructure;
         delete row.snapshotPerformDateCount;
+
+        // The four document-control values the sheet prints: the attempt's own snapshot, or
+        // (attempts the backfill hasn't stamped) resolved live for the same scope shown above.
+        row.docControl = await resolveAttemptDocControl(
+            row,
+            {
+                hasOwnDocControl: !!row.testHasOwnDocControl,
+                docNo: row.testDocNo,
+                revNo: row.testRevNo,
+                issueDate: row.testIssueDate,
+                revDate: row.testRevDate,
+                departmentId: row.testDepartmentId,
+            },
+            { departmentId: row.departmentId, sectionId: row.sectionId }
+        );
+        for (const f of DOC_RESOLVE_ONLY_FIELDS) delete row[f];
         return row;
     }
 
@@ -378,6 +536,7 @@ class EvaluationTestAttempt {
             }
             delete row.snapshotContentStructure;
             delete row.snapshotPerformDateCount;
+            for (const col of DOC_SNAPSHOT_COLUMNS) delete row[col];
             return row;
         });
     }
@@ -453,6 +612,7 @@ class EvaluationTestAttempt {
             }
             delete row.snapshotContentStructure;
             delete row.snapshotPerformDateCount;
+            for (const col of DOC_SNAPSHOT_COLUMNS) delete row[col];
             return row;
         });
     }
@@ -460,6 +620,23 @@ class EvaluationTestAttempt {
     static async delete(id) {
         await executeQuery("DELETE FROM evaluation_test_attempts WHERE id = ?", [id]);
         return true;
+    }
+
+    // Snapshot columns to write when an attempt's employeeNo changes to a different trainee,
+    // or {} when it is unchanged (compared trimmed, case-insensitive) or the attempt is gone.
+    static async docSnapshotForTraineeChange(id, newEmployeeNo, resolvedUser) {
+        const [rows] = await executeQuery(
+            `SELECT a.employeeNo, t.departmentId, t.hasOwnDocControl, t.docNo, t.revNo, t.issueDate, t.revDate
+             FROM evaluation_test_attempts a
+             JOIN evaluation_tests t ON t.id = a.testId
+             WHERE a.id = ?`,
+            [id]
+        );
+        if (!rows || rows.length === 0) return {};
+        const norm = (v) => String(v ?? "").trim().toLowerCase();
+        if (norm(rows[0].employeeNo) === norm(newEmployeeNo)) return {};
+        const resolved = await resolveEvaluationTestDocControl(rows[0], traineeScope(resolvedUser));
+        return toAttemptSnapshot(resolved);
     }
 
     static async update(id, data) {
@@ -480,11 +657,17 @@ class EvaluationTestAttempt {
 
             // Also update resolved userId
             let resolvedUserId = null;
+            let resolvedUser = null;
             if (data.employeeNo) {
                 try {
-                    const [userRows] = await executeQuery("SELECT id FROM users WHERE empId = ? OR userName = ?", [data.employeeNo, data.employeeNo.toLowerCase()]);
+                    const [userRows] = await executeQuery(
+                        `SELECT id, isTemporary, departmentId, sectionId, targetDeptId, targetSectionId
+                         FROM users WHERE empId = ? OR userName = ?`,
+                        [data.employeeNo, data.employeeNo.toLowerCase()]
+                    );
                     if (userRows && userRows.length > 0) {
-                        resolvedUserId = userRows[0].id;
+                        resolvedUser = userRows[0];
+                        resolvedUserId = resolvedUser.id;
                     }
                 } catch (e) {
                     logger.error("Failed to resolve trainee userId in EvaluationTestAttempt.update", e);
@@ -492,6 +675,19 @@ class EvaluationTestAttempt {
             }
             fields.push("userId = ?");
             values.push(resolvedUserId);
+
+            // The attempt was reassigned to a different trainee: re-issue its document control
+            // for the new trainee's department/section. Edits that keep the same trainee (the
+            // edit form always resends employeeNo) leave the frozen snapshot alone.
+            try {
+                const docFields = await EvaluationTestAttempt.docSnapshotForTraineeChange(id, data.employeeNo, resolvedUser);
+                for (const [col, val] of Object.entries(docFields)) {
+                    fields.push(`${col} = ?`);
+                    values.push(val);
+                }
+            } catch (e) {
+                logger.error("Failed to re-snapshot document control in EvaluationTestAttempt.update", e);
+            }
         }
         if (data.educatorName !== undefined) {
             fields.push("educatorName = ?");

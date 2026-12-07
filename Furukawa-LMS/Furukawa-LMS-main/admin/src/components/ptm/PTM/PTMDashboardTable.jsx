@@ -136,7 +136,7 @@ export default function PTMDashboardTable({
                         {row.createdBy?.name || 'USER'}
                       </span>
                       <span className="text-xs font-mono text-blue-600 bg-blue-50 px-2 py-0.5 rounded mt-0.5 self-start font-medium">
-                        {row.createdBy?.code || 'AS081215'}
+                        {row.createdBy?.code || '-'}
                       </span>
                     </div>
                   </div>

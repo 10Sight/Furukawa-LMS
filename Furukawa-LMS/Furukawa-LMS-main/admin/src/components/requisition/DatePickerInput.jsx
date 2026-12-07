@@ -32,11 +32,13 @@ export default function DatePickerInput({
     onChange,
     placeholder = 'YYYY-MM-DD',
     className = '',
+    disabled = false,
 }) {
     const inputRef = useRef(null);
     const isoValue = toISODate(value);
 
     const handleOpen = () => {
+        if (disabled) return;
         if (inputRef.current) {
             if (typeof inputRef.current.showPicker === 'function') {
                 try {
@@ -51,6 +53,7 @@ export default function DatePickerInput({
     };
 
     const handleChange = (e) => {
+        if (disabled) return;
         const raw = e.target.value;
         if (onChange) {
             // Formats consistently as YYYY-MM-DD
@@ -62,6 +65,7 @@ export default function DatePickerInput({
 
     const handleClear = (e) => {
         e.stopPropagation();
+        if (disabled) return;
         if (onChange) {
             onChange('');
         }
@@ -70,8 +74,8 @@ export default function DatePickerInput({
     return (
         <div
             onClick={handleOpen}
-            className={`relative flex items-center justify-between h-full w-full cursor-pointer group select-none ${className}`}
-            title="Click to select date"
+            className={`relative flex items-center justify-between h-full w-full ${disabled ? 'cursor-default' : 'cursor-pointer group'} select-none ${className}`}
+            title={disabled ? 'Read-only (Complete checksheet)' : 'Click to select date'}
         >
             {/* Display text */}
             <span
@@ -83,7 +87,7 @@ export default function DatePickerInput({
 
             {/* Icons on the right */}
             <div className="flex items-center gap-1 pr-1 flex-shrink-0">
-                {isoValue && (
+                {isoValue && !disabled && (
                     <button
                         type="button"
                         onClick={handleClear}
@@ -97,15 +101,17 @@ export default function DatePickerInput({
             </div>
 
             {/* Invisible native date input spanning the container to ensure calendar popup opens on click across all browsers */}
-            <input
-                ref={inputRef}
-                type="date"
-                value={isoValue}
-                onChange={handleChange}
-                className="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10"
-                tabIndex={-1}
-                aria-label="Date Picker"
-            />
+            {!disabled && (
+                <input
+                    ref={inputRef}
+                    type="date"
+                    value={isoValue}
+                    onChange={handleChange}
+                    className="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10"
+                    tabIndex={-1}
+                    aria-label="Date Picker"
+                />
+            )}
         </div>
     );
 }

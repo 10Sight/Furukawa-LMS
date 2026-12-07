@@ -1,4 +1,6 @@
-import db from '../../db/ptm/database.js';
+import { executeQuery } from '../../db/mssqlHelper.js';
+import { pool } from '../../db/connectDB.js';
+import PTMModel from '../../models/ptm/ptm.model.js';
 import { isUserAdmin } from '../../utils/ptm/authCheck.js';
 
 const resolveActorName = (req, fallback = 'Admin') =>
@@ -12,38 +14,37 @@ const resolveActorName = (req, fallback = 'Admin') =>
     fallback
   ).trim() || fallback;
 
-export function logTemplateHistory({ actionType, entityType, entityName = '', details = '', performedBy = 'Admin' }) {
+export async function logTemplateHistory({ actionType, entityType, entityName = '', details = '', performedBy = 'Admin' }) {
   try {
-    db.prepare(`
-      INSERT INTO ptm_template_history (action_type, entity_type, entity_name, details, performed_by, created_at)
-      VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-    `).run(actionType, entityType, entityName, details, performedBy || 'Admin');
+    await executeQuery(
+      `INSERT INTO dbo.ptm_template_history (action_type, entity_type, entity_name, details, performed_by, created_at)
+       VALUES (?, ?, ?, ?, ?, GETDATE())`,
+      [actionType, entityType, entityName, details, performedBy || 'Admin']
+    );
   } catch (err) {
     console.warn('Failed to log PTM template history:', err?.message || err);
   }
 }
 
-export function getTemplates(req, res) {
+export async function getTemplates(req, res) {
   try {
+    await PTMModel.ensureInitialized();
     const { phase } = req.query;
     let rows;
     if (phase) {
-      rows = db
-        .prepare(
-          `SELECT id, phase_key, phase_label, template_name, template_date, rows_data, created_by, created_at, updated_at
-           FROM ptm_templates
-           WHERE phase_key = ? OR phase_label = ?
-           ORDER BY updated_at DESC, created_at DESC`
-        )
-        .all(phase, phase);
+      [rows] = await executeQuery(
+        `SELECT id, phase_key, phase_label, template_name, template_date, rows_data, created_by, created_at, updated_at
+         FROM dbo.ptm_templates
+         WHERE phase_key = ? OR phase_label = ?
+         ORDER BY updated_at DESC, created_at DESC`,
+        [phase, phase]
+      );
     } else {
-      rows = db
-        .prepare(
-          `SELECT id, phase_key, phase_label, template_name, template_date, rows_data, created_by, created_at, updated_at
-           FROM ptm_templates
-           ORDER BY updated_at DESC, created_at DESC`
-        )
-        .all();
+      [rows] = await executeQuery(
+        `SELECT id, phase_key, phase_label, template_name, template_date, rows_data, created_by, created_at, updated_at
+         FROM dbo.ptm_templates
+         ORDER BY updated_at DESC, created_at DESC`
+      );
     }
 
     const data = rows.map((row) => ({
@@ -65,16 +66,17 @@ export function getTemplates(req, res) {
   }
 }
 
-export function getTemplateById(req, res) {
+export async function getTemplateById(req, res) {
   try {
+    await PTMModel.ensureInitialized();
     const { id } = req.params;
-    const row = db
-      .prepare(
-        `SELECT id, phase_key, phase_label, template_name, template_date, rows_data, created_by, created_at, updated_at
-         FROM ptm_templates
-         WHERE id = ?`
-      )
-      .get(id);
+    const [rows] = await executeQuery(
+      `SELECT id, phase_key, phase_label, template_name, template_date, rows_data, created_by, created_at, updated_at
+       FROM dbo.ptm_templates
+       WHERE id = ?`,
+      [id]
+    );
+    const row = rows?.[0];
 
     if (!row) {
       return res.status(404).json({ success: false, message: 'Template not found' });
@@ -100,9 +102,10 @@ export function getTemplateById(req, res) {
   }
 }
 
-export function createTemplate(req, res) {
+export async function createTemplate(req, res) {
   try {
-    if (!isUserAdmin(req)) {
+    await PTMModel.ensureInitialized();
+    if (!(await isUserAdmin(req))) {
       return res.status(403).json({ success: false, message: 'Forbidden: Only administrators can create templates.' });
     }
 
@@ -116,18 +119,21 @@ export function createTemplate(req, res) {
 
     const templateId = id || `TPL-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     const rowsStr = JSON.stringify(Array.isArray(rows) ? rows : []);
+    const trimmedName = String(templateName).trim();
+    const trimmedDate = String(templateDate).trim();
 
-    db.prepare(`
-      INSERT INTO ptm_templates (id, phase_key, phase_label, template_name, template_date, rows_data, created_by, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-    `).run(templateId, phaseKey, phaseLabel, String(templateName).trim(), String(templateDate).trim(), rowsStr, createdBy || '');
+    await executeQuery(
+      `INSERT INTO dbo.ptm_templates (id, phase_key, phase_label, template_name, template_date, rows_data, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, GETDATE(), GETDATE())`,
+      [templateId, phaseKey, phaseLabel, trimmedName, trimmedDate, rowsStr, createdBy || '']
+    );
 
     const actor = resolveActorName(req, createdBy || 'Admin');
-    logTemplateHistory({
+    await logTemplateHistory({
       actionType: 'TEMPLATE_CREATED',
       entityType: 'template',
-      entityName: String(templateName).trim(),
-      details: `${actor} created template "${String(templateName).trim()}" in phase "${phaseLabel}"`,
+      entityName: trimmedName,
+      details: `${actor} created template "${trimmedName}" in phase "${phaseLabel}"`,
       performedBy: actor,
     });
 
@@ -137,8 +143,8 @@ export function createTemplate(req, res) {
         id: templateId,
         phaseKey,
         phaseLabel,
-        templateName: String(templateName).trim(),
-        templateDate: String(templateDate).trim(),
+        templateName: trimmedName,
+        templateDate: trimmedDate,
         rows: Array.isArray(rows) ? rows : [],
         createdBy: createdBy || '',
       },
@@ -149,14 +155,16 @@ export function createTemplate(req, res) {
   }
 }
 
-export function updateTemplate(req, res) {
+export async function updateTemplate(req, res) {
   try {
-    if (!isUserAdmin(req)) {
+    await PTMModel.ensureInitialized();
+    if (!(await isUserAdmin(req))) {
       return res.status(403).json({ success: false, message: 'Forbidden: Only administrators can update templates.' });
     }
 
     const { id } = req.params;
-    const existing = db.prepare('SELECT * FROM ptm_templates WHERE id = ?').get(id);
+    const [existingRows] = await executeQuery('SELECT * FROM dbo.ptm_templates WHERE id = ?', [id]);
+    const existing = existingRows?.[0];
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Template not found' });
     }
@@ -168,18 +176,19 @@ export function updateTemplate(req, res) {
     const nextPhaseLabel = phaseLabel !== undefined ? String(phaseLabel).trim() : existing.phase_label;
     const nextRowsStr = rows !== undefined ? JSON.stringify(Array.isArray(rows) ? rows : []) : existing.rows_data;
 
-    db.prepare(`
-      UPDATE ptm_templates
-      SET phase_key = ?, phase_label = ?, template_name = ?, template_date = ?, rows_data = ?, updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?
-    `).run(nextPhaseKey, nextPhaseLabel, nextName, nextDate, nextRowsStr, id);
+    await executeQuery(
+      `UPDATE dbo.ptm_templates
+       SET phase_key = ?, phase_label = ?, template_name = ?, template_date = ?, rows_data = ?, updated_at = GETDATE()
+       WHERE id = ?`,
+      [nextPhaseKey, nextPhaseLabel, nextName, nextDate, nextRowsStr, id]
+    );
 
     const actor = resolveActorName(req);
     const changes = [];
     if (nextName !== existing.template_name) changes.push(`name "${existing.template_name}" → "${nextName}"`);
     if (nextPhaseLabel !== existing.phase_label) changes.push(`phase "${existing.phase_label}" → "${nextPhaseLabel}"`);
     if (rows !== undefined) changes.push('sheet rows');
-    logTemplateHistory({
+    await logTemplateHistory({
       actionType: 'TEMPLATE_UPDATED',
       entityType: 'template',
       entityName: nextName,
@@ -205,17 +214,22 @@ export function updateTemplate(req, res) {
   }
 }
 
-export function deleteTemplate(req, res) {
+export async function deleteTemplate(req, res) {
   try {
-    if (!isUserAdmin(req)) {
+    await PTMModel.ensureInitialized();
+    if (!(await isUserAdmin(req))) {
       return res.status(403).json({ success: false, message: 'Forbidden: Only administrators can delete templates.' });
     }
 
     const { id } = req.params;
-    const existing = db.prepare('SELECT template_name, phase_label FROM ptm_templates WHERE id = ?').get(id);
-    db.prepare('DELETE FROM ptm_templates WHERE id = ?').run(id);
+    const [existingRows] = await executeQuery(
+      'SELECT template_name, phase_label FROM dbo.ptm_templates WHERE id = ?',
+      [id]
+    );
+    const existing = existingRows?.[0];
+    await executeQuery('DELETE FROM dbo.ptm_templates WHERE id = ?', [id]);
     const actor = resolveActorName(req);
-    logTemplateHistory({
+    await logTemplateHistory({
       actionType: 'TEMPLATE_DELETED',
       entityType: 'template',
       entityName: existing?.template_name || id,
@@ -241,15 +255,14 @@ const formatPhaseRow = (row) => ({
   updatedAt: row.updated_at,
 });
 
-export function getPhases(req, res) {
+export async function getPhases(req, res) {
   try {
-    const rows = db
-      .prepare(
-        `SELECT key, page_name, phase_no, label, sort_order, created_by, created_date, created_at, updated_at
-         FROM ptm_phases
-         ORDER BY sort_order ASC, created_at ASC`
-      )
-      .all();
+    await PTMModel.ensureInitialized();
+    const [rows] = await executeQuery(
+      `SELECT [key], page_name, phase_no, label, sort_order, created_by, created_date, created_at, updated_at
+       FROM dbo.ptm_phases
+       ORDER BY sort_order ASC, created_at ASC`
+    );
 
     return res.json({ success: true, data: rows.map(formatPhaseRow) });
   } catch (error) {
@@ -258,9 +271,10 @@ export function getPhases(req, res) {
   }
 }
 
-export function createPhase(req, res) {
+export async function createPhase(req, res) {
   try {
-    if (!isUserAdmin(req)) {
+    await PTMModel.ensureInitialized();
+    if (!(await isUserAdmin(req))) {
       return res.status(403).json({ success: false, message: 'Forbidden: Only administrators can create phases.' });
     }
 
@@ -274,25 +288,32 @@ export function createPhase(req, res) {
       });
     }
 
-    const stats = db.prepare('SELECT COUNT(*) AS count, COALESCE(MAX(sort_order), 0) AS maxOrder FROM ptm_phases').get();
-    const nextOrder = (stats?.maxOrder || 0) + 1;
+    const [statsRows] = await executeQuery(
+      'SELECT COUNT(*) AS count, COALESCE(MAX(sort_order), 0) AS maxOrder FROM dbo.ptm_phases'
+    );
+    const stats = statsRows?.[0];
+    const nextOrder = (Number(stats?.maxOrder) || 0) + 1;
     const labelNumMatch = trimmedLabel.match(/^(\d+)\s*:/);
-    const nextPhaseNo = String(phaseNo || '').trim() || (labelNumMatch ? labelNumMatch[1] : String((stats?.count || 0) + 1));
+    const nextPhaseNo =
+      String(phaseNo || '').trim() || (labelNumMatch ? labelNumMatch[1] : String((Number(stats?.count) || 0) + 1));
     const key = `Phase-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     const trimmedCreatedBy = String(createdBy || '').trim();
     const trimmedCreatedDate = String(createdDate || '').trim() || new Date().toISOString().slice(0, 10);
 
-    db.prepare(`
-      INSERT INTO ptm_phases (key, page_name, phase_no, label, sort_order, created_by, created_date, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-    `).run(key, trimmedPageName, nextPhaseNo, trimmedLabel, nextOrder, trimmedCreatedBy, trimmedCreatedDate);
+    await executeQuery(
+      `INSERT INTO dbo.ptm_phases ([key], page_name, phase_no, label, sort_order, created_by, created_date, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, GETDATE(), GETDATE())`,
+      [key, trimmedPageName, nextPhaseNo, trimmedLabel, nextOrder, trimmedCreatedBy, trimmedCreatedDate]
+    );
 
-    const created = db
-      .prepare('SELECT key, page_name, phase_no, label, sort_order, created_by, created_date, created_at, updated_at FROM ptm_phases WHERE key = ?')
-      .get(key);
+    const [createdRows] = await executeQuery(
+      'SELECT [key], page_name, phase_no, label, sort_order, created_by, created_date, created_at, updated_at FROM dbo.ptm_phases WHERE [key] = ?',
+      [key]
+    );
+    const created = createdRows?.[0];
 
     const actor = resolveActorName(req, trimmedCreatedBy || 'Admin');
-    logTemplateHistory({
+    await logTemplateHistory({
       actionType: 'PHASE_CREATED',
       entityType: 'phase',
       entityName: trimmedLabel,
@@ -307,14 +328,16 @@ export function createPhase(req, res) {
   }
 }
 
-export function updatePhase(req, res) {
+export async function updatePhase(req, res) {
   try {
-    if (!isUserAdmin(req)) {
+    await PTMModel.ensureInitialized();
+    if (!(await isUserAdmin(req))) {
       return res.status(403).json({ success: false, message: 'Forbidden: Only administrators can update phases.' });
     }
 
     const { key } = req.params;
-    const existing = db.prepare('SELECT * FROM ptm_phases WHERE key = ?').get(key);
+    const [existingRows] = await executeQuery('SELECT * FROM dbo.ptm_phases WHERE [key] = ?', [key]);
+    const existing = existingRows?.[0];
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Phase not found' });
     }
@@ -323,10 +346,13 @@ export function updatePhase(req, res) {
     const nextLabel = label !== undefined ? String(label).trim() : existing.label;
     const nextPageName = pageName !== undefined ? String(pageName).trim() : nextLabel;
     const labelNumMatch = nextLabel.match(/^(\d+)\s*:/);
-    const nextPhaseNo = phaseNo !== undefined
-      ? String(phaseNo).trim()
-      : (labelNumMatch ? labelNumMatch[1] : existing.phase_no);
-    const nextCreatedDate = createdDate !== undefined ? String(createdDate).trim() : (existing.created_date || '');
+    const nextPhaseNo =
+      phaseNo !== undefined
+        ? String(phaseNo).trim()
+        : labelNumMatch
+        ? labelNumMatch[1]
+        : existing.phase_no;
+    const nextCreatedDate = createdDate !== undefined ? String(createdDate).trim() : existing.created_date || '';
 
     if (!nextLabel) {
       return res.status(400).json({
@@ -335,27 +361,39 @@ export function updatePhase(req, res) {
       });
     }
 
-    db.prepare(`
-      UPDATE ptm_phases
-      SET page_name = ?, phase_no = ?, label = ?, created_date = ?, updated_at = CURRENT_TIMESTAMP
-      WHERE key = ?
-    `).run(nextPageName, nextPhaseNo, nextLabel, nextCreatedDate, key);
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      await conn.query(
+        `UPDATE dbo.ptm_phases
+         SET page_name = ?, phase_no = ?, label = ?, created_date = ?, updated_at = GETDATE()
+         WHERE [key] = ?`,
+        [nextPageName, nextPhaseNo, nextLabel, nextCreatedDate, key]
+      );
 
-    // Keep existing templates' phase_label in sync when phase label changes
-    if (nextLabel !== existing.label) {
-      db.prepare(`
-        UPDATE ptm_templates
-        SET phase_label = ?, updated_at = CURRENT_TIMESTAMP
-        WHERE phase_key = ?
-      `).run(nextLabel, key);
+      // Keep existing templates' phase_label in sync when phase label changes
+      if (nextLabel !== existing.label) {
+        await conn.query(
+          `UPDATE dbo.ptm_templates
+           SET phase_label = ?, updated_at = GETDATE()
+           WHERE phase_key = ?`,
+          [nextLabel, key]
+        );
+      }
+      await conn.commit();
+    } catch (txErr) {
+      await conn.rollback();
+      throw txErr;
     }
 
-    const updated = db
-      .prepare('SELECT key, page_name, phase_no, label, sort_order, created_by, created_date, created_at, updated_at FROM ptm_phases WHERE key = ?')
-      .get(key);
+    const [updatedRows] = await executeQuery(
+      'SELECT [key], page_name, phase_no, label, sort_order, created_by, created_date, created_at, updated_at FROM dbo.ptm_phases WHERE [key] = ?',
+      [key]
+    );
+    const updated = updatedRows?.[0];
 
     const actor = resolveActorName(req);
-    logTemplateHistory({
+    await logTemplateHistory({
       actionType: 'PHASE_UPDATED',
       entityType: 'phase',
       entityName: nextLabel,
@@ -370,23 +408,33 @@ export function updatePhase(req, res) {
   }
 }
 
-export function deletePhase(req, res) {
+export async function deletePhase(req, res) {
   try {
-    if (!isUserAdmin(req)) {
+    await PTMModel.ensureInitialized();
+    if (!(await isUserAdmin(req))) {
       return res.status(403).json({ success: false, message: 'Forbidden: Only administrators can delete phases.' });
     }
 
     const { key } = req.params;
-    const existing = db.prepare('SELECT * FROM ptm_phases WHERE key = ?').get(key);
+    const [existingRows] = await executeQuery('SELECT * FROM dbo.ptm_phases WHERE [key] = ?', [key]);
+    const existing = existingRows?.[0];
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Phase not found' });
     }
 
-    db.prepare('DELETE FROM ptm_templates WHERE phase_key = ?').run(key);
-    db.prepare('DELETE FROM ptm_phases WHERE key = ?').run(key);
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      await conn.query('DELETE FROM dbo.ptm_templates WHERE phase_key = ?', [key]);
+      await conn.query('DELETE FROM dbo.ptm_phases WHERE [key] = ?', [key]);
+      await conn.commit();
+    } catch (txErr) {
+      await conn.rollback();
+      throw txErr;
+    }
 
     const actor = resolveActorName(req);
-    logTemplateHistory({
+    await logTemplateHistory({
       actionType: 'PHASE_DELETED',
       entityType: 'phase',
       entityName: existing.label,
@@ -401,16 +449,14 @@ export function deletePhase(req, res) {
   }
 }
 
-export function getTemplateHistory(req, res) {
+export async function getTemplateHistory(req, res) {
   try {
-    const rows = db
-      .prepare(
-        `SELECT id, action_type, entity_type, entity_name, details, performed_by, created_at
-         FROM ptm_template_history
-         ORDER BY id DESC
-         LIMIT 500`
-      )
-      .all();
+    await PTMModel.ensureInitialized();
+    const [rows] = await executeQuery(
+      `SELECT TOP 500 id, action_type, entity_type, entity_name, details, performed_by, created_at
+       FROM dbo.ptm_template_history
+       ORDER BY id DESC`
+    );
 
     const data = rows.map((r) => ({
       id: r.id,
@@ -429,14 +475,15 @@ export function getTemplateHistory(req, res) {
   }
 }
 
-export function recordTemplateHistory(req, res) {
+export async function recordTemplateHistory(req, res) {
   try {
+    await PTMModel.ensureInitialized();
     const { actionType, entityType, entityName, details, performedBy } = req.body || {};
     if (!actionType || !entityType || !details) {
       return res.status(400).json({ success: false, message: 'actionType, entityType, and details are required.' });
     }
     const actor = resolveActorName(req, performedBy || 'Admin');
-    logTemplateHistory({
+    await logTemplateHistory({
       actionType: String(actionType).trim(),
       entityType: String(entityType).trim(),
       entityName: String(entityName || '').trim(),

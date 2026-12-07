@@ -86,7 +86,7 @@ export const DEFAULT_CRIMPING_CONFIG = {
             { text: "1st Check" }, { text: "2nd Check" }, { text: "3rd Check" }
         ]
     ],
-    bodyRows: 5
+    bodyRows: 1
 };
 
 // Default configuration for the editable "5M Change Type" footer table (matches the legacy hardcoded layout)

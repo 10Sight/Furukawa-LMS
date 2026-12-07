@@ -1,10 +1,20 @@
 import React from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2, Paperclip, ChevronDown, X, AlertTriangle, Loader2 } from 'lucide-react';
 import DatePickerInput from './DatePickerInput';
 import TimePickerInput from './TimePickerInput';
 import AutoResizeCell from './AutoResizeCell';
 import SignatureCell from './SignatureCell';
-import { RECEIVED_BY_OPTIONS } from '../../utils/requisition/topicStore';
+import ApprovedByCell from './ApprovedByCell';
+import AcceptUnacceptedCell from './AcceptUnacceptedCell';
+import QALabUploadModal from './QALabUploadModal';
+import QALabFilePreviewModal from './QALabFilePreviewModal';
+import ChecksheetStatusCell from './ChecksheetStatusCell';
+import requisitionApi from '../../utils/requisition/requisitionApi';
+import { getMediaUrl } from '../../utils/mediaUtils';
+import {
+    RECEIVED_BY_OPTIONS,
+    RECEIVED_BY_NAME_OPTIONS,
+} from '../../utils/requisition/topicStore';
 
 export default function EventTestTable({
     unit = 'Bawal',
@@ -15,14 +25,60 @@ export default function EventTestTable({
     onAddRow,
     onDeleteRow,
     searchQuery = '',
+    approverName = 'Authorized User',
+    canApprove = false,
+    canAccept,
+    readOnly = false,
+    receiverNames = [],
+    testingMethodFiles = [],
+    supplierReportFiles = [],
+    showToast,
 }) {
-    // Dropdown list for Received By
+    const resolvedCanAccept = canAccept !== undefined ? canAccept : !canApprove;
+    const [attachmentModalField, setAttachmentModalField] = React.useState(null);
+    const [descriptionModalField, setDescriptionModalField] = React.useState(null);
+    const [descriptionDraft, setDescriptionDraft] = React.useState('');
+    const [previewAttachment, setPreviewAttachment] = React.useState(null);
+    const [deleteConfirmTarget, setDeleteConfirmTarget] = React.useState(null);
+    const [deletingAttachment, setDeletingAttachment] = React.useState(false);
+    const [openSubMenuField, setOpenSubMenuField] = React.useState(null);
+
+    React.useEffect(() => {
+        if (!openSubMenuField) return undefined;
+        const handleOutside = (e) => {
+            if (!e.target.closest?.('[data-attachment-submenu="true"]')) {
+                setOpenSubMenuField(null);
+            }
+        };
+        const handleEscape = (e) => {
+            if (e.key === 'Escape') setOpenSubMenuField(null);
+        };
+        document.addEventListener('mousedown', handleOutside);
+        window.addEventListener('keydown', handleEscape);
+        return () => {
+            document.removeEventListener('mousedown', handleOutside);
+            window.removeEventListener('keydown', handleEscape);
+        };
+    }, [openSubMenuField]);
+
+    // Dropdown list for Received By (Fixed Role / Designation)
     const receivedByList = React.useMemo(() => {
         return Array.from(new Set([
             ...RECEIVED_BY_OPTIONS,
             ...(formData.receivedBy ? [formData.receivedBy] : [])
         ]));
     }, [formData.receivedBy]);
+
+    // Dropdown list for Received By Name (portal users + defaults)
+    const receivedByNameList = React.useMemo(() => {
+        const dynamicNames = Array.isArray(receiverNames) && receiverNames.length > 0
+            ? receiverNames
+            : RECEIVED_BY_NAME_OPTIONS;
+        return Array.from(new Set([
+            ...dynamicNames,
+            ...(formData.receivedByName ? [formData.receivedByName] : [])
+        ]));
+    }, [receiverNames, formData.receivedByName]);
 
     // S.No. table displays active rows, defaulting to 5 rows
     const displayRows = React.useMemo(() => {
@@ -41,6 +97,7 @@ export default function EventTestTable({
                     standardName: '',
                     actual: '',
                     status: '',
+                    machineName: '',
                     remarks: '',
                 }));
             }
@@ -68,17 +125,20 @@ export default function EventTestTable({
             standardName: '',
             actual: '',
             status: '',
+            machineName: '',
             remarks: '',
         }));
     }, [rows]);
 
     const handleAdd = (idx) => {
+        if (readOnly) return;
         if (onAddRow) {
             onAddRow(idx);
         }
     };
 
     const handleDelete = (idx) => {
+        if (readOnly) return;
         if (onDeleteRow) {
             onDeleteRow(idx);
         }
@@ -93,59 +153,359 @@ export default function EventTestTable({
             (row.standardName && row.standardName.toLowerCase().includes(q)) ||
             (row.actual && row.actual.toLowerCase().includes(q)) ||
             (row.status && row.status.toLowerCase().includes(q)) ||
+            (row.machineName && row.machineName.toLowerCase().includes(q)) ||
             (row.remarks && row.remarks.toLowerCase().includes(q))
         );
     };
 
     const handleCheckboxToggle = (field) => {
+        if (readOnly) return;
         onFormChange(field, !formData[field]);
     };
 
-    const handleYesNoToggle = (field, val) => {
-        onFormChange(field, formData[field] === val ? '' : val);
-    };
-
     const handleCellClick = (e) => {
+        if (readOnly) return;
         const el = e.currentTarget.querySelector('textarea, input');
         if (el && document.activeElement !== el) {
             el.focus();
         }
     };
 
+    const safeFormChange = (field, val) => {
+        if (!readOnly && onFormChange) onFormChange(field, val);
+    };
+
+    const handleOpenAttachmentPreview = (attachment) => {
+        if (!attachment?.fileUrl) return;
+        const resolvedUrl = getMediaUrl(attachment.fileUrl);
+        const rawFmt = String(attachment.format || '').trim().toUpperCase();
+        const fname = String(attachment.fileName || attachment.name || '').toLowerCase();
+        let fmt = rawFmt;
+        if (!fmt || fmt === 'FILE') {
+            if (/\.pdf$/.test(fname)) fmt = 'PDF';
+            else if (/\.(jpe?g|png|webp|svg)$/.test(fname)) fmt = 'IMAGE';
+            else if (/\.(xlsx?|csv)$/.test(fname)) fmt = 'EXCEL';
+            else if (/\.(pptx?)$/.test(fname)) fmt = 'PPT';
+            else fmt = 'FILE';
+        }
+        setPreviewAttachment({
+            ...attachment,
+            fmt,
+            resolvedUrl,
+            displayName: attachment.name || attachment.fileName || 'Attachment',
+        });
+    };
+
+    const getAttachmentMetaKeys = (field) => ({
+        attachField: field === 'testingMethod' ? 'testingMethodAttachment' : 'supplierInspectionReportAttachment',
+        subField: field === 'testingMethod' ? 'testingMethodSubOption' : 'supplierInspectionReportSubOption',
+    });
+
+    const handleAttachmentDropdownChange = (field, nextVal) => {
+        if (readOnly) return;
+        const { attachField, subField } = getAttachmentMetaKeys(field);
+        if (nextVal === 'NO' || nextVal === '') {
+            setOpenSubMenuField((prev) => (prev === field ? null : prev));
+            safeFormChange({
+                [field]: nextVal,
+                [attachField]: null,
+                [subField]: '',
+            });
+        } else {
+            safeFormChange(field, nextVal);
+            if (nextVal === 'YES') {
+                setOpenSubMenuField(field);
+            }
+        }
+    };
+
+    const openDescriptionOnlyModal = (field) => {
+        const { attachField } = getAttachmentMetaKeys(field);
+        const curr = formData[attachField];
+        setDescriptionDraft(curr?.description && curr.description !== 'N/A' ? curr.description : '');
+        setDescriptionModalField(field);
+    };
+
+    const handleAttachmentSubOptionChange = (field, subVal) => {
+        if (readOnly) return;
+        const { attachField, subField } = getAttachmentMetaKeys(field);
+        setOpenSubMenuField(null);
+        if (subVal === 'N/A') {
+            safeFormChange({
+                [subField]: 'N/A',
+                [attachField]: {
+                    name: 'N/A',
+                    description: 'N/A',
+                    fileUrl: '',
+                    format: 'N/A',
+                },
+            });
+        } else if (subVal === 'OTHER') {
+            safeFormChange(subField, 'OTHER');
+            openDescriptionOnlyModal(field);
+        } else if (subVal === 'ATTACH') {
+            safeFormChange(subField, 'ATTACH');
+            setAttachmentModalField(field);
+        } else {
+            safeFormChange({
+                [subField]: '',
+                [attachField]: null,
+            });
+        }
+    };
+
+    const handleConfirmPermanentDelete = async () => {
+        if (!deleteConfirmTarget || deletingAttachment) return;
+        const { attachField, subField, attachment } = deleteConfirmTarget;
+        setDeletingAttachment(true);
+        try {
+            if (
+                attachment?.source === 'upload' &&
+                attachment?.fileUrl &&
+                String(attachment.fileUrl).startsWith('/uploads/requisition/')
+            ) {
+                try {
+                    await requisitionApi.deleteAttachment(attachment.fileUrl);
+                } catch (err) {
+                    console.warn('[EventTestTable] Disk file delete failed:', err);
+                }
+            }
+            safeFormChange({
+                [attachField]: null,
+                [subField]: '',
+            });
+            showToast?.('Attachment permanently deleted.');
+            setDeleteConfirmTarget(null);
+        } finally {
+            setDeletingAttachment(false);
+        }
+    };
+
+    const activeAttachmentFieldName = attachmentModalField === 'testingMethod'
+        ? 'testingMethodAttachment'
+        : 'supplierInspectionReportAttachment';
+    const activeAttachmentSubFieldName = attachmentModalField === 'testingMethod'
+        ? 'testingMethodSubOption'
+        : 'supplierInspectionReportSubOption';
+    const activeAttachmentSectionTitle = attachmentModalField === 'testingMethod'
+        ? 'Testing Method'
+        : 'Supplier Inspection Report';
+    const activeExistingFiles = attachmentModalField === 'testingMethod'
+        ? testingMethodFiles
+        : supplierReportFiles;
+
+    const renderYesNoDropdown = (field, ariaLabel) => {
+        const value = formData[field] || '';
+        return (
+            <div className="flex items-center font-normal text-black">
+                <select
+                    disabled={readOnly}
+                    value={value}
+                    onChange={(e) => safeFormChange(field, e.target.value)}
+                    aria-label={ariaLabel}
+                    className="h-[22px] bg-white border border-slate-300 rounded px-1.5 text-black font-semibold text-[12px] focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed print:hidden"
+                >
+                    <option value="">Select</option>
+                    <option value="YES">YES</option>
+                    <option value="NO">NO</option>
+                </select>
+                <span className="hidden print:inline text-[13px] font-medium text-black">
+                    {value}
+                </span>
+            </div>
+        );
+    };
+
+    const renderYesNoAttachmentControls = (field, attachField, ariaLabel) => {
+        const value = formData[field] || '';
+        const { subField } = getAttachmentMetaKeys(field);
+        const subValue = formData[subField] || '';
+        const attachment = formData[attachField];
+        const hasFile = Boolean(attachment?.fileUrl);
+        const hasDescriptionOnly = Boolean(!hasFile && attachment?.description);
+
+        return (
+            <div className="flex items-center gap-1.5 font-normal text-black flex-wrap">
+                <select
+                    disabled={readOnly}
+                    value={value}
+                    onChange={(e) => handleAttachmentDropdownChange(field, e.target.value)}
+                    aria-label={ariaLabel}
+                    className="h-[22px] bg-white border border-slate-300 rounded px-1.5 text-black font-semibold text-[12px] focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed print:hidden"
+                >
+                    <option value="">Select</option>
+                    <option value="YES">YES</option>
+                    <option value="NO">NO</option>
+                </select>
+
+                {value === 'YES' && (
+                    <div className="flex items-center gap-1 flex-wrap print:hidden">
+                        {!hasFile && !hasDescriptionOnly && (
+                            <div className="relative" data-attachment-submenu="true">
+                                <button
+                                    type="button"
+                                    disabled={readOnly}
+                                    onClick={() =>
+                                        setOpenSubMenuField((prev) => (prev === field ? null : field))
+                                    }
+                                    aria-label={`${ariaLabel} menu`}
+                                    aria-expanded={openSubMenuField === field}
+                                    title="Attach File, N/A, or Other"
+                                    className="h-[22px] bg-white border border-slate-300 rounded px-1.5 text-slate-700 font-medium text-[11.5px] focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed inline-flex items-center gap-1 hover:bg-slate-50"
+                                >
+                                    {subValue === 'ATTACH' ? (
+                                        <span>Attach File</span>
+                                    ) : subValue === 'OTHER' ? (
+                                        <span>Other</span>
+                                    ) : subValue === 'N/A' ? (
+                                        <span>N/A</span>
+                                    ) : null}
+                                    <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
+                                </button>
+
+                                {openSubMenuField === field && !readOnly && (
+                                    <div className="absolute left-0 top-full mt-1 z-40 w-32 bg-white rounded-lg border border-slate-200 shadow-lg py-1 text-[11.5px] font-medium">
+                                        <button
+                                            type="button"
+                                            onClick={() => handleAttachmentSubOptionChange(field, 'ATTACH')}
+                                            className="w-full text-left px-3 py-1.5 text-slate-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer block"
+                                        >
+                                            Attach File
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleAttachmentSubOptionChange(field, 'N/A')}
+                                            className="w-full text-left px-3 py-1.5 text-slate-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer block"
+                                        >
+                                            N/A
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleAttachmentSubOptionChange(field, 'OTHER')}
+                                            className="w-full text-left px-3 py-1.5 text-slate-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer block"
+                                        >
+                                            Other
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {hasFile && (
+                            <div className="flex items-center gap-1">
+                                <button
+                                    type="button"
+                                    onClick={() => handleOpenAttachmentPreview(attachment)}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-[11px] font-semibold max-w-[140px] truncate cursor-pointer"
+                                    title={attachment.description ? `${attachment.name || attachment.fileName} — ${attachment.description}` : `Open ${attachment.name || 'attachment'}`}
+                                >
+                                    <Paperclip className="w-3 h-3 flex-shrink-0" />
+                                    <span className="truncate">
+                                        {attachment.name || attachment.fileName || 'Attachment'}
+                                    </span>
+                                </button>
+                                {!readOnly && (
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setDeleteConfirmTarget({
+                                                field,
+                                                attachField,
+                                                subField,
+                                                attachment,
+                                            })
+                                        }
+                                        className="w-5 h-5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer transition-colors"
+                                        title="Delete attached file"
+                                        aria-label={`Remove ${ariaLabel} attachment`}
+                                    >
+                                        <X className="w-3 h-3 stroke-[2.4]" />
+                                    </button>
+                                )}
+                            </div>
+                        )}
+
+                        {hasDescriptionOnly && (
+                            <div className="flex items-center gap-1">
+                                <button
+                                    type="button"
+                                    disabled={readOnly}
+                                    onClick={() => {
+                                        if (subValue === 'OTHER' || attachment.format === 'OTHER') {
+                                            openDescriptionOnlyModal(field);
+                                        }
+                                    }}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-[11px] font-medium max-w-[160px] truncate cursor-pointer disabled:cursor-default"
+                                    title={attachment.description}
+                                >
+                                    <span className="truncate">
+                                        {subValue === 'OTHER' || attachment.format === 'OTHER'
+                                            ? `Other: ${attachment.description}`
+                                            : attachment.description && attachment.description !== 'N/A'
+                                                ? `N/A: ${attachment.description}`
+                                                : 'N/A'}
+                                    </span>
+                                </button>
+                                {!readOnly && (
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setDeleteConfirmTarget({
+                                                field,
+                                                attachField,
+                                                subField,
+                                                attachment,
+                                            })
+                                        }
+                                        className="w-5 h-5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer transition-colors"
+                                        title="Delete description/attachment"
+                                        aria-label={`Remove ${ariaLabel} attachment`}
+                                    >
+                                        <X className="w-3 h-3 stroke-[2.4]" />
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                <span className="hidden print:inline text-[13px] font-medium text-black">
+                    {value}
+                </span>
+            </div>
+        );
+    };
+
     return (
+        <>
         <table
             className="w-full border-collapse border-0 table-fixed text-[13.5px] leading-tight select-text text-black"
             style={{
+                width: '100%',
                 borderCollapse: 'collapse',
                 fontFamily: "Arial, 'Segoe UI', Helvetica, sans-serif",
             }}
         >
-            {/* 7 Columns matching the table section and aligned with the 50% center-divider:
-                Left half (50%):
-                  Col 1: Actions (~5%)
-                  Col 2: S. No. (~5%)
-                  Col 3: Required test (~16%)
-                  Col 4: Standard Name/Drawing/MISP/ISP (~24%)
-                Right half (50%):
-                  Col 5: Actual (~32%)
-                  Col 6: Status (~9%)
-                  Col 7: Remarks (~9%)
+            {/* 8 Columns aligned cleanly with the 50% center divider (Cols 1-4 = 50%, Cols 5-8 = 50%):
+                Left half (50%): S. No. (5%) + Required test (14%) + Standard Name (16%) + Actual (15%)
+                Right half (50%): Status (12%) + Machine Name (14%) + Remarks (18%) + Actions (6%)
             */}
             <colgroup>
                 <col style={{ width: '5%' }} />
-                <col style={{ width: '5%' }} />
+                <col style={{ width: '14%' }} />
                 <col style={{ width: '16%' }} />
-                <col style={{ width: '24%' }} />
-                <col style={{ width: '32%' }} />
-                <col style={{ width: '9%' }} />
-                <col style={{ width: '9%' }} />
+                <col style={{ width: '15%' }} />
+                <col style={{ width: '12%' }} />
+                <col style={{ width: '14%' }} />
+                <col style={{ width: '18%' }} />
+                <col style={{ width: '6%' }} />
             </colgroup>
 
             <tbody>
                 {/* TOP HEADER ROW: FURUKAWA MINDA ELECTRIC PVT. LTD. */}
                 <tr style={{ height: '28px' }}>
                     <td
-                        colSpan={7}
+                        colSpan={8}
                         className="border-b border-black px-3 py-1 text-right align-middle font-bold text-[14px] sm:text-[15px] uppercase tracking-wide text-black bg-white"
                     >
                         FURUKAWA MINDA ELECTRIC PVT. LTD.
@@ -154,7 +514,7 @@ export default function EventTestTable({
 
                 {/* HEADER SECTION (Row 1: Main Title + 2-Row Date/Time, Row 2: 4 Option Boxes with ☐) */}
                 <tr className="p-0 border-0">
-                    <td colSpan={7} className="p-0 border-0" style={{ padding: 0 }}>
+                    <td colSpan={8} className="p-0 border-0" style={{ padding: 0 }}>
                         <table
                             className="w-full border-collapse border-0 table-fixed text-[13.5px] leading-tight select-text text-black m-0"
                             style={{
@@ -195,7 +555,8 @@ export default function EventTestTable({
                                             </span>
                                             <DatePickerInput
                                                 value={formData.date || ''}
-                                                onChange={(val) => onFormChange('date', val)}
+                                                onChange={(val) => safeFormChange('date', val)}
+                                                disabled={readOnly}
                                             />
                                         </div>
                                     </td>
@@ -213,7 +574,8 @@ export default function EventTestTable({
                                             </span>
                                             <TimePickerInput
                                                 value={formData.time || ''}
-                                                onChange={(val) => onFormChange('time', val)}
+                                                onChange={(val) => safeFormChange('time', val)}
+                                                disabled={readOnly}
                                             />
                                         </div>
                                     </td>
@@ -312,14 +674,15 @@ export default function EventTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.projectName || ''}
-                                onChange={(e) => onFormChange('projectName', e.target.value)}
+                                onChange={(e) => safeFormChange('projectName', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
                     </td>
                     <td
-                        colSpan={3}
+                        colSpan={4}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                         style={{ width: '50%' }}
                     >
@@ -329,8 +692,9 @@ export default function EventTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.submissionFrequency || ''}
-                                onChange={(e) => onFormChange('submissionFrequency', e.target.value)}
+                                onChange={(e) => safeFormChange('submissionFrequency', e.target.value)}
                                 className="flex-1 min-w-0 h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
@@ -349,14 +713,15 @@ export default function EventTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.partName || ''}
-                                onChange={(e) => onFormChange('partName', e.target.value)}
+                                onChange={(e) => safeFormChange('partName', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
                     </td>
                     <td
-                        colSpan={3}
+                        colSpan={4}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -365,8 +730,9 @@ export default function EventTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.partNo || ''}
-                                onChange={(e) => onFormChange('partNo', e.target.value)}
+                                onChange={(e) => safeFormChange('partNo', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
@@ -385,14 +751,15 @@ export default function EventTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.productType || ''}
-                                onChange={(e) => onFormChange('productType', e.target.value)}
+                                onChange={(e) => safeFormChange('productType', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
                     </td>
                     <td
-                        colSpan={3}
+                        colSpan={4}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -401,8 +768,9 @@ export default function EventTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.noOfCavity || ''}
-                                onChange={(e) => onFormChange('noOfCavity', e.target.value)}
+                                onChange={(e) => safeFormChange('noOfCavity', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
@@ -420,15 +788,16 @@ export default function EventTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.lotNo || ''}
-                                onChange={(e) => onFormChange('lotNo', e.target.value)}
+                                onChange={(e) => safeFormChange('lotNo', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
                     </td>
 
                     <td
-                        colSpan={3}
+                        colSpan={4}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -437,8 +806,9 @@ export default function EventTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.nosOfSample || ''}
-                                onChange={(e) => onFormChange('nosOfSample', e.target.value)}
+                                onChange={(e) => safeFormChange('nosOfSample', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
@@ -457,12 +827,13 @@ export default function EventTestTable({
                             </span>
                             <DatePickerInput
                                 value={formData.lotDate || ''}
-                                onChange={(val) => onFormChange('lotDate', val)}
+                                onChange={(val) => safeFormChange('lotDate', val)}
+                                disabled={readOnly}
                             />
                         </div>
                     </td>
                     <td
-                        colSpan={3}
+                        colSpan={4}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -471,8 +842,9 @@ export default function EventTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.manufacturingLocation || ''}
-                                onChange={(e) => onFormChange('manufacturingLocation', e.target.value)}
+                                onChange={(e) => safeFormChange('manufacturingLocation', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
@@ -491,14 +863,15 @@ export default function EventTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.materialName || ''}
-                                onChange={(e) => onFormChange('materialName', e.target.value)}
+                                onChange={(e) => safeFormChange('materialName', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
                     </td>
                     <td
-                        colSpan={3}
+                        colSpan={4}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -507,8 +880,9 @@ export default function EventTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.materialGradeClass || ''}
-                                onChange={(e) => onFormChange('materialGradeClass', e.target.value)}
+                                onChange={(e) => safeFormChange('materialGradeClass', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
@@ -525,58 +899,18 @@ export default function EventTestTable({
                             <span className="font-normal text-black whitespace-nowrap">
                                 FME Unique part:
                             </span>
-                            <div className="flex items-center gap-1.5 font-normal text-black">
-                                <span
-                                    onClick={() => handleYesNoToggle('fmeUniquePart', 'YES')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.fmeUniquePart === 'YES'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    YES
-                                </span>
-                                <span>/</span>
-                                <span
-                                    onClick={() => handleYesNoToggle('fmeUniquePart', 'NO')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.fmeUniquePart === 'NO'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    NO
-                                </span>
-                            </div>
+                            {renderYesNoDropdown('fmeUniquePart', 'FME Unique part')}
                         </div>
                     </td>
                     <td
-                        colSpan={3}
+                        colSpan={4}
                         className="border-b border-black px-1.5 py-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center justify-between h-full select-none">
                             <span className="font-normal text-black whitespace-nowrap">
                                 FAS Unique part:
                             </span>
-                            <div className="flex items-center gap-1.5 font-normal text-black">
-                                <span
-                                    onClick={() => handleYesNoToggle('fasUniquePart', 'YES')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.fasUniquePart === 'YES'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    YES
-                                </span>
-                                <span>/</span>
-                                <span
-                                    onClick={() => handleYesNoToggle('fasUniquePart', 'NO')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.fasUniquePart === 'NO'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    NO
-                                </span>
-                            </div>
+                            {renderYesNoDropdown('fasUniquePart', 'FAS Unique part')}
                         </div>
                     </td>
                 </tr>
@@ -591,58 +925,18 @@ export default function EventTestTable({
                             <span className="font-normal text-black whitespace-nowrap">
                                 Customer directed part:
                             </span>
-                            <div className="flex items-center gap-1.5 font-normal text-black">
-                                <span
-                                    onClick={() => handleYesNoToggle('customerDirectedPart', 'YES')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.customerDirectedPart === 'YES'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    YES
-                                </span>
-                                <span>/</span>
-                                <span
-                                    onClick={() => handleYesNoToggle('customerDirectedPart', 'NO')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.customerDirectedPart === 'NO'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    NO
-                                </span>
-                            </div>
+                            {renderYesNoDropdown('customerDirectedPart', 'Customer directed part')}
                         </div>
                     </td>
                     <td
-                        colSpan={3}
-                        className="border-b border-black px-1.5 py-0 align-middle text-[13.5px]"
+                        colSpan={4}
+                        className="border-b border-black px-1.5 py-0.5 align-middle text-[13.5px]"
                     >
-                        <div className="flex items-center justify-between h-full select-none">
+                        <div className="flex items-center justify-between gap-1.5 h-full select-none flex-wrap">
                             <span className="font-normal text-black whitespace-nowrap">
                                 Supplier Inspection report:
                             </span>
-                            <div className="flex items-center gap-1.5 font-normal text-black">
-                                <span
-                                    onClick={() => handleYesNoToggle('supplierInspectionReport', 'YES')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.supplierInspectionReport === 'YES'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    YES
-                                </span>
-                                <span>/</span>
-                                <span
-                                    onClick={() => handleYesNoToggle('supplierInspectionReport', 'NO')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.supplierInspectionReport === 'NO'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    NO
-                                </span>
-                            </div>
+                            {renderYesNoAttachmentControls('supplierInspectionReport', 'supplierInspectionReportAttachment', 'Supplier Inspection report')}
                         </div>
                     </td>
                 </tr>
@@ -657,30 +951,10 @@ export default function EventTestTable({
                             <span className="font-normal text-black whitespace-nowrap">
                                 MTC received:
                             </span>
-                            <div className="flex items-center gap-1.5 font-normal text-black">
-                                <span
-                                    onClick={() => handleYesNoToggle('mtcReceived', 'YES')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.mtcReceived === 'YES'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    YES
-                                </span>
-                                <span>/</span>
-                                <span
-                                    onClick={() => handleYesNoToggle('mtcReceived', 'NO')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.mtcReceived === 'NO'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    NO
-                                </span>
-                            </div>
+                            {renderYesNoDropdown('mtcReceived', 'MTC received')}
                         </div>
                     </td>
-                    <td colSpan={3} className="border-b border-black p-0"></td>
+                    <td colSpan={4} className="border-b border-black p-0"></td>
                 </tr>
 
                 {/* ROW 12: Part applicability matrix Received: YES / NO | Testing standard Received YES / NO */}
@@ -693,58 +967,18 @@ export default function EventTestTable({
                             <span className="font-normal text-black whitespace-nowrap">
                                 Part applicability matrix Received:
                             </span>
-                            <div className="flex items-center gap-1.5 font-normal text-black">
-                                <span
-                                    onClick={() => handleYesNoToggle('partApplicabilityMatrixReceived', 'YES')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.partApplicabilityMatrixReceived === 'YES'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    YES
-                                </span>
-                                <span>/</span>
-                                <span
-                                    onClick={() => handleYesNoToggle('partApplicabilityMatrixReceived', 'NO')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.partApplicabilityMatrixReceived === 'NO'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    NO
-                                </span>
-                            </div>
+                            {renderYesNoDropdown('partApplicabilityMatrixReceived', 'Part applicability matrix Received')}
                         </div>
                     </td>
                     <td
-                        colSpan={3}
+                        colSpan={4}
                         className="border-b border-black px-1.5 py-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center justify-between h-full select-none">
                             <span className="font-normal text-black whitespace-nowrap">
                                 Testing standard Received
                             </span>
-                            <div className="flex items-center gap-1.5 font-normal text-black">
-                                <span
-                                    onClick={() => handleYesNoToggle('testingStandardReceived', 'YES')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.testingStandardReceived === 'YES'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    YES
-                                </span>
-                                <span>/</span>
-                                <span
-                                    onClick={() => handleYesNoToggle('testingStandardReceived', 'NO')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.testingStandardReceived === 'NO'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    NO
-                                </span>
-                            </div>
+                            {renderYesNoDropdown('testingStandardReceived', 'Testing standard Received')}
                         </div>
                     </td>
                 </tr>
@@ -753,64 +987,24 @@ export default function EventTestTable({
                 <tr style={{ height: '28px' }}>
                     <td
                         colSpan={4}
-                        className="border-b border-r border-black px-1.5 py-0 align-middle text-[13.5px]"
+                        className="border-b border-r border-black px-1.5 py-0.5 align-middle text-[13.5px]"
                     >
-                        <div className="flex items-center justify-between h-full select-none">
+                        <div className="flex items-center justify-between gap-1.5 h-full select-none flex-wrap">
                             <span className="font-normal text-black whitespace-nowrap">
                                 Testing method
                             </span>
-                            <div className="flex items-center gap-1.5 font-normal text-black">
-                                <span
-                                    onClick={() => handleYesNoToggle('testingMethod', 'YES')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.testingMethod === 'YES'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    YES
-                                </span>
-                                <span>/</span>
-                                <span
-                                    onClick={() => handleYesNoToggle('testingMethod', 'NO')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.testingMethod === 'NO'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    NO
-                                </span>
-                            </div>
+                            {renderYesNoAttachmentControls('testingMethod', 'testingMethodAttachment', 'Testing method')}
                         </div>
                     </td>
                     <td
-                        colSpan={3}
+                        colSpan={4}
                         className="border-b border-black px-1.5 py-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center justify-between h-full select-none">
                             <span className="font-normal text-black whitespace-nowrap">
                                 Jig/Fixture requirement
                             </span>
-                            <div className="flex items-center gap-1.5 font-normal text-black">
-                                <span
-                                    onClick={() => handleYesNoToggle('jigFixtureRequirement', 'YES')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.jigFixtureRequirement === 'YES'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    YES
-                                </span>
-                                <span>/</span>
-                                <span
-                                    onClick={() => handleYesNoToggle('jigFixtureRequirement', 'NO')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.jigFixtureRequirement === 'NO'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    NO
-                                </span>
-                            </div>
+                            {renderYesNoDropdown('jigFixtureRequirement', 'Jig/Fixture requirement')}
                         </div>
                     </td>
                 </tr>
@@ -825,58 +1019,18 @@ export default function EventTestTable({
                             <span className="font-normal text-black whitespace-nowrap">
                                 PPAP Doc applicable:
                             </span>
-                            <div className="flex items-center gap-1.5 font-normal text-black">
-                                <span
-                                    onClick={() => handleYesNoToggle('ppapDocApplicable', 'YES')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.ppapDocApplicable === 'YES'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    YES
-                                </span>
-                                <span>/</span>
-                                <span
-                                    onClick={() => handleYesNoToggle('ppapDocApplicable', 'NO')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.ppapDocApplicable === 'NO'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    NO
-                                </span>
-                            </div>
+                            {renderYesNoDropdown('ppapDocApplicable', 'PPAP Doc applicable')}
                         </div>
                     </td>
                     <td
-                        colSpan={3}
+                        colSpan={4}
                         className="border-b border-black px-1.5 py-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center justify-between h-full select-none">
                             <span className="font-normal text-black whitespace-nowrap">
                                 PPAP Doc Received:
                             </span>
-                            <div className="flex items-center gap-1.5 font-normal text-black">
-                                <span
-                                    onClick={() => handleYesNoToggle('ppapDocReceived', 'YES')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.ppapDocReceived === 'YES'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    YES
-                                </span>
-                                <span>/</span>
-                                <span
-                                    onClick={() => handleYesNoToggle('ppapDocReceived', 'NO')}
-                                    className={`cursor-pointer px-1.5 py-0.5 rounded ${formData.ppapDocReceived === 'NO'
-                                        ? 'font-bold bg-blue-100 text-blue-900 ring-1 ring-blue-400'
-                                        : 'hover:bg-slate-100'
-                                        }`}
-                                >
-                                    NO
-                                </span>
-                            </div>
+                            {renderYesNoDropdown('ppapDocReceived', 'PPAP Doc Received')}
                         </div>
                     </td>
                 </tr>
@@ -893,32 +1047,52 @@ export default function EventTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.requestedName || ''}
-                                onChange={(e) => onFormChange('requestedName', e.target.value)}
+                                onChange={(e) => safeFormChange('requestedName', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
                     </td>
                     <td
-                        colSpan={3}
+                        colSpan={4}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
-                        <div className="flex items-center h-full px-1.5">
-                            <span className="font-normal text-black whitespace-nowrap select-none mr-1">
+                        <div className="flex items-center h-full px-1.5 gap-1.5">
+                            <span className="font-normal text-black whitespace-nowrap select-none">
                                 Received By :
                             </span>
                             <select
+                                disabled={readOnly}
                                 value={formData.receivedBy || ''}
-                                onChange={(e) => onFormChange('receivedBy', e.target.value)}
-                                className="w-full h-full bg-transparent border-0 outline-none px-1 text-black font-normal text-[13.5px] focus:bg-blue-50/50 cursor-pointer"
+                                onChange={(e) => safeFormChange('receivedBy', e.target.value)}
+                                aria-label="Received By Role"
+                                className="flex-1 min-w-0 h-[22px] bg-transparent border border-slate-300/80 rounded px-1 text-black font-normal text-[12.5px] focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer disabled:cursor-default print:hidden"
                             >
-                                <option value="">-- Select Received By --</option>
-                                {receivedByList.map((name) => (
+                                <option value="">Select Role</option>
+                                {receivedByList.map((role) => (
+                                    <option key={role} value={role}>
+                                        {role}
+                                    </option>
+                                ))}
+                            </select>
+                            <select
+                                disabled={readOnly}
+                                value={formData.receivedByName || ''}
+                                onChange={(e) => safeFormChange('receivedByName', e.target.value)}
+                                aria-label="Received By Name"
+                                className="flex-1 min-w-0 h-[22px] bg-transparent border border-slate-300/80 rounded px-1 text-black font-normal text-[12.5px] focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer disabled:cursor-default print:hidden"
+                            >
+                                <option value="">Select Name</option>
+                                {receivedByNameList.map((name) => (
                                     <option key={name} value={name}>
                                         {name}
                                     </option>
                                 ))}
                             </select>
+                            <span className="hidden print:inline text-[13px] text-black">
+                                {[formData.receivedBy, formData.receivedByName].filter(Boolean).join(' - ')}
+                            </span>
                         </div>
                     </td>
                 </tr>
@@ -926,7 +1100,7 @@ export default function EventTestTable({
                 {/* ROW 16: Purpose for testing:- (full width) */}
                 <tr style={{ height: '28px' }}>
                     <td
-                        colSpan={7}
+                        colSpan={8}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -935,15 +1109,16 @@ export default function EventTestTable({
                             </span>
                             <input
                                 type="text"
+                                readOnly={readOnly}
                                 value={formData.purposeForTesting || ''}
-                                onChange={(e) => onFormChange('purposeForTesting', e.target.value)}
+                                onChange={(e) => safeFormChange('purposeForTesting', e.target.value)}
                                 className="w-full h-full bg-transparent border-0 outline-none px-1.5 text-black font-normal text-[13.5px] focus:bg-blue-50/50"
                             />
                         </div>
                     </td>
                 </tr>
 
-                {/* TABLE HEADER ROW: Actions | S. No. | Required test | Standard Name/Drawing/MISP/ISP || Actual | Status | Remarks */}
+                {/* TABLE HEADER ROW: S. No. | Required test | Standard Name/Drawing/MISP/ISP | Actual | Status | Machine Name | Remarks | Actions */}
                 <tr style={{ height: '32px' }} className="font-medium text-[13px] text-center bg-slate-50/40">
                     <td className="border-b border-r border-black p-1 text-center align-middle font-normal select-none">
                         S. No.
@@ -961,6 +1136,9 @@ export default function EventTestTable({
                         Status
                     </td>
                     <td className="border-b border-r border-black p-1 text-center align-middle font-normal select-none">
+                        Machine Name
+                    </td>
+                    <td className="border-b border-r border-black p-1 text-center align-middle font-normal select-none">
                         Remarks
                     </td>
                     <td className="border-b border-black p-1 text-center align-middle font-normal select-none">
@@ -972,19 +1150,21 @@ export default function EventTestTable({
                 {displayRows.length === 0 ? (
                     <tr>
                         <td
-                            colSpan={7}
+                            colSpan={8}
                             className="border-b border-black py-5 text-center text-slate-500 bg-slate-50/40"
                         >
                             <div className="flex flex-col items-center justify-center gap-1.5 py-1">
                                 <span className="text-xs text-slate-500 font-medium">No rows in table.</span>
-                                <button
-                                    type="button"
-                                    onClick={() => handleAdd(0)}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md transition-colors cursor-pointer shadow-2xs"
-                                >
-                                    <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                                    <span>Add Row</span>
-                                </button>
+                                {!readOnly && (
+                                    <button
+                                        type="button"
+                                        onClick={() => handleAdd(0)}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md transition-colors cursor-pointer shadow-2xs"
+                                    >
+                                        <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                                        <span>Add Row</span>
+                                    </button>
+                                )}
                             </div>
                         </td>
                     </tr>
@@ -1005,7 +1185,8 @@ export default function EventTestTable({
                                     <AutoResizeCell
                                         value={row.sNo || `${idx + 1}`}
                                         placeholder={`${idx + 1}`}
-                                        onChange={(e) => onRowChange(idx, 'sNo', e.target.value)}
+                                        disabled={readOnly}
+                                        onChange={(e) => !readOnly && onRowChange(idx, 'sNo', e.target.value)}
                                         textAlign="center"
                                         className="text-[14.5px] font-medium"
                                         style={{ fontSize: '14.5px', fontWeight: 500 }}
@@ -1020,7 +1201,8 @@ export default function EventTestTable({
                                 >
                                     <AutoResizeCell
                                         value={row.requiredTest || ''}
-                                        onChange={(e) => onRowChange(idx, 'requiredTest', e.target.value)}
+                                        disabled={readOnly}
+                                        onChange={(e) => !readOnly && onRowChange(idx, 'requiredTest', e.target.value)}
                                         textAlign="left"
                                         ariaLabel={`Row ${idx + 1} required test`}
                                     />
@@ -1033,7 +1215,8 @@ export default function EventTestTable({
                                 >
                                     <AutoResizeCell
                                         value={row.standardName || ''}
-                                        onChange={(e) => onRowChange(idx, 'standardName', e.target.value)}
+                                        disabled={readOnly}
+                                        onChange={(e) => !readOnly && onRowChange(idx, 'standardName', e.target.value)}
                                         textAlign="left"
                                         ariaLabel={`Row ${idx + 1} standard name`}
                                     />
@@ -1046,22 +1229,34 @@ export default function EventTestTable({
                                 >
                                     <AutoResizeCell
                                         value={row.actual || ''}
-                                        onChange={(e) => onRowChange(idx, 'actual', e.target.value)}
+                                        disabled={readOnly}
+                                        onChange={(e) => !readOnly && onRowChange(idx, 'actual', e.target.value)}
                                         textAlign="left"
                                         ariaLabel={`Row ${idx + 1} actual`}
                                     />
                                 </td>
 
                                 {/* Status */}
+                                <td className="border-b border-r border-black p-1 align-middle text-center">
+                                    <ChecksheetStatusCell
+                                        row={row}
+                                        rowIndex={idx}
+                                        readOnly={readOnly}
+                                        onRowChange={onRowChange}
+                                    />
+                                </td>
+
+                                {/* Machine Name */}
                                 <td
                                     onClick={handleCellClick}
                                     className="border-b border-r border-black p-0 align-top cursor-text"
                                 >
                                     <AutoResizeCell
-                                        value={row.status || ''}
-                                        onChange={(e) => onRowChange(idx, 'status', e.target.value)}
+                                        value={row.machineName || ''}
+                                        disabled={readOnly}
+                                        onChange={(e) => !readOnly && onRowChange(idx, 'machineName', e.target.value)}
                                         textAlign="left"
-                                        ariaLabel={`Row ${idx + 1} status`}
+                                        ariaLabel={`Row ${idx + 1} machine name`}
                                     />
                                 </td>
 
@@ -1072,7 +1267,8 @@ export default function EventTestTable({
                                 >
                                     <AutoResizeCell
                                         value={row.remarks || ''}
-                                        onChange={(e) => onRowChange(idx, 'remarks', e.target.value)}
+                                        disabled={readOnly}
+                                        onChange={(e) => !readOnly && onRowChange(idx, 'remarks', e.target.value)}
                                         textAlign="left"
                                         ariaLabel={`Row ${idx + 1} remarks`}
                                     />
@@ -1080,35 +1276,39 @@ export default function EventTestTable({
 
                                 {/* Actions Column */}
                                 <td className="border-b border-black p-1 align-top text-center bg-white">
-                                    <div className="flex flex-col items-center justify-center gap-1 py-1">
-                                        <button
-                                            type="button"
-                                            onClick={() => handleAdd(idx)}
-                                            className="w-6 h-6 rounded-md border border-slate-300 bg-white hover:bg-blue-50 hover:border-blue-400 text-slate-500 hover:text-blue-600 flex items-center justify-center transition-colors cursor-pointer shadow-2xs group focus:outline-none"
-                                            title="Insert row below"
-                                            aria-label={`Insert row below row ${idx + 1}`}
-                                        >
-                                            <Plus className="w-3.5 h-3.5 stroke-[2] text-slate-500 group-hover:text-blue-600 transition-colors" />
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => handleDelete(idx)}
-                                            className="w-6 h-6 rounded-md border border-slate-300 bg-white hover:bg-rose-50 hover:border-rose-400 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer shadow-2xs group focus:outline-none"
-                                            title="Delete row"
-                                            aria-label={`Delete row ${idx + 1}`}
-                                        >
-                                            <Trash2 className="w-3.5 h-3.5 stroke-[1.8] text-slate-500 group-hover:text-rose-600 transition-colors" />
-                                        </button>
-                                    </div>
+                                    {readOnly ? (
+                                        <span className="text-[10px] text-slate-400 font-medium select-none">Locked</span>
+                                    ) : (
+                                        <div className="flex flex-col items-center justify-center gap-1 py-1">
+                                            <button
+                                                type="button"
+                                                onClick={() => handleAdd(idx)}
+                                                className="w-6 h-6 rounded-md border border-slate-300 bg-white hover:bg-blue-50 hover:border-blue-400 text-slate-500 hover:text-blue-600 flex items-center justify-center transition-colors cursor-pointer shadow-2xs group focus:outline-none"
+                                                title="Insert row below"
+                                                aria-label={`Insert row below row ${idx + 1}`}
+                                            >
+                                                <Plus className="w-3.5 h-3.5 stroke-[2] text-slate-500 group-hover:text-blue-600 transition-colors" />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleDelete(idx)}
+                                                className="w-6 h-6 rounded-md border border-slate-300 bg-white hover:bg-rose-50 hover:border-rose-400 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer shadow-2xs group focus:outline-none"
+                                                title="Delete row"
+                                                aria-label={`Delete row ${idx + 1}`}
+                                            >
+                                                <Trash2 className="w-3.5 h-3.5 stroke-[1.8] text-slate-500 group-hover:text-rose-600 transition-colors" />
+                                            </button>
+                                        </div>
+                                    )}
                                 </td>
                             </tr>
                         );
                     })
                 )}
 
-                {/* FOOTER SECTION: 5 Distinct Columns Matching Reference Screenshot */}
+                {/* FOOTER SECTION: 6 Distinct Columns (Deptt:, REQUEST BY:, CHECKED BY:, VERIFIED BY:, APPROVED BY:, ACCEPTATION:) */}
                 <tr className="p-0 border-0">
-                    <td colSpan={7} className="p-0 border-0" style={{ padding: 0 }}>
+                    <td colSpan={8} className="p-0 border-0" style={{ padding: 0 }}>
                         <table
                             className="w-full border-collapse border-0 table-fixed text-[13.5px] leading-tight select-text text-black m-0"
                             style={{
@@ -1117,15 +1317,16 @@ export default function EventTestTable({
                             }}
                         >
                             <colgroup>
-                                <col style={{ width: '12%' }} />
-                                <col style={{ width: '19%' }} />
-                                <col style={{ width: '19%' }} />
-                                <col style={{ width: '25%' }} />
-                                <col style={{ width: '25%' }} />
+                                <col style={{ width: '10%' }} />
+                                <col style={{ width: '14%' }} />
+                                <col style={{ width: '15%' }} />
+                                <col style={{ width: '16%' }} />
+                                <col style={{ width: '24%' }} />
+                                <col style={{ width: '21%' }} />
                             </colgroup>
                             <tbody>
-                                {/* 1. HEADER LABEL ROW: Deptt: | REQUEST BY: | CHECKED BY: | VERIFIED BY: | APPROVED BY: */}
-                                <tr style={{ height: '28px' }} className="text-[12.5px] sm:text-[13px] font-medium">
+                                {/* 1. HEADER LABEL ROW */}
+                                <tr style={{ height: '28px' }} className="text-[12px] sm:text-[12.5px] font-medium">
                                     <td className="border-t border-b border-r border-black px-1.5 py-1 text-center align-middle font-normal select-none">
                                         Deptt:
                                     </td>
@@ -1138,12 +1339,15 @@ export default function EventTestTable({
                                     <td className="border-t border-b border-r border-black px-1.5 py-1 text-center align-middle font-normal tracking-wide select-none">
                                         VERIFIED BY:
                                     </td>
-                                    <td className="border-t border-b border-black px-1.5 py-1 text-center align-middle font-normal tracking-wide select-none">
+                                    <td className="border-t border-b border-r border-black px-1.5 py-1 text-center align-middle font-normal tracking-wide select-none">
                                         APPROVED BY:
+                                    </td>
+                                    <td className="border-t border-b border-black px-1.5 py-1 text-center align-middle font-normal tracking-wide select-none">
+                                        ACCEPTATION:
                                     </td>
                                 </tr>
 
-                                {/* 2. SIGNATURE & NAME BOX (MIDDLE SPACE: Deptt, REQUEST BY, CHECKED BY, VERIFIED BY, APPROVED BY) */}
+                                {/* 2. SIGNATURE, APPROVAL & ACCEPTANCE BOXES */}
                                 <tr style={{ height: '65px' }}>
                                     {/* Deptt */}
                                     <td
@@ -1152,7 +1356,8 @@ export default function EventTestTable({
                                     >
                                         <SignatureCell
                                             value={formData.deptt || ''}
-                                            onChange={(e) => onFormChange('deptt', e.target.value)}
+                                            disabled={readOnly}
+                                            onChange={(e) => safeFormChange('deptt', e.target.value)}
                                             minHeight={65}
                                             ariaLabel="Department"
                                         />
@@ -1165,7 +1370,8 @@ export default function EventTestTable({
                                     >
                                         <SignatureCell
                                             value={formData.requestBy || ''}
-                                            onChange={(e) => onFormChange('requestBy', e.target.value)}
+                                            disabled={readOnly}
+                                            onChange={(e) => safeFormChange('requestBy', e.target.value)}
                                             minHeight={65}
                                             ariaLabel="Requested by"
                                         />
@@ -1178,7 +1384,8 @@ export default function EventTestTable({
                                     >
                                         <SignatureCell
                                             value={formData.checkedBy || ''}
-                                            onChange={(e) => onFormChange('checkedBy', e.target.value)}
+                                            disabled={readOnly}
+                                            onChange={(e) => safeFormChange('checkedBy', e.target.value)}
                                             minHeight={65}
                                             ariaLabel="Checked by"
                                         />
@@ -1191,22 +1398,33 @@ export default function EventTestTable({
                                     >
                                         <SignatureCell
                                             value={formData.verifiedBy && formData.verifiedBy !== 'Pankaj Kamra' ? formData.verifiedBy : ''}
-                                            onChange={(e) => onFormChange('verifiedBy', e.target.value)}
+                                            disabled={readOnly}
+                                            onChange={(e) => safeFormChange('verifiedBy', e.target.value)}
                                             minHeight={65}
                                             ariaLabel="Verified by"
                                         />
                                     </td>
 
                                     {/* APPROVED BY */}
-                                    <td
-                                        onClick={handleCellClick}
-                                        className="border-b border-black p-0 align-bottom cursor-text"
-                                    >
-                                        <SignatureCell
-                                            value={formData.approvedBy && formData.approvedBy !== 'Yadvendar Yadav' ? formData.approvedBy : ''}
-                                            onChange={(e) => onFormChange('approvedBy', e.target.value)}
+                                    <td className="border-b border-r border-black p-0 align-middle">
+                                        <ApprovedByCell
+                                            formData={formData}
+                                            approverName={approverName}
+                                            onFormChange={onFormChange}
                                             minHeight={65}
-                                            ariaLabel="Approved by"
+                                            canApprove={canApprove}
+                                            readOnly={readOnly}
+                                        />
+                                    </td>
+
+                                    {/* ACCEPTATION (underneath ACCEPTATION column) */}
+                                    <td className="border-b border-black p-0 align-middle">
+                                        <AcceptUnacceptedCell
+                                            formData={formData}
+                                            actorName={approverName}
+                                            onFormChange={onFormChange}
+                                            canAccept={resolvedCanAccept}
+                                            readOnly={readOnly}
                                         />
                                     </td>
                                 </tr>
@@ -1225,7 +1443,8 @@ export default function EventTestTable({
                                     </td>
                                     {/* Column 4 (under VERIFIED BY): blank */}
                                     <td className="border-r border-black p-0"></td>
-                                    {/* Column 5 (under APPROVED BY): Rev. Date 19.1.11 */}
+                                    {/* Column 5 & 6 (under APPROVED BY / ACCEPTATION): Rev. Date 19.1.11 */}
+                                    <td className="border-r border-black p-0"></td>
                                     <td className="px-1.5 py-0.5 align-middle text-left font-normal select-none whitespace-nowrap">
                                         Rev. Date 19.1.11
                                     </td>
@@ -1236,5 +1455,168 @@ export default function EventTestTable({
                 </tr>
             </tbody>
         </table>
+
+        {/* Other Details Description Box Modal */}
+        {descriptionModalField && (
+            <div
+                className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 no-print"
+                onClick={() => setDescriptionModalField(null)}
+            >
+                <div
+                    className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden text-left"
+                    onClick={(e) => e.stopPropagation()}
+                >
+                    <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+                        <h3 className="text-sm font-bold text-slate-900">
+                            {descriptionModalField === 'testingMethod'
+                                ? 'Testing Method — Other Details'
+                                : 'Supplier Inspection Report — Other Details'}
+                        </h3>
+                        <button
+                            type="button"
+                            onClick={() => setDescriptionModalField(null)}
+                            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                        >
+                            <X className="w-4 h-4" />
+                        </button>
+                    </div>
+                    <form
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            const { attachField, subField } = getAttachmentMetaKeys(descriptionModalField);
+                            const trimmedDesc = descriptionDraft.trim();
+                            safeFormChange({
+                                [subField]: 'OTHER',
+                                [attachField]: {
+                                    name: 'Other',
+                                    description: trimmedDesc || 'Other',
+                                    fileUrl: '',
+                                    format: 'OTHER',
+                                },
+                            });
+                            showToast?.('Other details saved.');
+                            setDescriptionModalField(null);
+                        }}
+                        className="p-5 space-y-4"
+                    >
+                        <div>
+                            <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
+                                Description *
+                            </label>
+                            <textarea
+                                rows={4}
+                                required
+                                autoFocus
+                                value={descriptionDraft}
+                                onChange={(e) => setDescriptionDraft(e.target.value)}
+                                placeholder="Enter description..."
+                                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            />
+                        </div>
+                        <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                            <button
+                                type="button"
+                                onClick={() => setDescriptionModalField(null)}
+                                className="px-4 py-1.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs sm:text-sm font-medium cursor-pointer"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                className="px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold cursor-pointer"
+                            >
+                                Save
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        )}
+
+        {/* Attachment Upload / Existing Picker Modal (opened when Attach File is clicked) */}
+        <QALabUploadModal
+            isOpen={Boolean(attachmentModalField)}
+            onClose={() => setAttachmentModalField(null)}
+            sectionTitle={activeAttachmentSectionTitle}
+            existingFiles={activeExistingFiles}
+            enableDescription={false}
+            onSelectExisting={(selectedMeta) => {
+                safeFormChange({
+                    [activeAttachmentSubFieldName]: 'ATTACH',
+                    [activeAttachmentFieldName]: selectedMeta,
+                });
+                showToast?.(`Attached "${selectedMeta.name || selectedMeta.fileName}"`);
+            }}
+            onUploaded={(uploadedMeta) => {
+                safeFormChange({
+                    [activeAttachmentSubFieldName]: 'ATTACH',
+                    [activeAttachmentFieldName]: uploadedMeta,
+                });
+            }}
+            showToast={showToast}
+        />
+
+        {/* Permanent Delete Attachment Confirmation Modal (Yes / No) */}
+        {deleteConfirmTarget && (
+            <div
+                className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 no-print"
+                onClick={() => !deletingAttachment && setDeleteConfirmTarget(null)}
+            >
+                <div
+                    className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-sm overflow-hidden text-left"
+                    onClick={(e) => e.stopPropagation()}
+                >
+                    <div className="px-5 py-4 bg-rose-50/70 border-b border-rose-100 flex items-start gap-3">
+                        <div className="p-2 rounded-xl bg-rose-100 text-rose-600 flex-shrink-0">
+                            <AlertTriangle className="w-5 h-5" />
+                        </div>
+                        <div>
+                            <h3 className="text-sm font-bold text-slate-900">
+                                Permanently Delete Attachment?
+                            </h3>
+                            <p className="text-xs text-slate-600 mt-1 break-words">
+                                Do you want to permanently delete{' '}
+                                <span className="font-semibold text-slate-800">
+                                    {deleteConfirmTarget.attachment?.name ||
+                                        deleteConfirmTarget.attachment?.fileName ||
+                                        'this attachment'}
+                                </span>
+                                ?
+                            </p>
+                        </div>
+                    </div>
+                    <div className="px-5 py-3.5 flex items-center justify-end gap-2 bg-white">
+                        <button
+                            type="button"
+                            disabled={deletingAttachment}
+                            onClick={() => setDeleteConfirmTarget(null)}
+                            className="px-4 py-1.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                            No
+                        </button>
+                        <button
+                            type="button"
+                            disabled={deletingAttachment}
+                            onClick={handleConfirmPermanentDelete}
+                            className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                            {deletingAttachment ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                                <Trash2 className="w-3.5 h-3.5" />
+                            )}
+                            <span>Yes</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        )}
+
+        {/* Full Display Attachment Preview Modal */}
+        <QALabFilePreviewModal
+            item={previewAttachment}
+            onClose={() => setPreviewAttachment(null)}
+        />
+        </>
     );
 }

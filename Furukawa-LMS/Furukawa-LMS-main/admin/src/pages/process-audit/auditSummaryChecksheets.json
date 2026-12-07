@@ -1,0 +1,3874 @@
+[
+  {
+    "id": "audit_summary_1",
+    "title": "Twist Process",
+    "fileName": "140-CHK-WH-QM-027(05) Twisting process.xlsx",
+    "code": "CHK-WH-QA-027",
+    "revNo": "Rev.No 05",
+    "department": "C&C",
+    "processName": "Twist Process",
+    "sheetName": "27. Twist",
+    "checkpoints": [
+      {
+        "id": 1,
+        "sNo": 1,
+        "checkPoint": "Skill matrix of associates available and associates are working at defined station .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 2,
+        "sNo": 2,
+        "checkPoint": "Daily Check sheet of machines available and filled .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 3,
+        "sNo": 3,
+        "checkPoint": "Daily Check sheet of measuring instruments available and maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 4,
+        "sNo": 4,
+        "checkPoint": "Availability of instruments as per requirement with proper validation .",
+        "requirement": "with proper validation .",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 5,
+        "sNo": 5,
+        "checkPoint": "Availability of operational standard and inspection standard on machine and followed .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 6,
+        "sNo": 6,
+        "checkPoint": "FIFO System of materials and FIFO maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 7,
+        "sNo": 7,
+        "checkPoint": "Display condition on all type of standard on machine and boards .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 8,
+        "sNo": 8,
+        "checkPoint": "Daily production record .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 9,
+        "sNo": 9,
+        "checkPoint": "Terminal protection method available and followed .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 10,
+        "sNo": 10,
+        "checkPoint": "Circuit handling system followed .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 11,
+        "sNo": 11,
+        "checkPoint": "Proper identification of circuits and before and after circuit hanger .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 12,
+        "sNo": 12,
+        "checkPoint": "Defective circuit handling system and followed.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 13,
+        "sNo": 13,
+        "checkPoint": "5 S condition in concern area .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 14,
+        "sNo": 14,
+        "checkPoint": "Abnormal condition handling standard available & awareness of associates.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 15,
+        "sNo": 15,
+        "checkPoint": "Check no of turns as per kanban",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 16,
+        "sNo": 16,
+        "checkPoint": "Check taping on both ends.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      }
+    ]
+  },
+  {
+    "id": "audit_summary_2",
+    "title": "Joint Crimping & Tapping Process",
+    "fileName": "150-CHK-WH-QM-028A(05) Joint crimping.xlsx",
+    "code": "CHK-WH-QA-028A",
+    "revNo": "Rev.No 06",
+    "department": "C&C",
+    "processName": "Joint Crimping & Tapping Process",
+    "sheetName": "28A.Joint Crimping ",
+    "checkpoints": [
+      {
+        "id": 1,
+        "sNo": 1,
+        "checkPoint": "Skill matrix of associates available and associates are working at defined station .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 2,
+        "sNo": 2,
+        "checkPoint": "Daily Check sheet of machines available and filled .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 3,
+        "sNo": 3,
+        "checkPoint": "Daily Check sheet of measuring instruments available and maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 4,
+        "sNo": 4,
+        "checkPoint": "Availability of instruments as per requirement with proper validation .",
+        "requirement": "with proper validation .",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 5,
+        "sNo": 5,
+        "checkPoint": "Availability of operational standard and inspection standard on machine and followed",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 6,
+        "sNo": 6,
+        "checkPoint": "FIFO System of materials and FIFO maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 7,
+        "sNo": 7,
+        "checkPoint": "Display condition on all type of standard on machine and boards .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 8,
+        "sNo": 8,
+        "checkPoint": "Daily production record .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 9,
+        "sNo": 9,
+        "checkPoint": "Daily inspection and defects records.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 10,
+        "sNo": 10,
+        "checkPoint": "Terminal protection method and storage .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 11,
+        "sNo": 11,
+        "checkPoint": "Circuit handling system followed .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 12,
+        "sNo": 12,
+        "checkPoint": "Proper identification of circuits and before and after circuit hanger .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 13,
+        "sNo": 13,
+        "checkPoint": "What about CFA status - working and use .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 14,
+        "sNo": 14,
+        "checkPoint": "Defective circuit handling system followed .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 15,
+        "sNo": 15,
+        "checkPoint": "Availability of dummy wires according to crimping on that machine .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 16,
+        "sNo": 16,
+        "checkPoint": "5 S condition in concern area .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 17,
+        "sNo": 17,
+        "checkPoint": "Applicator handling method followed.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 18,
+        "sNo": 18,
+        "checkPoint": "Abnormal condition handling standard available & awareness of associates.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 19,
+        "sNo": 19,
+        "checkPoint": "Is Terminal lot no. being record in daily inspection check sheet",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 20,
+        "sNo": 20,
+        "checkPoint": "Insulation taping storage method .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 21,
+        "sNo": 21,
+        "checkPoint": "Use of taping (General tape VT0.2*40)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 22,
+        "sNo": 22,
+        "checkPoint": "Taping turns \r\nUnder 6sq.mm - 1 time\r\nOver 6sq.mm & Under 8sq.mm- 2 time\r\nOver 8sq.mm - 3 time",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      }
+    ]
+  },
+  {
+    "id": "audit_summary_3",
+    "title": "Silicon Injection",
+    "fileName": "16-CHK-WH-QM-031(05) Silicon.xlsx",
+    "code": "CHK-WH-QA-031",
+    "revNo": "Rev.No 06",
+    "department": "C&C",
+    "processName": "Silicon Injection",
+    "sheetName": "31.Silicon",
+    "checkpoints": [
+      {
+        "id": 1,
+        "sNo": 1,
+        "checkPoint": "Check air presure ( 0.4 ~ 0.6 Mpa )",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 2,
+        "sNo": 2,
+        "checkPoint": "Check heating tempreture ( 60 ± 5 °C )",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 3,
+        "sNo": 3,
+        "checkPoint": "Skill matrix of associates available and associates are working at defined station .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 4,
+        "sNo": 4,
+        "checkPoint": "Daily Check sheet of machines available and filled .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 5,
+        "sNo": 5,
+        "checkPoint": "Availability of instruments as per requirement with proper validation .",
+        "requirement": "with proper validation .",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 6,
+        "sNo": 6,
+        "checkPoint": "Proper identification of circuits and before and after circuit hanger .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 7,
+        "sNo": 7,
+        "checkPoint": "FIFO System of materials and FIFO maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 8,
+        "sNo": 8,
+        "checkPoint": "Check Proper Identification of SJ-KE 3494 & SJ-KE 3420",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 9,
+        "sNo": 9,
+        "checkPoint": "Check proper silicon filling in cap by gauge.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 10,
+        "sNo": 10,
+        "checkPoint": "Daily production record .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 11,
+        "sNo": 11,
+        "checkPoint": "Terminal protection method and storage .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 12,
+        "sNo": 12,
+        "checkPoint": "Circuit handling system followed .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 13,
+        "sNo": 13,
+        "checkPoint": "Abnormal condition handling standard available & awareness of associates.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 14,
+        "sNo": 14,
+        "checkPoint": "Use of PPE's & change record available",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      }
+    ]
+  },
+  {
+    "id": "audit_summary_4",
+    "title": "Resistance Welding",
+    "fileName": "190-CHK-WH-QM-029B(05) Rasistence welding.xlsx",
+    "code": "CHK-WH-QM-029B",
+    "revNo": "Rev.No 06",
+    "department": "C&C",
+    "processName": "Resistance Welding",
+    "sheetName": "48.Resistance Welding",
+    "checkpoints": [
+      {
+        "id": 1,
+        "sNo": 1,
+        "checkPoint": "Check air presure  ( .4 ~ .6 mpa )",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 2,
+        "sNo": 2,
+        "checkPoint": "Skill matrix of associates available and associates are working at defined station .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 3,
+        "sNo": 3,
+        "checkPoint": "Daily Check sheet of machines available and filled .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 4,
+        "sNo": 4,
+        "checkPoint": "Daily Check sheet of measuring instruments available and maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 5,
+        "sNo": 5,
+        "checkPoint": "Availability of instruments as per requirement with proper validation .",
+        "requirement": "with proper validation .",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 6,
+        "sNo": 6,
+        "checkPoint": "FIFO System of materials and FIFO maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 7,
+        "sNo": 7,
+        "checkPoint": "Availability of operational standard and inspection standard on machine and followed .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 8,
+        "sNo": 8,
+        "checkPoint": "Display condition on all type of standard on machine and boards .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 9,
+        "sNo": 9,
+        "checkPoint": "Daily production record .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 10,
+        "sNo": 10,
+        "checkPoint": "Daily inspection and defects records.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 11,
+        "sNo": 11,
+        "checkPoint": "Terminal protection method and storage .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 12,
+        "sNo": 12,
+        "checkPoint": "Circuit handling system  followed.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 13,
+        "sNo": 13,
+        "checkPoint": "Proper identification of circuits and before and after circuit hanger .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 14,
+        "sNo": 14,
+        "checkPoint": "Abnormal condition handling standard available & awareness of associates.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 15,
+        "sNo": 15,
+        "checkPoint": "Use of PPE's & change record available",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      }
+    ]
+  },
+  {
+    "id": "audit_summary_5",
+    "title": "STORE",
+    "fileName": "25-CHK-WH-QM-047(05) Store.xlsx",
+    "code": "CHK-WH-QA-047",
+    "revNo": "Rev.No 06",
+    "department": "Assembly / C&C",
+    "processName": "STORE",
+    "sheetName": "47. Store",
+    "checkpoints": [
+      {
+        "id": 1,
+        "sNo": 1,
+        "checkPoint": "Bar code scanning system",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 2,
+        "sNo": 2,
+        "checkPoint": "Ensure first-in-first-out precisely with the parts tag or lot display etc.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 3,
+        "sNo": 3,
+        "checkPoint": "5 S Condition",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 4,
+        "sNo": 4,
+        "checkPoint": "Packing condition as per standards",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 5,
+        "sNo": 5,
+        "checkPoint": "Location identification for keeping of various parts .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 6,
+        "sNo": 6,
+        "checkPoint": "Associates skill matrix .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 7,
+        "sNo": 7,
+        "checkPoint": "Does packaging prevent products from damage, mixing, dust and dirt?",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 8,
+        "sNo": 8,
+        "checkPoint": "Is tag (parts information) attached?",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 9,
+        "sNo": 9,
+        "checkPoint": "Is storage area defined?",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 10,
+        "sNo": 10,
+        "checkPoint": "Verification system followed or not.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 11,
+        "sNo": 11,
+        "checkPoint": "Materials are stored in appropriate places, where materials are not damaged (temperature, humidity, handling indication, etc.)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 12,
+        "sNo": 12,
+        "checkPoint": "NC product handling system available and followed",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 13,
+        "sNo": 13,
+        "checkPoint": "Check self life items packing condition.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 14,
+        "sNo": 14,
+        "checkPoint": "Ensure all the boxes should be closed.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 15,
+        "sNo": 15,
+        "checkPoint": "Ensure no uneven Storage condition should be on racks.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 16,
+        "sNo": 16,
+        "checkPoint": "Check expiry date for self life items & monitoring (Expiry date must be from supplier manufacturing date)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 17,
+        "sNo": 17,
+        "checkPoint": "Check availability of operational standard  and visulization of documents.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 18,
+        "sNo": 18,
+        "checkPoint": "Daily , weekly & monthly container schedule",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      }
+    ]
+  },
+  {
+    "id": "audit_summary_6",
+    "title": "Tube Cutting",
+    "fileName": "30-CHK-WH-QM-023(04) Tube cutting.xlsx",
+    "code": "CHK-WH-QM-023",
+    "revNo": "Rev.No 05",
+    "department": "Assembly",
+    "processName": "Tube Cutting",
+    "sheetName": "23. Tube Cutting",
+    "checkpoints": [
+      {
+        "id": 1,
+        "sNo": 1,
+        "checkPoint": "Skill matrix of associates available and associates are working at defined station .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 2,
+        "sNo": 2,
+        "checkPoint": "FIFO System of materials and FIFO maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 3,
+        "sNo": 3,
+        "checkPoint": "Packing standard of cutting materials with proper identification as per harness part no. are available and kept",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 4,
+        "sNo": 4,
+        "checkPoint": "All type of standard display on machine and display board .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 5,
+        "sNo": 5,
+        "checkPoint": "Daily machine and 5'S' check sheet status available and filled.",
+        "requirement": "",
+        "evidence": "5s check sheet availble and fill .",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 6,
+        "sNo": 6,
+        "checkPoint": "Rejection handling system with daily record.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 7,
+        "sNo": 7,
+        "checkPoint": "Material location Identification on racks according to material part no.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 8,
+        "sNo": 8,
+        "checkPoint": "Standard for tube cutting process .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 9,
+        "sNo": 9,
+        "checkPoint": "Daily cutting record with first piece approval .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 10,
+        "sNo": 10,
+        "checkPoint": "Finish good kept with proper identification.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 11,
+        "sNo": 11,
+        "checkPoint": "5 S condition in tube cutting area .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 12,
+        "sNo": 12,
+        "checkPoint": "Abnormal condition handling standard available & awareness of associates.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 13,
+        "sNo": 13,
+        "checkPoint": "Limit samples availability of all parts.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 14,
+        "sNo": 14,
+        "checkPoint": "Critical check points available.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 15,
+        "sNo": 15,
+        "checkPoint": "Air pressure of pressure gauge as per standard",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 16,
+        "sNo": 16,
+        "checkPoint": "Check PVC,sheet, tube cutting condition as per standard.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      }
+    ]
+  },
+  {
+    "id": "audit_summary_7",
+    "title": "370-CHK-WH-QM-046(04) FG",
+    "fileName": "370-CHK-WH-QM-046(04) FG.xlsx",
+    "code": "CHK-WH-QA-046",
+    "revNo": "Rev.No 05",
+    "department": "SCM",
+    "processName": "370-CHK-WH-QM-046(04) FG",
+    "sheetName": "46. FG ",
+    "checkpoints": [
+      {
+        "id": 1,
+        "sNo": 1,
+        "checkPoint": "Bar code scanning system",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 2,
+        "sNo": 2,
+        "checkPoint": "FIFO System of materials and FIFO maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 3,
+        "sNo": 3,
+        "checkPoint": "Harness quantity as per standard",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 4,
+        "sNo": 4,
+        "checkPoint": "Packing condition of harness as per standards",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 5,
+        "sNo": 5,
+        "checkPoint": "Location identification for keeping of wiring harness various parts .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 6,
+        "sNo": 6,
+        "checkPoint": "Availability of production slip .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 7,
+        "sNo": 7,
+        "checkPoint": "Receiving person must verify W/H after receiving from line inspection",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 8,
+        "sNo": 8,
+        "checkPoint": "All wiring harness bins putted on identified locations.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 9,
+        "sNo": 9,
+        "checkPoint": "Verification system followed or not.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 10,
+        "sNo": 10,
+        "checkPoint": "Packing standards are available and followed",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 11,
+        "sNo": 11,
+        "checkPoint": "5 S Condition",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 12,
+        "sNo": 12,
+        "checkPoint": "NC product handling system available and followed",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      }
+    ]
+  },
+  {
+    "id": "audit_summary_8",
+    "title": "Auto cutting & crimping",
+    "fileName": "40-CHK-WH-QM-024(07) Auto cutting & crimping.xlsx",
+    "code": "CHK-WH-QM-024",
+    "revNo": "Rev.No :- 08",
+    "department": "C&C",
+    "processName": "Auto cutting & crimping",
+    "sheetName": "24. Auto (2)",
+    "checkpoints": [
+      {
+        "id": 1,
+        "sNo": 1,
+        "checkPoint": "Check BLO value of CFA of all M/C's except TRD1 M/C ( BLO = 70 Max )",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 2,
+        "sNo": 2,
+        "checkPoint": "Check program no- 5 for the menu in TRD1 machine.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 3,
+        "sNo": 3,
+        "checkPoint": "Check Pressure of machine \r\n (Acc. To m/c check sheet & Control plan )",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 4,
+        "sNo": 7,
+        "checkPoint": "Skill matrix of associates available and associates are working at defined station .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 5,
+        "sNo": 8,
+        "checkPoint": "Daily Check sheet of machines available and filled .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 6,
+        "sNo": 9,
+        "checkPoint": "Daily Check sheet of measuring instruments available and maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 7,
+        "sNo": 10,
+        "checkPoint": "Availability of instruments as per requirement with proper validation and used perfectly .",
+        "requirement": "with proper validation and used perfectly .",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 8,
+        "sNo": 11,
+        "checkPoint": "Availability of operational standard and inspection standard on machine and followed .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 9,
+        "sNo": 12,
+        "checkPoint": "FIFO System of materials and FIFO maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 10,
+        "sNo": 13,
+        "checkPoint": "Display condition on all type of standard on machine and display board .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 11,
+        "sNo": 14,
+        "checkPoint": "Daily production record maintained.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 12,
+        "sNo": 15,
+        "checkPoint": "Daily inspection and defects records.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 13,
+        "sNo": 16,
+        "checkPoint": "Terminal protection method and storage .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 14,
+        "sNo": 17,
+        "checkPoint": "Circuit handling system and keeping on trolley .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 15,
+        "sNo": 18,
+        "checkPoint": "Proper identification of circuits before and after circuit  & Maximum quantity.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 16,
+        "sNo": 19,
+        "checkPoint": "What about CFA status - working and usage .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 17,
+        "sNo": 20,
+        "checkPoint": "Defective circuit handling system and kept in identified location .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 18,
+        "sNo": 21,
+        "checkPoint": "5 S condition in C&C area(Two times in per shift) .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 19,
+        "sNo": 22,
+        "checkPoint": "Applicator handling method defined and kept at defined location .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 20,
+        "sNo": 23,
+        "checkPoint": "Abnormal condition handling standard available & awareness of associates.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 21,
+        "sNo": 24,
+        "checkPoint": "Is Wire/Terminal lot no. being record in daily inspection check sheet",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 22,
+        "sNo": 25,
+        "checkPoint": "Check the Pipe hole cover condition on Hanger.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      }
+    ]
+  },
+  {
+    "id": "audit_summary_9",
+    "title": "Sheild wire   Cutting & Stripping",
+    "fileName": "60'65,70-CHK-WH-QM-026(05) Sheild wire cutting & stripping.xlsx",
+    "code": "CHK-WH-QA-026",
+    "revNo": "Rev.No 06",
+    "department": "C&C",
+    "processName": "Sheild wire   Cutting & Stripping",
+    "sheetName": "26. Sheild",
+    "checkpoints": [
+      {
+        "id": 1,
+        "sNo": 1,
+        "checkPoint": "Skill matrix of associates available and associates are working at defined station .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 2,
+        "sNo": 2,
+        "checkPoint": "Daily Check sheet of machines available and filled .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 3,
+        "sNo": 3,
+        "checkPoint": "Daily Check sheet of measuring instruments available and maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 4,
+        "sNo": 4,
+        "checkPoint": "Availability of instruments as per requirement with proper validation .",
+        "requirement": "with proper validation .",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 5,
+        "sNo": 5,
+        "checkPoint": "Availability and Follow  of operational standard and inspection standard on machine .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 6,
+        "sNo": 6,
+        "checkPoint": "FIFO System of materials and FIFO maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 7,
+        "sNo": 7,
+        "checkPoint": "Display condition of all type of standard on machine and boards .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 8,
+        "sNo": 8,
+        "checkPoint": "Daily production record .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 9,
+        "sNo": 9,
+        "checkPoint": "Circuit protection method after stripping .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 10,
+        "sNo": 10,
+        "checkPoint": "Circuit handling system defined and followed .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 11,
+        "sNo": 11,
+        "checkPoint": "Proper identification of circuits on before and after circuit hanger .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 12,
+        "sNo": 12,
+        "checkPoint": "Defective circuit handling system available and followed .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 13,
+        "sNo": 13,
+        "checkPoint": "Availability of dummy wires according to crimping on that machine .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 14,
+        "sNo": 14,
+        "checkPoint": "5 S condition in concern area .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 15,
+        "sNo": 15,
+        "checkPoint": "Abnormal condition handling standard available & awareness of associates.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      }
+    ]
+  },
+  {
+    "id": "audit_summary_10",
+    "title": "middle Stripping",
+    "fileName": "80,85-CHK-WH-QM-032(05) Middle stripping & middle slitting.xlsx",
+    "code": "CHK-WH-QA-032",
+    "revNo": "Rev.No 06",
+    "department": "C&C",
+    "processName": "middle Stripping",
+    "sheetName": "32.Middle Stripping",
+    "checkpoints": [
+      {
+        "id": 1,
+        "sNo": 1,
+        "checkPoint": "Check the air presure of machine\r\n( 0.4 ~ 0.6 Mpa)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 2,
+        "sNo": 2,
+        "checkPoint": "Skill matrix of associates available and associates are working at defined station .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 3,
+        "sNo": 3,
+        "checkPoint": "Daily Check sheet of machines available and filled .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 4,
+        "sNo": 4,
+        "checkPoint": "Daily Check sheet of measuring instruments available and maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 5,
+        "sNo": 5,
+        "checkPoint": "Availability of standard according to requirement with proper display on machine and display boards.",
+        "requirement": "with proper display on machine and display boards.",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 6,
+        "sNo": 6,
+        "checkPoint": "FIFO System of materials and FIFO maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 7,
+        "sNo": 7,
+        "checkPoint": "Proper identification of circuits, before and after circuit hanger .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 8,
+        "sNo": 8,
+        "checkPoint": "Daily production record maintained",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 9,
+        "sNo": 9,
+        "checkPoint": "Availability of diagrams for Middle tripping process available and followed .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 10,
+        "sNo": 10,
+        "checkPoint": "Display condition of all type of standards .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 11,
+        "sNo": 11,
+        "checkPoint": "Abnormal condition handling standard available & awareness of associates.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      }
+    ]
+  },
+  {
+    "id": "audit_summary_11",
+    "title": "Ferrite fitting & Manual crimping(ABag)",
+    "fileName": "90,100 -CHK-WH-QM-025(06)  Ferrite fitting & Manual crimping(ABag).xlsx",
+    "code": "CHK-WH-QA-025",
+    "revNo": "Rev.No 07",
+    "department": "C&C",
+    "processName": "Ferrite fitting & Manual crimping(ABag)",
+    "sheetName": "25. Manual",
+    "checkpoints": [
+      {
+        "id": 1,
+        "sNo": 1,
+        "checkPoint": "Check BLO value of machine  ( BLO =70 )",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 2,
+        "sNo": 2,
+        "checkPoint": "Skill matrix of associates available and associates are working at defined station .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 3,
+        "sNo": 3,
+        "checkPoint": "Daily Check sheet of machines available and filled .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 4,
+        "sNo": 4,
+        "checkPoint": "Daily Check sheet of measuring instruments available and maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 5,
+        "sNo": 5,
+        "checkPoint": "Availability of instruments as per requirement with proper validation available and used.",
+        "requirement": "with proper validation available and used.",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 6,
+        "sNo": 6,
+        "checkPoint": "Availability of operational standard and inspection standard on machine and followed",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 7,
+        "sNo": 7,
+        "checkPoint": "FIFO System of materials and FIFO maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 8,
+        "sNo": 8,
+        "checkPoint": "Display condition on all type of standard on machine and boards .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 9,
+        "sNo": 9,
+        "checkPoint": "Daily production record maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 10,
+        "sNo": 10,
+        "checkPoint": "Daily inspection and defects records maintained.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 11,
+        "sNo": 11,
+        "checkPoint": "Terminal protection method and storage .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 12,
+        "sNo": 12,
+        "checkPoint": "Circuit handling system .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 13,
+        "sNo": 13,
+        "checkPoint": "Proper identification of circuits and before and after circuit hanger .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 14,
+        "sNo": 14,
+        "checkPoint": "What about CFA status - working and usage.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 15,
+        "sNo": 15,
+        "checkPoint": "Defective circuit handling system .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 16,
+        "sNo": 16,
+        "checkPoint": "Availability of dummy wires according to crimping on that machine .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 17,
+        "sNo": 17,
+        "checkPoint": "5 S Check sheet condition  in concern area",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 18,
+        "sNo": 19,
+        "checkPoint": "Applicator handling method defined and kept at defined location .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 19,
+        "sNo": 20,
+        "checkPoint": "Abnormal condition handling standard available & awareness of associates.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 20,
+        "sNo": 21,
+        "checkPoint": "Is Terminal lot no. being record in daily inspection check sheet.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 21,
+        "sNo": 22,
+        "checkPoint": "Proper Identification of seal box with identified location .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 22,
+        "sNo": 23,
+        "checkPoint": "Check  Password  protection  available  and password control  through QA team.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 23,
+        "sNo": 24,
+        "checkPoint": "Check the Chopper working condition (Air bag M/cr MC)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 24,
+        "sNo": 25,
+        "checkPoint": "Standard for seal insertion method available and insertion is done accordingly.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      }
+    ]
+  },
+  {
+    "id": "audit_summary_12",
+    "title": "Part Inspection",
+    "fileName": "CHK-WH-QA-22(06) Part inspection.xlsx",
+    "code": "CHK-WH-QA-022",
+    "revNo": "Rev.No 08",
+    "department": "Quality",
+    "processName": "Part Inspection",
+    "sheetName": "22. Part Inspection (8)",
+    "checkpoints": [
+      {
+        "id": 1,
+        "sNo": 1,
+        "checkPoint": "Skill matrix of inspector available and associates are working at defined station .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 2,
+        "sNo": 2,
+        "checkPoint": "Instrument availability as per requirement with proper validation .",
+        "requirement": "with proper validation .",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 3,
+        "sNo": 3,
+        "checkPoint": "Daily check sheet of instruments is available and filled .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 4,
+        "sNo": 4,
+        "checkPoint": "Daily  5S check sheet of receiving area available and maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 5,
+        "sNo": 5,
+        "checkPoint": "Location identification for before and after inspection are defined and material kept accordingly .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 6,
+        "sNo": 6,
+        "checkPoint": "FIFO System of materials and FIFO maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 7,
+        "sNo": 7,
+        "checkPoint": "Location  for rejection area is available and identified .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 8,
+        "sNo": 8,
+        "checkPoint": "Material handling system with proper identification .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 9,
+        "sNo": 9,
+        "checkPoint": "Availability of standards for material inspection  and inspection done accordingly",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 10,
+        "sNo": 10,
+        "checkPoint": "Rejection handling system with daily rejection record according to supplier maintained.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 11,
+        "sNo": 11,
+        "checkPoint": "Check the Material inspection report according to sampling plan.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 12,
+        "sNo": 12,
+        "checkPoint": "Received item quantity compare with SRV .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 13,
+        "sNo": 13,
+        "checkPoint": "Working condition in receiving area .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 14,
+        "sNo": 14,
+        "checkPoint": "Layout inspection plan vs actual",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 15,
+        "sNo": 15,
+        "checkPoint": "MTR receipt from supplier as per plan",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 16,
+        "sNo": 16,
+        "checkPoint": "Check DOL & NON DOL item list updating",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 17,
+        "sNo": 17,
+        "checkPoint": "Check measuring scale availability on wire inspection table.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 18,
+        "sNo": 18,
+        "checkPoint": "Check  AR  Parts  Details each lots ( Sampling Based )",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 19,
+        "sNo": 19,
+        "checkPoint": "Check  recording details in ISP control Register (  Form-FRM-WH-QA-263)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 20,
+        "sNo": 20,
+        "checkPoint": "Check SAP data and identify DOL and NO DOL parts  - Compare SAP list with inspection report",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 21,
+        "sNo": 21,
+        "checkPoint": "Master samples availability with validation status  and color Match  .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 22,
+        "sNo": 22,
+        "checkPoint": "Check Recording AR parts - total received ,total check parts",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 23,
+        "sNo": 23,
+        "checkPoint": "Visual parts check as per standardization standard",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 24,
+        "sNo": 24,
+        "checkPoint": "Check MSA report plan v/s actual",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      }
+    ]
+  },
+  {
+    "id": "audit_summary_13",
+    "title": "Heat shrink",
+    "fileName": "CHK-WH-QM-034A(05) Heat shrinking.xlsx",
+    "code": "CHK-WH-QA-034A",
+    "revNo": "Rev.No 06",
+    "department": "C&C",
+    "processName": "Heat shrink",
+    "sheetName": "34A. Heat shrink ",
+    "checkpoints": [
+      {
+        "id": 1,
+        "sNo": 1,
+        "checkPoint": "Check the temprature of heat shrinking\r\n ( 300 +/- 10 °C )",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 2,
+        "sNo": 2,
+        "checkPoint": "Time setting value as per standard",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 3,
+        "sNo": 3,
+        "checkPoint": "Skill matrix of associates available and associates are working at defined station .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 4,
+        "sNo": 4,
+        "checkPoint": "Daily Check sheet of machines available and filled .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 5,
+        "sNo": 5,
+        "checkPoint": "Display condition on all type of standard on machine and boards .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 6,
+        "sNo": 6,
+        "checkPoint": "Proper identification of circuits and before and after circuit hanger.(Heat Shrinking Tube)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 7,
+        "sNo": 7,
+        "checkPoint": "FIFO System of materials and FIFO maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 8,
+        "sNo": 8,
+        "checkPoint": "Daily inspection and defects records.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 9,
+        "sNo": 9,
+        "checkPoint": "Circuit handling system followed .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 10,
+        "sNo": 10,
+        "checkPoint": "Temperature standard of heat shrinking process available and record maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 11,
+        "sNo": 11,
+        "checkPoint": "Knowledge about standards of m/c to associate.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 12,
+        "sNo": 12,
+        "checkPoint": "Abnormal condition handling standard available & awareness of associates.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 13,
+        "sNo": 13,
+        "checkPoint": "Use of PPE's & change record available",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      }
+    ]
+  },
+  {
+    "id": "audit_summary_14",
+    "title": "Process Audit Checksheet common for all Assy line updated  ISUZU",
+    "fileName": "Process Audit Checksheet common for all Assy line updated  ISUZU.xls",
+    "code": "CHK-WH-QA-049",
+    "revNo": "Rev.No 07",
+    "department": "Assembly Line",
+    "processName": "Process Audit Checksheet common for all Assy line updated  ISUZU",
+    "sheetName": "Line check sheet",
+    "checkpoints": [
+      {
+        "id": 1,
+        "sNo": 1,
+        "checkPoint": "Common Points",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 2,
+        "sNo": 2,
+        "checkPoint": "Check proper work distribution as per requirement .",
+        "requirement": ".",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 3,
+        "sNo": 3,
+        "checkPoint": "Display Condition of all type of standards .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 4,
+        "sNo": 4,
+        "checkPoint": "Checking Daily Check Sheet status.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 5,
+        "sNo": 5,
+        "checkPoint": "Check assembly board History card status maintained",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 6,
+        "sNo": 6,
+        "checkPoint": "Actual jigs condition like bend, damage , missing ,wrong etc.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 7,
+        "sNo": 7,
+        "checkPoint": "Display of part no. on all sub assy. Stations.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 8,
+        "sNo": 8,
+        "checkPoint": "Checking inspection Record, defect record filling Status on Inspection board. ( Inspection stn.Only)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 9,
+        "sNo": 9,
+        "checkPoint": "Check handling system of harness.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 10,
+        "sNo": 10,
+        "checkPoint": "Checking working conditions on board",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 11,
+        "sNo": 11,
+        "checkPoint": "Apron availability and condition on assembly board.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 12,
+        "sNo": 12,
+        "checkPoint": "Check single piece flow on line or maintained max level -3 nos",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 13,
+        "sNo": 13,
+        "checkPoint": "Check one set tray supply as per current product requirement with proper system.",
+        "requirement": "with proper system.",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 14,
+        "sNo": 14,
+        "checkPoint": "Check proper identification of material bins and Hangers with proper location .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 15,
+        "sNo": 15,
+        "checkPoint": "Defective circuit and NC Product handling system available and followed .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 16,
+        "sNo": 16,
+        "checkPoint": "5' S Condition",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 17,
+        "sNo": 17,
+        "checkPoint": "Abnormal situations are displayed and associates are aware about the same",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 18,
+        "sNo": 18,
+        "checkPoint": "4M change are displayed and associates are aware about the same",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 19,
+        "sNo": 19,
+        "checkPoint": "FIFO System of materials and FIFO maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 20,
+        "sNo": 20,
+        "checkPoint": "Air bag Sub Assy. Specific Points",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 21,
+        "sNo": 21,
+        "checkPoint": "Check whether record for diff part no. is filled in diff. sheets.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 22,
+        "sNo": 22,
+        "checkPoint": "Daily Check sheet of measuring instruments available and maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 23,
+        "sNo": 23,
+        "checkPoint": "Availability of instruments as per requirement with proper calibration available and used.",
+        "requirement": "with proper calibration available and used.",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 24,
+        "sNo": 24,
+        "checkPoint": "Check the terminal  Insertion/ Terminal Backout ( 100% CPG Adherance)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 25,
+        "sNo": 25,
+        "checkPoint": "Sub Assy. Specific Points",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 26,
+        "sNo": 26,
+        "checkPoint": "Sub Assy Drawing condition on station Ok and followed .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 27,
+        "sNo": 27,
+        "checkPoint": "Check the terminal  Insertion/ Terminal Backout ( 100% CPG Adherance)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 28,
+        "sNo": 28,
+        "checkPoint": "Check the fitting sequence as per standard or not",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 29,
+        "sNo": 29,
+        "checkPoint": "Check Secondary Lock insertion (Retainer detection Checker , Record of QC , Inspection)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 30,
+        "sNo": 30,
+        "checkPoint": "Check working condition and usage of  025 series terminal pull confirmation device .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 31,
+        "sNo": 31,
+        "checkPoint": "Torque Tightening. Specific Points",
+        "requirement": ".",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 32,
+        "sNo": 32,
+        "checkPoint": "Check OK/NG master sample with proper validation.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 33,
+        "sNo": 33,
+        "checkPoint": "Pass Tape Dispenser working condition .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 34,
+        "sNo": 34,
+        "checkPoint": "Check confirmation of master sample before start of production .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 35,
+        "sNo": 35,
+        "checkPoint": "Torque Value Confirmation (Product) 12.7±1.0Nm (M8)\n5.4±0.5Nm (M6)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 36,
+        "sNo": 36,
+        "checkPoint": "Check marking on FL and Current Sensor after confirmation of torque.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 37,
+        "sNo": 37,
+        "checkPoint": "Check daily production report with torque tightening force record .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 38,
+        "sNo": 38,
+        "checkPoint": "Final Assy. Specific Points",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 39,
+        "sNo": 39,
+        "checkPoint": "Check name tag control sheet maintained and followed .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 40,
+        "sNo": 40,
+        "checkPoint": "Check proper usage of assembly board jig during working.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 41,
+        "sNo": 41,
+        "checkPoint": "Check clamp cutting gun with proper validation as per requirement and clamp cutting gun in lock condition.",
+        "requirement": "and clamp cutting gun in lock condition.",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 42,
+        "sNo": 42,
+        "checkPoint": "Grommet Inseration & Protector Fixing Specific Points",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 43,
+        "sNo": 43,
+        "checkPoint": "Check Oil on Expender jaw (Oil should be on Expender Jaw)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 44,
+        "sNo": 44,
+        "checkPoint": "Air Pressure \n0.4 ~ 0.6 mpa",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 45,
+        "sNo": 45,
+        "checkPoint": "Opening position and closing position of jaw's",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 46,
+        "sNo": 46,
+        "checkPoint": "Maintaining of various dimensions with proper usage of jigs.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 47,
+        "sNo": 47,
+        "checkPoint": "Check tape wrapping on grommet .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 48,
+        "sNo": 48,
+        "checkPoint": "Check  protector position, direction with proper locking .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 49,
+        "sNo": 49,
+        "checkPoint": "Actual conditions of jigs, Maintaining of various dimensions with proper usage of jigs.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 50,
+        "sNo": 50,
+        "checkPoint": "Dimension Inspection Specific Points",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 51,
+        "sNo": 51,
+        "checkPoint": "Check condition of Inspection drawing & Measuring tape.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 52,
+        "sNo": 52,
+        "checkPoint": "Dimension Inspection as per standard with Inspection drg. and Measuring tape",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 53,
+        "sNo": 54,
+        "checkPoint": "Actual product part no. vs ECT & Relay program",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 54,
+        "sNo": 55,
+        "checkPoint": "Pass tape dispensor working condition",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 55,
+        "sNo": 56,
+        "checkPoint": "Mistake proofing ( OK & NG Master sample for seal missing in ABS and Bosch connector )",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 56,
+        "sNo": 57,
+        "checkPoint": "Check availability of  OK/NG master sample with proper validation  .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 57,
+        "sNo": 58,
+        "checkPoint": "Check ECT & Relay inspection record .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 58,
+        "sNo": 59,
+        "checkPoint": "Product parameters ( 100 % Relay presence checking ) and (100 % Countinuity checking on ECT )",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 59,
+        "sNo": 60,
+        "checkPoint": "Grease injection Specific Points",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 60,
+        "sNo": 61,
+        "checkPoint": "Check Air presure of grease injection (0.4~0.6 Mpa)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 61,
+        "sNo": 62,
+        "checkPoint": "Check Air presure of grease Gun (0.4~0.6Mpa)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 62,
+        "sNo": 63,
+        "checkPoint": "Check Air presure of pump (0.4~0.6Mpa).And check the Pnumatic valve functions .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 63,
+        "sNo": 64,
+        "checkPoint": "Presence of grease",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 64,
+        "sNo": 65,
+        "checkPoint": "Optional Tape Specific Points",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 65,
+        "sNo": 66,
+        "checkPoint": "Fixing direction as per standard",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 66,
+        "sNo": 67,
+        "checkPoint": "Taping Turns (In case of Slit tape) 1.5~2 Times",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 67,
+        "sNo": 68,
+        "checkPoint": "Taping Turns (In case of connector fixing) 3~4 Times",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 68,
+        "sNo": 69,
+        "checkPoint": "Taping condition & Tape type",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 69,
+        "sNo": 70,
+        "checkPoint": "Vision camera Inspection Specific Points",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 70,
+        "sNo": 71,
+        "checkPoint": "Check vision camera woking (Fuse checking)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 71,
+        "sNo": 72,
+        "checkPoint": "Actual product part no. vs vision inspection program should be same.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 72,
+        "sNo": 73,
+        "checkPoint": "Visual & 200%  Inspection Specific Points",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 73,
+        "sNo": 74,
+        "checkPoint": "Check Packing condition of product as per standard ( Standard available and followed).",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 74,
+        "sNo": 75,
+        "checkPoint": "Check master sample availability with proper validation in identified location.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 75,
+        "sNo": 76,
+        "checkPoint": "Check proper sequence of working as per standard.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 76,
+        "sNo": 77,
+        "checkPoint": "Parts damage condition",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 77,
+        "sNo": 78,
+        "checkPoint": "Part availability",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 78,
+        "sNo": 79,
+        "checkPoint": "Part attachment condition",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 79,
+        "sNo": 80,
+        "checkPoint": "Branch direction",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 80,
+        "sNo": 81,
+        "checkPoint": "Taping condition",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 81,
+        "sNo": 82,
+        "checkPoint": "Name tag as per product",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 82,
+        "sNo": 83,
+        "checkPoint": "100 % Product compare with master sample.\n(for 200% daily sample.)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      }
+    ]
+  },
+  {
+    "id": "audit_summary_15",
+    "title": "Process Audit Checksheet common for all Assy line updated  YHB",
+    "fileName": "Process Audit Checksheet common for all Assy line updated  YHB.xls",
+    "code": "CHK-WH-QA-049",
+    "revNo": "Rev.No 07",
+    "department": "Assembly Line",
+    "processName": "Process Audit Checksheet common for all Assy line updated  YHB",
+    "sheetName": "Line check sheet",
+    "checkpoints": [
+      {
+        "id": 1,
+        "sNo": 1,
+        "checkPoint": "Common Points",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 2,
+        "sNo": 2,
+        "checkPoint": "Check proper work distribution as per requirement .",
+        "requirement": ".",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 3,
+        "sNo": 3,
+        "checkPoint": "Display Condition of all type of standards .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 4,
+        "sNo": 4,
+        "checkPoint": "Checking Daily Check Sheet status.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 5,
+        "sNo": 5,
+        "checkPoint": "Check assembly board History card status maintained",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 6,
+        "sNo": 6,
+        "checkPoint": "Actual jigs condition like bend, damage , missing ,wrong etc.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 7,
+        "sNo": 7,
+        "checkPoint": "Display of part no. on all sub assy. Stations.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 8,
+        "sNo": 8,
+        "checkPoint": "Checking inspection Record, defect record filling Status on Inspection board. ( Inspection stn.Only)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 9,
+        "sNo": 9,
+        "checkPoint": "Check handling system of harness.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 10,
+        "sNo": 10,
+        "checkPoint": "Checking working conditions on board",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 11,
+        "sNo": 11,
+        "checkPoint": "Apron availability and condition on assembly board.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 12,
+        "sNo": 12,
+        "checkPoint": "Check single piece flow on line or maintained max level -3 nos",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 13,
+        "sNo": 13,
+        "checkPoint": "Check one set tray supply as per current product requirement with proper system.",
+        "requirement": "with proper system.",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 14,
+        "sNo": 14,
+        "checkPoint": "Check proper identification of material bins and Hangers with proper location .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 15,
+        "sNo": 15,
+        "checkPoint": "Defective circuit and NC Product handling system available and followed .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 16,
+        "sNo": 16,
+        "checkPoint": "5' S Condition",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 17,
+        "sNo": 17,
+        "checkPoint": "Abnormal situations are displayed and associates are aware about the same",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 18,
+        "sNo": 18,
+        "checkPoint": "4M change are displayed and associates are aware about the same",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 19,
+        "sNo": 19,
+        "checkPoint": "FIFO System of materials and FIFO maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 20,
+        "sNo": 20,
+        "checkPoint": "Air bag Sub Assy. Specific Points",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 21,
+        "sNo": 21,
+        "checkPoint": "Check whether record for diff part no. is filled in diff. sheets.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 22,
+        "sNo": 22,
+        "checkPoint": "Daily Check sheet of measuring instruments available and maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 23,
+        "sNo": 23,
+        "checkPoint": "Availability of instruments as per requirement with proper calibration available and used.",
+        "requirement": "with proper calibration available and used.",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 24,
+        "sNo": 24,
+        "checkPoint": "Check the terminal  Insertion/ Terminal Backout ( 100% CPG Adherance)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 25,
+        "sNo": 25,
+        "checkPoint": "Sub Assy Drawing condition on station Ok and followed .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 26,
+        "sNo": 26,
+        "checkPoint": "Check the terminal  Insertion/ Terminal Backout ( 100% CPG Adherance)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 27,
+        "sNo": 27,
+        "checkPoint": "Check the fitting sequence as per standard or not",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 28,
+        "sNo": 28,
+        "checkPoint": "Check Secondary Lock insertion (Retainer detection Checker , Record of QC , Inspection)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 29,
+        "sNo": 29,
+        "checkPoint": "Check OK/NG master sample with proper validation.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 30,
+        "sNo": 30,
+        "checkPoint": "Final Assy. Specific Points",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 31,
+        "sNo": 31,
+        "checkPoint": "Check name tag control sheet maintained and followed .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 32,
+        "sNo": 32,
+        "checkPoint": "Check proper usage of assembly board jig during working.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 33,
+        "sNo": 33,
+        "checkPoint": "Check clamp cutting gun with proper validation as per requirement and clamp cutting gun in lock condition.",
+        "requirement": "and clamp cutting gun in lock condition.",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 34,
+        "sNo": 34,
+        "checkPoint": "Dimension Inspection Specific Points",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 35,
+        "sNo": 35,
+        "checkPoint": "Check condition of Inspection drawing & Measuring tape.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 36,
+        "sNo": 36,
+        "checkPoint": "Dimension Inspection as per standard with Inspection drg. and Measuring tape",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 37,
+        "sNo": 37,
+        "checkPoint": "Actual product part no. vs ECT & Relay program",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 38,
+        "sNo": 38,
+        "checkPoint": "Fixing direction as per standard",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 39,
+        "sNo": 39,
+        "checkPoint": "Taping Turns (In case of Slit tape) 1.5~2 Times",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 40,
+        "sNo": 40,
+        "checkPoint": "Taping Turns (In case of connector fixing) 3~4 Times",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 41,
+        "sNo": 41,
+        "checkPoint": "Taping condition & Tape type",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 42,
+        "sNo": 42,
+        "checkPoint": "Check proper sequence of working as per standard.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 43,
+        "sNo": 43,
+        "checkPoint": "Parts damage condition",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 44,
+        "sNo": 44,
+        "checkPoint": "Part availability",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 45,
+        "sNo": 45,
+        "checkPoint": "Part attachment condition",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 46,
+        "sNo": 46,
+        "checkPoint": "Branch direction",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 47,
+        "sNo": 47,
+        "checkPoint": "Taping condition",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 48,
+        "sNo": 48,
+        "checkPoint": "Name tag as per product",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 49,
+        "sNo": 49,
+        "checkPoint": "100 % Product compare with master sample.\n(for 200% daily sample.)",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      }
+    ]
+  },
+  {
+    "id": "audit_summary_16",
+    "title": "YY8 Process Audit Check sheet",
+    "fileName": "YY8 Process Audit Check sheet.xlsx",
+    "code": "CHK-WH-QM-047",
+    "revNo": "Rev.No :- 01",
+    "department": "Assembly / C&C",
+    "processName": "YY8 Process Audit Check sheet",
+    "sheetName": "24. Auto (2)",
+    "checkpoints": [
+      {
+        "id": 1,
+        "sNo": 1,
+        "checkPoint": "Skill matrix of associates available and associates are working at defined station .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 2,
+        "sNo": 2,
+        "checkPoint": "Daily Check sheet of machines available and filled .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 3,
+        "sNo": 3,
+        "checkPoint": "Daily Check sheet of measuring instruments available and check calibration status   .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 4,
+        "sNo": 3,
+        "checkPoint": "Availability of operational standard and inspection standard on machine and check operator follow or not  .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 5,
+        "sNo": 4,
+        "checkPoint": "FIFO System of materials and FIFO maintained .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 6,
+        "sNo": 5,
+        "checkPoint": "Display condition on all type of standard on machine and display board .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 7,
+        "sNo": 6,
+        "checkPoint": "Daily production record maintained.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 8,
+        "sNo": 7,
+        "checkPoint": "Daily inspection and defects records.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 9,
+        "sNo": 8,
+        "checkPoint": "Defective circuit handling system and kept in identified location .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 10,
+        "sNo": 9,
+        "checkPoint": "Do you have special checks / inspection for maru AR",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 11,
+        "sNo": 10,
+        "checkPoint": "Do you have identification of maru AR process /operator on shop floor",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 12,
+        "sNo": 11,
+        "checkPoint": "Do you keep the repair history when repairing & using Maru AR items",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 13,
+        "sNo": 12,
+        "checkPoint": "Do you use easy expression visualizer for operation instruction  so that operator can easily understand process and critical points.",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 14,
+        "sNo": 13,
+        "checkPoint": "Check poor workability - are any required material or tools kept  at an excess distance the work station",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      },
+      {
+        "id": 15,
+        "sNo": 14,
+        "checkPoint": "Are the safety rules and guidelines being followed properly at the work standard .",
+        "requirement": "",
+        "evidence": "",
+        "observation": "",
+        "ncrStatus": "",
+        "remarks": ""
+      }
+    ]
+  }
+]

@@ -1868,6 +1868,51 @@ export default function AuditorPlan({
       });
       return;
     }
+
+    const basePlanDoc = documents.find((d) => d.formKey === 'Auditer Plan');
+    if (basePlanDoc && onOpenDoc && (rev.scope === 'monthly' || rev.scope === 'today')) {
+      const unitKey = unit || 'All';
+      let sourceDocId = '';
+      let periodLabel = '';
+      let title = rev.title || basePlanDoc.title;
+
+      if (rev.scope === 'monthly') {
+        const y = rev.year ?? new Date().getFullYear();
+        const mIdx = rev.monthIdx ?? 0;
+        sourceDocId = `doc_auditer_plan_monthly_${unitKey}_${y}_${mIdx}`;
+        periodLabel = `${MONTHS[mIdx]?.slice(0, 3) || 'Mon'}-${String(y).slice(-2)}`;
+        title = `PROCESS AUDIT PLAN - ${rev.title || `${MONTHS[mIdx]} ${y}`}`;
+      } else {
+        const dateCode = rev.code || getTodayDateStr();
+        sourceDocId = `doc_auditer_plan_weekly_${unitKey}_${dateCode}`;
+        const parsedDate = new Date(dateCode);
+        const mIdx = Number.isNaN(parsedDate.getTime()) ? new Date().getMonth() : parsedDate.getMonth();
+        const y = Number.isNaN(parsedDate.getTime()) ? new Date().getFullYear() : parsedDate.getFullYear();
+        periodLabel = `${MONTHS[mIdx]?.slice(0, 3) || 'Mon'}-${String(y).slice(-2)}`;
+        title = rev.title || `WEEKLY PROCESS AUDIT PLAN (${dateCode})`;
+      }
+
+      try {
+        const revKey = `process_audit_doc_v3_${rev.id}`;
+        if (!localStorage.getItem(revKey) && sourceDocId) {
+          const srcRaw = localStorage.getItem(`process_audit_doc_v3_${sourceDocId}`);
+          if (srcRaw) localStorage.setItem(revKey, srcRaw);
+        }
+      } catch {}
+
+      onOpenDoc({
+        ...basePlanDoc,
+        id: rev.id,
+        docSnapshotId: sourceDocId,
+        title,
+        planLayout: 'weekly',
+        periodLabel,
+        isRevisionSnapshot: true,
+        revisionStatus: rev.status,
+      });
+      return;
+    }
+
     setPreviewRevision(rev);
   };
 

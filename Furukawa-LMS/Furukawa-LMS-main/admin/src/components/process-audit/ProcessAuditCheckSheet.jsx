@@ -257,7 +257,7 @@ export const INITIAL_CHECKPOINTS = [
 export function getDefaultCheckSheetData(doc) {
   return {
     refCode: doc?.code || 'CHK-WH-QA-047',
-    revNo: doc?.rev || 'Rev.No 06',
+    revNo: doc?.revNo || doc?.rev || 'Rev.No 06',
     revDate: doc?.revDate || '',
     department: doc?.department || '',
     date: '',
@@ -276,7 +276,7 @@ export function getDefaultCheckSheetData(doc) {
     finishTimeB: '',
     startTimeG: '',
     finishTimeG: '',
-    checkPoints: INITIAL_CHECKPOINTS,
+    checkPoints: Array.isArray(doc?.checkpoints) && doc.checkpoints.length > 0 ? doc.checkpoints : INITIAL_CHECKPOINTS,
     sustenanceCheck: '',
     customerComplainReview: '',
     qualityImprovementSuggestions: '',

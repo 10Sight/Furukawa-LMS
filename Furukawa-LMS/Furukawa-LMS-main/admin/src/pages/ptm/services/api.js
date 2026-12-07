@@ -110,6 +110,19 @@ export const ptmApi = {
       method: 'DELETE',
     });
   },
+  getRecycleBin: async () => {
+    return request('/ptm/recycle-bin');
+  },
+  restore: async (id) => {
+    return request(`/ptm/${encodeURIComponent(id)}/restore`, {
+      method: 'POST',
+    });
+  },
+  permanentDelete: async (id) => {
+    return request(`/ptm/${encodeURIComponent(id)}/permanent`, {
+      method: 'DELETE',
+    });
+  },
 };
 
 export const sheetApi = {

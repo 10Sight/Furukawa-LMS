@@ -1551,6 +1551,10 @@ export default function AuditorPlan({
   currentUser = { name: 'Admin', isAdmin: true },
   initialMainSection = 'live',
   initialRevisionStatusTab = 'approved',
+  searchQuery = '',
+  onSearchChange,
+  onExportExcel,
+  onAddPlan,
 }) {
   const isAdmin = Boolean(currentUser?.isAdmin);
   const [mainSection, setMainSection] = useState(initialMainSection || 'live'); // 'live' | 'revision'
@@ -1868,6 +1872,51 @@ export default function AuditorPlan({
       });
       return;
     }
+
+    const basePlanDoc = documents.find((d) => d.formKey === 'Auditer Plan');
+    if (basePlanDoc && onOpenDoc && (rev.scope === 'monthly' || rev.scope === 'today')) {
+      const unitKey = unit || 'All';
+      let sourceDocId = '';
+      let periodLabel = '';
+      let title = rev.title || basePlanDoc.title;
+
+      if (rev.scope === 'monthly') {
+        const y = rev.year ?? new Date().getFullYear();
+        const mIdx = rev.monthIdx ?? 0;
+        sourceDocId = `doc_auditer_plan_monthly_${unitKey}_${y}_${mIdx}`;
+        periodLabel = `${MONTHS[mIdx]?.slice(0, 3) || 'Mon'}-${String(y).slice(-2)}`;
+        title = `PROCESS AUDIT PLAN - ${rev.title || `${MONTHS[mIdx]} ${y}`}`;
+      } else {
+        const dateCode = rev.code || getTodayDateStr();
+        sourceDocId = `doc_auditer_plan_weekly_${unitKey}_${dateCode}`;
+        const parsedDate = new Date(dateCode);
+        const mIdx = Number.isNaN(parsedDate.getTime()) ? new Date().getMonth() : parsedDate.getMonth();
+        const y = Number.isNaN(parsedDate.getTime()) ? new Date().getFullYear() : parsedDate.getFullYear();
+        periodLabel = `${MONTHS[mIdx]?.slice(0, 3) || 'Mon'}-${String(y).slice(-2)}`;
+        title = rev.title || `WEEKLY PROCESS AUDIT PLAN (${dateCode})`;
+      }
+
+      try {
+        const revKey = `process_audit_doc_v3_${rev.id}`;
+        if (!localStorage.getItem(revKey) && sourceDocId) {
+          const srcRaw = localStorage.getItem(`process_audit_doc_v3_${sourceDocId}`);
+          if (srcRaw) localStorage.setItem(revKey, srcRaw);
+        }
+      } catch {}
+
+      onOpenDoc({
+        ...basePlanDoc,
+        id: rev.id,
+        docSnapshotId: sourceDocId,
+        title,
+        planLayout: 'weekly',
+        periodLabel,
+        isRevisionSnapshot: true,
+        revisionStatus: rev.status,
+      });
+      return;
+    }
+
     setPreviewRevision(rev);
   };
 
@@ -1928,6 +1977,52 @@ export default function AuditorPlan({
             <span>Revision</span>
           </button>
         </div>
+
+        {onSearchChange && (
+          <div className="flex flex-wrap flex-1 min-w-[260px] items-center gap-2.5">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder="Search plans by year, title, or code..."
+                className="w-full bg-[#F8FAFC] border border-[#E5E7EB] rounded-xl pl-10 pr-14 py-2 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600 px-1.5 py-0.5 rounded bg-slate-200 cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+
+            {onExportExcel && (
+              <button
+                type="button"
+                onClick={onExportExcel}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-xl text-xs font-semibold border border-blue-200 transition-colors cursor-pointer shrink-0"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-blue-600" />
+                <span>Export Excel</span>
+              </button>
+            )}
+
+            {onAddPlan && (
+              <button
+                type="button"
+                onClick={onAddPlan}
+                className="flex items-center gap-1.5 px-4 py-2 text-white rounded-xl text-xs font-semibold shadow-md bg-[#2563EB] hover:bg-blue-700 shadow-blue-500/20 transition-all cursor-pointer shrink-0"
+              >
+                <Plus className="w-4 h-4 stroke-[2.5]" />
+                <span>Add Plan</span>
+              </button>
+            )}
+          </div>
+        )}
 
         <FormZoomControls rootSelector=".auditor-plan-root" />
       </div>

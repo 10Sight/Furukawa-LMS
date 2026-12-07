@@ -10,6 +10,9 @@ import {
     getPDCARecordById,
     updatePDCARecord,
     deletePDCARecord,
+    getPDCARecycleBin,
+    restorePDCARecord,
+    permanentDeletePDCARecord,
     getPDCASheet,
     savePDCASheet,
     createCFTTopic,
@@ -56,11 +59,11 @@ const optionalAuth = async (req, res, next) => {
                         if (rows.length) {
                             let perms = rows[0].permissions;
                             if (typeof perms === 'string') {
-                                try { perms = JSON.parse(perms); } catch {}
+                                try { perms = JSON.parse(perms); } catch { }
                             }
                             user.customRole = { ...rows[0], permissions: perms };
                         }
-                    } catch {}
+                    } catch { }
                 }
                 if (user) {
                     const headerDept = req.headers['x-user-department'] || req.query?.userDepartment;
@@ -198,8 +201,11 @@ router.delete("/:id/attachments/:attachmentId", deleteAttachment);
 router.get("/:id/history", requirePdca("pdca:read"), getPDCAHistory);
 
 // A. PDCA Record Management
+router.get("/recycle-bin", requirePdca("pdca:read"), getPDCARecycleBin);
 router.post("/", requirePdca("pdca:create"), createPDCARecord);
-router.get("/", requirePdca("pdca:read"), getPDCARecords); 
+router.get("/", requirePdca("pdca:read"), getPDCARecords);
+router.post("/:id/restore", requirePdca("pdca:delete"), restorePDCARecord);
+router.delete("/:id/permanent", requirePdca("pdca:delete"), permanentDeletePDCARecord);
 router.get("/:id", requirePdca("pdca:read"), getPDCARecordById);
 router.put("/:id", requirePdca("pdca:update"), updatePDCARecord);
 router.delete("/:id", requirePdca("pdca:delete"), deletePDCARecord);

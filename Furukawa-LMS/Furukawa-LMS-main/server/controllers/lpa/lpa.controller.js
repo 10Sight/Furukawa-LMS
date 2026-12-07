@@ -32,7 +32,7 @@ const getUserContext = (req) => {
         };
       }
     }
-  } catch {}
+  } catch { }
 
   const headerCode = req.headers?.['x-user-code'];
   const headerId = req.headers?.['x-user-id'];
@@ -260,7 +260,80 @@ export const deleteRecord = asyncHandler(async (req, res) => {
   }
 
   await LpaRecord.deleteRecord(id, user);
-  return res.status(200).json(new ApiResponse(200, { id }, "LPA record deleted successfully."));
+  return res.status(200).json(new ApiResponse(200, { id }, "LPA record moved to Recycle Bin."));
+});
+
+/**
+ * List deleted LPA records (Recycle Bin)
+ */
+export const getRecycleBin = asyncHandler(async (req, res) => {
+  const records = await LpaRecord.getDeletedRecords();
+  return res.status(200).json(new ApiResponse(200, records, "LPA recycle bin fetched successfully."));
+});
+
+/**
+ * Restore an LPA record from Recycle Bin
+ */
+export const restoreRecord = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const user = getUserContext(req);
+  const existing = await LpaRecord.getRecordByIdIncludingDeleted(id);
+  if (!existing) {
+    throw new ApiError("LPA record not found.", 404);
+  }
+
+  const isAdmin = Boolean(
+    user.isAdmin === true ||
+    user.isAdmin === 1 ||
+    String(user.role || '').toUpperCase() === 'ADMIN' ||
+    String(user.role || '').toUpperCase() === 'SUPERADMIN'
+  );
+  const isCreator = Boolean(
+    (existing.ownerId && String(existing.ownerId) === String(user.id)) ||
+    (existing.createdById && String(existing.createdById) === String(user.id)) ||
+    (existing.ownerId && user.empId && String(existing.ownerId).toUpperCase() === String(user.empId).toUpperCase()) ||
+    (existing.createdById && user.empId && String(existing.createdById).toUpperCase() === String(user.empId).toUpperCase()) ||
+    (existing.createdBy && (existing.createdBy === user.fullName || existing.createdBy === user.userName))
+  );
+  if (!isAdmin && !isCreator) {
+    throw new ApiError("You do not have permission to restore this LPA record.", 403);
+  }
+
+  await LpaRecord.restoreRecord(id);
+  return res.status(200).json(new ApiResponse(200, { id }, "LPA record restored successfully."));
+});
+
+/**
+ * Permanently delete an LPA record from Recycle Bin
+ */
+export const permanentDeleteRecord = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const user = getUserContext(req);
+  const existing = await LpaRecord.getRecordByIdIncludingDeleted(id);
+  if (!existing) {
+    await LpaRecord.permanentDeleteRecord(id);
+    return res.status(200).json(new ApiResponse(200, { id }, "LPA record permanently deleted."));
+  }
+
+  const isAdmin = Boolean(
+    user.isAdmin === true ||
+    user.isAdmin === 1 ||
+    String(user.role || '').toUpperCase() === 'ADMIN' ||
+    String(user.role || '').toUpperCase() === 'SUPERADMIN'
+  );
+  const isCreator = Boolean(
+    (existing.ownerId && String(existing.ownerId) === String(user.id)) ||
+    (existing.createdById && String(existing.createdById) === String(user.id)) ||
+    (existing.ownerId && user.empId && String(existing.ownerId).toUpperCase() === String(user.empId).toUpperCase()) ||
+    (existing.createdById && user.empId && String(existing.createdById).toUpperCase() === String(user.empId).toUpperCase()) ||
+    (existing.createdBy && (existing.createdBy === user.fullName || existing.createdBy === user.userName))
+  );
+  if (!isAdmin && !isCreator) {
+    throw new ApiError("You do not have permission to permanently delete this LPA record.", 403);
+  }
+
+  await LpaRecord.permanentDeleteRecord(id);
+  return res.status(200).json(new ApiResponse(200, { id }, "LPA record permanently deleted."));
 });
 
 /**

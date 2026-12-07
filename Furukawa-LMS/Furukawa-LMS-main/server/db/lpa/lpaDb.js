@@ -217,6 +217,9 @@ export async function initLpaTables() {
                     updatedBy NVARCHAR(255) NULL,
                     updatedById NVARCHAR(100) NULL,
                     fullWorkbookJson NVARCHAR(MAX) NULL,
+                    isDeleted BIT DEFAULT 0,
+                    deletedAt DATETIME NULL,
+                    deletedBy NVARCHAR(255) NULL,
                     createdAt DATETIME DEFAULT GETDATE(),
                     updatedAt DATETIME DEFAULT GETDATE()
                 )
@@ -247,6 +250,11 @@ export async function initLpaTables() {
                 }
             } catch { /* ignore if already widened */ }
         }
+
+        // Ensure soft-delete columns exist on pre-existing lpa_records tables
+        await migrationHelper.ensureColumnExists('lpa_records', 'isDeleted', 'BIT DEFAULT 0');
+        await migrationHelper.ensureColumnExists('lpa_records', 'deletedAt', 'DATETIME NULL');
+        await migrationHelper.ensureColumnExists('lpa_records', 'deletedBy', 'NVARCHAR(255) NULL');
 
         // Ensure filter/sort indexes exist on both new and pre-existing lpa_records tables
         await migrationHelper.ensureIndexExists('lpa_records', 'idx_lpa_records_audit_date',

@@ -9,6 +9,7 @@ import PTMTable from '../../components/ptm/PTM/PTMTable';
 import PTMHeader from '../../components/ptm/PTM/PTMHeader';
 import PTMGraphSection from '../../components/ptm/PTM/PTMGraphSection';
 import PTMSendMailModal from '../../components/ptm/PTM/PTMSendMailModal';
+import RecycleBinModal from '../../components/common/RecycleBinModal';
 import LoginPage from '../../components/ptm/Auth/LoginPage';
 import FormZoomControls from '../../components/shared/FormZoomControls';
 import PTMTabNavigation from '../../components/ptm/PTM/PTMTabNavigation';
@@ -26,7 +27,7 @@ import {
 import { authApi, ptmApi, sheetApi, employeeApi } from './services/api';
 import { initialPTMData } from './data/mockData';
 import { initialHeaderInfo, initialPTMRows } from './data/ptmData';
-import { ChevronDown, Check, Plus, Download, ArrowLeft, Undo2, Redo2, Clock, CheckCircle2, Mail } from 'lucide-react';
+import { ChevronDown, Check, Plus, Download, ArrowLeft, Undo2, Redo2, Clock, CheckCircle2, Mail, Trash2 } from 'lucide-react';
 
 const ProcessAudit = lazy(() => import('../process-audit/ProcessAudit'));
 const VALID_UNITS = ['Bawal', 'Gujrat', 'All'];
@@ -575,6 +576,47 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
   const historyRef = useRef({ undo: [], redo: [] });
   const [, refreshHistory] = useState(0);
   const [isSendMailOpen, setIsSendMailOpen] = useState(false);
+  const [isRecycleBinOpen, setIsRecycleBinOpen] = useState(false);
+  const [recycleBinItems, setRecycleBinItems] = useState([]);
+  const [recycleBinLoading, setRecycleBinLoading] = useState(false);
+
+  const openRecycleBin = async () => {
+    setIsRecycleBinOpen(true);
+    setRecycleBinLoading(true);
+    try {
+      const res = await ptmApi.getRecycleBin();
+      setRecycleBinItems(Array.isArray(res?.data) ? res.data : []);
+    } catch (err) {
+      showToast?.(err?.message || 'Failed to load Recycle Bin');
+      setRecycleBinItems([]);
+    } finally {
+      setRecycleBinLoading(false);
+    }
+  };
+
+  const handleRestorePTM = async (item) => {
+    try {
+      await ptmApi.restore(item.id);
+      setRecycleBinItems((prev) => prev.filter((r) => r.id !== item.id));
+      const refreshed = await ptmApi.getAll();
+      if (refreshed?.success && Array.isArray(refreshed.data)) {
+        setListItems(refreshed.data);
+      }
+      showToast?.(`Restored "${item.topic || item.id}" from Recycle Bin`);
+    } catch (err) {
+      showToast?.(err?.message || 'Failed to restore PTM sheet');
+    }
+  };
+
+  const handlePermanentDeletePTM = async (item) => {
+    try {
+      await ptmApi.permanentDelete(item.id);
+      setRecycleBinItems((prev) => prev.filter((r) => r.id !== item.id));
+      showToast?.(`Permanently deleted "${item.topic || item.id}"`);
+    } catch (err) {
+      showToast?.(err?.message || 'Failed to permanently delete PTM sheet');
+    }
+  };
   const bodyScrollRef = useRef(null);
   const sheetScrollRef = useRef(null);
   const stickyScrollbarRef = useRef(null);
@@ -1559,6 +1601,15 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
                     )}
                   </div>
                 )}
+                <button
+                  type="button"
+                  onClick={openRecycleBin}
+                  className="ml-auto flex items-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-xs sm:text-sm font-bold text-rose-600 border border-rose-200 shadow-[0_2px_8px_rgba(0,0,0,0.04)] hover:bg-rose-50 transition-all cursor-pointer"
+                  title="Open Recycle Bin"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>Recycle Bin</span>
+                </button>
               </div>
             )}
 
@@ -1767,7 +1818,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
                 rows={ptmRows}
                 currentDate={headerInfo?.reviewDate}
                 topic={selectedTopicItem}
-              />
+              />  
 
               {/* MERGED PTM FORM + MATRIX TABLE AS A SINGLE UNIFIED DOCUMENT */}
               <div className="relative z-0 w-full min-w-0 shrink-0 bg-white rounded-xl border border-slate-300 shadow-sm overflow-x-clip">
@@ -1865,6 +1916,17 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
             onAddTemplatePhase={handleInsertTemplatePhaseAtRow}
           />
         )}
+        <RecycleBinModal
+          isOpen={isRecycleBinOpen}
+          onClose={() => setIsRecycleBinOpen(false)}
+          title="PTM Recycle Bin"
+          subtitle="Deleted PTM sheets are stored here. Administrators can restore or permanently delete them."
+          items={recycleBinItems}
+          loading={recycleBinLoading}
+          canPermanentDelete={isAdmin}
+          onRestore={handleRestorePTM}
+          onPermanentDelete={handlePermanentDeletePTM}
+        />
       </div>
     </div>
   );

@@ -51,6 +51,21 @@ export const lpaApi = {
     return response.data?.data || response.data;
   },
 
+  getRecycleBin: async () => {
+    const response = await axiosInstance.get(`${BASE_PATH}/recycle-bin`);
+    return response.data?.data || response.data || [];
+  },
+
+  restoreRecord: async (id) => {
+    const response = await axiosInstance.post(`${BASE_PATH}/records/${encodeURIComponent(id)}/restore`);
+    return response.data?.data || response.data;
+  },
+
+  permanentDeleteRecord: async (id) => {
+    const response = await axiosInstance.delete(`${BASE_PATH}/records/${encodeURIComponent(id)}/permanent`);
+    return response.data?.data || response.data;
+  },
+
   // D. Authoritative Score Preview
   calculateScores: async (sheet, section = "assembly") => {
     const response = await axiosInstance.post(`${BASE_PATH}/calculate-scores`, { sheet, section });

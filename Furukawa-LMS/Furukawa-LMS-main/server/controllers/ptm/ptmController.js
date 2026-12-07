@@ -16,7 +16,7 @@ export async function getAllPTM(req, res) {
   try {
     await PTMModel.ensureInitialized();
     const [[rows], [sheetRows]] = await Promise.all([
-      executeQuery('SELECT * FROM dbo.ptm_items ORDER BY created_at DESC'),
+      executeQuery('SELECT * FROM dbo.ptm_items WHERE (is_deleted = 0 OR is_deleted IS NULL) ORDER BY created_at DESC'),
       executeQuery("SELECT sheet_key, header_info, rows_data FROM dbo.ptm_sheets WHERE sheet_key LIKE 'item_%'")
     ]);
     const sheetMap = new Map();
@@ -25,10 +25,10 @@ export async function getAllPTM(req, res) {
       let parsedRows = [];
       try {
         if (s.header_info) parsedHeader = JSON.parse(s.header_info);
-      } catch {}
+      } catch { }
       try {
         if (s.rows_data) parsedRows = stripHeavyRowPayloads(JSON.parse(s.rows_data));
-      } catch {}
+      } catch { }
       sheetMap.set(s.sheet_key, { headerInfo: parsedHeader, rows: parsedRows });
     }
 
@@ -216,11 +216,88 @@ export async function deletePTM(req, res) {
       });
     }
     const { id } = req.params;
+    const deletedBy = String(req.headers['x-user-name'] || req.user?.fullName || req.user?.userName || 'Admin').trim();
     await PTMModel.snapshotSheetRevision(`item_${id}`, {
-      savedBy: req.headers['x-user-name'] || '',
+      savedBy: deletedBy,
       reason: 'delete',
     });
 
+    await executeQuery(
+      'UPDATE dbo.ptm_items SET is_deleted = 1, deleted_at = GETDATE(), deleted_by = ? WHERE id = ?',
+      [deletedBy, id]
+    );
+
+    return res.json({ success: true, message: 'PTM item moved to Recycle Bin' });
+  } catch (error) {
+    console.error('Error deleting PTM item:', error);
+    return res.status(500).json({ success: false, message: 'Failed to delete PTM item' });
+  }
+}
+
+export async function getPTMRecycleBin(req, res) {
+  try {
+    await PTMModel.ensureInitialized();
+    const [rows] = await executeQuery(
+      'SELECT * FROM dbo.ptm_items WHERE is_deleted = 1 ORDER BY deleted_at DESC, updated_at DESC'
+    );
+    const items = (rows || []).map((r) => ({
+      id: r.id,
+      topic: r.topic,
+      description: r.description,
+      plant: r.plant,
+      scope: r.scope,
+      department: r.department,
+      date: r.date,
+      time: r.time,
+      createdBy: {
+        name: r.owner_name,
+        code: r.owner_code,
+        avatarBg: r.avatar_bg || 'bg-blue-100 text-blue-700',
+        initials: r.initials || 'NA',
+      },
+      isBlankPTM: Boolean(r.is_blank_ptm),
+      isSelf: Boolean(r.is_self),
+      deletedAt: r.deleted_at || r.updated_at || null,
+      deletedBy: r.deleted_by || 'Admin',
+    }));
+    return res.json({ success: true, data: items });
+  } catch (error) {
+    console.error('Error fetching PTM recycle bin:', error);
+    return res.status(500).json({ success: false, message: 'Failed to fetch PTM recycle bin' });
+  }
+}
+
+export async function restorePTM(req, res) {
+  try {
+    await PTMModel.ensureInitialized();
+    if (!(await isUserAdmin(req))) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden: Only administrators have permission to restore PTM sheets.',
+      });
+    }
+    const { id } = req.params;
+    await executeQuery(
+      'UPDATE dbo.ptm_items SET is_deleted = 0, deleted_at = NULL, deleted_by = NULL, updated_at = GETDATE() WHERE id = ?',
+      [id]
+    );
+    return res.json({ success: true, message: 'PTM item restored successfully' });
+  } catch (error) {
+    console.error('Error restoring PTM item:', error);
+    return res.status(500).json({ success: false, message: 'Failed to restore PTM item' });
+  }
+}
+
+export async function permanentDeletePTM(req, res) {
+  try {
+    await PTMModel.ensureInitialized();
+    if (!(await isUserAdmin(req))) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden: Only administrators have permission to permanently delete PTM sheets.',
+      });
+    }
+    const { id } = req.params;
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
@@ -231,10 +308,9 @@ export async function deletePTM(req, res) {
       await conn.rollback();
       throw txErr;
     }
-
-    return res.json({ success: true, message: 'PTM item deleted' });
+    return res.json({ success: true, message: 'PTM item permanently deleted' });
   } catch (error) {
-    console.error('Error deleting PTM item:', error);
-    return res.status(500).json({ success: false, message: 'Failed to delete PTM item' });
+    console.error('Error permanently deleting PTM item:', error);
+    return res.status(500).json({ success: false, message: 'Failed to permanently delete PTM item' });
   }
 }

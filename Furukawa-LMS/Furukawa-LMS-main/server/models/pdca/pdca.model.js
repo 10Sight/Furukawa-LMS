@@ -80,6 +80,8 @@ export class PDCAModel {
                             lpaSource NVARCHAR(MAX),
                             isSelf BIT DEFAULT 0,
                             isDeleted BIT DEFAULT 0,
+                            deletedAt DATETIME NULL,
+                            deletedBy NVARCHAR(255) NULL,
                             createdAt DATETIME DEFAULT GETDATE(),
                             updatedAt DATETIME DEFAULT GETDATE()
                         )
@@ -94,6 +96,8 @@ export class PDCAModel {
                     await migrationHelper.ensureColumnExists('pdca_records', 'assignedMembers', 'NVARCHAR(MAX)');
                     await migrationHelper.ensureColumnExists('pdca_records', 'lpaSource', 'NVARCHAR(MAX)');
                     await migrationHelper.ensureColumnExists('pdca_records', 'isDeleted', 'BIT DEFAULT 0');
+                    await migrationHelper.ensureColumnExists('pdca_records', 'deletedAt', 'DATETIME NULL');
+                    await migrationHelper.ensureColumnExists('pdca_records', 'deletedBy', 'NVARCHAR(255) NULL');
                 }
 
                 // 2. pdca_sheets table
@@ -505,9 +509,9 @@ export class PDCAModel {
         if (dbActive) {
             await executeQuery(`
                 UPDATE pdca_records
-                SET isDeleted = 1, updatedAt = GETDATE()
+                SET isDeleted = 1, deletedAt = GETDATE(), deletedBy = ?, updatedAt = GETDATE()
                 WHERE recordId = ?
-            `, [existing.id]);
+            `, [String(actor || 'System'), existing.id]);
         }
 
         // Update in store
@@ -515,10 +519,110 @@ export class PDCAModel {
         const idx = store.records.findIndex(r => r.recordId === existing.id || r.id === existing.id);
         if (idx >= 0) {
             store.records[idx].isDeleted = true;
+            store.records[idx].deletedAt = new Date().toISOString();
+            store.records[idx].deletedBy = String(actor || 'System');
             writeFallbackStore(store);
         }
 
         await PDCAModel.logAudit(existing.id, 'DELETE_RECORD', actor, `Marked record ${existing.id} as deleted`);
+        return true;
+    }
+
+    static async findDeletedRecords() {
+        const dbActive = await isDbConnected();
+        if (dbActive) {
+            const [rows] = await executeQuery(`
+                SELECT r.*, s.headerInfo, s.sheetData
+                FROM pdca_records r
+                LEFT JOIN pdca_sheets s ON r.recordId = s.pdcaRecordId
+                WHERE r.isDeleted = 1
+                  AND r.recordId NOT IN ('PDCA-LPA-ASSEMBLY-Bawal', 'PDCA-LPA-CC-Bawal')
+                ORDER BY COALESCE(r.deletedAt, r.updatedAt) DESC
+            `);
+            return (rows || []).map((row) => ({
+                ...PDCAModel.formatRecord(row),
+                deletedAt: row.deletedAt || row.updatedAt || null,
+                deletedBy: row.deletedBy || 'Admin',
+            }));
+        }
+
+        const store = readFallbackStore();
+        return (store.records || [])
+            .filter(r => r.isDeleted && r.id !== 'PDCA-LPA-ASSEMBLY-Bawal' && r.id !== 'PDCA-LPA-CC-Bawal')
+            .map(r => ({
+                ...r,
+                id: r.recordId || r.id,
+                deletedAt: r.deletedAt || r.updatedAt || null,
+                deletedBy: r.deletedBy || 'Admin',
+            }))
+            .sort((a, b) => new Date(b.deletedAt || 0) - new Date(a.deletedAt || 0));
+    }
+
+    static async findByRecordIdIncludingDeleted(recordId) {
+        const dbActive = await isDbConnected();
+        if (dbActive) {
+            const [rows] = await executeQuery(`
+                SELECT r.*, s.headerInfo, s.sheetData
+                FROM pdca_records r
+                LEFT JOIN pdca_sheets s ON r.recordId = s.pdcaRecordId
+                WHERE (r.recordId = ? OR CAST(r.id AS NVARCHAR(100)) = ?)
+            `, [recordId, recordId]);
+            if (rows && rows.length > 0) {
+                return PDCAModel.formatRecord(rows[0]);
+            }
+        }
+        const store = readFallbackStore();
+        const found = (store.records || []).find(r => r.recordId === recordId || r.id === recordId);
+        return found ? { ...found, id: found.recordId || found.id } : null;
+    }
+
+    static async restore(recordId, actor = 'System') {
+        const existing = await PDCAModel.findByRecordIdIncludingDeleted(recordId);
+        if (!existing) return false;
+
+        const dbActive = await isDbConnected();
+        if (dbActive) {
+            await executeQuery(`
+                UPDATE pdca_records
+                SET isDeleted = 0, deletedAt = NULL, deletedBy = NULL, updatedAt = GETDATE()
+                WHERE recordId = ?
+            `, [existing.id]);
+        }
+
+        const store = readFallbackStore();
+        const idx = store.records.findIndex(r => r.recordId === existing.id || r.id === existing.id);
+        if (idx >= 0) {
+            store.records[idx].isDeleted = false;
+            delete store.records[idx].deletedAt;
+            delete store.records[idx].deletedBy;
+            store.records[idx].updatedAt = new Date().toISOString();
+            writeFallbackStore(store);
+        }
+
+        await PDCAModel.logAudit(existing.id, 'RESTORE_RECORD', actor, `Restored record ${existing.id} from Recycle Bin`);
+        return true;
+    }
+
+    static async permanentDelete(recordId, actor = 'System') {
+        const existing = await PDCAModel.findByRecordIdIncludingDeleted(recordId);
+        if (!existing) return false;
+
+        const dbActive = await isDbConnected();
+        if (dbActive) {
+            await executeQuery(`DELETE FROM pdca_attachments WHERE pdcaRecordId = ?`, [existing.id]);
+            await executeQuery(`DELETE FROM pdca_sheets WHERE pdcaRecordId = ?`, [existing.id]);
+            await executeQuery(`DELETE FROM pdca_records WHERE recordId = ?`, [existing.id]);
+        }
+
+        const store = readFallbackStore();
+        store.records = (store.records || []).filter(r => r.recordId !== existing.id && r.id !== existing.id);
+        if (store.sheets && store.sheets[existing.id]) {
+            delete store.sheets[existing.id];
+        }
+        store.attachments = (store.attachments || []).filter(a => a.pdcaRecordId !== existing.id);
+        writeFallbackStore(store);
+
+        await PDCAModel.logAudit(existing.id, 'PERMANENT_DELETE_RECORD', actor, `Permanently deleted record ${existing.id}`);
         return true;
     }
 
@@ -531,8 +635,8 @@ export class PDCAModel {
             if (rows && rows.length > 0) {
                 let headerInfo = null;
                 let sheetRows = [];
-                try { headerInfo = rows[0].headerInfo ? JSON.parse(rows[0].headerInfo) : null; } catch {}
-                try { sheetRows = rows[0].sheetData ? JSON.parse(rows[0].sheetData) : []; } catch {}
+                try { headerInfo = rows[0].headerInfo ? JSON.parse(rows[0].headerInfo) : null; } catch { }
+                try { sheetRows = rows[0].sheetData ? JSON.parse(rows[0].sheetData) : []; } catch { }
                 return {
                     headerInfo,
                     rows: (Array.isArray(sheetRows) && sheetRows.length > 0) ? sheetRows : defaultRows
@@ -881,7 +985,7 @@ export class PDCAModel {
                         const store = readFallbackStore();
                         store.sections = result;
                         writeFallbackStore(store);
-                    } catch {}
+                    } catch { }
                     return result;
                 }
             } catch (err) {
@@ -936,7 +1040,7 @@ export class PDCAModel {
         try {
             store.sections = defaultSections;
             writeFallbackStore(store);
-        } catch {}
+        } catch { }
 
         return defaultSections;
     }
@@ -949,11 +1053,11 @@ export class PDCAModel {
         let headerInfo = null;
         let rows = [];
 
-        try { createdBy = row.createdBy ? (typeof row.createdBy === 'string' ? JSON.parse(row.createdBy) : row.createdBy) : null; } catch {}
-        try { assignedMembers = row.assignedMembers ? (typeof row.assignedMembers === 'string' ? JSON.parse(row.assignedMembers) : row.assignedMembers) : []; } catch {}
-        try { lpaSource = row.lpaSource ? (typeof row.lpaSource === 'string' ? JSON.parse(row.lpaSource) : row.lpaSource) : null; } catch {}
-        try { headerInfo = row.headerInfo ? (typeof row.headerInfo === 'string' ? JSON.parse(row.headerInfo) : row.headerInfo) : null; } catch {}
-        try { rows = row.sheetData ? (typeof row.sheetData === 'string' ? JSON.parse(row.sheetData) : row.sheetData) : []; } catch {}
+        try { createdBy = row.createdBy ? (typeof row.createdBy === 'string' ? JSON.parse(row.createdBy) : row.createdBy) : null; } catch { }
+        try { assignedMembers = row.assignedMembers ? (typeof row.assignedMembers === 'string' ? JSON.parse(row.assignedMembers) : row.assignedMembers) : []; } catch { }
+        try { lpaSource = row.lpaSource ? (typeof row.lpaSource === 'string' ? JSON.parse(row.lpaSource) : row.lpaSource) : null; } catch { }
+        try { headerInfo = row.headerInfo ? (typeof row.headerInfo === 'string' ? JSON.parse(row.headerInfo) : row.headerInfo) : null; } catch { }
+        try { rows = row.sheetData ? (typeof row.sheetData === 'string' ? JSON.parse(row.sheetData) : row.sheetData) : []; } catch { }
         if (!Array.isArray(rows) || rows.length === 0) {
             rows = createDefaultRows(10);
         }

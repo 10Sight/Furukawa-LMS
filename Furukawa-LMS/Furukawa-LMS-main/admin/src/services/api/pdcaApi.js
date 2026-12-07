@@ -29,6 +29,21 @@ export const pdcaApi = {
         return response.data?.data || response.data;
     },
 
+    getRecycleBin: async () => {
+        const response = await axiosInstance.get(`${BASE_PATH}/recycle-bin`);
+        return response.data?.data || response.data || [];
+    },
+
+    restoreRecord: async (id) => {
+        const response = await axiosInstance.post(`${BASE_PATH}/${encodeURIComponent(id)}/restore`);
+        return response.data?.data || response.data;
+    },
+
+    permanentDeleteRecord: async (id) => {
+        const response = await axiosInstance.delete(`${BASE_PATH}/${encodeURIComponent(id)}/permanent`);
+        return response.data?.data || response.data;
+    },
+
     // B. Sheet Management
     getSheet: async (id) => {
         const response = await axiosInstance.get(`${BASE_PATH}/${id}/sheet`);

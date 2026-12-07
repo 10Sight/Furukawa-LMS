@@ -26,7 +26,9 @@ import AddCFTModal from '@components/pdca/AddCFTModal';
 import AddMemberModal from '@components/pdca/AddMemberModal';
 import FormDeletionDialog from '@components/shared/FormDeletionDialog';
 import SendMailModal from '@components/common/SendMailModal';
-import { Mail, Clock, CheckCircle2 } from 'lucide-react';
+import RecycleBinModal from '@components/common/RecycleBinModal';
+import pdcaApi from '@/services/api/pdcaApi.js';
+import { Mail, Clock, CheckCircle2, Trash2 } from 'lucide-react';
 import { usePDCA } from '@hooks/pdca/usePDCA.js';
 
 export default function DashboardPage() {
@@ -75,6 +77,44 @@ export default function DashboardPage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteError, setDeleteError] = useState('');
   const [isSendMailOpen, setIsSendMailOpen] = useState(false);
+  const [isRecycleBinOpen, setIsRecycleBinOpen] = useState(false);
+  const [recycleBinItems, setRecycleBinItems] = useState([]);
+  const [recycleBinLoading, setRecycleBinLoading] = useState(false);
+
+  const openRecycleBin = async () => {
+    setIsRecycleBinOpen(true);
+    setRecycleBinLoading(true);
+    try {
+      const items = await pdcaApi.getRecycleBin();
+      setRecycleBinItems(Array.isArray(items) ? items : []);
+    } catch (err) {
+      showToast?.(err?.response?.data?.message || err?.message || 'Failed to load Recycle Bin');
+      setRecycleBinItems([]);
+    } finally {
+      setRecycleBinLoading(false);
+    }
+  };
+
+  const handleRestorePDCA = async (item) => {
+    try {
+      await pdcaApi.restoreRecord(item.id);
+      setRecycleBinItems((prev) => prev.filter((r) => r.id !== item.id));
+      await refreshData();
+      showToast?.(`Restored "${item.topic || item.id}" from Recycle Bin`);
+    } catch (err) {
+      showToast?.(err?.response?.data?.message || err?.message || 'Failed to restore PDCA sheet');
+    }
+  };
+
+  const handlePermanentDeletePDCA = async (item) => {
+    try {
+      await pdcaApi.permanentDeleteRecord(item.id);
+      setRecycleBinItems((prev) => prev.filter((r) => r.id !== item.id));
+      showToast?.(`Permanently deleted "${item.topic || item.id}"`);
+    } catch (err) {
+      showToast?.(err?.response?.data?.message || err?.message || 'Failed to permanently delete PDCA sheet');
+    }
+  };
 
   const itemsPerPage = 8;
 
@@ -408,6 +448,15 @@ export default function DashboardPage() {
             <span role="alert" className="text-xs text-red-600 font-medium">From Date must not be later than To Date.</span>
           )}
         </div>
+        <button
+          type="button"
+          onClick={openRecycleBin}
+          className="ml-auto flex items-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-xs sm:text-sm font-bold text-rose-600 border border-rose-200 shadow-[0_2px_8px_rgba(0,0,0,0.04)] hover:bg-rose-50 transition-all cursor-pointer"
+          title="Open Recycle Bin"
+        >
+          <Trash2 className="w-4 h-4" />
+          <span>Recycle Bin</span>
+        </button>
       </div>
 
       {/* Section Navigation (Plant, Department, Self PDCA) */}
@@ -423,20 +472,18 @@ export default function DashboardPage() {
                 setActiveSubSection('All');
                 setCurrentPage(1);
               }}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-                activeSection === 'Ongoing'
-                  ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${activeSection === 'Ongoing'
+                ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
             >
               <Clock className="w-4 h-4" />
               <span>Ongoing</span>
               <span
-                className={`px-2 py-0.5 rounded-full text-xs font-black ${
-                  activeSection === 'Ongoing'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-slate-200 text-slate-700'
-                }`}
+                className={`px-2 py-0.5 rounded-full text-xs font-black ${activeSection === 'Ongoing'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-200 text-slate-700'
+                  }`}
               >
                 {sectionCounts.Ongoing}
               </span>
@@ -450,20 +497,18 @@ export default function DashboardPage() {
                 setActiveSubSection('Done');
                 setCurrentPage(1);
               }}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-                activeSection === 'Done'
-                  ? 'bg-emerald-600 text-white shadow-md shadow-emerald-500/20'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${activeSection === 'Done'
+                ? 'bg-emerald-600 text-white shadow-md shadow-emerald-500/20'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>Done</span>
               <span
-                className={`px-2 py-0.5 rounded-full text-xs font-black ${
-                  activeSection === 'Done'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-slate-200 text-slate-700'
-                }`}
+                className={`px-2 py-0.5 rounded-full text-xs font-black ${activeSection === 'Done'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-200 text-slate-700'
+                  }`}
               >
                 {sectionCounts.Done}
               </span>
@@ -592,6 +637,17 @@ export default function DashboardPage() {
         pdcaLabel="PDCA Sheet"
         title="PDCA Report"
         metadata={{ auditDate: selectedDate, unit: selectedPlant }}
+      />
+      <RecycleBinModal
+        isOpen={isRecycleBinOpen}
+        onClose={() => setIsRecycleBinOpen(false)}
+        title="PDCA Recycle Bin"
+        subtitle="Deleted PDCA sheets are stored here. You can restore or permanently delete them."
+        items={recycleBinItems}
+        loading={recycleBinLoading}
+        canPermanentDelete
+        onRestore={handleRestorePDCA}
+        onPermanentDelete={handlePermanentDeletePDCA}
       />
     </div>
   );

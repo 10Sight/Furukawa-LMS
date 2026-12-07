@@ -37,6 +37,9 @@ const PTM_MSSQL_TABLES = [
         initials NVARCHAR(20),
         is_blank_ptm BIT DEFAULT 0,
         is_self BIT DEFAULT 0,
+        is_deleted BIT DEFAULT 0,
+        deleted_at DATETIME NULL,
+        deleted_by NVARCHAR(255) NULL,
         created_at DATETIME DEFAULT GETDATE(),
         updated_at DATETIME DEFAULT GETDATE()
       )
@@ -219,9 +222,12 @@ export class PTMModel {
           }
         }
 
-        // Safe column migrations for pre-existing dbo.ptm_phases tables
+        // Safe column migrations for pre-existing dbo.ptm_phases and dbo.ptm_items tables
         await migrationHelper.ensureColumnExists("ptm_phases", "created_by", "NVARCHAR(255) DEFAULT ''");
         await migrationHelper.ensureColumnExists("ptm_phases", "created_date", "NVARCHAR(50) DEFAULT ''");
+        await migrationHelper.ensureColumnExists("ptm_items", "is_deleted", "BIT DEFAULT 0");
+        await migrationHelper.ensureColumnExists("ptm_items", "deleted_at", "DATETIME NULL");
+        await migrationHelper.ensureColumnExists("ptm_items", "deleted_by", "NVARCHAR(255) NULL");
 
         // Ensure performance indexes on PTM tables
         await migrationHelper.ensureIndexExists("ptm_items", "idx_ptm_items_created_at", "CREATE INDEX idx_ptm_items_created_at ON dbo.ptm_items(created_at DESC)");

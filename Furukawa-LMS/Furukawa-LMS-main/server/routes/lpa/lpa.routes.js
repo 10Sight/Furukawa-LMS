@@ -16,6 +16,9 @@ import {
   createRecord,
   updateRecord,
   deleteRecord,
+  getRecycleBin,
+  restoreRecord,
+  permanentDeleteRecord,
   calculateScores,
   uploadExcel,
   getSameDaySourceData
@@ -42,11 +45,11 @@ const optionalAuth = async (req, res, next) => {
             if (rows.length) {
               let perms = rows[0].permissions;
               if (typeof perms === 'string') {
-                try { perms = JSON.parse(perms); } catch {}
+                try { perms = JSON.parse(perms); } catch { }
               }
               user.customRole = { ...rows[0], permissions: perms };
             }
-          } catch {}
+          } catch { }
         }
         if (user) {
           req.user = user;
@@ -153,10 +156,13 @@ router.post("/default-mails/attach", verifyJWT, attachDefaultMailRecipients);
 router.put("/default-mails", verifyJWT, saveDefaultMailRecipients);
 
 // LPA Records (explicit endpoints)
+router.get("/recycle-bin", requireLpa("lpa:read"), getRecycleBin);
 router.get("/records", requireLpa("lpa:read"), getRecords);
 router.get("/records/:id", requireLpa("lpa:read"), getRecordById);
 router.post("/records", requireLpa("lpa:create"), createRecord);
 router.put("/records/:id", requireLpa("lpa:update"), updateRecord);
+router.post("/records/:id/restore", requireLpa("lpa:delete"), restoreRecord);
+router.delete("/records/:id/permanent", requireLpa("lpa:delete"), permanentDeleteRecord);
 router.delete("/records/:id", requireLpa("lpa:delete"), deleteRecord);
 
 // Root path aliases for records

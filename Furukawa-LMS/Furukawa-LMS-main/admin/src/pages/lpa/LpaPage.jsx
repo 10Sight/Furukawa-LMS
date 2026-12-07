@@ -17,6 +17,7 @@ import pdcaApi from '@/services/api/pdcaApi.js';
 import PDCASheet from '../../components/pdca/PDCASheet';
 import AddPDCAModal from '../../components/pdca/AddPDCAModal';
 import SendMailModal from '../../components/common/SendMailModal';
+import RecycleBinModal from '../../components/common/RecycleBinModal';
 import CreateLpaModal from '../../components/lpa/CreateLpaModal';
 import { usePDCA } from '@hooks/pdca/usePDCA.js';
 import { PDCAProvider } from '../pdca/context/PDCAContext';
@@ -192,6 +193,44 @@ function LpaPageContent({ viewContext }) {
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
   const [isSendMailOpen, setIsSendMailOpen] = useState(false);
+  const [isRecycleBinOpen, setIsRecycleBinOpen] = useState(false);
+  const [recycleBinItems, setRecycleBinItems] = useState([]);
+  const [recycleBinLoading, setRecycleBinLoading] = useState(false);
+
+  const openRecycleBin = async () => {
+    setIsRecycleBinOpen(true);
+    setRecycleBinLoading(true);
+    try {
+      const items = await lpaApi.getRecycleBin();
+      setRecycleBinItems(Array.isArray(items) ? items : []);
+    } catch (err) {
+      setMessage({ error: true, text: err?.response?.data?.message || err?.message || 'Failed to load Recycle Bin.' });
+      setRecycleBinItems([]);
+    } finally {
+      setRecycleBinLoading(false);
+    }
+  };
+
+  const handleRestoreLPA = async (item) => {
+    try {
+      await lpaApi.restoreRecord(item.id);
+      setRecycleBinItems((prev) => prev.filter((r) => r.id !== item.id));
+      await refresh();
+      setMessage({ text: `Restored "${item.name || item.id}" from Recycle Bin.` });
+    } catch (err) {
+      setMessage({ error: true, text: err?.response?.data?.message || err?.message || 'Failed to restore LPA sheet.' });
+    }
+  };
+
+  const handlePermanentDeleteLPA = async (item) => {
+    try {
+      await lpaApi.permanentDeleteRecord(item.id);
+      setRecycleBinItems((prev) => prev.filter((r) => r.id !== item.id));
+      setMessage({ text: `Permanently deleted "${item.name || item.id}".` });
+    } catch (err) {
+      setMessage({ error: true, text: err?.response?.data?.message || err?.message || 'Failed to permanently delete LPA sheet.' });
+    }
+  };
   const [showUnsavedAlert, setShowUnsavedAlert] = useState(false);
   const showUnsavedAlertRef = useRef(false);
   showUnsavedAlertRef.current = showUnsavedAlert;
@@ -932,7 +971,7 @@ function LpaPageContent({ viewContext }) {
           localStorage.removeItem(`lpa_pdca_saved_PDCA-LPA-${sec.toUpperCase()}-${u}`);
         });
       });
-    } catch {}
+    } catch { }
   }, []);
 
   useEffect(() => {
@@ -1037,7 +1076,7 @@ function LpaPageContent({ viewContext }) {
         sheetData = fetched;
         try {
           localStorage.setItem(`lpa_pdca_saved_${sheetItem.id}`, JSON.stringify(fetched));
-        } catch {}
+        } catch { }
       }
     } catch (err) {
       console.warn('Could not fetch sheet from backend API:', err);
@@ -1070,7 +1109,7 @@ function LpaPageContent({ viewContext }) {
         if (fetched && Array.isArray(fetched.rows) && fetched.rows.length > 0) {
           sheetData = fetched;
         }
-      } catch {}
+      } catch { }
     }
 
     if (!sheetData) {
@@ -1525,30 +1564,41 @@ function LpaPageContent({ viewContext }) {
             Please select Unit to view data.
           </p>
         ) : <>
-          <div className="bg-white rounded-2xl p-2 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3] inline-flex flex-wrap items-center gap-1.5 max-w-full" role="tablist" aria-label="LPA pages">
-            {SECTIONS.filter(s => (s.id === 'assembly' ? canAccessAssembly : s.id === 'cc' ? canAccessCc : true)).map(section => {
-              const isActive = activeSection === section.id;
-              return (
-                <button
-                  key={section.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  onClick={() => {
-                    setActiveSection(section.id);
-                    setActiveSubTab('lpa');
-                    setCustomPdcaTopic(null);
-                    setIsPdcaSheetOpen(false);
-                  }}
-                  className={`flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-6 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer ${isActive
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="bg-white rounded-2xl p-2 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3] inline-flex flex-wrap items-center gap-1.5 max-w-full" role="tablist" aria-label="LPA pages">
+              {SECTIONS.filter(s => (s.id === 'assembly' ? canAccessAssembly : s.id === 'cc' ? canAccessCc : true)).map(section => {
+                const isActive = activeSection === section.id;
+                return (
+                  <button
+                    key={section.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => {
+                      setActiveSection(section.id);
+                      setActiveSubTab('lpa');
+                      setCustomPdcaTopic(null);
+                      setIsPdcaSheetOpen(false);
+                    }}
+                    className={`flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-6 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer ${isActive
                       ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 ring-1 ring-black/5 font-bold'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
-                    }`}
-                >
-                  <span>{section.label}</span>
-                </button>
-              );
-            })}
+                      }`}
+                  >
+                    <span>{section.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={openRecycleBin}
+              className="flex items-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-xs sm:text-sm font-bold text-rose-600 border border-rose-200 shadow-[0_2px_8px_rgba(0,0,0,0.04)] hover:bg-rose-50 transition-all cursor-pointer"
+              title="Open Recycle Bin"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Recycle Bin</span>
+            </button>
           </div>
 
           <div className="space-y-5">
@@ -1571,8 +1621,8 @@ function LpaPageContent({ viewContext }) {
                         setIsPdcaSheetOpen(false);
                       }}
                       className={`flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-6 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer ${isActive
-                          ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 ring-1 ring-black/5 font-bold'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
+                        ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 ring-1 ring-black/5 font-bold'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
                         }`}
                     >
                       <span>{tab.label}</span>
@@ -1682,7 +1732,7 @@ function LpaPageContent({ viewContext }) {
                                 rows = pdcaTopic?.sheet?.rows || [];
                               }
                             }
-                          } catch {}
+                          } catch { }
 
                           const activeCount = rows.filter(r =>
                             Boolean(
@@ -2000,85 +2050,85 @@ function LpaPageContent({ viewContext }) {
       {isCreatePdcaModalOpen && (
         typeof document !== 'undefined' && document.body
           ? createPortal(
-              <div
-                style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, width: '100vw', height: '100vh' }}
-                className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
-              >
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
-              <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
-                <ClipboardList className="text-blue-600" size={18} />
-                <span>Create New PDCA Sheet</span>
-              </h3>
-            </div>
-            <form onSubmit={handleCreateCustomPdcaSheet} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Sheet / Topic Title</label>
-                <input
-                  type="text"
-                  required
-                  value={newPdcaForm.title}
-                  onChange={e => setNewPdcaForm(prev => ({ ...prev, title: e.target.value }))}
-                  placeholder={`e.g. ${activeSection === 'assembly' ? 'Assembly' : 'C&C'} - LPA Observation (PDCA) #2`}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Audit Date</label>
-                  <input
-                    type="date"
-                    required
-                    value={newPdcaForm.date}
-                    onChange={e => setNewPdcaForm(prev => ({ ...prev, date: e.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-                  />
+            <div
+              style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, width: '100vw', height: '100vh' }}
+              className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+            >
+              <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+                  <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
+                    <ClipboardList className="text-blue-600" size={18} />
+                    <span>Create New PDCA Sheet</span>
+                  </h3>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Unit</label>
-                  <select
-                    value={newPdcaForm.unit}
-                    onChange={e => setNewPdcaForm(prev => ({ ...prev, unit: e.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none cursor-pointer"
-                  >
-                    {UNITS.map(u => (
-                      <option key={u} value={u}>{u}</option>
-                    ))}
-                  </select>
-                </div>
+                <form onSubmit={handleCreateCustomPdcaSheet} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Sheet / Topic Title</label>
+                    <input
+                      type="text"
+                      required
+                      value={newPdcaForm.title}
+                      onChange={e => setNewPdcaForm(prev => ({ ...prev, title: e.target.value }))}
+                      placeholder={`e.g. ${activeSection === 'assembly' ? 'Assembly' : 'C&C'} - LPA Observation (PDCA) #2`}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Audit Date</label>
+                      <input
+                        type="date"
+                        required
+                        value={newPdcaForm.date}
+                        onChange={e => setNewPdcaForm(prev => ({ ...prev, date: e.target.value }))}
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Unit</label>
+                      <select
+                        value={newPdcaForm.unit}
+                        onChange={e => setNewPdcaForm(prev => ({ ...prev, unit: e.target.value }))}
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none cursor-pointer"
+                      >
+                        {UNITS.map(u => (
+                          <option key={u} value={u}>{u}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Department</label>
+                    <select
+                      value={newPdcaForm.department}
+                      onChange={e => setNewPdcaForm(prev => ({ ...prev, department: e.target.value }))}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none cursor-pointer"
+                    >
+                      {PDCA_DEPARTMENTS.map(d => (
+                        <option key={d} value={d}>{d}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setIsCreatePdcaModalOpen(false)}
+                      className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 shadow-xs cursor-pointer"
+                    >
+                      Create Sheet
+                    </button>
+                  </div>
+                </form>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Department</label>
-                <select
-                  value={newPdcaForm.department}
-                  onChange={e => setNewPdcaForm(prev => ({ ...prev, department: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none cursor-pointer"
-                >
-                  {PDCA_DEPARTMENTS.map(d => (
-                    <option key={d} value={d}>{d}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsCreatePdcaModalOpen(false)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 shadow-xs cursor-pointer"
-                >
-                  Create Sheet
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>,
-        document.body
-      ) : null
+            </div>,
+            document.body
+          ) : null
       )}
       <SendMailModal
         isOpen={isSendMailOpen}
@@ -2102,6 +2152,17 @@ function LpaPageContent({ viewContext }) {
             navigate(`/cms/pdca?sheet=${encodeURIComponent(sheet.id || sheet._id)}`);
           }
         }}
+      />
+      <RecycleBinModal
+        isOpen={isRecycleBinOpen}
+        onClose={() => setIsRecycleBinOpen(false)}
+        title="LPA Recycle Bin"
+        subtitle="Deleted LPA sheets are stored here. You can restore or permanently delete them."
+        items={recycleBinItems}
+        loading={recycleBinLoading}
+        canPermanentDelete
+        onRestore={handleRestoreLPA}
+        onPermanentDelete={handlePermanentDeleteLPA}
       />
     </div>
   </div>;

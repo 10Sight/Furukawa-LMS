@@ -328,7 +328,7 @@ export class LpaRecord {
     const dbActive = await isDbConnected();
     if (dbActive) {
       try {
-        let whereClauses = ["1=1"];
+        let whereClauses = ["(isDeleted = 0 OR isDeleted IS NULL)"];
         let params = [];
 
         if (section) {
@@ -447,6 +447,7 @@ export class LpaRecord {
     // Disk fallback
     const store = readLpaStore();
     let items = (store.records || []).filter(r => {
+      if (r.isDeleted) return false;
       if (section && r.section !== section.toLowerCase()) return false;
       if (unit && r.unit !== unit) return false;
       if (level && r.level !== level) return false;
@@ -486,7 +487,7 @@ export class LpaRecord {
     if (dbActive) {
       try {
         const [rows] = await executeQuery(
-          "SELECT * FROM lpa_records WHERE recordId = ? OR id = ?",
+          "SELECT * FROM lpa_records WHERE (recordId = ? OR id = ?) AND (isDeleted = 0 OR isDeleted IS NULL)",
           [idStr, isNaN(Number(idStr)) ? -1 : Number(idStr)]
         );
         if (rows && rows.length > 0) {
@@ -548,13 +549,13 @@ export class LpaRecord {
       } catch (err) {
         logger.warn("Querying lpa_record by ID failed, falling back to disk store:", err.message);
         if (err.message && err.message.includes("lpa_records")) {
-          initLpaTables().catch(() => {});
+          initLpaTables().catch(() => { });
         }
       }
     }
 
     const store = readLpaStore();
-    const found = (store.records || []).find(r => String(r.id) === idStr || String(r.recordId) === idStr);
+    const found = (store.records || []).find(r => !r.isDeleted && (String(r.id) === idStr || String(r.recordId) === idStr));
     return found || null;
   }
 
@@ -694,7 +695,7 @@ export class LpaRecord {
             if (rIdx < startRow || rIdx > endRow || !Array.isArray(row)) return;
             auditCols.forEach(col => {
               const isReadOnlyCol = (effectiveLevel === 'L1' && (col.level === 'L3' || col.level === 'L2')) ||
-                                    (effectiveLevel === 'L2' && col.level === 'L3');
+                (effectiveLevel === 'L2' && col.level === 'L3');
               if (!isReadOnlyCol) return;
 
               let srcSheet = null;
@@ -946,7 +947,7 @@ export class LpaRecord {
             if (rIdx < startRow || rIdx > endRow || !Array.isArray(row)) return;
             auditCols.forEach(col => {
               const isReadOnlyCol = (effectiveLevel === 'L1' && (col.level === 'L3' || col.level === 'L2')) ||
-                                    (effectiveLevel === 'L2' && col.level === 'L3');
+                (effectiveLevel === 'L2' && col.level === 'L3');
               if (!isReadOnlyCol) return;
 
               let srcSheet = null;
@@ -1171,6 +1172,159 @@ export class LpaRecord {
 
   static async deleteRecord(idOrRecordId, user = null) {
     const idStr = String(idOrRecordId);
+    const deletedBy = String(user?.fullName || user?.userName || user?.name || 'Admin').trim();
+    const dbActive = await isDbConnected();
+
+    if (dbActive) {
+      try {
+        await executeQuery(
+          "UPDATE lpa_records SET isDeleted = 1, deletedAt = GETDATE(), deletedBy = ?, updatedAt = GETDATE() WHERE recordId = ? OR id = ?",
+          [deletedBy, idStr, isNaN(Number(idStr)) ? -1 : Number(idStr)]
+        );
+      } catch (err) {
+        logger.error("Failed soft-deleting lpa_record in DB, proceeding with disk store update:", err.message);
+      }
+    }
+
+    const store = readLpaStore();
+    const nowIso = new Date().toISOString();
+    store.records = (store.records || []).map(r => {
+      const matches =
+        String(r.id) === idStr ||
+        String(r.recordId || '') === idStr ||
+        String(r._id || '') === idStr ||
+        String(r.dbId || '') === idStr;
+      if (!matches) return r;
+      return { ...r, isDeleted: true, deletedAt: nowIso, deletedBy };
+    });
+    writeLpaStore(store);
+
+    return true;
+  }
+
+  static async getRecordByIdIncludingDeleted(idOrRecordId) {
+    const idStr = String(idOrRecordId);
+    const dbActive = await isDbConnected();
+    if (dbActive) {
+      try {
+        const [rows] = await executeQuery(
+          "SELECT * FROM lpa_records WHERE recordId = ? OR id = ?",
+          [idStr, isNaN(Number(idStr)) ? -1 : Number(idStr)]
+        );
+        if (rows && rows.length > 0) {
+          const r = rows[0];
+          return {
+            id: r.recordId,
+            dbId: r.id,
+            section: r.section,
+            name: r.name,
+            unit: r.unit,
+            level: r.level,
+            auditDate: formatDbDate(r.auditDate),
+            date: formatDbDate(r.auditDate),
+            shift: r.shift,
+            department: r.department,
+            ownerId: r.ownerId,
+            createdBy: r.createdBy,
+            createdById: r.createdById,
+            isDeleted: Boolean(r.isDeleted),
+            deletedAt: r.deletedAt || null,
+            deletedBy: r.deletedBy || null,
+          };
+        }
+      } catch (err) {
+        logger.warn("Querying lpa_record (including deleted) failed:", err.message);
+      }
+    }
+    const store = readLpaStore();
+    return (store.records || []).find(r =>
+      String(r.id) === idStr || String(r.recordId || '') === idStr || String(r.dbId || '') === idStr
+    ) || null;
+  }
+
+  static async getDeletedRecords() {
+    const dbActive = await isDbConnected();
+    if (dbActive) {
+      try {
+        const [rows] = await executeQuery(
+          "SELECT * FROM lpa_records WHERE isDeleted = 1 ORDER BY COALESCE(deletedAt, updatedAt) DESC"
+        );
+        return (rows || []).map(r => {
+          let parsedWorkbook = null;
+          if (r.fullWorkbookJson) {
+            try { parsedWorkbook = JSON.parse(r.fullWorkbookJson); } catch { }
+          }
+          const resolvedDate = formatDbDate(parsedWorkbook?.sheets?.[0]?.auditDate || parsedWorkbook?.sheets?.[0]?.date || parsedWorkbook?.auditDate || r.auditDate);
+          return {
+            id: r.recordId || String(r.id),
+            dbId: r.id,
+            section: r.section,
+            name: r.name,
+            unit: r.unit,
+            level: r.level,
+            auditDate: resolvedDate,
+            date: resolvedDate,
+            shift: r.shift,
+            department: r.department,
+            sectionName: r.sectionName,
+            line: r.line,
+            status: r.status,
+            createdBy: r.createdBy,
+            deletedAt: r.deletedAt || r.updatedAt || null,
+            deletedBy: r.deletedBy || 'Admin',
+          };
+        });
+      } catch (err) {
+        logger.warn("Querying deleted lpa_records from DB failed, falling back to disk store:", err.message);
+      }
+    }
+
+    const store = readLpaStore();
+    return (store.records || [])
+      .filter(r => r.isDeleted)
+      .map(r => ({
+        ...r,
+        id: r.recordId || String(r.id),
+        deletedAt: r.deletedAt || r.updatedAt || null,
+        deletedBy: r.deletedBy || 'Admin',
+      }))
+      .sort((a, b) => new Date(b.deletedAt || 0) - new Date(a.deletedAt || 0));
+  }
+
+  static async restoreRecord(idOrRecordId) {
+    const idStr = String(idOrRecordId);
+    const dbActive = await isDbConnected();
+    if (dbActive) {
+      try {
+        await executeQuery(
+          "UPDATE lpa_records SET isDeleted = 0, deletedAt = NULL, deletedBy = NULL, updatedAt = GETDATE() WHERE recordId = ? OR id = ?",
+          [idStr, isNaN(Number(idStr)) ? -1 : Number(idStr)]
+        );
+      } catch (err) {
+        logger.error("Failed restoring lpa_record in DB:", err.message);
+      }
+    }
+
+    const store = readLpaStore();
+    store.records = (store.records || []).map(r => {
+      const matches =
+        String(r.id) === idStr ||
+        String(r.recordId || '') === idStr ||
+        String(r._id || '') === idStr ||
+        String(r.dbId || '') === idStr;
+      if (!matches) return r;
+      const copy = { ...r, isDeleted: false };
+      delete copy.deletedAt;
+      delete copy.deletedBy;
+      return copy;
+    });
+    writeLpaStore(store);
+
+    return true;
+  }
+
+  static async permanentDeleteRecord(idOrRecordId) {
+    const idStr = String(idOrRecordId);
     const dbActive = await isDbConnected();
 
     if (dbActive) {
@@ -1196,7 +1350,7 @@ export class LpaRecord {
           isNaN(Number(idStr)) ? -1 : Number(idStr)
         ]);
       } catch (err) {
-        logger.error("Failed deleting lpa_record from DB, proceeding with disk store removal:", err.message);
+        logger.error("Failed permanently deleting lpa_record from DB, proceeding with disk store removal:", err.message);
       }
     }
 

@@ -757,6 +757,7 @@ function EditableSheet({
   procInsertShape = null,
   onOpenMonthlyPlanFromStar = null,
   isWeeklyDatePickerEnabled = false,
+  employees = [],
 }) {
   const rowKey = `process_audit_extra_auditors_${documentId}`;
   const [rejectModal, setRejectModal] = useState({ isOpen: false, stepAddress: null, reason: '' });
@@ -766,6 +767,19 @@ function EditableSheet({
   const [cpViewerDoc, setCpViewerDoc] = useState(null);
   const [cpRemoveConfirm, setCpRemoveConfirm] = useState({ isOpen: false, address: '' });
   const [durationWatch, setDurationWatch] = useState({ isOpen: false, address: '', initialValue: '' });
+  const [auditorPicker, setAuditorPicker] = useState({
+    isOpen: false,
+    address: '',
+    search: '',
+    showCustomInput: false,
+    customName: '',
+  });
+
+  const parseSelectedAuditors = (rawVal) =>
+    String(rawVal ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
 
   const peControlPlanModels = useMemo(() => {
     if (name !== 'Auditer Plan' || !cpPicker.isOpen) return [];
@@ -1800,6 +1814,12 @@ function EditableSheet({
                         ? /^D([5-9]|[1-4][0-9]|50)$/.test(address)
                         : /^D([4-9]|[1-4][0-9])$/.test(address));
 
+                    const isAuditorsNameDataCell =
+                      name === 'Auditer Plan' &&
+                      (isWeeklyLayout
+                        ? /^E([5-9]|[1-4][0-9]|50)$/.test(address)
+                        : /^E([4-9]|[1-4][0-9])$/.test(address));
+
                     if (isControlPlanDataCell) {
                       let attachedSheet = null;
                       const rawLink = values[`${address}__cpLink`];
@@ -1912,6 +1932,48 @@ function EditableSheet({
                               <Clock className="w-4 h-4 shrink-0" />
                               <span className="whitespace-nowrap">{timeStr ? `${timeStr} hrs` : 'Set Time'}</span>
                             </button>
+                          </div>
+                        </td>
+                      );
+                    }
+
+                    if (isAuditorsNameDataCell) {
+                      const selectedList = parseSelectedAuditors(value);
+                      return (
+                        <td
+                          key={address}
+                          rowSpan={merge?.rows || 1}
+                          colSpan={merge?.columns || 1}
+                          style={{ ...cellStyle, verticalAlign: 'middle', padding: '4px 6px', whiteSpace: 'normal', overflow: 'hidden' }}
+                        >
+                          <div className="flex items-center justify-between gap-2 w-full h-full min-h-[40px]">
+                            <div className="flex-1 min-w-0 text-left">
+                              {selectedList.length > 0 ? (
+                                <span className="text-[15px] font-semibold text-slate-800 whitespace-normal break-words leading-snug">
+                                  {selectedList.join(', ')}
+                                </span>
+                              ) : (
+                                <span className="text-[15px] text-slate-400">Select Auditors</span>
+                              )}
+                            </div>
+                            {!readOnly && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setAuditorPicker({
+                                    isOpen: true,
+                                    address,
+                                    search: '',
+                                    showCustomInput: false,
+                                    customName: '',
+                                  })
+                                }
+                                className="shrink-0 inline-flex items-center justify-center rounded-lg border border-slate-300 bg-slate-50 hover:bg-blue-50 hover:border-blue-400 px-3 py-2 text-sm font-bold text-slate-700 cursor-pointer shadow-2xs transition"
+                                title="Select Auditors from Employee Database"
+                              >
+                                <ChevronDown className="w-5 h-5" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       );
@@ -2445,6 +2507,178 @@ function EditableSheet({
             />
           </div>
         )}
+        {auditorPicker.isOpen && (() => {
+          const selectedNames = parseSelectedAuditors(values[auditorPicker.address]);
+          const q = auditorPicker.search.trim().toLowerCase();
+          const filteredEmps = employees.filter((emp) => {
+            if (!q) return true;
+            return [emp.name, emp.code, emp.department]
+              .filter(Boolean)
+              .some((v) => String(v).toLowerCase().includes(q));
+          });
+          const toggleAuditorName = (empName) => {
+            const exists = selectedNames.some((n) => n.toLowerCase() === empName.toLowerCase());
+            const next = exists
+              ? selectedNames.filter((n) => n.toLowerCase() !== empName.toLowerCase())
+              : [...selectedNames, empName];
+            onCellChange(auditorPicker.address, next.join(', '));
+          };
+          return (
+            <div
+              className="fixed inset-0 z-[320] flex items-center justify-center bg-slate-900/45 backdrop-blur-[1px] p-4"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) {
+                  setAuditorPicker({ isOpen: false, address: '', search: '', showCustomInput: false, customName: '' });
+                }
+              }}
+            >
+              <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+                <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-white">
+                  <div className="flex items-center gap-2">
+                    <Users className="w-4 h-4 text-blue-600" />
+                    <h3 className="text-xs font-extrabold tracking-wide text-slate-800 uppercase">
+                      Select Auditors Name
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAuditorPicker({ isOpen: false, address: '', search: '', showCustomInput: false, customName: '' })}
+                    className="p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="p-3 space-y-2.5">
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={auditorPicker.search}
+                      onChange={(e) => setAuditorPicker((p) => ({ ...p, search: e.target.value }))}
+                      placeholder="Search staff name or ID..."
+                      autoFocus
+                      className="w-full rounded-xl border-2 border-blue-500 bg-white pl-9 pr-8 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none"
+                    />
+                    {auditorPicker.search && (
+                      <button
+                        type="button"
+                        onClick={() => setAuditorPicker((p) => ({ ...p, search: '' }))}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="max-h-[260px] overflow-y-auto space-y-1 pr-1">
+                    {filteredEmps.length === 0 ? (
+                      <div className="py-6 text-center text-xs text-slate-400">
+                        No matching employees found.
+                      </div>
+                    ) : (
+                      filteredEmps.map((emp, idx) => {
+                        const isChecked = selectedNames.some(
+                          (n) => n.toLowerCase() === emp.name.toLowerCase()
+                        );
+                        return (
+                          <label
+                            key={`${emp.id || emp.code || emp.name}-${idx}`}
+                            className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl cursor-pointer transition border ${
+                              isChecked
+                                ? 'bg-blue-50/80 border-blue-200'
+                                : 'bg-white border-transparent hover:bg-slate-50'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => toggleAuditorName(emp.name)}
+                              className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
+                            />
+                            <span className="text-xs font-bold text-slate-800 uppercase truncate flex-1 min-w-0">
+                              {emp.name}
+                            </span>
+                            {emp.code && (
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[10px] font-mono font-semibold text-slate-600 shrink-0">
+                                {emp.code}
+                              </span>
+                            )}
+                            {emp.department && (
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-600 shrink-0 max-w-[90px] truncate">
+                                {emp.department}
+                              </span>
+                            )}
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {auditorPicker.showCustomInput ? (
+                    <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={auditorPicker.customName}
+                        onChange={(e) => setAuditorPicker((p) => ({ ...p, customName: e.target.value }))}
+                        placeholder="Enter custom auditor name..."
+                        className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const trimmed = auditorPicker.customName.trim();
+                          if (trimmed) {
+                            if (!selectedNames.some((n) => n.toLowerCase() === trimmed.toLowerCase())) {
+                              onCellChange(auditorPicker.address, [...selectedNames, trimmed].join(', '));
+                            }
+                          }
+                          setAuditorPicker((p) => ({ ...p, showCustomInput: false, customName: '' }));
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Add
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setAuditorPicker((p) => ({ ...p, showCustomInput: true }))}
+                      className="w-full pt-2 border-t border-slate-100 flex items-center justify-center gap-1.5 py-1.5 text-xs font-bold text-blue-600 hover:text-blue-700 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>+ Add / Enter Custom Staff Details</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    {selectedNames.length} selected
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {selectedNames.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onCellChange(auditorPicker.address, '')}
+                        className="px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setAuditorPicker({ isOpen: false, address: '', search: '', showCustomInput: false, customName: '' })}
+                      className="px-3.5 py-1 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
+                    >
+                      Done
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
         {name === 'Auditer Plan' && (
           <AuditerPlanArrows
             width={sheetWidth}
@@ -3035,11 +3269,31 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   const auditorBaselineExtraRowsRef = useRef(null);
   const currentAuditUser = getCurrentAuditUser();
   const [userLoginDepartment, setUserLoginDepartment] = useState(currentAuditUser.department || '');
+  const [allEmployees, setAllEmployees] = useState([]);
 
   useEffect(() => {
     let mounted = true;
     employeeApi.getAll().then((employees) => {
       if (!mounted || !Array.isArray(employees)) return;
+      const normalizedEmps = employees
+        .map((emp, idx) => {
+          const empName = String(emp?.name || emp?.fullName || emp?.username || '').trim();
+          if (!empName) return null;
+          const empCode = String(emp?.employeeId || emp?.empId || emp?.code || '').trim();
+          const rawDept = emp?.department || emp?.dept || emp?.departmentName || emp?.section || '';
+          const empDept =
+            typeof rawDept === 'object' && rawDept !== null
+              ? String(rawDept.name || rawDept.title || '').trim()
+              : String(rawDept || '').trim();
+          return {
+            id: emp?.id || emp?._id || `${empName}-${idx}`,
+            name: empName,
+            code: empCode,
+            department: empDept,
+          };
+        })
+        .filter(Boolean);
+      setAllEmployees(normalizedEmps);
       if (!currentAuditUser.department) {
         const matched = employees.find((emp) => {
           const eId = String(emp?.employeeId || emp?.empId || emp?.code || '').trim();
@@ -4786,6 +5040,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                   ? Boolean(activeDoc.isRevisionSnapshot || activeDoc.isOldProcedure || !isAuditorEditOpen)
                   : Boolean(activeDoc.isRevisionSnapshot || activeDoc.isOldProcedure)
             }
+            employees={allEmployees}
             isRevisionSnapshot={Boolean(activeDoc.isRevisionSnapshot)}
             canApprovePendingRevision={
               activeDoc.formKey === 'Auditer Plan'
@@ -4888,6 +5143,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                   onCellChange={handleMonthlyPopupCellChange}
                   readOnly={false}
                   isWeeklyDatePickerEnabled
+                  employees={allEmployees}
                 />
               </div>
             </div>

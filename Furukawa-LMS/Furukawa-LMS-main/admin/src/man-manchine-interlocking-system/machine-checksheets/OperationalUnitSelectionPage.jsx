@@ -44,7 +44,7 @@ const SUB_SIDEBAR_ITEMS = [
     id: 'YY8',
     label: 'YY8 Line',
     fullName: 'YY8 Line Section',
-    description: 'Ferrule crimping process & operational checksheets',
+    description: 'Ferruel crimping process & operational checksheets',
     icon: Wrench,
     color: '#d97706',
     bg: '#fef3c7'

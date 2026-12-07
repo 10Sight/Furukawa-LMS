@@ -5067,15 +5067,32 @@ export default function PDCASheet({
     return 'document';
   };
 
+  const getRowBeforeFormat = (row) => {
+    if (!row) return null;
+    const arr = Array.isArray(row.imagesBefore) ? row.imagesBefore : [];
+    if (arr.length > 0) {
+      const first = arr[0];
+      const t = first?.type || getFileType(first?.name || '', String(first?.url || '').startsWith('data:image/') ? 'image/' : '');
+      if (['image', 'pdf', 'ppt', 'excel', 'video'].includes(t)) return t;
+    }
+    if (row.imageBefore) {
+      const t = row.imageBeforeType || getFileType(row.imageBeforeName || '', String(row.imageBefore).startsWith('data:image/') ? 'image/' : '');
+      if (['image', 'pdf', 'ppt', 'excel', 'video'].includes(t)) return t;
+    }
+    return null;
+  };
+
   // Open 4-box Upload Selection Modal
   const handleOpenUploadModal = (rowIndex, field, nameField, typeField, columnTitle) => {
+    const beforeFormat = field === 'imageAfter' ? getRowBeforeFormat(rows[rowIndex]) : null;
     setUploadSelectionModal({
       isOpen: true,
       rowIndex,
       field,
       nameField,
       typeField,
-      columnTitle
+      columnTitle,
+      allowedTypes: beforeFormat ? [beforeFormat] : null,
     });
   };
 
@@ -5083,6 +5100,20 @@ export default function PDCASheet({
   const handleFileUploadFromModal = async (uploadTypeId, fileOrFiles) => {
     const { rowIndex, field, nameField, typeField } = uploadSelectionModal;
     if (rowIndex === null || !fileOrFiles) return;
+
+    if (field === 'imageAfter') {
+      const requiredFormat = getRowBeforeFormat(rows[rowIndex]);
+      if (requiredFormat && uploadTypeId !== requiredFormat) {
+        setAlertModal({
+          isOpen: true,
+          type: 'warning',
+          title: 'Format Mismatch',
+          message: `Image (Before) is uploaded in ${requiredFormat.toUpperCase()} format. Image (After) must be uploaded in the same ${requiredFormat.toUpperCase()} format.`,
+          confirmText: 'Understood',
+        });
+        return;
+      }
+    }
 
     const IMAGE_MAX_SIZE = 15 * 1024 * 1024; // 15 MB limit for images
 
@@ -8396,6 +8427,7 @@ export default function PDCASheet({
       <FileUploadSelectionModal
         isOpen={uploadSelectionModal.isOpen}
         columnTitle={uploadSelectionModal.columnTitle}
+        allowedTypes={uploadSelectionModal.allowedTypes || null}
         onSelectType={handleFileUploadFromModal}
         onClose={() => setUploadSelectionModal((prev) => ({ ...prev, isOpen: false }))}
       />

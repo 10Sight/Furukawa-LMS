@@ -9,6 +9,7 @@ import {
   CartesianGrid,
   Tooltip,
   Legend,
+  LabelList,
 } from "recharts";
 
 const TARGET_ROWS = [
@@ -71,10 +72,8 @@ const TARGET_ROWS = [
 export default function TargetsTab({ selectedUnit }) {
   const chartData = TARGET_ROWS.map((r) => ({
     name: r.year.replace(/\n/g, " "),
-    Target: r.target ? Number(r.target) : null,
-    "Saving from Projects": r.savingFromProjects ? Number(r.savingFromProjects) : null,
-    "Carry Forward": r.carryForwardSaving ? Number(r.carryForwardSaving) : null,
-    "Actual Saving": r.actualSaving ? Number(r.actualSaving) : null,
+    "Target (MINR)": r.target ? Number(r.target) : null,
+    "Actual Saving (MINR)": r.actualSaving ? Number(r.actualSaving) : null,
   }));
 
   return (
@@ -101,20 +100,35 @@ export default function TargetsTab({ selectedUnit }) {
       {/* Yearly Targets vs Actual Chart */}
       <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50">
         <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-3 m-0">
-          Target vs. Saving Breakdown (MINR)
+          Target (MINR) vs. Actual Saving (MINR)
         </h4>
-        <div className="w-full h-72">
+        <div className="w-full h-80">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData} margin={{ top: 10, right: 20, left: 0, bottom: 5 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-              <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#475569" }} />
+            <BarChart data={chartData} margin={{ top: 28, right: 20, left: 0, bottom: 8 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+              <XAxis
+                dataKey="name"
+                tick={{ fontSize: 13, fontWeight: 700, fill: "#0f172a" }}
+                axisLine={{ stroke: "#cbd5e1" }}
+                tickLine={false}
+              />
               <YAxis tick={{ fontSize: 11, fill: "#475569" }} unit=" M" />
               <Tooltip />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
-              <Bar dataKey="Target" fill="#2563eb" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="Saving from Projects" fill="#38bdf8" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="Carry Forward" fill="#818cf8" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="Actual Saving" fill="#10b981" radius={[4, 4, 0, 0]} />
+              <Legend wrapperStyle={{ fontSize: 12, fontWeight: 700, paddingTop: 8 }} />
+              <Bar dataKey="Target (MINR)" fill="#4F46E5" maxBarSize={44} radius={[6, 6, 0, 0]}>
+                <LabelList
+                  dataKey="Target (MINR)"
+                  position="top"
+                  style={{ fontSize: 11, fontWeight: 800, fill: "#3730a3" }}
+                />
+              </Bar>
+              <Bar dataKey="Actual Saving (MINR)" fill="#059669" maxBarSize={44} radius={[6, 6, 0, 0]}>
+                <LabelList
+                  dataKey="Actual Saving (MINR)"
+                  position="top"
+                  style={{ fontSize: 11, fontWeight: 800, fill: "#065f46" }}
+                />
+              </Bar>
             </BarChart>
           </ResponsiveContainer>
         </div>

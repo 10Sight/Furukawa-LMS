@@ -1,0 +1,271 @@
+import CostSaving from "../models/costSaving.model.js";
+import { ApiError } from "../utils/ApiError.js";
+import { ApiResponse } from "../utils/ApiResponse.js";
+import { asyncHandler } from "../utils/asyncHandler.js";
+import { hasPermission } from "../middlewares/roleAuth.middleware.js";
+import { SYSTEM_PERMISSIONS } from "./rolesPermissions.controller.js";
+
+function hasFullCostSavingAccess(user) {
+  if (!user) return false;
+  if (user.role === "SUPERADMIN" || user.role === "ADMIN") return true;
+  return hasPermission(user, SYSTEM_PERMISSIONS.COST_SAVING_FULL_ACCESS);
+}
+
+function canEditProject(user, project) {
+  if (hasFullCostSavingAccess(user)) return true;
+  if (!user || !project) return false;
+
+  // Custom-text departments (departmentId is NULL) are editable only by Full Access / Admin users
+  if (!project.departmentId) return false;
+
+  const targetDeptId = Number(project.departmentId);
+  if (user.departmentId && Number(user.departmentId) === targetDeptId) return true;
+  if (Array.isArray(user.departments)) {
+    return user.departments.some(
+      (d) => Number(d?.id || d?._id || d) === targetDeptId
+    );
+  }
+  return false;
+}
+
+function toNum(v) {
+  if (v === null || v === undefined || v === "" || v === "-") return 0;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function formatTotal(num) {
+  if (!Number.isFinite(num)) return "0.000";
+  return num.toFixed(3);
+}
+
+function buildComputedSheet(raw) {
+  const { plan, projects } = raw;
+  const grandPlan = Array(12).fill(0);
+  const grandActual = Array(12).fill(0);
+  let grandInv = 0;
+
+  const computedProjects = projects.map((proj) => {
+    const monthlyPlan = Array(12).fill(0);
+    const monthlyActual = Array(12).fill(0);
+    let hasAnyPlan = false;
+    let hasAnyActual = false;
+
+    const rows = (proj.rows || []).map((r) => {
+      let rowPlanTotal = 0;
+      let rowActualTotal = 0;
+      let rowHasPlan = false;
+      let rowHasActual = false;
+
+      for (let m = 0; m < 12; m++) {
+        const pv = r.planValues?.[m];
+        const av = r.actualValues?.[m];
+        if (pv !== "" && pv !== null && pv !== undefined && pv !== "-") {
+          const pn = toNum(pv);
+          monthlyPlan[m] += pn;
+          grandPlan[m] += pn;
+          rowPlanTotal += pn;
+          hasAnyPlan = true;
+          rowHasPlan = true;
+        }
+        if (av !== "" && av !== null && av !== undefined && av !== "-") {
+          const an = toNum(av);
+          monthlyActual[m] += an;
+          grandActual[m] += an;
+          rowActualTotal += an;
+          hasAnyActual = true;
+          rowHasActual = true;
+        }
+      }
+
+      grandInv += toNum(r.investmentMinr);
+
+      return {
+        ...r,
+        planRowTotal: rowHasPlan ? formatTotal(rowPlanTotal) : "",
+        actualRowTotal: rowHasActual ? formatTotal(rowActualTotal) : "",
+      };
+    });
+
+    const cumPlan = Array(12).fill(0);
+    const cumActual = Array(12).fill(0);
+    let runningP = 0;
+    let runningA = 0;
+    let totalMonthlyPlan = 0;
+    let totalMonthlyActual = 0;
+
+    for (let m = 0; m < 12; m++) {
+      runningP += monthlyPlan[m];
+      runningA += monthlyActual[m];
+      cumPlan[m] = formatTotal(runningP);
+      cumActual[m] = formatTotal(runningA);
+      totalMonthlyPlan += monthlyPlan[m];
+      totalMonthlyActual += monthlyActual[m];
+    }
+
+    return {
+      ...proj,
+      rows,
+      footer: {
+        plan: monthlyPlan.map((v) => formatTotal(v)),
+        actual: monthlyActual.map((v) => formatTotal(v)),
+        planTotal: hasAnyPlan ? formatTotal(totalMonthlyPlan) : "0.000",
+        actualTotal: hasAnyActual ? formatTotal(totalMonthlyActual) : "0.000",
+        cumPlan,
+        cumActual,
+      },
+    };
+  });
+
+  const grandPlanTotal = grandPlan.reduce((a, b) => a + b, 0);
+  const grandActualTotal = grandActual.reduce((a, b) => a + b, 0);
+
+  return {
+    plan,
+    projects: computedProjects,
+    grandTotal: {
+      investmentMinr: grandInv > 0 ? formatTotal(grandInv) : "",
+      plan: grandPlan.map((v) => formatTotal(v)),
+      actual: grandActual.map((v) => formatTotal(v)),
+      planTotal: formatTotal(grandPlanTotal),
+      actualTotal: formatTotal(grandActualTotal),
+    },
+  };
+}
+
+export const getYearlyPlans = asyncHandler(async (req, res) => {
+  const { unit = "Bawal", year = "ALL" } = req.query;
+  const plans = await CostSaving.listPlans({ unit, year });
+  return res.status(200).json(new ApiResponse(200, plans, "Yearly plans fetched"));
+});
+
+export const createYearlyPlan = asyncHandler(async (req, res) => {
+  const { unit = "Bawal", projectName, year } = req.body;
+  if (!projectName || !String(projectName).trim()) {
+    throw new ApiError("Project name is required", 400);
+  }
+  if (!year || !/^\d{4}$/.test(String(year).trim())) {
+    throw new ApiError("Valid 4-digit year is required", 400);
+  }
+
+  const ownerId = req.user?.id || req.user?._id || null;
+  const ownerName = req.user?.fullName || req.user?.userName || "Unknown";
+
+  const created = await CostSaving.createPlan({
+    unit: String(unit).trim() || "Bawal",
+    projectName,
+    year,
+    ownerId,
+    ownerName,
+  });
+
+  return res.status(201).json(new ApiResponse(201, created, "Yearly plan created"));
+});
+
+export const deleteYearlyPlan = asyncHandler(async (req, res) => {
+  const { planId } = req.params;
+  const existing = await CostSaving.findPlanById(planId);
+  if (!existing) throw new ApiError("Yearly plan not found", 404);
+
+  const isOwner =
+    existing.ownerId &&
+    req.user?.id &&
+    Number(existing.ownerId) === Number(req.user.id);
+
+  if (!hasFullCostSavingAccess(req.user) && !isOwner) {
+    throw new ApiError("Only Full Access users or plan owner can delete plans", 403);
+  }
+
+  await CostSaving.deletePlan(planId);
+  return res.status(200).json(new ApiResponse(200, null, "Yearly plan deleted"));
+});
+
+export const getPlanSheet = asyncHandler(async (req, res) => {
+  const { planId } = req.params;
+  const raw = await CostSaving.getPlanSheet(planId);
+  if (!raw) throw new ApiError("Yearly plan not found", 404);
+
+  const fullAccess = hasFullCostSavingAccess(req.user);
+  const sheet = buildComputedSheet(raw);
+
+  sheet.projects = sheet.projects.map((p) => ({
+    ...p,
+    canEdit: canEditProject(req.user, p),
+  }));
+  sheet.permissions = {
+    fullAccess,
+    userDepartmentId: req.user?.departmentId || null,
+  };
+
+  return res.status(200).json(new ApiResponse(200, sheet, "Plan sheet fetched"));
+});
+
+export const addProjectToPlan = asyncHandler(async (req, res) => {
+  const { planId } = req.params;
+  const { departmentId, departmentName, rowCount = 1 } = req.body;
+
+  const plan = await CostSaving.findPlanById(planId);
+  if (!plan) throw new ApiError("Yearly plan not found", 404);
+
+  if (!departmentName || !String(departmentName).trim()) {
+    throw new ApiError("Department name is required", 400);
+  }
+
+  // Non-full-access users can only add projects for their own DB department
+  const fullAccess = hasFullCostSavingAccess(req.user);
+  if (!fullAccess) {
+    if (!departmentId || Number(departmentId) !== Number(req.user?.departmentId)) {
+      throw new ApiError(
+        "You can only add projects for your own department unless you have Full Access",
+        403
+      );
+    }
+  }
+
+  const project = await CostSaving.addProject({
+    planId,
+    departmentId: departmentId || null,
+    departmentName,
+    rowCount,
+    createdBy: req.user?.id || null,
+  });
+
+  return res.status(201).json(new ApiResponse(201, project, "Project added to plan"));
+});
+
+export const addRowToProject = asyncHandler(async (req, res) => {
+  const { projectId } = req.params;
+  const project = await CostSaving.findProjectById(projectId);
+  if (!project) throw new ApiError("Project not found", 404);
+
+  if (!canEditProject(req.user, project)) {
+    throw new ApiError("You do not have permission to add rows to this department", 403);
+  }
+
+  const row = await CostSaving.addRowToProject(projectId);
+  return res.status(201).json(new ApiResponse(201, row, "Row added to project"));
+});
+
+export const updateRow = asyncHandler(async (req, res) => {
+  const { rowId } = req.params;
+  const rowWithProj = await CostSaving.findRowWithProject(rowId);
+  if (!rowWithProj) throw new ApiError("Row not found", 404);
+
+  if (!canEditProject(req.user, rowWithProj)) {
+    throw new ApiError(
+      "Only users from the same department or Full Access users can edit this row",
+      403
+    );
+  }
+
+  const { itemName, investmentMinr, totalPlanSaving, planValues, actualValues } = req.body;
+  const updated = await CostSaving.updateRow(rowId, {
+    itemName,
+    investmentMinr,
+    totalPlanSaving,
+    planValues,
+    actualValues,
+  });
+
+  return res.status(200).json(new ApiResponse(200, updated, "Row updated"));
+});

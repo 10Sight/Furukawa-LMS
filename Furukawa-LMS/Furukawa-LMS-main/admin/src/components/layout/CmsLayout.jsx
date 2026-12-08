@@ -66,6 +66,16 @@ export function CmsLayout() {
         prevSectionRef.current = pathname;
     }, [pathname]);
 
+    useEffect(() => {
+        const onCollapseEvent = (e) => {
+            if (typeof e?.detail === "boolean") {
+                setCollapsed(e.detail);
+            }
+        };
+        window.addEventListener("cms-sidebar-collapse", onCollapseEvent);
+        return () => window.removeEventListener("cms-sidebar-collapse", onCollapseEvent);
+    }, []);
+
     const tabs = useMemo(() => getSidebarTabs("cms", user, t), [user, t]);
     const [updateAvatar] = useUpdateAvatarMutation();
     const avatarFileRef = React.useRef(null);

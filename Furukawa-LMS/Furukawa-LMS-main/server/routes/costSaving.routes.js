@@ -1,0 +1,27 @@
+import { Router } from "express";
+import verifyJWT from "../middlewares/auth.middleware.js";
+import {
+  getYearlyPlans,
+  createYearlyPlan,
+  deleteYearlyPlan,
+  getPlanSheet,
+  addProjectToPlan,
+  addRowToProject,
+  updateRow,
+} from "../controllers/costSaving.controller.js";
+
+const router = Router();
+
+router.use(verifyJWT);
+
+router.get("/plans", getYearlyPlans);
+router.post("/plans", createYearlyPlan);
+router.delete("/plans/:planId", deleteYearlyPlan);
+
+router.get("/plans/:planId/sheet", getPlanSheet);
+router.post("/plans/:planId/projects", addProjectToPlan);
+
+router.post("/projects/:projectId/rows", addRowToProject);
+router.patch("/rows/:rowId", updateRow);
+
+export default router;

@@ -1,35 +1,51 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useSelector } from "react-redux";
 import {
   Calendar,
   Plus,
   Trash2,
-  User,
   FileText,
   X,
+  Loader2,
 } from "lucide-react";
+import { toast } from "sonner";
 import {
-  addYearlyPlan,
+  createYearlyPlan,
   deleteYearlyPlan,
-  getYearlyPlans,
-} from "../../data/costSavingStore.js";
+  fetchYearlyPlans,
+} from "@/services/api/costSavingApi.js";
 import YearlyCostSavingDetailTable from "./YearlyCostSavingDetailTable.jsx";
 
 export default function YearlyCostSavingTab({ selectedUnit }) {
-  const [plans, setPlans] = useState(() => getYearlyPlans(selectedUnit));
+  const { user } = useSelector((state) => state.auth);
+  const [plans, setPlans] = useState([]);
+  const [loading, setLoading] = useState(false);
   const [filterYear, setFilterYear] = useState("ALL");
   const [selectedPlan, setSelectedPlan] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const [projectName, setProjectName] = useState("");
-  const [ownerName, setOwnerName] = useState("");
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [formError, setFormError] = useState("");
 
+  const loadPlans = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await fetchYearlyPlans({ unit: selectedUnit, year: "ALL" });
+      setPlans(Array.isArray(data) ? data : []);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Failed to load yearly plans");
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedUnit]);
+
   useEffect(() => {
-    setPlans(getYearlyPlans(selectedUnit));
     setFilterYear("ALL");
     setSelectedPlan(null);
-  }, [selectedUnit]);
+    loadPlans();
+  }, [selectedUnit, loadPlans]);
 
   const availableYears = useMemo(() => {
     const yrs = Array.from(
@@ -50,20 +66,15 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
 
   const handleOpenCreate = () => {
     setProjectName("");
-    setOwnerName("");
     setYear(filterYear !== "ALL" ? filterYear : String(new Date().getFullYear()));
     setFormError("");
     setIsModalOpen(true);
   };
 
-  const handleCreateSubmit = (e) => {
+  const handleCreateSubmit = async (e) => {
     e.preventDefault();
     if (!projectName.trim()) {
       setFormError("Please enter the Project Name.");
-      return;
-    }
-    if (!ownerName.trim()) {
-      setFormError("Please enter who did this project.");
       return;
     }
     if (!year.trim() || !/^\d{4}$/.test(year.trim())) {
@@ -71,18 +82,31 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
       return;
     }
 
-    const updated = addYearlyPlan(selectedUnit, {
-      projectName,
-      ownerName,
-      year,
-    });
-    setPlans(updated);
-    setIsModalOpen(false);
+    setSubmitting(true);
+    try {
+      await createYearlyPlan({
+        unit: selectedUnit,
+        projectName: projectName.trim(),
+        year: year.trim(),
+      });
+      toast.success("Yearly plan created");
+      setIsModalOpen(false);
+      await loadPlans();
+    } catch (err) {
+      setFormError(err?.response?.data?.message || "Failed to create yearly plan");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleDelete = (id) => {
-    const updated = deleteYearlyPlan(selectedUnit, id);
-    setPlans(updated);
+  const handleDelete = async (id) => {
+    try {
+      await deleteYearlyPlan(id);
+      toast.success("Yearly plan deleted");
+      await loadPlans();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Failed to delete yearly plan");
+    }
   };
 
   if (selectedPlan) {
@@ -90,7 +114,10 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
       <YearlyCostSavingDetailTable
         selectedPlan={selectedPlan}
         selectedUnit={selectedUnit}
-        onBack={() => setSelectedPlan(null)}
+        onBack={() => {
+          setSelectedPlan(null);
+          loadPlans();
+        }}
       />
     );
   }
@@ -137,22 +164,32 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
       {/* Table List View */}
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-xs text-left">
+          <table className="w-full border-collapse text-sm text-left">
             <thead className="bg-slate-100 text-slate-600 font-bold border-b border-slate-200">
               <tr>
                 <th className="p-3.5">#</th>
                 <th className="p-3.5">Project Name</th>
-                <th className="p-3.5">Who Did This Project</th>
+                <th className="p-3.5">Owner</th>
                 <th className="p-3.5">Year</th>
                 <th className="p-3.5">Unit</th>
                 <th className="p-3.5 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {visiblePlans.length === 0 ? (
+              {loading ? (
                 <tr>
                   <td colSpan={6} className="p-10 text-center text-slate-400">
-                    No yearly plans created yet for {selectedUnit} Unit. Click{" "}
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 size={16} className="animate-spin" />
+                      Loading yearly plans...
+                    </span>
+                  </td>
+                </tr>
+              ) : visiblePlans.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="p-10 text-center text-slate-400">
+                    No yearly plans found for {selectedUnit} Unit
+                    {filterYear !== "ALL" ? ` (${filterYear})` : ""}. Click{" "}
                     <strong>Create Yearly Plan</strong> to add one.
                   </td>
                 </tr>
@@ -167,7 +204,7 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
                     <td className="p-3.5 font-bold text-slate-900">{plan.projectName}</td>
                     <td className="p-3.5 font-semibold text-slate-700">{plan.ownerName}</td>
                     <td className="p-3.5">
-                      <span className="bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full font-bold text-[11px] hover:bg-amber-100">
+                      <span className="bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full font-bold text-xs hover:bg-amber-100">
                         {plan.year}
                       </span>
                     </td>
@@ -180,9 +217,9 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
                           handleDelete(plan.id);
                         }}
                         title="Delete plan"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-[11px] font-bold cursor-pointer transition-colors"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-bold cursor-pointer transition-colors"
                       >
-                        <Trash2 size={12} />
+                        <Trash2 size={13} />
                         <span>Delete</span>
                       </button>
                     </td>
@@ -204,7 +241,8 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
                   Create Yearly Plan
                 </h3>
                 <p className="text-xs text-slate-500 m-0">
-                  Add a cost saving project for <strong>{selectedUnit} Unit</strong>
+                  Unit: <strong>{selectedUnit} Unit</strong> | Owner:{" "}
+                  <strong>{user?.fullName || user?.userName || "Current User"}</strong>
                 </p>
               </div>
               <button
@@ -239,20 +277,6 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
 
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                  <User size={13} className="text-blue-600" />
-                  <span>Who Did This Project *</span>
-                </label>
-                <input
-                  type="text"
-                  value={ownerName}
-                  onChange={(e) => setOwnerName(e.target.value)}
-                  placeholder="Enter person / team name"
-                  className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
                   <Calendar size={13} className="text-blue-600" />
                   <span>Year *</span>
                 </label>
@@ -277,9 +301,10 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl border-none bg-blue-600 hover:bg-blue-700 text-xs font-bold text-white cursor-pointer shadow-sm"
+                  disabled={submitting}
+                  className="px-5 py-2 rounded-xl border-none bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-xs font-bold text-white cursor-pointer shadow-sm"
                 >
-                  Save Plan
+                  {submitting ? "Creating..." : "Create Plan"}
                 </button>
               </div>
             </form>

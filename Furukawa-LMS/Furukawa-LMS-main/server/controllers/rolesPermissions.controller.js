@@ -258,6 +258,10 @@ const SYSTEM_PERMISSIONS = {
 
   // Abnormal Condition Management
   ABNORMAL_CONDITION_READ: "abnormal_condition:read",
+
+  // Cost Saving Project Management
+  COST_SAVING_READ: "cost_saving:read",
+  COST_SAVING_FULL_ACCESS: "cost_saving:full_access",
   ABNORMAL_CONDITION_CREATE: "abnormal_condition:create",
   ABNORMAL_CONDITION_UPDATE: "abnormal_condition:update",
   ABNORMAL_CONDITION_DELETE: "abnormal_condition:delete",
@@ -555,7 +559,8 @@ const ASSIGNABLE_PORTALS = [
       { key: "abnormal-condition", name: "Abnormal Condition", description: "Abnormal condition reporting and management", requires: SYSTEM_PERMISSIONS.ABNORMAL_CONDITION_READ },
       { key: "cms-pdca", name: "PDCA", description: "Plan-Do-Check-Act Sheets and Countermeasure Tracking", requires: SYSTEM_PERMISSIONS.PDCA_READ },
       { key: "cms-requisition", name: "QA-LAB", description: "General Test and Event Test requisition checksheets (Add, Save, Submit & Email)", requires: SYSTEM_PERMISSIONS.REQUISITION_READ },
-      { key: "cms-lpa", name: "LPA", description: "Layered Process Audit Sheets and Reports", requires: SYSTEM_PERMISSIONS.LPA_READ }
+      { key: "cms-lpa", name: "LPA", description: "Layered Process Audit Sheets and Reports", requires: SYSTEM_PERMISSIONS.LPA_READ },
+      { key: "cms-cost-saving-project", name: "Cost Saving Project", description: "Cost Saving Targets, Project Status, Summary, Yearly Cost Saving & Carry Forward", requires: SYSTEM_PERMISSIONS.COST_SAVING_READ }
     ]
   }
 ];
@@ -917,6 +922,10 @@ export const getRolesAndPermissions = asyncHandler(async (req, res) => {
         { id: SYSTEM_PERMISSIONS.REQUISITION_READ, name: "View Requisitions", description: "Access General Test & Event Test Requisition checksheets in CMS Portal" },
         { id: SYSTEM_PERMISSIONS.REQUISITION_CREATE, name: "Create, Submit & Email Requisitions", description: "Add new requisitions, save, submit, and email checksheets to Admin" },
         { id: SYSTEM_PERMISSIONS.REQUISITION_APPROVE, name: "Approve / Reject Requisitions (Admin Authority)", description: "Access Approved, Pending, and Rejected pages and Approve or Reject requisition checksheets" }
+      ],
+      "Cost Saving Project": [
+        { id: SYSTEM_PERMISSIONS.COST_SAVING_READ, name: "View Cost Saving Project", description: "View Cost Saving targets, yearly plans, and edit own department rows" },
+        { id: SYSTEM_PERMISSIONS.COST_SAVING_FULL_ACCESS, name: "Full Page Access (All Departments)", description: "Full access to Cost Saving Project: create/delete plans, add custom-department projects, and edit all departments" }
       ]
     };
 

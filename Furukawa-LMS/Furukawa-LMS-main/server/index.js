@@ -98,6 +98,7 @@ import revisionRecordRoutes from "./routes/revisionRecord.routes.js";
 import pdcaRoutes from "./routes/pdca/pdca.routes.js";
 import suggestionChecksheetRoutes from "./routes/suggestionChecksheet/suggestionChecksheet.routes.js";
 import lpaRoutes from "./routes/lpa/lpa.routes.js";
+import costSavingRoutes from "./routes/costSaving.routes.js";
 import requisitionRoutes from "./routes/requisition/requisition.routes.js";
 import ptmRoutes from "./routes/ptm/ptmRoutes.js";
 import sheetRoutes from "./routes/ptm/sheetRoutes.js";
@@ -400,6 +401,8 @@ app.use("/api/v1/suggestion-checksheet", suggestionChecksheetRoutes);
 app.use("/api/suggestion-checksheet", suggestionChecksheetRoutes);
 app.use("/api/v1/lpa", lpaRoutes);
 app.use("/api/lpa", lpaRoutes);
+app.use("/api/v1/cost-saving", costSavingRoutes);
+app.use("/api/cost-saving", costSavingRoutes);
 app.use("/api/requisition", requisitionRoutes);
 app.use("/api/ptm/auth", ptmAuthRoutes);
 app.use("/api/ptm-auth", ptmAuthRoutes);
@@ -642,6 +645,7 @@ const startServer = async () => {
                 await LpaRecord.init().catch(err => logger.error("LPA table init error:", err));
                 await SuggestionChecksheetModel.init().catch(err => logger.error("Suggestion Checksheet table init error:", err));
                 await PTMModel.init().catch(err => logger.error("PTM MSSQL table init error:", err));
+                await import("./models/costSaving.model.js").then(m => m.default.init()).catch(err => logger.error("Cost Saving table init error:", err));
                 // Daily HR Meeting (Daily Manpower Report) tables
                 await import("./models/dailyManpowerConfig.model.js").then(m => m.default.init()).catch(err => logger.error("Daily HR Meeting config table init error:", err));
                 await import("./models/dailyManpowerManualEntry.model.js").then(m => m.default.init()).catch(err => logger.error("Daily HR Meeting manual entry table init error:", err));

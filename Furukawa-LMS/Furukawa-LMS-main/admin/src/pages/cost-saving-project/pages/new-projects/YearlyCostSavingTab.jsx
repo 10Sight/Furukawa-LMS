@@ -12,10 +12,12 @@ import {
   deleteYearlyPlan,
   getYearlyPlans,
 } from "../../data/costSavingStore.js";
+import YearlyCostSavingDetailTable from "./YearlyCostSavingDetailTable.jsx";
 
 export default function YearlyCostSavingTab({ selectedUnit }) {
   const [plans, setPlans] = useState(() => getYearlyPlans(selectedUnit));
   const [filterYear, setFilterYear] = useState("ALL");
+  const [selectedPlan, setSelectedPlan] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   const [projectName, setProjectName] = useState("");
@@ -26,6 +28,7 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
   useEffect(() => {
     setPlans(getYearlyPlans(selectedUnit));
     setFilterYear("ALL");
+    setSelectedPlan(null);
   }, [selectedUnit]);
 
   const availableYears = useMemo(() => {
@@ -81,6 +84,16 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
     const updated = deleteYearlyPlan(selectedUnit, id);
     setPlans(updated);
   };
+
+  if (selectedPlan) {
+    return (
+      <YearlyCostSavingDetailTable
+        selectedPlan={selectedPlan}
+        selectedUnit={selectedUnit}
+        onBack={() => setSelectedPlan(null)}
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -145,12 +158,16 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
                 </tr>
               ) : (
                 visiblePlans.map((plan, idx) => (
-                  <tr key={plan.id} className="hover:bg-slate-50">
+                  <tr
+                    key={plan.id}
+                    onClick={() => setSelectedPlan(plan)}
+                    className="hover:bg-blue-50/50 cursor-pointer transition-colors"
+                  >
                     <td className="p-3.5 font-bold text-slate-500">{idx + 1}</td>
                     <td className="p-3.5 font-bold text-slate-900">{plan.projectName}</td>
                     <td className="p-3.5 font-semibold text-slate-700">{plan.ownerName}</td>
                     <td className="p-3.5">
-                      <span className="bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full font-bold text-[11px]">
+                      <span className="bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full font-bold text-[11px] hover:bg-amber-100">
                         {plan.year}
                       </span>
                     </td>
@@ -158,7 +175,10 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
                     <td className="p-3.5 text-right">
                       <button
                         type="button"
-                        onClick={() => handleDelete(plan.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDelete(plan.id);
+                        }}
                         title="Delete plan"
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-[11px] font-bold cursor-pointer transition-colors"
                       >

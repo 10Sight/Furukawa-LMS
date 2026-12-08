@@ -19,7 +19,35 @@ function writeAll(data) {
 
 export function getYearlyPlans(unit = "Bawal") {
   const all = readAll();
-  return Array.isArray(all[unit]) ? all[unit] : [];
+  if (Array.isArray(all[unit]) && all[unit].length > 0) {
+    return all[unit];
+  }
+  return [
+    {
+      id: "default-2026",
+      projectName: "Cost Saving - 2026",
+      ownerName: "Cost Saving Team",
+      year: "2026",
+      unit,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    },
+    {
+      id: "default-2025",
+      projectName: "Carry Forward - 2025",
+      ownerName: "Cost Saving Team",
+      year: "2025",
+      unit,
+      createdAt: "2025-01-01T00:00:00.000Z",
+    },
+    {
+      id: "default-2024",
+      projectName: "Implemented - Cost Reduction Projects",
+      ownerName: "Cost Saving Team",
+      year: "2024",
+      unit,
+      createdAt: "2024-01-01T00:00:00.000Z",
+    },
+  ];
 }
 
 export function addYearlyPlan(unit = "Bawal", { projectName, ownerName, year }) {

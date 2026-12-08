@@ -1,5 +1,17 @@
 import React from "react";
 import { Activity } from "lucide-react";
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+} from "recharts";
 
 const DEPARTMENT_STATUS_ROWS = [
   { department: "HR", plan: 5, expected: "", complete: 3, ongoing: 2, rejected: "" },
@@ -106,6 +118,21 @@ const MONTHLY_SAVING_ROWS = [
 ];
 
 export default function ProjectStatusTab({ selectedUnit }) {
+  const deptChartData = DEPARTMENT_STATUS_ROWS.map((r) => ({
+    department: r.department,
+    Plan: r.plan,
+    Complete: r.complete,
+    "On-Going": r.ongoing,
+  }));
+
+  const planCumRow = MONTHLY_SAVING_ROWS.find((r) => r.particulars === "Plan Saving - Cumulative");
+  const actualCumRow = MONTHLY_SAVING_ROWS.find((r) => r.particulars === "Actual -Saving - Cumulative");
+  const monthlyChartData = MONTHS.map((m, idx) => ({
+    month: m,
+    "Plan Cumulative": planCumRow?.values[idx] ? Number(planCumRow.values[idx]) : null,
+    "Actual Cumulative": actualCumRow?.values[idx] ? Number(actualCumRow.values[idx]) : null,
+  }));
+
   return (
     <div className="space-y-6">
       <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
@@ -120,6 +147,66 @@ export default function ProjectStatusTab({ selectedUnit }) {
             <p className="text-xs text-slate-500 m-0">
               Department-wise 2026 project status and monthly cost saving tracking (read-only).
             </p>
+          </div>
+        </div>
+
+        {/* Charts Row */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-8">
+          <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50">
+            <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-3 m-0">
+              Department-wise 2026 Projects (Complete vs On-Going)
+            </h4>
+            <div className="w-full h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={deptChartData} margin={{ top: 5, right: 10, left: -10, bottom: 20 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis
+                    dataKey="department"
+                    tick={{ fontSize: 10, fill: "#475569" }}
+                    interval={0}
+                    angle={-30}
+                    textAnchor="end"
+                  />
+                  <YAxis tick={{ fontSize: 11, fill: "#475569" }} />
+                  <Tooltip />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Bar dataKey="Complete" stackId="status" fill="#16a34a" />
+                  <Bar dataKey="On-Going" stackId="status" fill="#f97316" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50">
+            <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-3 m-0">
+              Cumulative Cost Saving: Plan vs Actual (MINR)
+            </h4>
+            <div className="w-full h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={monthlyChartData} margin={{ top: 5, right: 15, left: -5, bottom: 5 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="month" tick={{ fontSize: 10, fill: "#475569" }} />
+                  <YAxis tick={{ fontSize: 11, fill: "#475569" }} unit=" M" />
+                  <Tooltip />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Line
+                    type="monotone"
+                    dataKey="Plan Cumulative"
+                    stroke="#2563eb"
+                    strokeWidth={2.5}
+                    dot={{ r: 3 }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="Actual Cumulative"
+                    stroke="#10b981"
+                    strokeWidth={2.5}
+                    dot={{ r: 3 }}
+                    connectNulls={false}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
           </div>
         </div>
 

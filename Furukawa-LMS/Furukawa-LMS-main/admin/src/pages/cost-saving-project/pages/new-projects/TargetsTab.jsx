@@ -1,5 +1,15 @@
 import React from "react";
 import { Target } from "lucide-react";
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+} from "recharts";
 
 const TARGET_ROWS = [
   {
@@ -59,6 +69,14 @@ const TARGET_ROWS = [
 ];
 
 export default function TargetsTab({ selectedUnit }) {
+  const chartData = TARGET_ROWS.map((r) => ({
+    name: r.year.replace(/\n/g, " "),
+    Target: r.target ? Number(r.target) : null,
+    "Saving from Projects": r.savingFromProjects ? Number(r.savingFromProjects) : null,
+    "Carry Forward": r.carryForwardSaving ? Number(r.carryForwardSaving) : null,
+    "Actual Saving": r.actualSaving ? Number(r.actualSaving) : null,
+  }));
+
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col gap-5">
       <div className="flex items-center justify-between flex-wrap gap-3">
@@ -78,6 +96,28 @@ export default function TargetsTab({ selectedUnit }) {
         <span className="text-xs font-bold text-slate-500 bg-slate-100 border border-slate-200 px-3 py-1 rounded-full">
           Read Only
         </span>
+      </div>
+
+      {/* Yearly Targets vs Actual Chart */}
+      <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50">
+        <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-3 m-0">
+          Target vs. Saving Breakdown (MINR)
+        </h4>
+        <div className="w-full h-72">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={chartData} margin={{ top: 10, right: 20, left: 0, bottom: 5 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+              <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#475569" }} />
+              <YAxis tick={{ fontSize: 11, fill: "#475569" }} unit=" M" />
+              <Tooltip />
+              <Legend wrapperStyle={{ fontSize: 12 }} />
+              <Bar dataKey="Target" fill="#2563eb" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="Saving from Projects" fill="#38bdf8" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="Carry Forward" fill="#818cf8" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="Actual Saving" fill="#10b981" radius={[4, 4, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
       </div>
 
       <div className="border border-slate-300 rounded-xl overflow-hidden">

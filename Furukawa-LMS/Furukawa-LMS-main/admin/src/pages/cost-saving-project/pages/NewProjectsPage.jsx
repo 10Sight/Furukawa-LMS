@@ -1,15 +1,17 @@
 import React, { useState } from "react";
-import { Target, Activity, BarChart3, FolderKanban } from "lucide-react";
+import { Target, Activity, BarChart3, FolderKanban, Repeat } from "lucide-react";
 import TargetsTab from "./new-projects/TargetsTab.jsx";
 import ProjectStatusTab from "./new-projects/ProjectStatusTab.jsx";
 import SummaryTab from "./new-projects/SummaryTab.jsx";
 import YearlyCostSavingTab from "./new-projects/YearlyCostSavingTab.jsx";
+import CarryForwardPage from "./CarryForwardPage.jsx";
 
 const SUB_TABS = [
   { id: "targets", label: "Targets", icon: Target },
   { id: "project-status", label: "Project Status", icon: Activity },
   { id: "summary", label: "Summary", icon: BarChart3 },
   { id: "yearly-cost-saving", label: "Yearly Cost Saving", icon: FolderKanban },
+  { id: "carry-forward", label: "Carry Forward", icon: Repeat },
 ];
 
 export default function NewProjectsPage({ selectedUnit }) {
@@ -46,6 +48,9 @@ export default function NewProjectsPage({ selectedUnit }) {
       {activeTab === "summary" && <SummaryTab selectedUnit={selectedUnit} />}
       {activeTab === "yearly-cost-saving" && (
         <YearlyCostSavingTab selectedUnit={selectedUnit} />
+      )}
+      {activeTab === "carry-forward" && (
+        <CarryForwardPage selectedUnit={selectedUnit} />
       )}
     </div>
   );

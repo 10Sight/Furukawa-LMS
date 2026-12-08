@@ -1,15 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  ArrowLeft,
   Calendar,
-  FolderOpen,
   Plus,
   Trash2,
   User,
   FileText,
   X,
 } from "lucide-react";
-import YearFolderCard from "../../../../components/cost-saving-project/YearFolderCard.jsx";
 import {
   addYearlyPlan,
   deleteYearlyPlan,
@@ -18,7 +15,7 @@ import {
 
 export default function YearlyCostSavingTab({ selectedUnit }) {
   const [plans, setPlans] = useState(() => getYearlyPlans(selectedUnit));
-  const [selectedYear, setSelectedYear] = useState(null);
+  const [filterYear, setFilterYear] = useState("ALL");
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   const [projectName, setProjectName] = useState("");
@@ -28,30 +25,30 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
 
   useEffect(() => {
     setPlans(getYearlyPlans(selectedUnit));
-    setSelectedYear(null);
+    setFilterYear("ALL");
   }, [selectedUnit]);
 
-  const yearFolders = useMemo(() => {
-    const groups = new Map();
-    for (const plan of plans) {
-      const yr = String(plan.year || "").trim() || "Unknown";
-      if (!groups.has(yr)) groups.set(yr, []);
-      groups.get(yr).push(plan);
-    }
-    return Array.from(groups.entries()).sort((a, b) =>
-      b[0].localeCompare(a[0], undefined, { numeric: true })
+  const availableYears = useMemo(() => {
+    const yrs = Array.from(
+      new Set(plans.map((p) => String(p.year || "").trim()).filter(Boolean))
     );
+    return yrs.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
   }, [plans]);
 
-  const activeYearPlans = useMemo(() => {
-    if (!selectedYear) return [];
-    return plans.filter((p) => String(p.year) === String(selectedYear));
-  }, [plans, selectedYear]);
+  const visiblePlans = useMemo(() => {
+    const sorted = [...plans].sort((a, b) =>
+      String(b.year || "").localeCompare(String(a.year || ""), undefined, {
+        numeric: true,
+      })
+    );
+    if (filterYear === "ALL") return sorted;
+    return sorted.filter((p) => String(p.year) === String(filterYear));
+  }, [plans, filterYear]);
 
   const handleOpenCreate = () => {
     setProjectName("");
     setOwnerName("");
-    setYear(selectedYear || String(new Date().getFullYear()));
+    setYear(filterYear !== "ALL" ? filterYear : String(new Date().getFullYear()));
     setFormError("");
     setIsModalOpen(true);
   };
@@ -89,121 +86,93 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
     <div className="flex flex-col gap-5">
       {/* Header Bar */}
       <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          {selectedYear && (
-            <button
-              type="button"
-              onClick={() => setSelectedYear(null)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 text-xs font-bold text-slate-700 cursor-pointer transition-all"
-            >
-              <ArrowLeft size={14} />
-              <span>All Years</span>
-            </button>
-          )}
-          <div>
-            <h3 className="text-base font-black text-slate-900 m-0">
-              {selectedYear
-                ? `Yearly Cost Saving — ${selectedYear} (${selectedUnit} Unit)`
-                : `Yearly Cost Saving (${selectedUnit} Unit)`}
-            </h3>
-            <p className="text-xs text-slate-500 m-0">
-              {selectedYear
-                ? `Showing ${activeYearPlans.length} project plan(s) for ${selectedYear}`
-                : "Select a year folder or create a new yearly cost saving plan"}
-            </p>
-          </div>
+        <div>
+          <h3 className="text-base font-black text-slate-900 m-0">
+            Yearly Cost Saving ({selectedUnit} Unit)
+          </h3>
+          <p className="text-xs text-slate-500 m-0">
+            Showing {visiblePlans.length} project plan(s)
+            {filterYear !== "ALL" ? ` for ${filterYear}` : ""}
+          </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenCreate}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold border-none cursor-pointer shadow-sm transition-all"
-        >
-          <Plus size={15} />
-          <span>Create Yearly Plan</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            value={filterYear}
+            onChange={(e) => setFilterYear(e.target.value)}
+            className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 outline-none cursor-pointer"
+          >
+            <option value="ALL">All Years</option>
+            {availableYears.map((yr) => (
+              <option key={yr} value={yr}>
+                {yr}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={handleOpenCreate}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold border-none cursor-pointer shadow-sm transition-all"
+          >
+            <Plus size={15} />
+            <span>Create Yearly Plan</span>
+          </button>
+        </div>
       </div>
 
-      {/* Folder View OR Selected Year Table */}
-      {!selectedYear ? (
-        yearFolders.length === 0 ? (
-          <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-12 text-center flex flex-col items-center gap-3">
-            <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center">
-              <FolderOpen size={28} />
-            </div>
-            <div>
-              <h4 className="text-sm font-bold text-slate-800 m-0">
-                No Yearly Plans Created Yet
-              </h4>
-              <p className="text-xs text-slate-500 mt-1 mb-0">
-                Click <strong>Create Yearly Plan</strong> to add your first cost saving project for {selectedUnit} Unit.
-              </p>
-            </div>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
-            {yearFolders.map(([yr, items]) => (
-              <YearFolderCard
-                key={yr}
-                year={yr}
-                count={items.length}
-                onClick={() => setSelectedYear(yr)}
-              />
-            ))}
-          </div>
-        )
-      ) : (
-        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-xs text-left">
-              <thead className="bg-slate-100 text-slate-600 font-bold border-b border-slate-200">
+      {/* Table List View */}
+      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-xs text-left">
+            <thead className="bg-slate-100 text-slate-600 font-bold border-b border-slate-200">
+              <tr>
+                <th className="p-3.5">#</th>
+                <th className="p-3.5">Project Name</th>
+                <th className="p-3.5">Who Did This Project</th>
+                <th className="p-3.5">Year</th>
+                <th className="p-3.5">Unit</th>
+                <th className="p-3.5 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {visiblePlans.length === 0 ? (
                 <tr>
-                  <th className="p-3.5">#</th>
-                  <th className="p-3.5">Project Name</th>
-                  <th className="p-3.5">Who Did This Project</th>
-                  <th className="p-3.5">Year</th>
-                  <th className="p-3.5">Unit</th>
-                  <th className="p-3.5 text-right">Action</th>
+                  <td colSpan={6} className="p-10 text-center text-slate-400">
+                    No yearly plans created yet for {selectedUnit} Unit. Click{" "}
+                    <strong>Create Yearly Plan</strong> to add one.
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {activeYearPlans.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="p-8 text-center text-slate-400">
-                      No plans found for {selectedYear}.
+              ) : (
+                visiblePlans.map((plan, idx) => (
+                  <tr key={plan.id} className="hover:bg-slate-50">
+                    <td className="p-3.5 font-bold text-slate-500">{idx + 1}</td>
+                    <td className="p-3.5 font-bold text-slate-900">{plan.projectName}</td>
+                    <td className="p-3.5 font-semibold text-slate-700">{plan.ownerName}</td>
+                    <td className="p-3.5">
+                      <span className="bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full font-bold text-[11px]">
+                        {plan.year}
+                      </span>
+                    </td>
+                    <td className="p-3.5 text-slate-600 font-semibold">{plan.unit}</td>
+                    <td className="p-3.5 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(plan.id)}
+                        title="Delete plan"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-[11px] font-bold cursor-pointer transition-colors"
+                      >
+                        <Trash2 size={12} />
+                        <span>Delete</span>
+                      </button>
                     </td>
                   </tr>
-                ) : (
-                  activeYearPlans.map((plan, idx) => (
-                    <tr key={plan.id} className="hover:bg-slate-50">
-                      <td className="p-3.5 font-bold text-slate-500">{idx + 1}</td>
-                      <td className="p-3.5 font-bold text-slate-900">{plan.projectName}</td>
-                      <td className="p-3.5 font-semibold text-slate-700">{plan.ownerName}</td>
-                      <td className="p-3.5">
-                        <span className="bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full font-bold text-[11px]">
-                          {plan.year}
-                        </span>
-                      </td>
-                      <td className="p-3.5 text-slate-600 font-semibold">{plan.unit}</td>
-                      <td className="p-3.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(plan.id)}
-                          title="Delete plan"
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-[11px] font-bold cursor-pointer transition-colors"
-                        >
-                          <Trash2 size={12} />
-                          <span>Delete</span>
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
-      )}
+      </div>
 
       {/* Create Yearly Plan Modal */}
       {isModalOpen && (

@@ -1,5 +1,15 @@
 import React from "react";
 import { BarChart3 } from "lucide-react";
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+} from "recharts";
 
 const SUMMARY_ROWS = [
   {
@@ -190,6 +200,13 @@ const SUMMARY_ROWS = [
 ];
 
 export default function SummaryTab({ selectedUnit }) {
+  const chartData = SUMMARY_ROWS.map((r) => ({
+    department: r.department.split("\n")[0],
+    "Revised Plan": r.revisedPlan ? Number(r.revisedPlan) : 0,
+    "Plan Oct'26": r.planOct26 ? Number(r.planOct26) : 0,
+    "Actual Oct'26": r.actualOct26 ? Number(r.actualOct26) : 0,
+  }));
+
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
       <div className="flex items-center gap-3 mb-5">
@@ -203,6 +220,33 @@ export default function SummaryTab({ selectedUnit }) {
           <p className="text-xs text-slate-500 m-0">
             Department-wise planned vs. actual cost savings, gap reasons, causes, and recovery plans (read-only).
           </p>
+        </div>
+      </div>
+
+      {/* Department-wise Summary Chart */}
+      <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 mb-6">
+        <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-3 m-0">
+          Department-wise Plan vs. Actual Oct&apos;26 (MINR)
+        </h4>
+        <div className="w-full h-72">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={chartData} margin={{ top: 5, right: 20, left: 0, bottom: 20 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+              <XAxis
+                dataKey="department"
+                tick={{ fontSize: 10, fill: "#475569" }}
+                interval={0}
+                angle={-25}
+                textAnchor="end"
+              />
+              <YAxis tick={{ fontSize: 11, fill: "#475569" }} unit=" M" />
+              <Tooltip />
+              <Legend wrapperStyle={{ fontSize: 12 }} />
+              <Bar dataKey="Revised Plan" fill="#6366f1" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="Plan Oct'26" fill="#2563eb" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="Actual Oct'26" fill="#10b981" radius={[4, 4, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
         </div>
       </div>
 

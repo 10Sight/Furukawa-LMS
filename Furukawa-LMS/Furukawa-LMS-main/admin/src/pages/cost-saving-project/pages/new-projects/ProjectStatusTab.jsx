@@ -3,14 +3,16 @@ import { Activity } from "lucide-react";
 import {
   ResponsiveContainer,
   BarChart,
+  ComposedChart,
   Bar,
-  LineChart,
   Line,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
   Legend,
+  ReferenceLine,
+  LabelList,
 } from "recharts";
 
 const DEPARTMENT_STATUS_ROWS = [
@@ -125,12 +127,16 @@ export default function ProjectStatusTab({ selectedUnit }) {
     "On-Going": r.ongoing,
   }));
 
+  const netPlanRow = MONTHLY_SAVING_ROWS.find((r) => r.particulars === "Net Plan -(Carry Forward + New Projects)");
+  const actualTotalRow = MONTHLY_SAVING_ROWS.find((r) => r.particulars === "Actual -(Carry Forward + New Projects)");
   const planCumRow = MONTHLY_SAVING_ROWS.find((r) => r.particulars === "Plan Saving - Cumulative");
   const actualCumRow = MONTHLY_SAVING_ROWS.find((r) => r.particulars === "Actual -Saving - Cumulative");
   const monthlyChartData = MONTHS.map((m, idx) => ({
     month: m,
-    "Plan Cumulative": planCumRow?.values[idx] ? Number(planCumRow.values[idx]) : null,
-    "Actual Cumulative": actualCumRow?.values[idx] ? Number(actualCumRow.values[idx]) : null,
+    "Actual -(Carry Forward + New Projects)": actualTotalRow?.values[idx] ? Number(actualTotalRow.values[idx]) : null,
+    "Net Plan -(Carry Forward + New Projects)": netPlanRow?.values[idx] ? Number(netPlanRow.values[idx]) : null,
+    "Plan Saving - Cumulative": planCumRow?.values[idx] ? Number(planCumRow.values[idx]) : null,
+    "Actual -Saving - Cumulative": actualCumRow?.values[idx] ? Number(actualCumRow.values[idx]) : null,
   }));
 
   return (
@@ -151,60 +157,129 @@ export default function ProjectStatusTab({ selectedUnit }) {
         </div>
 
         {/* Charts Row */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-8">
-          <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50">
-            <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-3 m-0">
+        <div className="grid grid-cols-1 gap-6 mb-8">
+          <div className="border-2 border-slate-300 rounded-xl p-6 bg-white shadow-sm">
+            <h4 className="text-lg font-black text-slate-900 text-center mb-3 m-0">
               Department-wise 2026 Projects (Complete vs On-Going)
             </h4>
-            <div className="w-full h-64">
+            <div className="w-full h-80 border border-slate-800 p-3 bg-white">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={deptChartData} margin={{ top: 5, right: 10, left: -10, bottom: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <BarChart data={deptChartData} margin={{ top: 14, right: 20, left: 10, bottom: 28 }}>
+                  <CartesianGrid stroke="#e2e8f0" vertical={false} />
                   <XAxis
                     dataKey="department"
-                    tick={{ fontSize: 10, fill: "#475569" }}
+                    tick={{ fontSize: 12, fontWeight: 600, fill: "#1e293b" }}
+                    axisLine={{ stroke: "#1e293b" }}
+                    tickLine={false}
                     interval={0}
-                    angle={-30}
+                    angle={-25}
                     textAnchor="end"
                   />
-                  <YAxis tick={{ fontSize: 11, fill: "#475569" }} />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: "#1e293b" }}
+                    axisLine={{ stroke: "#1e293b" }}
+                    label={{
+                      value: "Projects",
+                      angle: -90,
+                      position: "insideLeft",
+                      style: { textAnchor: "middle", fontSize: 12, fontWeight: 700, fill: "#1e293b" },
+                    }}
+                  />
                   <Tooltip />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar dataKey="Complete" stackId="status" fill="#16a34a" />
-                  <Bar dataKey="On-Going" stackId="status" fill="#f97316" radius={[4, 4, 0, 0]} />
+                  <Legend wrapperStyle={{ fontSize: 12, fontWeight: 600, paddingTop: 10 }} />
+                  <Bar dataKey="Complete" stackId="status" fill="#16a34a" maxBarSize={40} />
+                  <Bar dataKey="On-Going" stackId="status" fill="#f97316" maxBarSize={40} radius={[2, 2, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           </div>
 
-          <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50">
-            <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-3 m-0">
-              Cumulative Cost Saving: Plan vs Actual (MINR)
+          <div className="border-2 border-slate-300 rounded-xl p-6 bg-white shadow-sm relative">
+            <h4 className="text-lg font-black text-slate-900 text-center mb-3 m-0">
+              Cost Saving-2026
             </h4>
-            <div className="w-full h-64">
+            <div className="flex justify-center mb-2">
+              <span className="bg-[#FF0000] text-white font-black text-sm px-5 py-1.5 border border-slate-500 shadow-sm">
+                Target: 37 MINR
+              </span>
+            </div>
+            <div className="w-full h-[460px] border border-slate-800 p-3 bg-white">
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={monthlyChartData} margin={{ top: 5, right: 15, left: -5, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="month" tick={{ fontSize: 10, fill: "#475569" }} />
-                  <YAxis tick={{ fontSize: 11, fill: "#475569" }} unit=" M" />
+                <ComposedChart data={monthlyChartData} margin={{ top: 22, right: 24, left: 10, bottom: 10 }}>
+                  <CartesianGrid stroke="#e2e8f0" vertical={false} />
+                  <XAxis
+                    dataKey="month"
+                    tick={{ fontSize: 11, fontWeight: 600, fill: "#1e293b" }}
+                    axisLine={{ stroke: "#1e293b" }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    domain={[0, 40]}
+                    ticks={[0, 5, 10, 15, 20, 25, 30, 35, 40]}
+                    tickFormatter={(v) => Number(v).toFixed(2)}
+                    tick={{ fontSize: 11, fill: "#1e293b" }}
+                    axisLine={{ stroke: "#1e293b" }}
+                    label={{
+                      value: "MINR",
+                      angle: -90,
+                      position: "insideLeft",
+                      style: { textAnchor: "middle", fontSize: 12, fontWeight: 700, fill: "#1e293b" },
+                    }}
+                  />
                   <Tooltip />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Legend wrapperStyle={{ fontSize: 11, fontWeight: 600, paddingTop: 10 }} />
+                  <ReferenceLine y={37} stroke="#dc2626" strokeDasharray="8 6" strokeWidth={2} />
+                  <Bar
+                    dataKey="Actual -(Carry Forward + New Projects)"
+                    fill="#00B050"
+                    maxBarSize={22}
+                    radius={[2, 2, 0, 0]}
+                  >
+                    <LabelList
+                      dataKey="Actual -(Carry Forward + New Projects)"
+                      position="insideTop"
+                      formatter={(v) => (v != null ? Number(v).toFixed(2) : "")}
+                      style={{ fontSize: 10, fontWeight: 700, fill: "#0f172a" }}
+                    />
+                  </Bar>
                   <Line
                     type="monotone"
-                    dataKey="Plan Cumulative"
-                    stroke="#2563eb"
-                    strokeWidth={2.5}
-                    dot={{ r: 3 }}
+                    dataKey="Net Plan -(Carry Forward + New Projects)"
+                    stroke="#0020C2"
+                    strokeWidth={3}
+                    dot={{ r: 4, fill: "#93c5fd", stroke: "#0020C2", strokeWidth: 2 }}
                   />
                   <Line
                     type="monotone"
-                    dataKey="Actual Cumulative"
-                    stroke="#10b981"
-                    strokeWidth={2.5}
-                    dot={{ r: 3 }}
+                    dataKey="Plan Saving - Cumulative"
+                    stroke="#0000CC"
+                    strokeWidth={3}
+                    strokeDasharray="8 5"
+                    dot={{ r: 3.5, fill: "#0000CC" }}
+                  >
+                    <LabelList
+                      dataKey="Plan Saving - Cumulative"
+                      position="top"
+                      formatter={(v) => (v != null ? Number(v).toFixed(2) : "")}
+                      style={{ fontSize: 10, fontWeight: 600, fill: "#0f172a" }}
+                    />
+                  </Line>
+                  <Line
+                    type="monotone"
+                    dataKey="Actual -Saving - Cumulative"
+                    stroke="#FFC000"
+                    strokeWidth={3.5}
+                    dot={{ r: 4, fill: "#FFC000", stroke: "#FFC000" }}
                     connectNulls={false}
-                  />
-                </LineChart>
+                  >
+                    <LabelList
+                      dataKey="Actual -Saving - Cumulative"
+                      position="right"
+                      formatter={(v) => (v != null ? Number(v).toFixed(2) : "")}
+                      style={{ fontSize: 10, fontWeight: 600, fill: "#334155" }}
+                    />
+                  </Line>
+                </ComposedChart>
               </ResponsiveContainer>
             </div>
           </div>

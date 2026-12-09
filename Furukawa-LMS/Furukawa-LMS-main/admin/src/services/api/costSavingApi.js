@@ -1,5 +1,19 @@
 import axiosInstance from "@/services/requests/axiosInstance.js";
 
+export async function fetchTargets({ unit }) {
+  const res = await axiosInstance.get("/api/v1/cost-saving/targets", {
+    params: { unit },
+  });
+  return res.data?.data;
+}
+
+export async function fetchProjectStatus({ unit, year }) {
+  const res = await axiosInstance.get("/api/v1/cost-saving/project-status", {
+    params: { unit, ...(year ? { year } : {}) },
+  });
+  return res.data?.data;
+}
+
 export async function fetchSummaryData({ unit, year, month }) {
   const res = await axiosInstance.get("/api/v1/cost-saving/summary", {
     params: { unit, ...(year ? { year } : {}), ...(month !== undefined ? { month } : {}) },
@@ -31,6 +45,13 @@ export async function createCarryForwardYear({ unit, targetYear }) {
   const res = await axiosInstance.post("/api/v1/cost-saving/carry-forward/new-year", {
     unit,
     targetYear,
+  });
+  return res.data;
+}
+
+export async function deleteCarryForwardYear({ unit, year }) {
+  const res = await axiosInstance.delete("/api/v1/cost-saving/carry-forward/year", {
+    params: { unit, year },
   });
   return res.data;
 }

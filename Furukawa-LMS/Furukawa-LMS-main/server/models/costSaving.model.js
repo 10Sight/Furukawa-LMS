@@ -718,7 +718,7 @@ class CostSaving {
           r.investmentMinr || "",
           r.investmentActualMinr || "",
           "",
-          JSON.stringify(EMPTY_MONTHS()),
+          r.planValues || JSON.stringify(EMPTY_MONTHS()),
           JSON.stringify(EMPTY_MONTHS()),
           userId || null,
         ]
@@ -727,6 +727,20 @@ class CostSaving {
     }
 
     return { alreadyExists: false, noSourceData: false, destYear, prevYear, createdCount };
+  }
+
+  static async deleteCarryForwardYear({ unit, year }) {
+    const targetYear = String(year || "").trim();
+    const [countRows] = await executeQuery(
+      `SELECT COUNT(*) as cnt FROM cost_saving_carry_forward WHERE unit = ? AND year = ?`,
+      [unit, targetYear]
+    );
+    const deletedCount = countRows?.[0]?.cnt || 0;
+    await executeQuery(
+      `DELETE FROM cost_saving_carry_forward WHERE unit = ? AND year = ?`,
+      [unit, targetYear]
+    );
+    return { unit, year: targetYear, deletedCount };
   }
 
   static async findCarryForwardRowById(id) {
@@ -923,6 +937,76 @@ class CostSaving {
       reason: reason !== undefined ? String(reason) : "",
       cause: cause !== undefined ? String(cause) : "",
       recoveryPlan: recoveryPlan !== undefined ? String(recoveryPlan) : "",
+    };
+  }
+
+  static async getPlanYearsForUnit(unit) {
+    const [rows] = await executeQuery(
+      `SELECT DISTINCT year FROM cost_saving_plans WHERE unit = ?`,
+      [unit]
+    );
+    return (rows || [])
+      .map((r) => String(r.year || "").trim())
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  }
+
+  static async getProjectStatusData({ unit, year }) {
+    const targetYear = String(year || new Date().getFullYear()).trim();
+
+    // 1. Carry Forward rows for unit & targetYear
+    const [cfRows] = await executeQuery(
+      `SELECT id, departmentName, planValues, actualValues
+       FROM cost_saving_carry_forward
+       WHERE unit = ? AND year = ?`,
+      [unit, targetYear]
+    );
+
+    // 2. Yearly Cost Saving Plan projects & rows for unit & targetYear
+    const [projects] = await executeQuery(
+      `SELECT pr.id, pr.planId, pr.projectIndex, pr.departmentId, pr.departmentName
+       FROM cost_saving_projects pr
+       INNER JOIN cost_saving_plans p ON p.id = pr.planId
+       WHERE p.unit = ? AND p.year = ?
+       ORDER BY p.id ASC, pr.projectIndex ASC, pr.id ASC`,
+      [unit, targetYear]
+    );
+
+    let planRows = [];
+    if (projects && projects.length > 0) {
+      const projectIds = projects.map((p) => p.id);
+      const placeholders = projectIds.map(() => "?").join(",");
+      const [rowResults] = await executeQuery(
+        `SELECT id, projectId, itemName, planValues, actualValues
+         FROM cost_saving_rows
+         WHERE projectId IN (${placeholders})`,
+        projectIds
+      );
+      planRows = rowResults || [];
+    }
+
+    const rowsByProject = new Map();
+    for (const r of planRows) {
+      if (!rowsByProject.has(r.projectId)) rowsByProject.set(r.projectId, []);
+      rowsByProject.get(r.projectId).push({
+        ...r,
+        planValues: safeParseJsonArray(r.planValues),
+        actualValues: safeParseJsonArray(r.actualValues),
+      });
+    }
+
+    return {
+      unit,
+      year: targetYear,
+      carryForwardRows: (cfRows || []).map((r) => ({
+        ...r,
+        planValues: safeParseJsonArray(r.planValues),
+        actualValues: safeParseJsonArray(r.actualValues),
+      })),
+      projects: (projects || []).map((p) => ({
+        ...p,
+        rows: rowsByProject.get(p.id) || [],
+      })),
     };
   }
 }

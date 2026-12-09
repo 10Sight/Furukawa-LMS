@@ -1,5 +1,6 @@
-import React from "react";
-import { Target } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Target, Loader2 } from "lucide-react";
+import { toast } from "react-hot-toast";
 import {
   ResponsiveContainer,
   BarChart,
@@ -11,52 +12,37 @@ import {
   Legend,
   LabelList,
 } from "recharts";
-
-const TARGET_ROWS = [
-  {
-    year: "2023",
-    yearColor: "text-slate-900",
-    target: "26",
-    savingFromProjects: "15.97",
-    carryForwardSaving: "10.92",
-    actualSaving: "26.89",
-    isActualRow: false,
-  },
-  {
-    year: "2024",
-    yearColor: "text-slate-900",
-    target: "29",
-    savingFromProjects: "19.35",
-    carryForwardSaving: "9.65",
-    actualSaving: "29.21",
-    isActualRow: false,
-  },
-  {
-    year: "2025\nPlan",
-    yearColor: "text-blue-600",
-    target: "32.17",
-    savingFromProjects: "21.60",
-    carryForwardSaving: "10.57",
-    actualSaving: "34.99",
-    isActualRow: false,
-  },
-  {
-    year: "2026\n(Plan- Final)",
-    yearColor: "text-slate-900",
-    target: "37",
-    savingFromProjects: "27.67",
-    carryForwardSaving: "9.33",
-    actualSaving: "",
-    isActualRow: false,
-  },
-];
+import { fetchTargets } from "../../../../services/api/costSavingApi.js";
 
 export default function TargetsTab({ selectedUnit }) {
-  const chartData = TARGET_ROWS.map((r) => ({
-    name: r.year.replace(/\n/g, " "),
-    "Target (MINR)": r.target ? Number(r.target) : null,
-    "Actual Saving (MINR)": r.actualSaving ? Number(r.actualSaving) : null,
-  }));
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const loadTargets = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await fetchTargets({ unit: selectedUnit });
+      setRows(data?.rows || []);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Failed to load targets");
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedUnit]);
+
+  useEffect(() => {
+    loadTargets();
+  }, [loadTargets]);
+
+  const chartData = useMemo(
+    () =>
+      rows.map((r) => ({
+        name: r.year,
+        "Target (MINR)": r.target !== "" && r.target != null ? Number(r.target) : null,
+        "Actual Saving (MINR)": r.actualSaving !== "" && r.actualSaving != null ? Number(r.actualSaving) : null,
+      })),
+    [rows]
+  );
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col gap-5">
@@ -84,35 +70,53 @@ export default function TargetsTab({ selectedUnit }) {
         <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-3 m-0">
           Target (MINR) vs. Actual Saving (MINR)
         </h4>
-        <div className="w-full h-80">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData} barGap={2} barCategoryGap="24%" margin={{ top: 28, right: 20, left: 0, bottom: 10 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-              <XAxis
-                dataKey="name"
-                tick={{ fontSize: 15, fontWeight: 800, fill: "#0f172a" }}
-                axisLine={{ stroke: "#cbd5e1" }}
-                tickLine={false}
-              />
-              <YAxis tick={{ fontSize: 12, fill: "#475569" }} unit=" M" />
-              <Tooltip />
-              <Legend wrapperStyle={{ fontSize: 12, fontWeight: 700, paddingTop: 8 }} />
-              <Bar dataKey="Target (MINR)" fill="#4F46E5" maxBarSize={54} radius={[6, 6, 0, 0]}>
-                <LabelList
-                  dataKey="Target (MINR)"
-                  position="top"
-                  style={{ fontSize: 12, fontWeight: 800, fill: "#3730a3" }}
+        <div
+          className="w-full h-80 mx-auto"
+          style={{
+            maxWidth:
+              chartData.length === 1
+                ? "320px"
+                : chartData.length === 2
+                  ? "520px"
+                  : chartData.length === 3
+                    ? "740px"
+                    : "100%",
+          }}
+        >
+          {chartData.length === 0 ? (
+            <div className="h-full flex items-center justify-center text-sm font-semibold text-slate-400">
+              {loading ? "Loading targets chart..." : `No yearly plans found for ${selectedUnit} Unit.`}
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height={320} debounce={50}>
+              <BarChart data={chartData} barGap={6} barCategoryGap="24%" margin={{ top: 28, right: 20, left: 0, bottom: 10 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                <XAxis
+                  dataKey="name"
+                  tick={{ fontSize: 15, fontWeight: 800, fill: "#0f172a" }}
+                  axisLine={{ stroke: "#cbd5e1" }}
+                  tickLine={false}
                 />
-              </Bar>
-              <Bar dataKey="Actual Saving (MINR)" fill="#059669" maxBarSize={54} radius={[6, 6, 0, 0]}>
-                <LabelList
-                  dataKey="Actual Saving (MINR)"
-                  position="top"
-                  style={{ fontSize: 12, fontWeight: 800, fill: "#065f46" }}
-                />
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
+                <YAxis tick={{ fontSize: 12, fill: "#475569" }} unit=" M" />
+                <Tooltip />
+                <Legend wrapperStyle={{ fontSize: 12, fontWeight: 700, paddingTop: 8 }} />
+                <Bar dataKey="Target (MINR)" fill="#4F46E5" maxBarSize={54} radius={[6, 6, 0, 0]} isAnimationActive={false}>
+                  <LabelList
+                    dataKey="Target (MINR)"
+                    position="top"
+                    style={{ fontSize: 12, fontWeight: 800, fill: "#3730a3" }}
+                  />
+                </Bar>
+                <Bar dataKey="Actual Saving (MINR)" fill="#059669" maxBarSize={54} radius={[6, 6, 0, 0]} isAnimationActive={false}>
+                  <LabelList
+                    dataKey="Actual Saving (MINR)"
+                    position="top"
+                    style={{ fontSize: 12, fontWeight: 800, fill: "#065f46" }}
+                  />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          )}
         </div>
       </div>
 
@@ -143,35 +147,42 @@ export default function TargetsTab({ selectedUnit }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-300">
-              {TARGET_ROWS.map((row) => (
-                <tr key={row.year} className="hover:bg-slate-50/70">
-                  <td
-                    className={`px-3 py-2 text-center font-extrabold whitespace-pre-line border-r border-slate-300 ${row.yearColor}`}
-                  >
-                    {row.year}
-                  </td>
-                  <td className="px-3 py-2 text-right font-bold text-blue-600 border-r border-slate-300 tabular-nums">
-                    {row.target}
-                  </td>
-                  <td
-                    className={`px-3 py-2 text-right font-bold border-r border-slate-300 tabular-nums ${
-                      row.isActualRow ? "text-emerald-600" : "text-blue-600"
-                    }`}
-                  >
-                    {row.savingFromProjects}
-                  </td>
-                  <td
-                    className={`px-3 py-2 text-right font-bold border-r border-slate-300 tabular-nums ${
-                      row.isActualRow ? "text-emerald-600" : "text-blue-600"
-                    }`}
-                  >
-                    {row.carryForwardSaving}
-                  </td>
-                  <td className="px-3 py-2 text-right font-bold text-emerald-600 tabular-nums">
-                    {row.actualSaving}
+              {loading && rows.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
+                    <span className="inline-flex items-center gap-2 font-semibold">
+                      <Loader2 size={15} className="animate-spin" />
+                      Loading targets...
+                    </span>
                   </td>
                 </tr>
-              ))}
+              ) : rows.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-8 text-center text-slate-500 font-semibold">
+                    No yearly plans found for {selectedUnit} Unit.
+                  </td>
+                </tr>
+              ) : (
+                rows.map((row) => (
+                  <tr key={row.year} className="hover:bg-slate-50/70">
+                    <td className="px-3 py-2 text-center font-extrabold text-slate-900 border-r border-slate-300">
+                      {row.year}
+                    </td>
+                    <td className="px-3 py-2 text-right font-bold text-blue-600 border-r border-slate-300 tabular-nums">
+                      {row.target}
+                    </td>
+                    <td className="px-3 py-2 text-right font-bold text-blue-600 border-r border-slate-300 tabular-nums">
+                      {row.savingFromProjects}
+                    </td>
+                    <td className="px-3 py-2 text-right font-bold text-blue-600 border-r border-slate-300 tabular-nums">
+                      {row.carryForwardSaving}
+                    </td>
+                    <td className="px-3 py-2 text-right font-bold text-emerald-600 tabular-nums">
+                      {row.actualSaving}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

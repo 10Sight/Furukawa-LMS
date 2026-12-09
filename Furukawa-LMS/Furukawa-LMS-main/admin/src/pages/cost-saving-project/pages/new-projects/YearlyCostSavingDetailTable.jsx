@@ -7,6 +7,7 @@ import {
   carryForwardCostSavingRow,
   createCarryForwardYear,
   deleteCarryForwardRow,
+  deleteCarryForwardYear,
   deleteCostSavingRow,
   fetchCarryForwardPlan,
   fetchDepartmentsList,
@@ -69,6 +70,8 @@ export default function YearlyCostSavingDetailTable({
   const [isNewYearModalOpen, setIsNewYearModalOpen] = useState(false);
   const [newYearInput, setNewYearInput] = useState(String(new Date().getFullYear() + 1));
   const [creatingNewYear, setCreatingNewYear] = useState(false);
+  const [isDeleteYearModalOpen, setIsDeleteYearModalOpen] = useState(false);
+  const [deletingYear, setDeletingYear] = useState(false);
   const [showRowActions, setShowRowActions] = useState(false);
   const [rowToDelete, setRowToDelete] = useState(null);
   const [deletingRow, setDeletingRow] = useState(false);
@@ -249,6 +252,26 @@ export default function YearlyCostSavingDetailTable({
     }
   };
 
+  const handleDeleteCarryForwardYear = async () => {
+    setDeletingYear(true);
+    try {
+      const res = await deleteCarryForwardYear({ unit: selectedUnit, year: cfYear });
+      toast.success(res?.message || `Deleted Carry Forward data for ${cfYear}`);
+      setIsDeleteYearModalOpen(false);
+      setDeptFilter("ALL");
+      const currentYr = String(new Date().getFullYear());
+      if (cfYear !== currentYr) {
+        setCfYear(currentYr);
+      } else {
+        await loadSheet();
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Failed to delete year");
+    } finally {
+      setDeletingYear(false);
+    }
+  };
+
   const handleSaveRowField = async (row, field, value, monthIdx = null) => {
     try {
       let payload = {};
@@ -345,17 +368,31 @@ export default function YearlyCostSavingDetailTable({
           )}
 
           {isCarryForward && (
-            <button
-              type="button"
-              onClick={() => {
-                setNewYearInput(String(Number(cfYear) + 1));
-                setIsNewYearModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold border-none cursor-pointer shadow-sm"
-            >
-              <Plus size={17} />
-              <span>Create Year</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewYearInput(String(Number(cfYear) + 1));
+                  setIsNewYearModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold border-none cursor-pointer shadow-sm"
+              >
+                <Plus size={17} />
+                <span>Create Year</span>
+              </button>
+
+              {sheet?.permissions?.fullAccess && (sheet?.projects?.length || 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setIsDeleteYearModalOpen(true)}
+                  title={`Delete all Carry Forward data for ${cfYear}`}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-sm font-bold border border-rose-200 cursor-pointer shadow-xs"
+                >
+                  <Trash2 size={16} />
+                  <span>Delete {cfYear}</span>
+                </button>
+              )}
+            </>
           )}
 
           {allowAddProject && (
@@ -976,6 +1013,48 @@ export default function YearlyCostSavingDetailTable({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Carry Forward Year Confirmation Modal */}
+      {isDeleteYearModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
+          <div className="bg-white border border-slate-200 rounded-3xl p-6 max-w-[440px] w-full shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle size={20} />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-base font-black text-slate-900 m-0">
+                  Delete Carry Forward Year {cfYear}?
+                </h3>
+                <p className="text-xs text-slate-600 mt-1.5 m-0 leading-relaxed">
+                  Are you sure you want to delete the entire Carry Forward sheet for{" "}
+                  <strong>{selectedUnit} Unit</strong> in <strong>{cfYear}</strong>? All rows for{" "}
+                  <strong>{cfYear}</strong> will be permanently removed. This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 mt-5 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={deletingYear}
+                onClick={() => setIsDeleteYearModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingYear}
+                onClick={handleDeleteCarryForwardYear}
+                className="px-4 py-2 rounded-xl border-none bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-xs font-bold text-white cursor-pointer"
+              >
+                {deletingYear ? "Deleting..." : `Delete ${cfYear}`}
+              </button>
+            </div>
           </div>
         </div>
       )}

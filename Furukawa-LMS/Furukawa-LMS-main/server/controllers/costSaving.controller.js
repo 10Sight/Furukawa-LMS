@@ -191,6 +191,26 @@ export const createCarryForwardYear = asyncHandler(async (req, res) => {
   );
 });
 
+export const deleteCarryForwardYear = asyncHandler(async (req, res) => {
+  if (!hasFullCostSavingAccess(req.user)) {
+    throw new ApiError("Only Full Access or Admin users can delete a Carry Forward year", 403);
+  }
+  const unit = String(req.query.unit || req.body?.unit || "Bawal").trim();
+  const year = String(req.query.year || req.body?.year || "").trim();
+  if (!year || !/^\d{4}$/.test(year)) {
+    throw new ApiError("Valid 4-digit year is required", 400);
+  }
+
+  const result = await CostSaving.deleteCarryForwardYear({ unit, year });
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      result,
+      `Deleted ${result.deletedCount} Carry Forward row(s) for ${year}`
+    )
+  );
+});
+
 export const getYearlyPlans = asyncHandler(async (req, res) => {
   const { unit = "Bawal", year = "ALL" } = req.query;
   const plans = await CostSaving.listPlans({ unit, year });
@@ -540,4 +560,196 @@ export const saveSummaryRemark = asyncHandler(async (req, res) => {
   });
 
   return res.status(200).json(new ApiResponse(200, saved, "Summary remark saved"));
+});
+
+function hasCellValue(v) {
+  if (v === null || v === undefined) return false;
+  const s = String(v).trim();
+  return s !== "" && s !== "-";
+}
+
+function fmt2(n) {
+  return Number.isFinite(n) ? n.toFixed(2) : "0.00";
+}
+
+function computeMonthlyProjectStatus(raw) {
+  const planCF = Array(12).fill(0);
+  const actualCF = Array(12).fill(0);
+  const hasActualCF = Array(12).fill(false);
+
+  for (const r of raw.carryForwardRows || []) {
+    for (let m = 0; m < 12; m++) {
+      planCF[m] += toNum(r.planValues?.[m]);
+      if (hasCellValue(r.actualValues?.[m])) {
+        hasActualCF[m] = true;
+        actualCF[m] += toNum(r.actualValues[m]);
+      }
+    }
+  }
+
+  const planNew = Array(12).fill(0);
+  const actualNew = Array(12).fill(0);
+  const hasActualNew = Array(12).fill(false);
+
+  const deptMap = new Map();
+  for (const proj of raw.projects || []) {
+    const deptName = String(proj.departmentName || "").trim();
+    const deptKey = deptName.toLowerCase();
+    if (!deptKey) continue;
+
+    if (!deptMap.has(deptKey)) {
+      deptMap.set(deptKey, {
+        department: deptName,
+        plan: 0,
+        complete: 0,
+        ongoing: 0,
+        rejected: "",
+      });
+    }
+    const deptEntry = deptMap.get(deptKey);
+
+    for (const r of proj.rows || []) {
+      for (let m = 0; m < 12; m++) {
+        planNew[m] += toNum(r.planValues?.[m]);
+        if (hasCellValue(r.actualValues?.[m])) {
+          hasActualNew[m] = true;
+          actualNew[m] += toNum(r.actualValues[m]);
+        }
+      }
+
+      if (String(r.itemName || "").trim() !== "") {
+        deptEntry.plan += 1;
+        const anyActual = (r.actualValues || []).some((v) => hasCellValue(v));
+        if (anyActual) {
+          deptEntry.complete += 1;
+        } else {
+          deptEntry.ongoing += 1;
+        }
+      }
+    }
+  }
+
+  const netPlan = Array(12).fill(0);
+  const actualTotal = Array(12).fill(null);
+  const planCum = Array(12).fill(0);
+  const actualCum = Array(12).fill(null);
+
+  let lastActualMonth = -1;
+  for (let m = 0; m < 12; m++) {
+    if (hasActualCF[m] || hasActualNew[m]) lastActualMonth = m;
+  }
+
+  let runPlan = 0;
+  let runActual = 0;
+  for (let m = 0; m < 12; m++) {
+    netPlan[m] = planCF[m] + planNew[m];
+    runPlan += netPlan[m];
+    planCum[m] = runPlan;
+
+    if (m <= lastActualMonth) {
+      const aVal = actualCF[m] + actualNew[m];
+      actualTotal[m] = aVal;
+      runActual += aVal;
+      actualCum[m] = runActual;
+    }
+  }
+
+  const sumArr = (arr) => arr.reduce((acc, v) => acc + (Number(v) || 0), 0);
+
+  return {
+    planCF,
+    actualCF,
+    hasActualCF,
+    planNew,
+    actualNew,
+    hasActualNew,
+    netPlan,
+    actualTotal,
+    planCum,
+    actualCum,
+    lastActualMonth,
+    planCFCumNum: sumArr(planCF),
+    actualCFCumNum: sumArr(actualCF),
+    planNewCumNum: sumArr(planNew),
+    actualNewCumNum: sumArr(actualNew),
+    deptMap,
+  };
+}
+
+export const getTargets = asyncHandler(async (req, res) => {
+  const unit = String(req.query.unit || "Bawal").trim();
+  const years = await CostSaving.getPlanYearsForUnit(unit);
+
+  const rows = [];
+  for (const yr of years) {
+    const raw = await CostSaving.getProjectStatusData({ unit, year: yr });
+    const computed = computeMonthlyProjectStatus(raw);
+
+    const targetNum = computed.planCum[11] || 0;
+    const carryForwardNum = computed.planCFCumNum || 0;
+    const savingFromProjectsNum = targetNum - carryForwardNum;
+    const hasActual = computed.lastActualMonth >= 0;
+    const actualSavingNum = hasActual ? computed.actualCum[computed.lastActualMonth] : null;
+
+    rows.push({
+      year: yr,
+      target: fmt2(targetNum),
+      carryForwardSaving: fmt2(carryForwardNum),
+      savingFromProjects: fmt2(savingFromProjectsNum),
+      actualSaving: actualSavingNum !== null ? fmt2(actualSavingNum) : "",
+    });
+  }
+
+  return res.status(200).json(new ApiResponse(200, { unit, rows }, "Targets data fetched"));
+});
+
+export const getProjectStatus = asyncHandler(async (req, res) => {
+  const unit = String(req.query.unit || "Bawal").trim();
+  const year = String(req.query.year || new Date().getFullYear()).trim();
+
+  const raw = await CostSaving.getProjectStatusData({ unit, year });
+  const c = computeMonthlyProjectStatus(raw);
+
+  const monthlySummary = {
+    planCarryForward: c.planCF.map((v) => fmt2(v)),
+    planCarryForwardCum: fmt2(c.planCFCumNum),
+    actualCarryForward: c.actualCF.map((v, m) =>
+      m <= c.lastActualMonth && c.hasActualCF[m] ? fmt2(v) : m <= c.lastActualMonth ? "0.00" : ""
+    ),
+    actualCarryForwardCum: fmt2(c.actualCFCumNum),
+    planNewProjects: c.planNew.map((v) => fmt2(v)),
+    planNewProjectsCum: fmt2(c.planNewCumNum),
+    actualNewProjects: c.actualNew.map((v, m) =>
+      m <= c.lastActualMonth && c.hasActualNew[m] ? fmt2(v) : m <= c.lastActualMonth ? "0.00" : ""
+    ),
+    actualNewProjectsCum: fmt2(c.actualNewCumNum),
+    netPlan: c.netPlan.map((v) => fmt2(v)),
+    actualTotal: c.actualTotal.map((v) => (v !== null ? fmt2(v) : "")),
+    planCumulative: c.planCum.map((v) => fmt2(v)),
+    actualCumulative: c.actualCum.map((v) => (v !== null ? fmt2(v) : "")),
+  };
+
+  const departmentStatus = Array.from(c.deptMap.values());
+  const departmentTotals = departmentStatus.reduce(
+    (acc, r) => ({
+      plan: acc.plan + r.plan,
+      complete: acc.complete + r.complete,
+      ongoing: acc.ongoing + r.ongoing,
+    }),
+    { plan: 0, complete: 0, ongoing: 0 }
+  );
+
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      {
+        unit: raw.unit,
+        year: raw.year,
+        monthlySummary,
+        departmentStatus,
+        departmentTotals,
+      },
+      "Project status data fetched"
+    )
+  );
 });

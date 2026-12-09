@@ -215,14 +215,14 @@ export default function SummaryTab({ selectedUnit }) {
           ) : (
             <div
               className="h-80"
-              style={{ minWidth: chartData.length > 8 ? `${chartData.length * 130}px` : "100%" }}
+              style={{ minWidth: chartData.length > 8 ? `${chartData.length * 150}px` : "100%" }}
             >
               <ResponsiveContainer width="100%" height={320} debounce={50}>
                 <BarChart
                   data={chartData}
-                  barGap={6}
-                  barCategoryGap="28%"
-                  margin={{ top: 24, right: 20, left: 0, bottom: 12 }}
+                  barGap={10}
+                  barCategoryGap="26%"
+                  margin={{ top: 26, right: 20, left: 0, bottom: 12 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                   <XAxis
@@ -234,15 +234,15 @@ export default function SummaryTab({ selectedUnit }) {
                   />
                   <YAxis tick={{ fontSize: 11, fill: "#475569" }} unit=" M" />
                   <Tooltip />
-                  <Bar dataKey="Plan" fill="#60a5fa" maxBarSize={36} radius={[4, 4, 0, 0]} isAnimationActive={false}>
+                  <Bar dataKey="Plan" fill="#60a5fa" maxBarSize={40} radius={[4, 4, 0, 0]} isAnimationActive={false}>
                     <LabelList
                       dataKey="Plan"
                       position="top"
                       formatter={(v) => (v > 0 ? v.toFixed(2) : "")}
-                      style={{ fontSize: 9.5, fontWeight: 700, fill: "#2563eb" }}
+                      style={{ fontSize: 12, fontWeight: 800, fill: "#2563eb" }}
                     />
                   </Bar>
-                  <Bar dataKey="Actual" maxBarSize={36} radius={[4, 4, 0, 0]} isAnimationActive={false}>
+                  <Bar dataKey="Actual" maxBarSize={40} radius={[4, 4, 0, 0]} isAnimationActive={false}>
                     {chartData.map((entry, idx) => (
                       <Cell
                         key={`cell-${idx}`}
@@ -253,7 +253,7 @@ export default function SummaryTab({ selectedUnit }) {
                       dataKey="Actual"
                       position="top"
                       formatter={(v) => (v > 0 ? v.toFixed(2) : "")}
-                      style={{ fontSize: 9.5, fontWeight: 700, fill: "#0f172a" }}
+                      style={{ fontSize: 12, fontWeight: 800, fill: "#0f172a" }}
                     />
                   </Bar>
                 </BarChart>

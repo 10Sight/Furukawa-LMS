@@ -3,6 +3,7 @@ import verifyJWT from "../middlewares/auth.middleware.js";
 import {
   getCarryForwardPlan,
   createCarryForwardYear,
+  deleteCarryForwardYear,
   getYearlyPlans,
   createYearlyPlan,
   deleteYearlyPlan,
@@ -16,17 +17,22 @@ import {
   deleteCarryForwardRow,
   getSummary,
   saveSummaryRemark,
+  getProjectStatus,
+  getTargets,
 } from "../controllers/costSaving.controller.js";
 
 const router = Router();
 
 router.use(verifyJWT);
 
+router.get("/targets", getTargets);
+router.get("/project-status", getProjectStatus);
 router.get("/summary", getSummary);
 router.put("/summary/remarks", saveSummaryRemark);
 
 router.get("/carry-forward", getCarryForwardPlan);
 router.post("/carry-forward/new-year", createCarryForwardYear);
+router.delete("/carry-forward/year", deleteCarryForwardYear);
 router.patch("/carry-forward/rows/:id", updateCarryForwardRow);
 router.delete("/carry-forward/rows/:id", deleteCarryForwardRow);
 

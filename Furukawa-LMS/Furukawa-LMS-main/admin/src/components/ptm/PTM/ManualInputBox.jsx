@@ -82,8 +82,14 @@ export default function ManualInputBox({
   }, [defaultHeight]);
 
   useLayoutEffect(() => {
-    growToFit();
-  }, [draftValue, growToFit]);
+    const el = textareaRef.current;
+    if (!el || !el.value) {
+      if (el) el.style.height = `${defaultHeight}px`;
+      return undefined;
+    }
+    const rafId = requestAnimationFrame(growToFit);
+    return () => cancelAnimationFrame(rafId);
+  }, [draftValue, growToFit, defaultHeight]);
 
   const chooseOption = (option) => {
     latestDraftRef.current = option;

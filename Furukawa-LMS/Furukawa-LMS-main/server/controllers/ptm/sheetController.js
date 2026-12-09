@@ -2,6 +2,81 @@ import { executeQuery } from '../../db/mssqlHelper.js';
 import PTMModel from '../../models/ptm/ptm.model.js';
 import { isUserAdmin } from '../../utils/ptm/authCheck.js';
 
+const stripInlineAttachmentData = (file) => {
+  if (!file || typeof file !== 'object') return file;
+  if (typeof file.url === 'string' && file.url.length > 2048 && file.url.startsWith('data:')) {
+    return { ...file, url: '', isLazy: true };
+  }
+  return file;
+};
+
+const sanitizeRowsForSheetLoad = (rows) => {
+  if (!Array.isArray(rows)) return rows;
+  return rows.map((row) => {
+    if (!row || typeof row !== 'object') return row;
+    const next = { ...row };
+    if (next.deliverableFile) {
+      next.deliverableFile = stripInlineAttachmentData(next.deliverableFile);
+    }
+    if (Array.isArray(next.deliverableFiles)) {
+      next.deliverableFiles = next.deliverableFiles.map(stripInlineAttachmentData);
+    }
+    return next;
+  });
+};
+
+const restoreLazyAttachmentUrls = (incomingRows, existingRows) => {
+  if (!Array.isArray(incomingRows) || !Array.isArray(existingRows) || existingRows.length === 0) {
+    return incomingRows;
+  }
+  const existingById = new Map();
+  for (const r of existingRows) {
+    if (r && r.id) existingById.set(String(r.id), r);
+  }
+
+  const restoreFile = (file, prevFiles, idx) => {
+    if (!file || typeof file !== 'object' || !file.isLazy || file.url) return file;
+    const match =
+      prevFiles.find((pf) => pf && file.id && pf.id === file.id) ||
+      prevFiles[idx];
+    if (match && match.url) {
+      const { isLazy, ...clean } = file;
+      return { ...clean, url: match.url };
+    }
+    return file;
+  };
+
+  return incomingRows.map((row) => {
+    if (!row || typeof row !== 'object') return row;
+    const prevRow = row.id ? existingById.get(String(row.id)) : null;
+    if (!prevRow) return row;
+
+    const prevFiles = Array.isArray(prevRow.deliverableFiles) && prevRow.deliverableFiles.length > 0
+      ? prevRow.deliverableFiles
+      : (prevRow.deliverableFile ? [prevRow.deliverableFile] : []);
+
+    if (prevFiles.length === 0) return row;
+
+    let changed = false;
+    const next = { ...row };
+    if (next.deliverableFile && next.deliverableFile.isLazy && !next.deliverableFile.url) {
+      next.deliverableFile = restoreFile(next.deliverableFile, prevFiles, 0);
+      changed = true;
+    }
+    if (Array.isArray(next.deliverableFiles)) {
+      const restoredList = next.deliverableFiles.map((f, idx) => {
+        if (f && f.isLazy && !f.url) {
+          changed = true;
+          return restoreFile(f, prevFiles, idx);
+        }
+        return f;
+      });
+      if (changed) next.deliverableFiles = restoredList;
+    }
+    return changed ? next : row;
+  });
+};
+
 export async function getSheet(req, res) {
   try {
     await PTMModel.ensureInitialized();
@@ -16,11 +91,13 @@ export async function getSheet(req, res) {
       return res.json({ success: true, data: null });
     }
 
+    const parsedRows = row.rows_data ? sanitizeRowsForSheetLoad(JSON.parse(row.rows_data)) : null;
+
     return res.json({
       success: true,
       data: {
         headerInfo: row.header_info ? JSON.parse(row.header_info) : null,
-        rows: row.rows_data ? JSON.parse(row.rows_data) : null,
+        rows: parsedRows,
       },
     });
   } catch (error) {
@@ -38,7 +115,8 @@ export async function saveSheet(req, res) {
     const { key } = req.params;
     const { headerInfo, rows, isAutoSave } = req.body;
 
-    // Check if rows are being deleted from an existing sheet
+    // Check if rows are being deleted from an existing sheet and preserve any lazy-loaded attachment URLs
+    let rowsToSave = rows;
     if (Array.isArray(rows)) {
       const [existingRowsResult] = await executeQuery(
         'SELECT rows_data FROM dbo.ptm_sheets WHERE sheet_key = ?',
@@ -59,6 +137,7 @@ export async function saveSheet(req, res) {
                 message: 'Forbidden: Only administrators have permission to delete rows from the sheet.',
               });
             }
+            rowsToSave = restoreLazyAttachmentUrls(rows, existingRows);
           }
         } catch (err) {
           console.warn('Error checking row permissions:', err);
@@ -67,7 +146,7 @@ export async function saveSheet(req, res) {
     }
 
     const headerStr = headerInfo ? JSON.stringify(headerInfo) : null;
-    const rowsStr = rows ? JSON.stringify(rows) : null;
+    const rowsStr = rowsToSave ? JSON.stringify(rowsToSave) : null;
 
     const now = Date.now();
     const lastSnapshotAt = lastAutoSnapshotByKey.get(key) || 0;

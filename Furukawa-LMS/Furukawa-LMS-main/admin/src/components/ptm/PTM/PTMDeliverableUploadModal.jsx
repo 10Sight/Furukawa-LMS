@@ -1,13 +1,17 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import axiosInstance from '@/services/requests/axiosInstance.js';
 import {
   X,
   Image as ImageIcon,
   FileText,
   FileSpreadsheet,
   Presentation,
-  UploadCloud
+  UploadCloud,
+  Loader2
 } from 'lucide-react';
+
+const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB limit for Image, PDF, Excel, PPT
 
 export default function PTMDeliverableUploadModal({
   isOpen,
@@ -17,12 +21,22 @@ export default function PTMDeliverableUploadModal({
 }) {
   const [isDragOver, setIsDragOver] = useState(false);
   const [imagePreviews, setImagePreviews] = useState([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
 
   useEffect(() => {
     return () => imagePreviews.forEach((preview) => URL.revokeObjectURL(preview.url));
   }, [imagePreviews]);
 
-  const readFileAsAttachment = (file, type) => new Promise((resolve) => {
+  useEffect(() => {
+    if (!isOpen) {
+      setIsDragOver(false);
+      setUploading(false);
+      setUploadProgress(0);
+    }
+  }, [isOpen]);
+
+  const readFileAsDataUrlFallback = (file, type) => new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (evt) => {
       resolve({
@@ -34,35 +48,77 @@ export default function PTMDeliverableUploadModal({
         lastModified: file.lastModified
       });
     };
-    reader.onerror = () => {
-      resolve({
+    reader.onerror = () => reject(new Error(`Failed to read "${file.name}".`));
+    reader.readAsDataURL(file);
+  });
+
+  const uploadSingleDeliverable = async (file, type, onFileProgress) => {
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const response = await axiosInstance.post('/api/upload/single', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        onUploadProgress: (evt) => {
+          if (evt.total) {
+            onFileProgress?.(Math.round((evt.loaded * 100) / evt.total));
+          }
+        },
+      });
+      const uploadedUrl = response?.data?.data?.url;
+      if (!uploadedUrl) {
+        throw new Error('Upload response missing file URL');
+      }
+      return {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         name: file.name,
         type,
         size: file.size,
-        url: URL.createObjectURL(file),
+        url: uploadedUrl,
         lastModified: file.lastModified
-      });
-    };
-    reader.readAsDataURL(file);
-  });
+      };
+    } catch (err) {
+      // Only allow inline base64 fallback for small files (<= 2 MB) if upload server is unreachable
+      if (file.size <= 2 * 1024 * 1024) {
+        return readFileAsDataUrlFallback(file, type);
+      }
+      throw new Error(err?.response?.data?.message || err?.message || `Failed to upload "${file.name}" to server.`);
+    }
+  };
 
   const processFiles = useCallback(async (filesWithTypes) => {
-    if (!filesWithTypes.length) return;
-    const MAX_SIZE = 25 * 1024 * 1024; // 25 MB limit
+    if (!filesWithTypes.length || uploading) return;
     const valid = [];
     for (const { file, type } of filesWithTypes) {
-      if (file.size > MAX_SIZE) {
-        window.alert(`File "${file.name}" exceeds the maximum allowed limit of 25 MB.`);
+      if (file.size > MAX_FILE_SIZE_BYTES) {
+        const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
+        window.alert(`File "${file.name}" is ${sizeMB} MB, which exceeds the maximum allowed limit of 50 MB.`);
         continue;
       }
       valid.push({ file, type });
     }
     if (!valid.length) return;
-    const uploaded = await Promise.all(valid.map(({ file, type }) => readFileAsAttachment(file, type)));
-    onUploadSuccess?.(uploaded);
-    onClose();
-  }, [onUploadSuccess, onClose]);
+
+    setUploading(true);
+    setUploadProgress(0);
+    try {
+      const uploaded = [];
+      for (let i = 0; i < valid.length; i++) {
+        const { file, type } = valid[i];
+        const result = await uploadSingleDeliverable(file, type, (pct) => {
+          const overall = Math.round(((i + pct / 100) / valid.length) * 100);
+          setUploadProgress(overall);
+        });
+        uploaded.push(result);
+      }
+      onUploadSuccess?.(uploaded);
+      onClose();
+    } catch (err) {
+      window.alert(err?.message || 'Failed to upload file(s). Please try again.');
+    } finally {
+      setUploading(false);
+      setUploadProgress(0);
+    }
+  }, [onUploadSuccess, onClose, uploading]);
 
   const handleDrop = useCallback((e) => {
     e.preventDefault();
@@ -231,18 +287,35 @@ export default function PTMDeliverableUploadModal({
             }`}
             onDragOver={(e) => {
               e.preventDefault();
-              setIsDragOver(true);
+              if (!uploading) setIsDragOver(true);
             }}
             onDragLeave={(e) => {
               if (!e.currentTarget.contains(e.relatedTarget)) setIsDragOver(false);
             }}
-            onDrop={handleDrop}
+            onDrop={(e) => {
+              if (uploading) {
+                e.preventDefault();
+                return;
+              }
+              handleDrop(e);
+            }}
           >
-            <UploadCloud className="mx-auto mb-2 h-6 w-6 text-blue-600" />
-            <p className="text-sm font-semibold text-slate-700">Drag and drop file here</p>
-            <p className="mt-1 text-xs text-slate-500">
-              Drop file here, or choose an upload card below. Supports Image, PDF, Excel, PPT (up to 25 MB).
-            </p>
+            {uploading ? (
+              <div className="flex flex-col items-center gap-2 py-1">
+                <Loader2 className="h-6 w-6 text-blue-600 animate-spin" />
+                <p className="text-sm font-semibold text-blue-700">
+                  Uploading file... {uploadProgress > 0 ? `${uploadProgress}%` : ''}
+                </p>
+              </div>
+            ) : (
+              <>
+                <UploadCloud className="mx-auto mb-2 h-6 w-6 text-blue-600" />
+                <p className="text-sm font-semibold text-slate-700">Drag and drop file here</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Drop file here, or choose an upload card below. Supports Image, PDF, Excel, PPT (up to 50 MB).
+                </p>
+              </>
+            )}
           </div>
 
           {/* 4 Upload Cards: Image, PDF, Excel, PPT */}
@@ -257,6 +330,7 @@ export default function PTMDeliverableUploadModal({
                   <input
                     type="file"
                     multiple
+                    disabled={uploading}
                     accept={opt.accept}
                     className="hidden"
                     onChange={(e) => handleFileChange(opt, e)}

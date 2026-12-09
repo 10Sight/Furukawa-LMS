@@ -37,6 +37,7 @@ function getAuthHeaders() {
       headers['x-user-role'] = role;
       headers['x-user-is-admin'] = String(isAdmin);
       headers['x-user-name'] = u.userName || u.username || u.name || '';
+      headers['x-user-code'] = u.employeeId || u.code || u.empId || '';
       headers['x-user-id'] = String(u.id || u._id || '');
     }
   } catch { }
@@ -45,6 +46,7 @@ function getAuthHeaders() {
 
 async function request(url, options = {}) {
   const config = {
+    credentials: 'include',
     ...options,
     headers: {
       ...getAuthHeaders(),

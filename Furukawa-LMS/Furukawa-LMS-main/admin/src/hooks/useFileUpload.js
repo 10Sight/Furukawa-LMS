@@ -12,8 +12,8 @@ const useFileUpload = () => {
     }
 
     const {
-      allowedTypes = ['pdf', 'doc', 'docx', 'txt', 'jpg', 'jpeg', 'png'],
-      maxSizeBytes = 10 * 1024 * 1024, // 10MB default
+      allowedTypes = ['pdf', 'doc', 'docx', 'txt', 'jpg', 'jpeg', 'png', 'xlsx', 'xls', 'csv', 'ppt', 'pptx'],
+      maxSizeBytes = 50 * 1024 * 1024, // 50MB default
       folder = 'submissions'
     } = options;
 

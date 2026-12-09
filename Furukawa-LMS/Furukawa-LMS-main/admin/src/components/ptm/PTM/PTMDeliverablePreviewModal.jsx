@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
+import axiosInstance from '@/services/requests/axiosInstance.js';
 import {
   X,
   Download,
@@ -12,6 +13,7 @@ import {
   ZoomOut,
   RotateCcw,
   ExternalLink,
+  Loader2,
 } from 'lucide-react';
 
 function dataUrlToUint8Array(dataUrl) {
@@ -44,6 +46,9 @@ export default function PTMDeliverablePreviewModal({
   readOnly = false,
   editHref = '',
   onBeforeOpenEdit = null,
+  sheetKey = '',
+  rowId = '',
+  fileIndex = 0,
 }) {
   const [excelSheets, setExcelSheets] = useState([]);
   const [activeSheetIdx, setActiveSheetIdx] = useState(0);
@@ -51,71 +56,128 @@ export default function PTMDeliverablePreviewModal({
   const [excelError, setExcelError] = useState('');
   const [pdfBlobUrl, setPdfBlobUrl] = useState('');
   const [zoom, setZoom] = useState(1);
+  const [resolvedFile, setResolvedFile] = useState(file);
+  const [loadingFile, setLoadingFile] = useState(false);
+
+  const activeFile = resolvedFile || file;
 
   const fileType = useMemo(() => {
-    if (!file) return '';
-    if (file.type) return file.type;
-    const name = String(file.name || '').toLowerCase();
+    if (!activeFile) return '';
+    if (activeFile.type) return activeFile.type;
+    const name = String(activeFile.name || '').toLowerCase();
     if (/\.pdf$/i.test(name)) return 'pdf';
     if (/\.(xlsx?|csv)$/i.test(name)) return 'excel';
     if (/\.pptx?$/i.test(name)) return 'ppt';
     return 'image';
-  }, [file]);
+  }, [activeFile]);
 
   useEffect(() => {
+    let cancelled = false;
+    let objectUrlToRevoke = '';
+
     setZoom(1);
     setExcelSheets([]);
     setActiveSheetIdx(0);
     setActiveCell(null);
     setExcelError('');
     setPdfBlobUrl('');
+    setResolvedFile(file);
 
-    if (!isOpen || !file?.url) return undefined;
-
-    if (fileType === 'excel') {
-      try {
-        let workbook;
-        if (String(file.url).startsWith('data:')) {
-          const bytes = dataUrlToUint8Array(file.url);
-          workbook = XLSX.read(bytes, { type: 'array' });
-        } else {
-          workbook = XLSX.read(file.url, { type: 'string' });
-        }
-        const parsed = workbook.SheetNames.map((sheetName) => {
-          const sheet = workbook.Sheets[sheetName];
-          const rawRows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
-          const maxCols = Math.max(8, ...rawRows.map((r) => (Array.isArray(r) ? r.length : 0)));
-          const normalizedRows = rawRows.length > 0
-            ? rawRows.map((r) => {
-              const arr = Array.isArray(r) ? r.map((v) => (v === null || v === undefined ? '' : String(v))) : [];
-              while (arr.length < maxCols) arr.push('');
-              return arr;
-            })
-            : Array.from({ length: 10 }, () => Array(maxCols).fill(''));
-          return { name: sheetName, rows: normalizedRows };
-        });
-        setExcelSheets(parsed);
-      } catch (err) {
-        console.warn('Could not parse Excel preview:', err);
-        setExcelError('Unable to parse this spreadsheet for preview. You can still download it.');
-      }
+    if (!isOpen || !file) {
+      setLoadingFile(false);
       return undefined;
     }
 
-    if (fileType === 'pdf' && String(file.url).startsWith('data:')) {
-      try {
-        const bytes = dataUrlToUint8Array(file.url);
-        const blob = new Blob([bytes], { type: 'application/pdf' });
-        const objectUrl = URL.createObjectURL(blob);
-        setPdfBlobUrl(objectUrl);
-        return () => URL.revokeObjectURL(objectUrl);
-      } catch (err) {
-        console.warn('Could not create PDF blob URL:', err);
+    async function loadAndParse() {
+      let targetFile = file;
+      if ((file.isLazy || !file.url) && sheetKey && rowId) {
+        setLoadingFile(true);
+        try {
+          const res = await axiosInstance.get(
+            `/api/sheets/${encodeURIComponent(sheetKey)}/deliverable`,
+            { params: { rowId, fileIndex } }
+          );
+          if (res?.data?.data?.file) {
+            targetFile = res.data.data.file;
+            if (!cancelled) setResolvedFile(targetFile);
+          }
+        } catch (err) {
+          console.warn('Could not lazy-load deliverable:', err);
+        }
       }
+
+      if (cancelled || !targetFile?.url) {
+        if (!cancelled) setLoadingFile(false);
+        return;
+      }
+
+      const detectedType = targetFile.type || (() => {
+        const name = String(targetFile.name || '').toLowerCase();
+        if (/\.pdf$/i.test(name)) return 'pdf';
+        if (/\.(xlsx?|csv)$/i.test(name)) return 'excel';
+        if (/\.pptx?$/i.test(name)) return 'ppt';
+        return 'image';
+      })();
+
+      if (detectedType === 'excel') {
+        setLoadingFile(true);
+        try {
+          let workbook;
+          if (String(targetFile.url).startsWith('data:')) {
+            const bytes = dataUrlToUint8Array(targetFile.url);
+            workbook = XLSX.read(bytes, { type: 'array' });
+          } else {
+            const resp = await fetch(targetFile.url);
+            if (!resp.ok) throw new Error('Failed to fetch Excel file');
+            const buf = await resp.arrayBuffer();
+            workbook = XLSX.read(new Uint8Array(buf), { type: 'array' });
+          }
+          if (cancelled) return;
+          const parsed = workbook.SheetNames.map((sheetName) => {
+            const sheet = workbook.Sheets[sheetName];
+            const rawRows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+            const maxCols = Math.max(8, ...rawRows.map((r) => (Array.isArray(r) ? r.length : 0)));
+            const normalizedRows = rawRows.length > 0
+              ? rawRows.map((r) => {
+                const arr = Array.isArray(r) ? r.map((v) => (v === null || v === undefined ? '' : String(v))) : [];
+                while (arr.length < maxCols) arr.push('');
+                return arr;
+              })
+              : Array.from({ length: 10 }, () => Array(maxCols).fill(''));
+            return { name: sheetName, rows: normalizedRows };
+          });
+          setExcelSheets(parsed);
+        } catch (err) {
+          console.warn('Could not parse Excel preview:', err);
+          if (!cancelled) {
+            setExcelError('Unable to parse this spreadsheet for preview. You can still download it.');
+          }
+        } finally {
+          if (!cancelled) setLoadingFile(false);
+        }
+        return;
+      }
+
+      if (detectedType === 'pdf' && String(targetFile.url).startsWith('data:')) {
+        try {
+          const bytes = dataUrlToUint8Array(targetFile.url);
+          const blob = new Blob([bytes], { type: 'application/pdf' });
+          objectUrlToRevoke = URL.createObjectURL(blob);
+          if (!cancelled) setPdfBlobUrl(objectUrlToRevoke);
+        } catch (err) {
+          console.warn('Could not create PDF blob URL:', err);
+        }
+      }
+      if (!cancelled) setLoadingFile(false);
     }
 
-    return undefined;
-  }, [isOpen, file, fileType]);
+    loadAndParse();
+
+    return () => {
+      cancelled = true;
+      if (objectUrlToRevoke) URL.revokeObjectURL(objectUrlToRevoke);
+    };
+  }, [isOpen, file, sheetKey, rowId, fileIndex]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -203,8 +265,8 @@ export default function PTMDeliverablePreviewModal({
   };
 
   const handleDownload = () => {
-    let href = pdfBlobUrl || file.url;
-    let downloadName = file.name || 'deliverable';
+    let href = pdfBlobUrl || activeFile.url;
+    let downloadName = activeFile.name || 'deliverable';
     if (fileType === 'excel' && excelSheets.length > 0 && !excelError) {
       const built = buildWorkbookDataUrl();
       href = built.url;
@@ -361,24 +423,31 @@ export default function PTMDeliverablePreviewModal({
 
         {/* Body */}
         <div className={`flex-1 overflow-auto ${isExcel ? 'bg-white p-0 flex flex-col' : 'min-h-[380px] bg-slate-100/70 p-4'}`}>
-          {fileType === 'image' && (
-            <div className="w-full h-full flex items-center justify-center overflow-auto">
-              <img
-                src={file.url}
-                alt={file.name || 'Uploaded deliverable'}
-                style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}
-                className="max-w-full max-h-[72vh] object-contain rounded-lg shadow-md bg-white transition-transform duration-150"
-              />
+          {loadingFile ? (
+            <div className="w-full h-full min-h-[340px] flex flex-col items-center justify-center gap-2 text-slate-500">
+              <Loader2 className="w-7 h-7 animate-spin text-blue-600" />
+              <span className="text-xs font-medium">Loading file preview...</span>
             </div>
-          )}
+          ) : (
+            <>
+              {fileType === 'image' && (
+                <div className="w-full h-full flex items-center justify-center overflow-auto">
+                  <img
+                    src={activeFile.url}
+                    alt={activeFile.name || 'Uploaded deliverable'}
+                    style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}
+                    className="max-w-full max-h-[72vh] object-contain rounded-lg shadow-md bg-white transition-transform duration-150"
+                  />
+                </div>
+              )}
 
-          {fileType === 'pdf' && (
-            <iframe
-              src={pdfBlobUrl || file.url}
-              title={file.name || 'PDF Preview'}
-              className="w-full h-[72vh] rounded-lg border border-slate-200 bg-white"
-            />
-          )}
+              {fileType === 'pdf' && (
+                <iframe
+                  src={pdfBlobUrl || activeFile.url}
+                  title={activeFile.name || 'PDF Preview'}
+                  className="w-full h-[72vh] rounded-lg border border-slate-200 bg-white"
+                />
+              )}
 
           {fileType === 'ppt' && (
             <div className="w-full min-h-[340px] flex flex-col items-center justify-center rounded-xl border border-amber-200 bg-white p-8 text-center shadow-xs">
@@ -479,6 +548,8 @@ export default function PTMDeliverablePreviewModal({
                   ))}
                 </div>
               )}
+            </>
+          )}
             </>
           )}
         </div>

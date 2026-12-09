@@ -3028,7 +3028,7 @@ export default function PTMTable({
                           </>
                         )}
 
-                        {/* 3. AIAG APQP Requirements — Searchable dropdown with suggestion history */}
+                        {/* 3. AIAG APQP Requirements — Manual input */}
                         <td
                           className={`sticky z-20 ptm-sticky-col-last h-full min-w-[190px] w-48 p-0 align-top ${isChildRow(row) ? 'bg-[#F8FAFC]' : 'bg-white'} ${!canEditCell(row, 'reqName') ? 'pointer-events-none opacity-75' : ''}`}
                           style={{ left: `${frozenApqpLeft}px` }}
@@ -3053,7 +3053,7 @@ export default function PTMTable({
                             <div className="h-full min-w-0 flex-1">
                               <ManualInputBox
                                 value={row.reqName || ''}
-                                noDropdown={false}
+                                noDropdown={true}
                                 onChange={(e) => handleCellChange(originalIndex, 'reqName', e.target.value)}
                                 onKeyDown={(e) => handleKeyDown(e, originalIndex, 'reqName')}
                                 data-row={originalIndex}
@@ -4226,6 +4226,13 @@ export default function PTMTable({
       <PTMDeliverablePreviewModal
         isOpen={deliverablePreviewModal.isOpen}
         file={deliverablePreviewModal.file}
+        sheetKey={sheetKey}
+        rowId={
+          deliverablePreviewModal.rowIndex !== null
+            ? rows[deliverablePreviewModal.rowIndex]?.id || ''
+            : ''
+        }
+        fileIndex={deliverablePreviewModal.fileIndex ?? 0}
         readOnly={
           deliverablePreviewModal.rowIndex !== null
             ? !canEditCell(rows[deliverablePreviewModal.rowIndex], 'deliverableRequired')

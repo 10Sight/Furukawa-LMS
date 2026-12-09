@@ -16,7 +16,7 @@ export default function FileUploadSelectionModal({
   onSelectType,
   onUploadSuccess,
   columnTitle = "Image (Before)",
-  maxFileSizeMb = 15,
+  maxFileSizeMb = 50,
   includeVideo = true,
   allowedTypes = null,
 }) {

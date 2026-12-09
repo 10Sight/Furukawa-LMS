@@ -809,6 +809,91 @@ export function hasValidStdDuration(value) {
   return normalized !== '' && Number.isFinite(Number(normalized)) && Number(normalized) >= 0;
 }
 
+export function normalizeAttachmentFormat(explicitType = '', fileName = '', url = '') {
+  const t = String(explicitType || '').trim().toLowerCase();
+  if (['image', 'pdf', 'excel', 'ppt', 'video'].includes(t)) return t;
+  const nameLower = String(fileName || '').trim().toLowerCase();
+  const ext = nameLower.includes('.') ? nameLower.split('.').pop() : '';
+  const urlLower = String(url || '').trim().toLowerCase();
+  if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'].includes(ext) || urlLower.startsWith('data:image/')) {
+    return 'image';
+  }
+  if (ext === 'pdf' || urlLower.startsWith('data:application/pdf')) {
+    return 'pdf';
+  }
+  if (['xls', 'xlsx', 'csv'].includes(ext) || urlLower.includes('spreadsheet') || urlLower.includes('excel')) {
+    return 'excel';
+  }
+  if (['ppt', 'pptx'].includes(ext) || urlLower.includes('presentation') || urlLower.includes('powerpoint')) {
+    return 'ppt';
+  }
+  if (['mp4', 'webm', 'ogg', 'mov', 'avi', 'mkv', 'wmv', 'flv'].includes(ext) || urlLower.startsWith('data:video/')) {
+    return 'video';
+  }
+  return null;
+}
+
+export function getRowBeforeFormat(row) {
+  if (!row || typeof row !== 'object') return null;
+  const images = Array.isArray(row.imagesBefore) ? row.imagesBefore : [];
+  if (images.length > 0) {
+    const first = images[0];
+    const fmt = normalizeAttachmentFormat(first?.type, first?.name, first?.url);
+    if (fmt) return fmt;
+  }
+  if (row.imageBefore) {
+    const fmt = normalizeAttachmentFormat(
+      row.fileTypeBefore || row.imageBeforeType,
+      row.imageBeforeName,
+      row.imageBefore
+    );
+    if (fmt) return fmt;
+  }
+  return null;
+}
+
+export function getRowAfterFormats(row) {
+  const formats = new Set();
+  if (!row || typeof row !== 'object') return formats;
+
+  const images = Array.isArray(row.imagesAfter) ? row.imagesAfter : [];
+  for (const img of images) {
+    if (!img) continue;
+    const fmt = normalizeAttachmentFormat(img.type || 'image', img.name, img.url);
+    if (fmt) formats.add(fmt);
+  }
+
+  const attachments = Array.isArray(row.attachmentsAfter) ? row.attachmentsAfter : [];
+  for (const att of attachments) {
+    if (!att) continue;
+    const fmt = normalizeAttachmentFormat(att.type, att.name, att.url);
+    if (fmt) formats.add(fmt);
+  }
+
+  if (row.imageAfter) {
+    const fmt = normalizeAttachmentFormat(
+      row.fileTypeAfter || row.imageAfterType,
+      row.imageAfterName,
+      row.imageAfter
+    );
+    if (fmt) formats.add(fmt);
+  }
+
+  return formats;
+}
+
+export function getMissingImageAfterFormatRequirement(row) {
+  const requiredFormat = getRowBeforeFormat(row);
+  if (!requiredFormat) {
+    return { requiredFormat: null, isMissing: false };
+  }
+  const afterFormats = getRowAfterFormats(row);
+  return {
+    requiredFormat,
+    isMissing: !afterFormats.has(requiredFormat)
+  };
+}
+
 export function getMissingConfirmationMandatoryFields(row) {
   if (!row || typeof row !== 'object') {
     return [...CONFIRMATION_MANDATORY_COLUMNS];
@@ -912,6 +997,12 @@ export function getMissingConfirmationMandatoryFields(row) {
   const staffNameVal = String(row.staffName || row.staffEmployee || staffFromList[0] || '').trim();
   if (!staffNameVal) {
     missing.push('Staff name (Responsible Person)');
+  }
+
+  // 15. Image (After) must include an attachment matching Image (Before)'s format (other formats are optional)
+  const formatReq = getMissingImageAfterFormatRequirement(row);
+  if (formatReq.isMissing) {
+    missing.push(`Image (After) (${formatReq.requiredFormat.toUpperCase()})`);
   }
 
   return missing;

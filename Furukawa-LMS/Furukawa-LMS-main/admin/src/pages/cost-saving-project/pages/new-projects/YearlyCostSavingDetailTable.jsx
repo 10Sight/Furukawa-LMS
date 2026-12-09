@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Filter, Plus, X, Loader2, Lock, ChevronDown, Trash2, Eye, EyeOff } from "lucide-react";
+import { ArrowLeft, Filter, Plus, X, Loader2, Lock, ChevronDown, Trash2, SlidersHorizontal, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import {
   addProjectToPlan,
@@ -23,11 +23,13 @@ function sumValues(arr) {
   }, 0);
 }
 
-export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit, onBack }) {
+export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit, onBack, allowAddProject = true }) {
   const [sheet, setSheet] = useState(null);
   const [loading, setLoading] = useState(true);
   const [deptFilter, setDeptFilter] = useState("ALL");
   const [showRowActions, setShowRowActions] = useState(true);
+  const [rowToDelete, setRowToDelete] = useState(null);
+  const [deletingRow, setDeletingRow] = useState(false);
 
   // Add Project modal
   const [isAddProjOpen, setIsAddProjOpen] = useState(false);
@@ -81,7 +83,7 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
     actualTotal: "0.000",
   };
 
-  const yearLabel = String(plan?.year || "2026");
+  const yearLabel = String(plan?.year || new Date().getFullYear());
   const yrSuffix = yearLabel.slice(-2);
   const monthHeaders = MONTH_PREFIXES.map((m) => `${m}-${yrSuffix}`);
 
@@ -148,13 +150,20 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
     }
   };
 
-  const handleDeleteRow = async (rowId) => {
+  const handleConfirmDeleteRow = async () => {
+    if (!rowToDelete?.row) return;
+    setDeletingRow(true);
     try {
-      await deleteCostSavingRow(rowId);
-      toast.success("Row deleted");
+      const res = await deleteCostSavingRow(rowToDelete.row.id);
+      toast.success(
+        res?.data?.deletedProject ? "Last row deleted; project removed" : "Row deleted"
+      );
+      setRowToDelete(null);
       await loadSheet();
     } catch (err) {
       toast.error(err?.response?.data?.message || "Failed to delete row");
+    } finally {
+      setDeletingRow(false);
     }
   };
 
@@ -187,14 +196,16 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
       {/* Top Action Bar */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 px-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 text-xs font-bold text-slate-700 cursor-pointer"
-          >
-            <ArrowLeft size={15} />
-            <span>Back to List</span>
-          </button>
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              <ArrowLeft size={15} />
+              <span>Back to List</span>
+            </button>
+          )}
           <div>
             <h3 className="text-lg font-black text-slate-900 m-0">
               {plan?.projectName || `Cost Saving - ${yearLabel}`} ({yearLabel})
@@ -227,14 +238,16 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={handleOpenAddProject}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold border-none cursor-pointer shadow-sm"
-          >
-            <Plus size={15} />
-            <span>Add Project</span>
-          </button>
+          {allowAddProject && (
+            <button
+              type="button"
+              onClick={handleOpenAddProject}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold border-none cursor-pointer shadow-sm"
+            >
+              <Plus size={15} />
+              <span>Add Project</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -253,16 +266,19 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
               <thead className="sticky top-0 z-20 bg-slate-100 shadow-sm">
                 <tr className="bg-slate-100 text-slate-900 font-bold border-b border-slate-300">
                   <th rowSpan={2} className="border-r border-slate-300 px-2 py-2.5 text-center w-24 bg-slate-100">
-                    <div className="flex flex-col items-center gap-1">
+                    <div className="flex flex-col items-center gap-1.5">
                       <span>Sr. No</span>
                       <button
                         type="button"
                         onClick={() => setShowRowActions((prev) => !prev)}
-                        title={showRowActions ? "Hide row action buttons" : "Show row action buttons"}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-blue-50 hover:border-blue-300 text-slate-700 text-[10px] font-bold cursor-pointer"
+                        title={showRowActions ? "Hide row actions" : "Show row actions"}
+                        className={`inline-flex items-center justify-center w-7 h-6 rounded border cursor-pointer transition-colors ${
+                          showRowActions
+                            ? "border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                            : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+                        }`}
                       >
-                        {showRowActions ? <EyeOff size={10} /> : <Eye size={10} />}
-                        <span>{showRowActions ? "Hide" : "Actions"}</span>
+                        <SlidersHorizontal size={13} />
                       </button>
                     </div>
                   </th>
@@ -337,10 +353,16 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                                       <span>Row</span>
                                     </button>
                                   )}
-                                  {showRowActions && editable && rowIdx > 0 && (
+                                  {showRowActions && editable && (
                                     <button
                                       type="button"
-                                      onClick={() => handleDeleteRow(row.id)}
+                                      onClick={() =>
+                                        setRowToDelete({
+                                          row,
+                                          project,
+                                          isLastRow: rows.length === 1,
+                                        })
+                                      }
                                       title="Delete this row"
                                       className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer"
                                     >
@@ -688,6 +710,62 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Row Confirmation Modal */}
+      {rowToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
+          <div className="bg-white border border-slate-200 rounded-3xl p-6 max-w-[440px] w-full shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle size={20} />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-slate-900 m-0">
+                  {rowToDelete.isLastRow ? "Delete Last Row & Project?" : `Delete Row ${rowToDelete.row.srNo}?`}
+                </h3>
+                <p className="text-xs text-slate-600 mt-1.5 m-0 leading-relaxed">
+                  {rowToDelete.isLastRow ? (
+                    <>
+                      This is the last remaining row in{" "}
+                      <strong>{rowToDelete.project.departmentName}</strong>. If you delete this row,
+                      the <strong>whole project will be deleted</strong> from this sheet.
+                    </>
+                  ) : (
+                    <>
+                      Are you sure you want to delete row{" "}
+                      <strong>{rowToDelete.row.srNo}</strong>
+                      {rowToDelete.row.itemName ? ` (${rowToDelete.row.itemName})` : ""}?
+                    </>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 mt-6 pt-4 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setRowToDelete(null)}
+                disabled={deletingRow}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteRow}
+                disabled={deletingRow}
+                className="px-4 py-2 rounded-xl border-none bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-xs font-bold text-white cursor-pointer"
+              >
+                {deletingRow
+                  ? "Deleting..."
+                  : rowToDelete.isLastRow
+                    ? "Delete Project"
+                    : "Confirm Delete"}
+              </button>
+            </div>
           </div>
         </div>
       )}

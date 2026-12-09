@@ -136,6 +136,22 @@ function buildComputedSheet(raw) {
   };
 }
 
+export const getCarryForwardPlan = asyncHandler(async (req, res) => {
+  const { unit = "Bawal" } = req.query;
+  const currentYear = String(new Date().getFullYear());
+  const ownerId = req.user?.id || req.user?._id || null;
+  const ownerName = req.user?.fullName || req.user?.userName || "Cost Saving Team";
+
+  const plan = await CostSaving.getOrCreateCarryForwardPlan({
+    unit: String(unit).trim() || "Bawal",
+    year: currentYear,
+    ownerId,
+    ownerName,
+  });
+
+  return res.status(200).json(new ApiResponse(200, plan, "Carry Forward plan fetched"));
+});
+
 export const getYearlyPlans = asyncHandler(async (req, res) => {
   const { unit = "Bawal", year = "ALL" } = req.query;
   const plans = await CostSaving.listPlans({ unit, year });
@@ -286,10 +302,12 @@ export const deleteRow = asyncHandler(async (req, res) => {
     );
   }
 
-  if (Number(rowWithProj.rowIndex) <= 1) {
-    throw new ApiError("The first row of a project cannot be deleted", 400);
-  }
-
-  await CostSaving.deleteRow(rowId);
-  return res.status(200).json(new ApiResponse(200, null, "Row deleted"));
+  const result = await CostSaving.deleteRow(rowId);
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      result,
+      result?.deletedProject ? "Last row deleted; project removed" : "Row deleted"
+    )
+  );
 });

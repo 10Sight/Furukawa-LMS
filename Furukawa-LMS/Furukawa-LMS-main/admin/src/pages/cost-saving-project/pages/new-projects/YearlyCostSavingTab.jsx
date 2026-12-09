@@ -7,6 +7,7 @@ import {
   FileText,
   X,
   Loader2,
+  AlertTriangle,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -24,6 +25,8 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
   const [selectedPlan, setSelectedPlan] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [planToDelete, setPlanToDelete] = useState(null);
+  const [deletingPlan, setDeletingPlan] = useState(false);
 
   const [projectName, setProjectName] = useState("");
   const [year, setYear] = useState(String(new Date().getFullYear()));
@@ -99,13 +102,18 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
     }
   };
 
-  const handleDelete = async (id) => {
+  const handleConfirmDelete = async () => {
+    if (!planToDelete) return;
+    setDeletingPlan(true);
     try {
-      await deleteYearlyPlan(id);
+      await deleteYearlyPlan(planToDelete.id);
       toast.success("Yearly plan deleted");
+      setPlanToDelete(null);
       await loadPlans();
     } catch (err) {
       toast.error(err?.response?.data?.message || "Failed to delete yearly plan");
+    } finally {
+      setDeletingPlan(false);
     }
   };
 
@@ -128,7 +136,7 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
       <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
         <div>
           <h3 className="text-base font-black text-slate-900 m-0">
-            Yearly Cost Saving ({selectedUnit} Unit)
+            Yearly Cost Saving Plan ({selectedUnit} Unit)
           </h3>
           <p className="text-xs text-slate-500 m-0">
             Showing {visiblePlans.length} project plan(s)
@@ -214,7 +222,7 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          handleDelete(plan.id);
+                          setPlanToDelete(plan);
                         }}
                         title="Delete plan"
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-bold cursor-pointer transition-colors"
@@ -308,6 +316,46 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Plan Confirmation Modal */}
+      {planToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
+          <div className="bg-white border border-slate-200 rounded-3xl p-6 max-w-[420px] w-full shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle size={20} />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-slate-900 m-0">Delete Yearly Plan?</h3>
+                <p className="text-xs text-slate-600 mt-1 m-0 leading-relaxed">
+                  Are you sure you want to delete{" "}
+                  <strong>{planToDelete.projectName}</strong> ({planToDelete.year})? All projects
+                  and rows inside this plan will be permanently deleted.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 mt-6 pt-4 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setPlanToDelete(null)}
+                disabled={deletingPlan}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={deletingPlan}
+                className="px-4 py-2 rounded-xl border-none bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-xs font-bold text-white cursor-pointer"
+              >
+                {deletingPlan ? "Deleting..." : "Confirm Delete"}
+              </button>
+            </div>
           </div>
         </div>
       )}

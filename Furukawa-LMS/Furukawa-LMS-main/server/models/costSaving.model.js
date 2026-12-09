@@ -41,6 +41,7 @@ class CostSaving {
             year NVARCHAR(10) NOT NULL,
             ownerId INT NULL,
             ownerName NVARCHAR(150) NOT NULL,
+            planType NVARCHAR(30) DEFAULT 'YEARLY',
             createdAt DATETIME DEFAULT GETDATE(),
             updatedAt DATETIME DEFAULT GETDATE()
           )
@@ -89,6 +90,11 @@ class CostSaving {
         logger.info("cost_saving_rows table created in MSSQL");
       }
 
+      await migrationHelper.ensureColumnExists(
+        "cost_saving_plans",
+        "planType",
+        "NVARCHAR(30) DEFAULT 'YEARLY'"
+      );
       await migrationHelper.ensureColumnExists(
         "cost_saving_rows",
         "investmentActualMinr",
@@ -200,7 +206,7 @@ class CostSaving {
   }
 
   static async listPlans({ unit, year }) {
-    const conditions = [];
+    const conditions = ["(planType = 'YEARLY' OR planType IS NULL)"];
     const params = [];
     if (unit && unit !== "ALL") {
       conditions.push("unit = ?");
@@ -212,13 +218,33 @@ class CostSaving {
     }
     const whereClause = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
     const [rows] = await executeQuery(
-      `SELECT id, unit, projectName, year, ownerId, ownerName, createdAt, updatedAt
+      `SELECT id, unit, projectName, year, ownerId, ownerName, planType, createdAt, updatedAt
        FROM cost_saving_plans
        ${whereClause}
        ORDER BY TRY_CAST(year AS INT) DESC, id DESC`,
       params
     );
     return rows || [];
+  }
+
+  static async getOrCreateCarryForwardPlan({ unit, year, ownerId, ownerName }) {
+    const targetYear = String(year || new Date().getFullYear());
+    const [existing] = await executeQuery(
+      `SELECT id, unit, projectName, year, ownerId, ownerName, planType, createdAt, updatedAt
+       FROM cost_saving_plans
+       WHERE unit = ? AND year = ? AND planType = 'CARRY_FORWARD'
+       ORDER BY id ASC`,
+      [unit, targetYear]
+    );
+    if (existing?.[0]) return existing[0];
+
+    const [created] = await executeQuery(
+      `INSERT INTO cost_saving_plans (unit, projectName, year, ownerId, ownerName, planType)
+       OUTPUT INSERTED.id, INSERTED.unit, INSERTED.projectName, INSERTED.year, INSERTED.ownerId, INSERTED.ownerName, INSERTED.planType, INSERTED.createdAt, INSERTED.updatedAt
+       VALUES (?, 'Carry Forward', ?, ?, ?, 'CARRY_FORWARD')`,
+      [unit, targetYear, ownerId || null, ownerName || "Cost Saving Team"]
+    );
+    return created?.[0] || null;
   }
 
   static async findPlanById(planId) {
@@ -419,6 +445,42 @@ class CostSaving {
     const row = await this.findRowWithProject(rowId);
     if (!row) return null;
 
+    const [countRows] = await executeQuery(
+      `SELECT COUNT(*) as cnt FROM cost_saving_rows WHERE projectId = ?`,
+      [row.projectId]
+    );
+    const totalRows = countRows?.[0]?.cnt || 0;
+
+    if (totalRows <= 1) {
+      // Last remaining row -> delete the whole project and re-index remaining projects in this plan
+      await executeQuery(`DELETE FROM cost_saving_projects WHERE id = ?`, [row.projectId]);
+      const [remProjects] = await executeQuery(
+        `SELECT id FROM cost_saving_projects WHERE planId = ? ORDER BY projectIndex ASC, id ASC`,
+        [row.planId]
+      );
+      let pIdx = 1;
+      for (const proj of remProjects || []) {
+        await executeQuery(
+          `UPDATE cost_saving_projects SET projectIndex = ? WHERE id = ?`,
+          [pIdx, proj.id]
+        );
+        const [projRows] = await executeQuery(
+          `SELECT id, rowIndex FROM cost_saving_rows WHERE projectId = ? ORDER BY rowIndex ASC, id ASC`,
+          [proj.id]
+        );
+        let rIdx = 1;
+        for (const pr of projRows || []) {
+          await executeQuery(
+            `UPDATE cost_saving_rows SET rowIndex = ?, srNo = ? WHERE id = ?`,
+            [rIdx, `${pIdx}.${rIdx}`, pr.id]
+          );
+          rIdx++;
+        }
+        pIdx++;
+      }
+      return { deletedProject: true };
+    }
+
     await executeQuery(`DELETE FROM cost_saving_rows WHERE id = ?`, [rowId]);
 
     // Re-index remaining rows in this project so srNo stays sequential (x.1, x.2, ...)
@@ -434,7 +496,7 @@ class CostSaving {
       );
       idx++;
     }
-    return true;
+    return { deletedProject: false };
   }
 }
 

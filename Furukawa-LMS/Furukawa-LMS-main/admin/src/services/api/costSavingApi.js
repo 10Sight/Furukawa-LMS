@@ -1,5 +1,12 @@
 import axiosInstance from "@/services/requests/axiosInstance.js";
 
+export async function fetchCarryForwardPlan(unit) {
+  const res = await axiosInstance.get("/api/v1/cost-saving/carry-forward", {
+    params: { unit },
+  });
+  return res.data?.data;
+}
+
 export async function fetchYearlyPlans({ unit, year = "ALL" }) {
   const res = await axiosInstance.get("/api/v1/cost-saving/plans", {
     params: { unit, year },

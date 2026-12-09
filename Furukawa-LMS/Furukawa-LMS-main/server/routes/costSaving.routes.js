@@ -1,6 +1,7 @@
 import { Router } from "express";
 import verifyJWT from "../middlewares/auth.middleware.js";
 import {
+  getCarryForwardPlan,
   getYearlyPlans,
   createYearlyPlan,
   deleteYearlyPlan,
@@ -15,6 +16,7 @@ const router = Router();
 
 router.use(verifyJWT);
 
+router.get("/carry-forward", getCarryForwardPlan);
 router.get("/plans", getYearlyPlans);
 router.post("/plans", createYearlyPlan);
 router.delete("/plans/:planId", deleteYearlyPlan);

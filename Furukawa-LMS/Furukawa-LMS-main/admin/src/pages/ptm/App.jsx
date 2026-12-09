@@ -414,113 +414,25 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
     else if (activeSection === 'ptm' && currentView === 'process-audit') setCurrentView('list');
   }, [activeSection]);
 
-  /* ── 2. PTM Dashboard List State (Database-backed with localStorage recovery) ── */
-  const [listItems, setListItems] = useState(() =>
-    recoverLocalStoragePtmItems(getStoredJson('ptm_dashboard_items', []))
-  );
+  /* ── 2. PTM Dashboard List State (Database-backed; deleted items go strictly to Recycle Bin) ── */
+  const [listItems, setListItems] = useState([]);
+  const [isLoadingList, setIsLoadingList] = useState(true);
   const [isOpeningSheet, setIsOpeningSheet] = useState(false);
+  const sheetCacheRef = useRef(new Map());
 
-  // Sync PTM items from SQLite backend API on mount and when user context updates.
-  // Any localStorage-only or newer localStorage sheets are preserved and synced up to the database.
+  // Sync PTM items from database API on mount and when user context updates.
   useEffect(() => {
     let cancelled = false;
-    ptmApi.getAll().then(async (res) => {
-      if (cancelled || !res || !res.success || !Array.isArray(res.data)) return;
-
-      const dbItems = res.data;
-      const dbById = new Map(dbItems.map((item) => [item.id, item]));
-
-      let hasLocalSheetKeys = false;
-      try {
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i) || '';
-          if (k.startsWith('ptm_rows_item_') || k.startsWith('ptm_header_info_item_')) {
-            hasLocalSheetKeys = true;
-            break;
-          }
-        }
-      } catch { }
-
-      const localStored = hasLocalSheetKeys ? getStoredJson('ptm_dashboard_items', []) : [];
-      const localRecovered = hasLocalSheetKeys
-        ? recoverLocalStoragePtmItems(Array.isArray(localStored) ? localStored : [])
-        : [];
-      const localOnlyItems = localRecovered.filter((item) => item?.id && !dbById.has(item.id));
-
-      if (!cancelled) {
-        setListItems(localOnlyItems.length > 0 ? [...dbItems, ...localOnlyItems] : dbItems);
-      }
-
-      if (!hasLocalSheetKeys) return;
-
-      let syncedAny = false;
-
-      // 1) Migrate any localStorage-only sheets to the database
-      for (const localItem of localOnlyItems) {
-        if (cancelled) break;
-        try {
-          const { _recoveredFromLocal, ...cleanItem } = localItem;
-          const createRes = await ptmApi.create(cleanItem);
-          if (!createRes?.success) continue;
-          const rawLocalRows = getStoredJson(`ptm_rows_item_${localItem.id}`, null);
-          const localRows = Array.isArray(rawLocalRows) ? rawLocalRows : (Array.isArray(rawLocalRows?.rows) ? rawLocalRows.rows : null);
-          const localHeader = getStoredJson(`ptm_header_info_item_${localItem.id}`, null);
-          if (localRows || localHeader) {
-            await sheetApi.save(`item_${localItem.id}`, {
-              headerInfo: localHeader || createBlankHeaderInfo(cleanItem, currentUser),
-              rows: Array.isArray(localRows) ? localRows : [],
-            });
-          }
-          syncedAny = true;
-        } catch (syncErr) {
-          console.warn(`Could not migrate local PTM sheet ${localItem.id} to database:`, syncErr);
-        }
-      }
-
-      // 2) For sheets in both DB and localStorage, sync localStorage up if newer or larger
-      for (const dbItem of dbItems) {
-        if (cancelled || !dbItem?.id) continue;
-        try {
-          const rawLocalRows = getStoredJson(`ptm_rows_item_${dbItem.id}`, null);
-          const localRows = Array.isArray(rawLocalRows) ? rawLocalRows : (Array.isArray(rawLocalRows?.rows) ? rawLocalRows.rows : null);
-          const localHeader = getStoredJson(`ptm_header_info_item_${dbItem.id}`, null);
-          if (!localRows && !localHeader) continue;
-
-          const dbRows = Array.isArray(dbItem.sheet?.rows) ? dbItem.sheet.rows : [];
-          const dbSavedAt = Number(dbItem.sheet?.headerInfo?.savedAt || 0);
-          const localSavedAt = Number(localHeader?.savedAt || 0);
-          const localHasMoreRows = Array.isArray(localRows) && localRows.length > dbRows.length;
-          const localIsNewer = localSavedAt > 0 && localSavedAt > dbSavedAt;
-
-          if (localHasMoreRows || localIsNewer) {
-            await sheetApi.save(`item_${dbItem.id}`, {
-              headerInfo: localHeader || dbItem.sheet?.headerInfo || createBlankHeaderInfo(dbItem, currentUser),
-              rows: Array.isArray(localRows) ? localRows : dbRows,
-            });
-            syncedAny = true;
-          }
-        } catch (syncErr) {
-          console.warn(`Could not sync newer local data for ${dbItem.id}:`, syncErr);
-        }
-      }
-
-      if (syncedAny && !cancelled) {
-        try {
-          const refreshed = await ptmApi.getAll();
-          if (!cancelled && refreshed?.success && Array.isArray(refreshed.data)) {
-            const refreshedIds = new Set(refreshed.data.map((i) => i.id));
-            const stillLocalOnly = localOnlyItems.filter((i) => !refreshedIds.has(i.id));
-            setListItems(stillLocalOnly.length > 0 ? [...refreshed.data, ...stillLocalOnly] : refreshed.data);
-          }
-        } catch { }
+    setIsLoadingList(true);
+    ptmApi.getAll().then((res) => {
+      if (cancelled) return;
+      if (res && res.success && Array.isArray(res.data)) {
+        setListItems(res.data);
       }
     }).catch((err) => {
-      console.warn('Could not load PTM items from backend API, using localStorage recovery', err);
-      if (!cancelled) {
-        const localStored = getStoredJson('ptm_dashboard_items', []);
-        const recovered = recoverLocalStoragePtmItems(Array.isArray(localStored) ? localStored : []);
-        if (recovered.length > 0) setListItems(recovered);
-      }
+      console.warn('Could not load PTM items from backend API', err);
+    }).finally(() => {
+      if (!cancelled) setIsLoadingList(false);
     });
     return () => {
       cancelled = true;
@@ -1128,6 +1040,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
         throw new Error(saveRes.message || 'Failed to save sheet data');
       }
 
+      sheetCacheRef.current.set(sheetKey, { headerInfo: updatedHeaderInfo, rows: currentRows });
       savedRevisionRef.current = revisionAtSave;
       if (!silent) showToast('Changes saved to database.');
     } catch (error) {
@@ -1229,11 +1142,53 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
 
   const handleOpenForm = async (item) => {
     if (!selectedUnit || isOpeningSheet) return;
-    setIsOpeningSheet(true);
     setSelectedTopicItem(item);
     const hasTopicId = Boolean(item?.id);
     const sheetKey = hasTopicId ? `item_${item.id}` : `unit_${selectedUnit === 'All Units' ? (item?.plant || 'All Units') : selectedUnit}`;
 
+    const applySheetData = (rowsData, headerData) => {
+      let nextRows = Array.isArray(rowsData) && rowsData.length > 0 ? rowsData : null;
+      let nextHeaderInfo = headerData || null;
+
+      if (!nextRows || !nextHeaderInfo) {
+        const targetUnit = selectedUnit === 'All Units' ? (item?.plant || 'All Units') : selectedUnit;
+        nextRows = nextRows || createDefaultBlankRows(10, item?.plant || targetUnit);
+        nextHeaderInfo = nextHeaderInfo || createBlankHeaderInfo(item, currentUser);
+      }
+
+      if (currentUser && !String(nextHeaderInfo?.apqpLeader || '').trim()) {
+        const loginName = String(currentUser.name || currentUser.fullName || currentUser.username || '').trim();
+        if (loginName) {
+          nextHeaderInfo = { ...nextHeaderInfo, apqpLeader: loginName };
+        }
+      }
+
+      setPtmRows(nextRows);
+      setHeaderInfo(nextHeaderInfo);
+      formStateRef.current = { ptmRows: nextRows, headerInfo: nextHeaderInfo };
+      formRevisionRef.current = 0;
+      savedRevisionRef.current = 0;
+      lastHistoryPushAtRef.current = 0;
+      historyRef.current = { undo: [], redo: [] };
+    };
+
+    const cachedSheet = sheetCacheRef.current.get(sheetKey);
+    if (cachedSheet) {
+      applySheetData(cachedSheet.rows, cachedSheet.headerInfo);
+      setCurrentView('form');
+      showToast(`Opening PTM Form for: ${item.topic}`);
+      sheetApi.get(sheetKey).then((res) => {
+        if (res && res.success && res.data && formRevisionRef.current === 0) {
+          const freshRows = Array.isArray(res.data.rows) && res.data.rows.length > 0 ? res.data.rows : null;
+          const freshHeader = res.data.headerInfo || null;
+          sheetCacheRef.current.set(sheetKey, { headerInfo: freshHeader, rows: freshRows });
+          applySheetData(freshRows, freshHeader);
+        }
+      }).catch(() => { });
+      return;
+    }
+
+    setIsOpeningSheet(true);
     let apiRows = null;
     let apiHeaderInfo = null;
 
@@ -1242,6 +1197,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       if (res && res.success && res.data) {
         if (Array.isArray(res.data.rows) && res.data.rows.length > 0) apiRows = res.data.rows;
         if (res.data.headerInfo) apiHeaderInfo = res.data.headerInfo;
+        sheetCacheRef.current.set(sheetKey, { headerInfo: apiHeaderInfo, rows: apiRows });
       }
     } catch (e) {
       console.warn('Could not load sheet from backend API', e);
@@ -1249,29 +1205,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       setIsOpeningSheet(false);
     }
 
-    let nextRows = Array.isArray(apiRows) && apiRows.length > 0 ? apiRows : null;
-    let nextHeaderInfo = apiHeaderInfo || null;
-
-    if (!nextRows || !nextHeaderInfo) {
-      const targetUnit = selectedUnit === 'All Units' ? (item?.plant || 'All Units') : selectedUnit;
-      nextRows = nextRows || createDefaultBlankRows(10, item?.plant || targetUnit);
-      nextHeaderInfo = nextHeaderInfo || createBlankHeaderInfo(item, currentUser);
-    }
-
-    if (currentUser && !String(nextHeaderInfo?.apqpLeader || '').trim()) {
-      const loginName = String(currentUser.name || currentUser.fullName || currentUser.username || '').trim();
-      if (loginName) {
-        nextHeaderInfo = { ...nextHeaderInfo, apqpLeader: loginName };
-      }
-    }
-
-    setPtmRows(nextRows);
-    setHeaderInfo(nextHeaderInfo);
-    formStateRef.current = { ptmRows: nextRows, headerInfo: nextHeaderInfo };
-    formRevisionRef.current = 0;
-    savedRevisionRef.current = 0;
-    lastHistoryPushAtRef.current = 0;
-    historyRef.current = { undo: [], redo: [] };
+    applySheetData(apiRows, apiHeaderInfo);
     setCurrentView('form');
     showToast(`Opening PTM Form for: ${item.topic}`);
   };
@@ -1353,12 +1287,28 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       showToast('❌ Only Admin has permission to delete PTM sheets');
       return;
     }
-    setListItems((prev) => prev.filter((it) => it.id !== id));
-    showToast('✓ PTM item deleted');
     try {
-      await ptmApi.delete(id);
+      const res = await ptmApi.delete(id);
+      if (res && res.success === false) {
+        throw new Error(res.message || 'Failed to delete PTM sheet');
+      }
+      setListItems((prev) => prev.filter((it) => it.id !== id));
+      sheetCacheRef.current.delete(`item_${id}`);
+      try {
+        localStorage.removeItem(`ptm_rows_item_${id}`);
+        localStorage.removeItem(`ptm_header_info_item_${id}`);
+        const storedList = getStoredJson('ptm_dashboard_items', null);
+        if (Array.isArray(storedList)) {
+          localStorage.setItem(
+            'ptm_dashboard_items',
+            JSON.stringify(storedList.filter((it) => it?.id !== id))
+          );
+        }
+      } catch { }
+      showToast('✓ PTM sheet moved to Recycle Bin');
     } catch (e) {
       console.warn('Could not delete PTM item from backend API', e);
+      showToast(`❌ ${e?.message || 'Could not delete PTM sheet'}`);
     }
   };
 
@@ -1749,7 +1699,14 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
                   </div>
 
                   <div className="text-sm text-slate-600 font-medium">
-                    Showing <strong>{filteredListItems.length}</strong> {activePtmSection.toLowerCase()} {filteredListItems.length === 1 ? 'sheet' : 'sheets'}
+                    {isLoadingList ? (
+                      <span className="inline-flex items-center gap-1.5 text-blue-600">
+                        <span className="h-3.5 w-3.5 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
+                        Loading PTM sheets...
+                      </span>
+                    ) : (
+                      <>Showing <strong>{filteredListItems.length}</strong> {activePtmSection.toLowerCase()} {filteredListItems.length === 1 ? 'sheet' : 'sheets'}</>
+                    )}
                   </div>
                 </div>
 

@@ -6,27 +6,48 @@ import { isUserAdmin } from '../../utils/ptm/authCheck.js';
 const projectSummaryRows = (rows) => {
   if (!Array.isArray(rows)) return [];
   return rows
-    .filter((row) => row && typeof row === 'object')
-    .map((row) => ({
-      id: row.id,
-      status: row.status,
-      activity: row.activity,
-      deliverable: row.deliverable,
-      reqName: row.reqName,
-      phaseName: row.phaseName,
-      departments: row.departments,
-      staffEmployees: row.staffEmployees,
-      staffName: row.staffName,
-      staffEmployee: row.staffEmployee,
-      staffId: row.staffId,
-      staffCode: row.staffCode,
-      empCode: row.empCode,
-      pic: row.pic,
-      picCode: row.picCode,
-      responsiblePerson: row.responsiblePerson,
-      employeeId: row.employeeId,
-      unit: row.unit,
-    }));
+    .filter((row) => {
+      if (!row || typeof row !== 'object') return false;
+      const st = String(row.status || '').trim();
+      return Boolean(
+        (row.activity && String(row.activity).trim() !== '') ||
+        (row.deliverable && String(row.deliverable).trim() !== '') ||
+        (row.reqName && String(row.reqName).trim() !== '') ||
+        (row.phaseName && String(row.phaseName).trim() !== '') ||
+        (st && st !== 'Not-Started')
+      );
+    })
+    .map((row) => {
+      let compactDepts;
+      if (row.departments && typeof row.departments === 'object') {
+        for (const [k, v] of Object.entries(row.departments)) {
+          if (v && String(v).trim() !== '' && String(v).trim() !== '-') {
+            if (!compactDepts) compactDepts = {};
+            compactDepts[k] = v;
+          }
+        }
+      }
+      return {
+        id: row.id,
+        status: row.status,
+        activity: row.activity,
+        deliverable: row.deliverable,
+        reqName: row.reqName,
+        phaseName: row.phaseName,
+        ...(compactDepts ? { departments: compactDepts } : {}),
+        ...(Array.isArray(row.staffEmployees) && row.staffEmployees.length > 0 ? { staffEmployees: row.staffEmployees } : {}),
+        ...(row.staffName ? { staffName: row.staffName } : {}),
+        ...(row.staffEmployee ? { staffEmployee: row.staffEmployee } : {}),
+        ...(row.staffId ? { staffId: row.staffId } : {}),
+        ...(row.staffCode ? { staffCode: row.staffCode } : {}),
+        ...(row.empCode ? { empCode: row.empCode } : {}),
+        ...(row.pic ? { pic: row.pic } : {}),
+        ...(row.picCode ? { picCode: row.picCode } : {}),
+        ...(row.responsiblePerson ? { responsiblePerson: row.responsiblePerson } : {}),
+        ...(row.employeeId ? { employeeId: row.employeeId } : {}),
+        ...(row.unit ? { unit: row.unit } : {}),
+      };
+    });
 };
 
 const sheetSummaryCache = new Map();
@@ -36,7 +57,7 @@ export async function getAllPTM(req, res) {
     await PTMModel.ensureInitialized();
     const [[rows], [sheetMetaRows]] = await Promise.all([
       executeQuery('SELECT * FROM dbo.ptm_items WHERE (is_deleted = 0 OR is_deleted IS NULL) ORDER BY created_at DESC'),
-      executeQuery("SELECT sheet_key, updated_at, LEN(rows_data) AS rows_len, header_info FROM dbo.ptm_sheets WHERE sheet_key LIKE 'item_%'")
+      executeQuery("SELECT sheet_key, updated_at, LEN(rows_data) AS rows_len, LEN(header_info) AS header_len FROM dbo.ptm_sheets WHERE sheet_key LIKE 'item_%'")
     ]);
 
     const staleKeys = [];
@@ -45,39 +66,42 @@ export async function getAllPTM(req, res) {
     for (const s of sheetMetaRows) {
       const updatedMs = s.updated_at ? new Date(s.updated_at).getTime() : 0;
       const rowsLen = Number(s.rows_len || 0);
-      let parsedHeader = null;
-      try {
-        if (s.header_info) parsedHeader = JSON.parse(s.header_info);
-      } catch { }
+      const headerLen = Number(s.header_len || 0);
 
       const cached = sheetSummaryCache.get(s.sheet_key);
-      if (cached && cached.updatedMs === updatedMs && cached.rowsLen === rowsLen) {
-        sheetMap.set(s.sheet_key, { headerInfo: parsedHeader, rows: cached.rows });
+      if (cached && cached.updatedMs === updatedMs && cached.rowsLen === rowsLen && cached.headerLen === headerLen) {
+        sheetMap.set(s.sheet_key, { headerInfo: cached.headerInfo, rows: cached.rows });
       } else {
-        staleKeys.push({ sheetKey: s.sheet_key, updatedMs, rowsLen, headerInfo: parsedHeader });
+        staleKeys.push({ sheetKey: s.sheet_key, updatedMs, rowsLen, headerLen });
       }
     }
 
     if (staleKeys.length > 0) {
       const placeholders = staleKeys.map(() => '?').join(', ');
       const [staleDataRows] = await executeQuery(
-        `SELECT sheet_key, rows_data FROM dbo.ptm_sheets WHERE sheet_key IN (${placeholders})`,
+        `SELECT sheet_key, header_info, rows_data FROM dbo.ptm_sheets WHERE sheet_key IN (${placeholders})`,
         staleKeys.map((k) => k.sheetKey)
       );
-      const dataByKey = new Map((staleDataRows || []).map((r) => [r.sheet_key, r.rows_data]));
+      const dataByKey = new Map((staleDataRows || []).map((r) => [r.sheet_key, r]));
 
       for (const meta of staleKeys) {
+        const record = dataByKey.get(meta.sheetKey);
+        let parsedHeader = null;
         let parsedRows = [];
-        const rawRows = dataByKey.get(meta.sheetKey);
         try {
-          if (rawRows) parsedRows = projectSummaryRows(JSON.parse(rawRows));
+          if (record?.header_info) parsedHeader = JSON.parse(record.header_info);
+        } catch { }
+        try {
+          if (record?.rows_data) parsedRows = projectSummaryRows(JSON.parse(record.rows_data));
         } catch { }
         sheetSummaryCache.set(meta.sheetKey, {
           updatedMs: meta.updatedMs,
           rowsLen: meta.rowsLen,
+          headerLen: meta.headerLen,
+          headerInfo: parsedHeader,
           rows: parsedRows,
         });
-        sheetMap.set(meta.sheetKey, { headerInfo: meta.headerInfo, rows: parsedRows });
+        sheetMap.set(meta.sheetKey, { headerInfo: parsedHeader, rows: parsedRows });
       }
     }
 

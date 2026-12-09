@@ -37,25 +37,7 @@ const TARGET_ROWS = [
     target: "32.17",
     savingFromProjects: "21.60",
     carryForwardSaving: "10.57",
-    actualSaving: "",
-    isActualRow: false,
-  },
-  {
-    year: "2025\nActual",
-    yearColor: "text-emerald-600",
-    target: "",
-    savingFromProjects: "21.21",
-    carryForwardSaving: "13.78",
     actualSaving: "34.99",
-    isActualRow: true,
-  },
-  {
-    year: "2026\n(Plan- Initial)",
-    yearColor: "text-slate-900",
-    target: "34.51",
-    savingFromProjects: "24.39",
-    carryForwardSaving: "10.12",
-    actualSaving: "",
     isActualRow: false,
   },
   {
@@ -104,29 +86,29 @@ export default function TargetsTab({ selectedUnit }) {
         </h4>
         <div className="w-full h-80">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData} margin={{ top: 28, right: 20, left: 0, bottom: 8 }}>
+            <BarChart data={chartData} barGap={2} barCategoryGap="24%" margin={{ top: 28, right: 20, left: 0, bottom: 10 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
               <XAxis
                 dataKey="name"
-                tick={{ fontSize: 13, fontWeight: 700, fill: "#0f172a" }}
+                tick={{ fontSize: 15, fontWeight: 800, fill: "#0f172a" }}
                 axisLine={{ stroke: "#cbd5e1" }}
                 tickLine={false}
               />
-              <YAxis tick={{ fontSize: 11, fill: "#475569" }} unit=" M" />
+              <YAxis tick={{ fontSize: 12, fill: "#475569" }} unit=" M" />
               <Tooltip />
               <Legend wrapperStyle={{ fontSize: 12, fontWeight: 700, paddingTop: 8 }} />
-              <Bar dataKey="Target (MINR)" fill="#4F46E5" maxBarSize={44} radius={[6, 6, 0, 0]}>
+              <Bar dataKey="Target (MINR)" fill="#4F46E5" maxBarSize={54} radius={[6, 6, 0, 0]}>
                 <LabelList
                   dataKey="Target (MINR)"
                   position="top"
-                  style={{ fontSize: 11, fontWeight: 800, fill: "#3730a3" }}
+                  style={{ fontSize: 12, fontWeight: 800, fill: "#3730a3" }}
                 />
               </Bar>
-              <Bar dataKey="Actual Saving (MINR)" fill="#059669" maxBarSize={44} radius={[6, 6, 0, 0]}>
+              <Bar dataKey="Actual Saving (MINR)" fill="#059669" maxBarSize={54} radius={[6, 6, 0, 0]}>
                 <LabelList
                   dataKey="Actual Saving (MINR)"
                   position="top"
-                  style={{ fontSize: 11, fontWeight: 800, fill: "#065f46" }}
+                  style={{ fontSize: 12, fontWeight: 800, fill: "#065f46" }}
                 />
               </Bar>
             </BarChart>
@@ -134,27 +116,27 @@ export default function TargetsTab({ selectedUnit }) {
         </div>
       </div>
 
-      <div className="border border-slate-300 rounded-xl overflow-hidden">
+      <div className="border border-slate-300 rounded-xl overflow-hidden max-w-3xl w-full">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-300">
-                <th className="p-3.5 text-center font-extrabold text-slate-900 border-r border-slate-300">
+                <th className="px-3 py-2 text-center font-extrabold text-slate-900 border-r border-slate-300">
                   Year
                 </th>
-                <th className="p-3.5 text-center font-extrabold text-slate-900 border-r border-slate-300">
+                <th className="px-3 py-2 text-center font-extrabold text-slate-900 border-r border-slate-300">
                   Target
                   <div className="text-xs font-bold">(MINR)</div>
                 </th>
-                <th className="p-3.5 text-center font-extrabold text-slate-900 border-r border-slate-300">
+                <th className="px-3 py-2 text-center font-extrabold text-slate-900 border-r border-slate-300">
                   Saving from Projects
                   <div className="text-xs font-bold">(MINR)</div>
                 </th>
-                <th className="p-3.5 text-center font-extrabold text-slate-900 border-r border-slate-300">
+                <th className="px-3 py-2 text-center font-extrabold text-slate-900 border-r border-slate-300">
                   Carry Forward Projects Saving
                   <div className="text-xs font-bold">(MINR)</div>
                 </th>
-                <th className="p-3.5 text-center font-extrabold text-emerald-600">
+                <th className="px-3 py-2 text-center font-extrabold text-emerald-600">
                   Actual Saving
                   <div className="text-xs font-bold">(MINR)</div>
                 </th>
@@ -164,28 +146,28 @@ export default function TargetsTab({ selectedUnit }) {
               {TARGET_ROWS.map((row) => (
                 <tr key={row.year} className="hover:bg-slate-50/70">
                   <td
-                    className={`p-3.5 text-center font-extrabold whitespace-pre-line border-r border-slate-300 ${row.yearColor}`}
+                    className={`px-3 py-2 text-center font-extrabold whitespace-pre-line border-r border-slate-300 ${row.yearColor}`}
                   >
                     {row.year}
                   </td>
-                  <td className="p-3.5 text-right font-bold text-blue-600 border-r border-slate-300 tabular-nums">
+                  <td className="px-3 py-2 text-right font-bold text-blue-600 border-r border-slate-300 tabular-nums">
                     {row.target}
                   </td>
                   <td
-                    className={`p-3.5 text-right font-bold border-r border-slate-300 tabular-nums ${
+                    className={`px-3 py-2 text-right font-bold border-r border-slate-300 tabular-nums ${
                       row.isActualRow ? "text-emerald-600" : "text-blue-600"
                     }`}
                   >
                     {row.savingFromProjects}
                   </td>
                   <td
-                    className={`p-3.5 text-right font-bold border-r border-slate-300 tabular-nums ${
+                    className={`px-3 py-2 text-right font-bold border-r border-slate-300 tabular-nums ${
                       row.isActualRow ? "text-emerald-600" : "text-blue-600"
                     }`}
                   >
                     {row.carryForwardSaving}
                   </td>
-                  <td className="p-3.5 text-right font-bold text-emerald-600 tabular-nums">
+                  <td className="px-3 py-2 text-right font-bold text-emerald-600 tabular-nums">
                     {row.actualSaving}
                   </td>
                 </tr>

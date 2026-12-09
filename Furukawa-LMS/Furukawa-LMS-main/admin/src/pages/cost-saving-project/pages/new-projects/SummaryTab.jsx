@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { BarChart3, Calendar, Filter } from "lucide-react";
+import { BarChart3, Calendar, Filter, Eye, EyeOff } from "lucide-react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -69,6 +69,7 @@ export default function SummaryTab({ selectedUnit }) {
 
   const [selectedYear, setSelectedYear] = useState(defaultYear);
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth());
+  const [showInvestmentCols, setShowInvestmentCols] = useState(false);
 
   const sections = YEAR_SECTIONS_MAP[selectedYear] || COST_SAVING_2026_SECTIONS;
   const yrSuffix = selectedYear.slice(-2);
@@ -76,7 +77,8 @@ export default function SummaryTab({ selectedUnit }) {
 
   const summaryRows = useMemo(() => {
     return sections.map((sec, idx) => {
-      const planYearly = (sec.deptMonthly?.plan || []).reduce((acc, v) => acc + toNum(v), 0);
+      const investmentPlan = (sec.items || []).reduce((acc, it) => acc + toNum(it.inv), 0);
+      const investmentActual = investmentPlan;
       const planMonth = toNum(sec.deptMonthly?.plan?.[selectedMonth]);
       const rawActual = sec.deptMonthly?.actual?.[selectedMonth];
       const hasRecordedActual = rawActual !== "" && rawActual !== null && rawActual !== undefined && rawActual !== "-";
@@ -93,7 +95,8 @@ export default function SummaryTab({ selectedUnit }) {
 
       return {
         department: sec.department,
-        planYearly,
+        investmentPlan,
+        investmentActual,
         planMonth,
         actualMonth,
         gap,
@@ -107,12 +110,13 @@ export default function SummaryTab({ selectedUnit }) {
   const totals = useMemo(() => {
     return summaryRows.reduce(
       (acc, r) => ({
-        planYearly: acc.planYearly + r.planYearly,
+        investmentPlan: acc.investmentPlan + r.investmentPlan,
+        investmentActual: acc.investmentActual + r.investmentActual,
         planMonth: acc.planMonth + r.planMonth,
         actualMonth: acc.actualMonth + r.actualMonth,
         gap: acc.gap + r.gap,
       }),
-      { planYearly: 0, planMonth: 0, actualMonth: 0, gap: 0 }
+      { investmentPlan: 0, investmentActual: 0, planMonth: 0, actualMonth: 0, gap: 0 }
     );
   }, [summaryRows]);
 
@@ -201,43 +205,45 @@ export default function SummaryTab({ selectedUnit }) {
           </div>
         </div>
 
-        <div className="w-full h-80">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData} margin={{ top: 22, right: 20, left: 0, bottom: 25 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-              <XAxis
-                dataKey="department"
-                tick={{ fontSize: 12, fontWeight: 700, fill: "#1e293b" }}
-                interval={0}
-                angle={-25}
-                textAnchor="end"
-              />
-              <YAxis tick={{ fontSize: 11, fill: "#475569" }} unit=" M" />
-              <Tooltip />
-              <Bar dataKey="Plan" fill="#60a5fa" maxBarSize={32} radius={[4, 4, 0, 0]}>
-                <LabelList
-                  dataKey="Plan"
-                  position="top"
-                  formatter={(v) => (v > 0 ? v.toFixed(2) : "")}
-                  style={{ fontSize: 10, fontWeight: 700, fill: "#2563eb" }}
+        <div className="overflow-x-auto">
+          <div className="min-w-[1150px] h-80">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData} barGap={8} margin={{ top: 22, right: 20, left: 0, bottom: 12 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                <XAxis
+                  dataKey="department"
+                  tick={{ fontSize: 12, fontWeight: 700, fill: "#1e293b" }}
+                  interval={0}
+                  angle={0}
+                  textAnchor="middle"
                 />
-              </Bar>
-              <Bar dataKey="Actual" maxBarSize={32} radius={[4, 4, 0, 0]}>
-                {chartData.map((entry, idx) => (
-                  <Cell
-                    key={`cell-${idx}`}
-                    fill={entry.Actual >= entry.Plan ? "#10b981" : "#ef4444"}
+                <YAxis tick={{ fontSize: 11, fill: "#475569" }} unit=" M" />
+                <Tooltip />
+                <Bar dataKey="Plan" fill="#60a5fa" maxBarSize={30} radius={[4, 4, 0, 0]}>
+                  <LabelList
+                    dataKey="Plan"
+                    position="top"
+                    formatter={(v) => (v > 0 ? v.toFixed(2) : "")}
+                    style={{ fontSize: 10, fontWeight: 700, fill: "#2563eb" }}
                   />
-                ))}
-                <LabelList
-                  dataKey="Actual"
-                  position="top"
-                  formatter={(v) => (v > 0 ? v.toFixed(2) : "")}
-                  style={{ fontSize: 10, fontWeight: 700, fill: "#0f172a" }}
-                />
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
+                </Bar>
+                <Bar dataKey="Actual" maxBarSize={30} radius={[4, 4, 0, 0]}>
+                  {chartData.map((entry, idx) => (
+                    <Cell
+                      key={`cell-${idx}`}
+                      fill={entry.Actual >= entry.Plan ? "#10b981" : "#ef4444"}
+                    />
+                  ))}
+                  <LabelList
+                    dataKey="Actual"
+                    position="top"
+                    formatter={(v) => (v > 0 ? v.toFixed(2) : "")}
+                    style={{ fontSize: 10, fontWeight: 700, fill: "#0f172a" }}
+                  />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
         </div>
       </div>
 
@@ -246,29 +252,91 @@ export default function SummaryTab({ selectedUnit }) {
         <table className="w-full border-collapse border border-slate-800 text-xs sm:text-sm min-w-[1100px]">
           <thead>
             <tr className="bg-slate-50">
-              <th className="border border-slate-800 px-3 py-2.5 text-left font-bold text-slate-900 min-w-[140px]">
-                Departments
+              <th
+                rowSpan={2}
+                className="border border-slate-800 px-3 py-2 text-left font-bold text-slate-900 min-w-[165px]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span>Departments</span>
+                  {!showInvestmentCols && (
+                    <button
+                      type="button"
+                      onClick={() => setShowInvestmentCols(true)}
+                      title="Show Investment MINR columns"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-bold cursor-pointer"
+                    >
+                      <Eye size={12} />
+                      <span>Inv</span>
+                    </button>
+                  )}
+                </div>
               </th>
-              <th className="border border-slate-800 px-2.5 py-2.5 text-center font-bold text-slate-800 min-w-[95px]">
-                Plan FY{yrSuffix}
+              {showInvestmentCols && (
+                <th
+                  colSpan={2}
+                  className="border border-slate-800 px-2.5 py-2 text-center font-bold text-slate-900 bg-amber-50/70"
+                >
+                  <div className="inline-flex items-center gap-2">
+                    <span>Investment MINR</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowInvestmentCols(false)}
+                      title="Hide Investment MINR columns"
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-bold cursor-pointer"
+                    >
+                      <EyeOff size={11} />
+                      <span>Hide</span>
+                    </button>
+                  </div>
+                </th>
+              )}
+              <th
+                colSpan={2}
+                className="border border-slate-800 px-2.5 py-2 text-center font-bold text-slate-900 bg-blue-50/60"
+              >
+                Cumulative
               </th>
-              <th className="border border-slate-800 px-2.5 py-2.5 text-center font-bold text-blue-700 min-w-[100px]">
-                Plan {monthLabel}
-              </th>
-              <th className="border border-slate-800 px-2.5 py-2.5 text-center font-bold text-emerald-700 min-w-[105px]">
-                Actual {monthLabel}
-              </th>
-              <th className="border border-slate-800 px-2.5 py-2.5 text-center font-bold text-slate-900 min-w-[80px]">
+              <th
+                rowSpan={2}
+                className="border border-slate-800 px-2.5 py-2.5 text-center font-bold text-slate-900 min-w-[80px]"
+              >
                 Gap
               </th>
-              <th className="border border-slate-800 px-3 py-2.5 text-center font-bold text-slate-900 min-w-[250px]">
+              <th
+                rowSpan={2}
+                className="border border-slate-800 px-3 py-2.5 text-center font-bold text-slate-900 min-w-[250px]"
+              >
                 Reason
               </th>
-              <th className="border border-slate-800 px-3 py-2.5 text-center font-bold text-slate-900 min-w-[200px]">
+              <th
+                rowSpan={2}
+                className="border border-slate-800 px-3 py-2.5 text-center font-bold text-slate-900 min-w-[200px]"
+              >
                 Cause
               </th>
-              <th className="border border-slate-800 px-3 py-2.5 text-center font-bold text-slate-900 min-w-[220px]">
+              <th
+                rowSpan={2}
+                className="border border-slate-800 px-3 py-2.5 text-center font-bold text-slate-900 min-w-[220px]"
+              >
                 Recovery Plan
+              </th>
+            </tr>
+            <tr className="bg-slate-50">
+              {showInvestmentCols && (
+                <>
+                  <th className="border border-slate-800 px-2.5 py-1.5 text-center font-bold text-blue-700 min-w-[85px]">
+                    Plan
+                  </th>
+                  <th className="border border-slate-800 px-2.5 py-1.5 text-center font-bold text-emerald-700 min-w-[85px]">
+                    Actual
+                  </th>
+                </>
+              )}
+              <th className="border border-slate-800 px-2.5 py-1.5 text-center font-bold text-blue-700 min-w-[100px]">
+                Plan {monthLabel}
+              </th>
+              <th className="border border-slate-800 px-2.5 py-1.5 text-center font-bold text-emerald-700 min-w-[105px]">
+                Actual {monthLabel}
               </th>
             </tr>
           </thead>
@@ -280,9 +348,16 @@ export default function SummaryTab({ selectedUnit }) {
                   <td className="border border-slate-800 px-3 py-2 text-left font-bold text-slate-900">
                     {row.department}
                   </td>
-                  <td className="border border-slate-800 px-2.5 py-2 text-center font-medium text-slate-800 tabular-nums">
-                    {row.planYearly.toFixed(3)}
-                  </td>
+                  {showInvestmentCols && (
+                    <>
+                      <td className="border border-slate-800 px-2.5 py-2 text-center font-medium text-blue-700 tabular-nums">
+                        {row.investmentPlan.toFixed(3)}
+                      </td>
+                      <td className="border border-slate-800 px-2.5 py-2 text-center font-medium text-emerald-700 tabular-nums">
+                        {row.investmentActual.toFixed(3)}
+                      </td>
+                    </>
+                  )}
                   <td className="border border-slate-800 px-2.5 py-2 text-center font-semibold text-blue-700 tabular-nums">
                     {row.planMonth.toFixed(3)}
                   </td>
@@ -316,9 +391,16 @@ export default function SummaryTab({ selectedUnit }) {
               <td className="border border-slate-800 px-3 py-2.5 text-left text-slate-900">
                 Total
               </td>
-              <td className="border border-slate-800 px-2.5 py-2.5 text-center text-slate-900 tabular-nums">
-                {totals.planYearly.toFixed(3)}
-              </td>
+              {showInvestmentCols && (
+                <>
+                  <td className="border border-slate-800 px-2.5 py-2.5 text-center text-blue-700 tabular-nums">
+                    {totals.investmentPlan.toFixed(3)}
+                  </td>
+                  <td className="border border-slate-800 px-2.5 py-2.5 text-center text-emerald-700 tabular-nums">
+                    {totals.investmentActual.toFixed(3)}
+                  </td>
+                </>
+              )}
               <td className="border border-slate-800 px-2.5 py-2.5 text-center text-blue-700 tabular-nums">
                 {totals.planMonth.toFixed(3)}
               </td>

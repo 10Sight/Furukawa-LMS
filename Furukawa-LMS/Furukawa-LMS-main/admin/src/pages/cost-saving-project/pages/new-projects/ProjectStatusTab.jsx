@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Activity } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -120,6 +120,7 @@ const MONTHLY_SAVING_ROWS = [
 ];
 
 export default function ProjectStatusTab({ selectedUnit }) {
+  const [activeGraph, setActiveGraph] = useState("cost-saving");
   const deptChartData = DEPARTMENT_STATUS_ROWS.map((r) => ({
     department: r.department,
     Plan: r.plan,
@@ -156,8 +157,35 @@ export default function ProjectStatusTab({ selectedUnit }) {
           </div>
         </div>
 
-        {/* Charts Row */}
+        {/* Graph Switcher Tabs */}
+        <div className="flex flex-wrap items-center justify-end gap-2 mb-4">
+          <button
+            type="button"
+            onClick={() => setActiveGraph("cost-saving")}
+            className={`px-4 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
+              activeGraph === "cost-saving"
+                ? "bg-slate-900 text-white border-slate-900 shadow-sm"
+                : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+            }`}
+          >
+            Cost Saving 2026
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveGraph("department-projects")}
+            className={`px-4 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
+              activeGraph === "department-projects"
+                ? "bg-slate-900 text-white border-slate-900 shadow-sm"
+                : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+            }`}
+          >
+            Department-wise 2026 Projects
+          </button>
+        </div>
+
+        {/* Active Graph */}
         <div className="grid grid-cols-1 gap-6 mb-8">
+          {activeGraph === "department-projects" && (
           <div className="border-2 border-slate-300 rounded-xl p-6 bg-white shadow-sm">
             <h4 className="text-lg font-black text-slate-900 text-center mb-3 m-0">
               Department-wise 2026 Projects (Complete vs On-Going)
@@ -193,7 +221,9 @@ export default function ProjectStatusTab({ selectedUnit }) {
               </ResponsiveContainer>
             </div>
           </div>
+          )}
 
+          {activeGraph === "cost-saving" && (
           <div className="border-2 border-slate-300 rounded-xl p-6 bg-white shadow-sm relative">
             <h4 className="text-lg font-black text-slate-900 text-center mb-3 m-0">
               Cost Saving-2026
@@ -283,6 +313,7 @@ export default function ProjectStatusTab({ selectedUnit }) {
               </ResponsiveContainer>
             </div>
           </div>
+          )}
         </div>
 
         {/* Table 1: Department-wise 2026 Project Status */}
@@ -297,7 +328,7 @@ export default function ProjectStatusTab({ selectedUnit }) {
                   Department
                 </th>
                 <th
-                  colSpan={4}
+                  colSpan={3}
                   className="border border-slate-800 px-3 py-1.5 text-center font-bold text-slate-900 bg-[#DCE6F1]"
                 >
                   2026
@@ -309,9 +340,6 @@ export default function ProjectStatusTab({ selectedUnit }) {
               <tr>
                 <th className="border border-slate-800 px-3 py-1.5 text-center font-bold text-slate-900 bg-[#DCE6F1] min-w-[85px]">
                   Plan Projects
-                </th>
-                <th className="border border-slate-800 px-3 py-1.5 text-center font-bold text-slate-900 bg-[#DCE6F1] min-w-[105px]">
-                  Expected Saving (MINR)
                 </th>
                 <th className="border border-slate-800 px-3 py-1.5 text-center font-bold text-slate-900 bg-[#C6E0B4] min-w-[85px]">
                   Complete
@@ -331,9 +359,6 @@ export default function ProjectStatusTab({ selectedUnit }) {
                   <td className="border border-slate-800 px-3 py-1.5 text-center text-slate-900 bg-[#DCE6F1]">
                     {row.plan}
                   </td>
-                  <td className="border border-slate-800 px-3 py-1.5 text-center text-slate-900 bg-[#DCE6F1]">
-                    {row.expected}
-                  </td>
                   <td className="border border-slate-800 px-3 py-1.5 text-center text-slate-900 bg-[#C6E0B4]">
                     {row.complete}
                   </td>
@@ -352,7 +377,6 @@ export default function ProjectStatusTab({ selectedUnit }) {
                 <td className="border border-slate-800 px-3 py-1.5 text-center font-bold text-slate-900 bg-[#DCE6F1]">
                   110
                 </td>
-                <td className="border border-slate-800 px-3 py-1.5 text-center font-bold text-slate-900 bg-[#DCE6F1]" />
                 <td className="border border-slate-800 px-3 py-1.5 text-center font-bold text-slate-900 bg-[#C6E0B4]">
                   78
                 </td>
@@ -368,7 +392,6 @@ export default function ProjectStatusTab({ selectedUnit }) {
                 <td className="border border-slate-800 px-3 py-1.5 text-center font-bold text-slate-900 bg-white">
                   110
                 </td>
-                <td className="border border-slate-800 px-3 py-1.5 bg-white" />
                 <td className="border border-slate-800 px-3 py-1.5 text-center font-bold text-slate-900 bg-white">
                   71
                 </td>
@@ -384,7 +407,6 @@ export default function ProjectStatusTab({ selectedUnit }) {
                 <td className="border border-slate-800 px-3 py-1.5 text-center font-bold text-base text-slate-900 bg-white">
                   0
                 </td>
-                <td className="border border-slate-800 px-3 py-1.5 bg-[#FFF2CC]" />
                 <td className="border border-slate-800 px-3 py-1.5 text-center font-bold text-base text-slate-900 bg-white">
                   7
                 </td>

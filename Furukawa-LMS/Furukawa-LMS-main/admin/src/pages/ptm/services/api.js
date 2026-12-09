@@ -18,7 +18,11 @@ const API_BASE = getApiBase();
 function getAuthHeaders() {
   const headers = { 'Content-Type': 'application/json' };
   try {
-    const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+    const token =
+      sessionStorage.getItem('token') ||
+      localStorage.getItem('token') ||
+      sessionStorage.getItem('ptm_auth_token') ||
+      (typeof window !== 'undefined' ? window.__FME_CMS_TOKEN__ : '');
     if (token) headers['Authorization'] = `Bearer ${token}`;
 
     const rawUser = localStorage.getItem('ptm_auth_user') || localStorage.getItem('user') || sessionStorage.getItem('user');
@@ -129,10 +133,10 @@ export const sheetApi = {
   get: async (key) => {
     return request(`/sheets/${encodeURIComponent(key)}`);
   },
-  save: async (key, { headerInfo, rows }) => {
+  save: async (key, { headerInfo, rows, isAutoSave = false }) => {
     return request(`/sheets/${encodeURIComponent(key)}`, {
       method: 'PUT',
-      body: JSON.stringify({ headerInfo, rows }),
+      body: JSON.stringify({ headerInfo, rows, isAutoSave }),
     });
   },
 };

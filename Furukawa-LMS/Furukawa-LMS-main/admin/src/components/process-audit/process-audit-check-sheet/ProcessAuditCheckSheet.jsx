@@ -7,7 +7,370 @@ import {
   Trash2,
   CheckCircle2,
   RotateCcw,
+  ChevronDown,
+  Search,
+  Send,
+  X,
 } from 'lucide-react';
+import { employeeApi } from '../../../pages/ptm/services/api';
+import {
+  getCurrentAuditUser,
+  loadPeControlPlanModels,
+  loadPePfmeaModels,
+} from '../shared/processAuditHelpers';
+import ProcessAuditSendMailModal from '../shared/ProcessAuditSendMailModal';
+import processAuditApi from '../shared/processAuditApi';
+import ControlPlanSheet from '../control-plan/ControlPlanSheet';
+import PfmeaSheet from '../pfmea/PfmeaSheet';
+
+/**
+ * Searchable multi-select checkbox dropdown for selecting employees from DB.
+ */
+function EmployeeMultiSelectDropdown({
+  value = '',
+  onChange,
+  employees = [],
+  loading = false,
+  placeholder = 'Select employees...',
+  ariaLabel = 'Select employees',
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const containerRef = useRef(null);
+  const searchInputRef = useRef(null);
+
+  const selectedNames = React.useMemo(() => {
+    return String(value || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }, [value]);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setIsOpen(false);
+      }
+    };
+    if (isOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+      setTimeout(() => searchInputRef.current?.focus(), 0);
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isOpen]);
+
+  const filteredEmployees = React.useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return employees;
+    return employees.filter(
+      (emp) =>
+        emp.name.toLowerCase().includes(q) ||
+        emp.code.toLowerCase().includes(q) ||
+        emp.department.toLowerCase().includes(q)
+    );
+  }, [employees, searchTerm]);
+
+  const toggleEmployee = (empName) => {
+    const exists = selectedNames.some((n) => n.toLowerCase() === empName.toLowerCase());
+    const next = exists
+      ? selectedNames.filter((n) => n.toLowerCase() !== empName.toLowerCase())
+      : [...selectedNames, empName];
+    onChange(next.join(', '));
+  };
+
+  return (
+    <div ref={containerRef} className="relative w-full">
+      <button
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        aria-label={ariaLabel}
+        className="w-full flex items-center justify-between gap-2 text-left font-semibold bg-transparent px-1 py-0.5 focus:outline-none cursor-pointer min-h-[24px]"
+      >
+        <span className={`flex-1 min-w-0 whitespace-normal break-words ${selectedNames.length === 0 ? 'text-slate-400 font-normal' : 'text-slate-900'}`}>
+          {selectedNames.length > 0 ? selectedNames.join(', ') : placeholder}
+        </span>
+        <ChevronDown className="w-4 h-4 text-slate-500 shrink-0 print:hidden" />
+      </button>
+
+      {isOpen && (
+        <div className="absolute left-0 top-full mt-1 z-[260] w-72 sm:w-80 rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden print:hidden">
+          <div className="p-2 border-b border-slate-100 bg-slate-50">
+            <div className="relative flex items-center">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search employee name or ID..."
+                className="w-full pl-8 pr-7 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="absolute right-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+            {loading ? (
+              <div className="px-3 py-4 text-center text-xs text-slate-500">Loading employees...</div>
+            ) : filteredEmployees.length === 0 ? (
+              <div className="px-3 py-4 text-center text-xs text-slate-500">No employees found</div>
+            ) : (
+              filteredEmployees.map((emp) => {
+                const checked = selectedNames.some((n) => n.toLowerCase() === emp.name.toLowerCase());
+                return (
+                  <label
+                    key={emp.id}
+                    className={`flex items-center gap-2.5 px-3 py-2 text-xs cursor-pointer hover:bg-blue-50/60 transition ${
+                      checked ? 'bg-blue-50/40 font-semibold text-blue-900' : 'text-slate-700'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleEmployee(emp.name)}
+                      className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-semibold">{emp.name}</div>
+                      {(emp.code || emp.department) && (
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {[emp.code, emp.department].filter(Boolean).join(' • ')}
+                        </div>
+                      )}
+                    </div>
+                  </label>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Attachment cell matching the Auditor Plan Control Plan attachment UI.
+ */
+function PlanAttachmentCell({
+  attachedSheet,
+  labelValue,
+  placeholder,
+  selectTitle,
+  removeTitle,
+  onOpenViewer,
+  onOpenPicker,
+  onRequestRemove,
+}) {
+  const displayLabel = attachedSheet
+    ? attachedSheet.title || attachedSheet.partName || labelValue || placeholder
+    : String(labelValue ?? '').trim();
+
+  return (
+    <div className="flex items-center justify-between gap-2 w-full min-h-[26px]">
+      {attachedSheet ? (
+        <>
+          <button
+            type="button"
+            onClick={() => onOpenViewer(attachedSheet)}
+            className="text-left font-bold text-blue-600 hover:text-blue-800 underline underline-offset-2 whitespace-normal break-words leading-snug cursor-pointer flex-1 min-w-0"
+            title={`Open ${displayLabel}${attachedSheet.line ? ` (${attachedSheet.line})` : ''}`}
+          >
+            {displayLabel}
+            {attachedSheet.line ? ` (${attachedSheet.line})` : ''}
+          </button>
+          <button
+            type="button"
+            onClick={onRequestRemove}
+            className="shrink-0 inline-flex items-center justify-center w-6 h-6 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer transition print:hidden"
+            title={removeTitle}
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </>
+      ) : (
+        <>
+          <span
+            className={`whitespace-normal break-words leading-snug flex-1 min-w-0 text-left px-1 ${
+              displayLabel ? 'font-semibold text-slate-800' : 'text-slate-400 font-normal'
+            }`}
+            title={displayLabel}
+          >
+            {displayLabel || placeholder}
+          </span>
+          <button
+            type="button"
+            onClick={onOpenPicker}
+            className="shrink-0 inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-blue-50 hover:border-blue-400 px-2 py-1 text-xs font-bold text-slate-700 cursor-pointer shadow-2xs transition print:hidden"
+            title={selectTitle}
+          >
+            <ChevronDown className="w-4 h-4" />
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Shared PE-Documents Model & Sheet attachment picker modal.
+ */
+function PlanAttachmentPickerModal({
+  isOpen,
+  title,
+  subtitle,
+  models,
+  emptyMessage,
+  selectedModelId,
+  onSelectModel,
+  onAttach,
+  onClose,
+}) {
+  if (!isOpen) return null;
+
+  const chosenModel = models.find((m) => m.id === selectedModelId);
+  const modelSheets = chosenModel?.sheets || [];
+
+  return (
+    <div
+      className="fixed inset-0 z-[310] flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4 print:hidden"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">{title}</h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">{subtitle}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-200 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="p-5 space-y-4">
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">Select Model</label>
+            <select
+              value={selectedModelId}
+              onChange={(e) => onSelectModel(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="">-- Choose a Model --</option>
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} ({m.lines.length} {m.lines.length === 1 ? 'Line' : 'Lines'})
+                </option>
+              ))}
+            </select>
+            {models.length === 0 && (
+              <p className="mt-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                {emptyMessage}
+              </p>
+            )}
+          </div>
+
+          {selectedModelId && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-600">
+                <span>Sheets across all Lines ({modelSheets.length})</span>
+              </div>
+              {modelSheets.length === 0 ? (
+                <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-3 text-center">
+                  No lines or sheets found for this Model.
+                </p>
+              ) : (
+                <div className="max-h-64 overflow-y-auto space-y-2 pr-1">
+                  {modelSheets.map((sheet) => (
+                    <div
+                      key={sheet.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 hover:bg-blue-50/40 transition"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-slate-800 truncate">{sheet.title}</div>
+                        <div className="text-[11px] text-slate-500 truncate">
+                          Line: <span className="font-semibold text-slate-700">{sheet.line || '—'}</span>
+                          {sheet.controlPlanNo ? ` • ${sheet.controlPlanNo}` : ''}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onAttach(sheet)}
+                        className="shrink-0 rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 text-xs font-bold shadow-xs cursor-pointer transition active:scale-95"
+                      >
+                        Attach
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Shared confirmation modal for removing an attached sheet.
+ */
+function PlanRemoveConfirmModal({ isOpen, title, message, onCancel, onConfirm }) {
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[320] flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4 print:hidden"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onCancel();
+      }}
+    >
+      <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+          <h3 className="text-sm font-bold text-slate-900">{title}</h3>
+          <button
+            type="button"
+            onClick={onCancel}
+            className="p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="p-5">
+          <p className="text-xs text-slate-600 leading-relaxed">{message}</p>
+        </div>
+        <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="px-3.5 py-1.5 text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 rounded-xl cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl cursor-pointer"
+          >
+            Remove Sheet
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /**
 
@@ -267,8 +630,10 @@ export function getDefaultCheckSheetData(doc) {
     auditees: '',
     partModal: '',
     controlPlan: '',
+    controlPlanLink: null,
     latestRevControl: '',
     pfmeaPlan: '',
+    pfmeaPlanLink: null,
     latestRevPfmea: '',
     startTimeA: '',
     finishTimeA: '',
@@ -303,6 +668,7 @@ export default function ProcessAuditCheckSheet({
   onBack,
   selectedUnit,
   showToast,
+  onCheckSheetSubmitted,
 }) {
   const storageKey = `process_audit_checksheet_v4_${doc?.id || 'default'}`;
 
@@ -319,6 +685,58 @@ export default function ProcessAuditCheckSheet({
     return doc?.blankCheckSheet ? getBlankCheckSheetData() : getDefaultCheckSheetData(doc);
   });
 
+  const [dbEmployees, setDbEmployees] = useState([]);
+  const [employeesLoading, setEmployeesLoading] = useState(false);
+
+  const [cpPicker, setCpPicker] = useState({ isOpen: false, selectedModelId: '' });
+  const [cpRemoveConfirmOpen, setCpRemoveConfirmOpen] = useState(false);
+  const [cpViewerDoc, setCpViewerDoc] = useState(null);
+
+  const [pfmeaPicker, setPfmeaPicker] = useState({ isOpen: false, selectedModelId: '' });
+  const [pfmeaRemoveConfirmOpen, setPfmeaRemoveConfirmOpen] = useState(false);
+  const [pfmeaViewerDoc, setPfmeaViewerDoc] = useState(null);
+
+  useEffect(() => {
+    let mounted = true;
+    setEmployeesLoading(true);
+    employeeApi
+      .getAll()
+      .then((emps) => {
+        if (!mounted || !Array.isArray(emps)) return;
+        const normalized = emps
+          .map((emp, idx) => {
+            const name = String(emp?.name || emp?.fullName || emp?.username || '').trim();
+            if (!name) return null;
+            const code = String(emp?.employeeId || emp?.empId || emp?.code || '').trim();
+            const rawDept = emp?.department || emp?.dept || emp?.departmentName || emp?.section || '';
+            const department =
+              typeof rawDept === 'object' && rawDept !== null
+                ? String(rawDept.name || rawDept.title || '').trim()
+                : String(rawDept || '').trim();
+            return { id: emp?.id || emp?._id || `${name}-${idx}`, name, code, department };
+          })
+          .filter(Boolean);
+        setDbEmployees(normalized);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (mounted) setEmployeesLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const peControlPlanModels = React.useMemo(() => {
+    if (!cpPicker.isOpen) return [];
+    return loadPeControlPlanModels();
+  }, [cpPicker.isOpen]);
+
+  const pePfmeaModels = React.useMemo(() => {
+    if (!pfmeaPicker.isOpen) return [];
+    return loadPePfmeaModels();
+  }, [pfmeaPicker.isOpen]);
+
   useEffect(() => {
     try {
       localStorage.setItem(storageKey, JSON.stringify(data));
@@ -329,6 +747,127 @@ export default function ProcessAuditCheckSheet({
 
   const updateField = (field, val) => {
     setData((prev) => ({ ...prev, [field]: val }));
+  };
+
+  const currentAuditUser = React.useMemo(() => getCurrentAuditUser(), []);
+  const [sendMailModalState, setSendMailModalState] = useState({
+    isOpen: false,
+    sheetMeta: null,
+    title: '',
+  });
+  const [rejectModal, setRejectModal] = useState({ isOpen: false, reason: '' });
+
+  const getActorLabel = () => {
+    const rawName = String(currentAuditUser?.name || 'Approver').trim();
+    const empId = String(currentAuditUser?.employeeId || '').trim();
+    return empId && !rawName.toLowerCase().includes(empId.toLowerCase())
+      ? `${rawName} (${empId})`
+      : rawName;
+  };
+
+  const getActionDateTime = () =>
+    new Date().toLocaleString('en-GB', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+
+  const handleOpenSubmitAndMail = async () => {
+    // Validate 4 mandatory points before submitting
+    const requiredPoints = [
+      { key: 'sustenanceCheck', label: '1. Sustenance Check Of Previous Audit NC / C/measures' },
+      { key: 'customerComplainReview', label: '2. Review Of Previous Customer complain C/measures' },
+      { key: 'qualityImprovementSuggestions', label: '3. Suggestion for Quality Improvement Points' },
+      { key: 'kaizenPokaYokeSuggestions', label: '4. Suggestion for Kaizen / Poka Yoke (if any)' },
+    ];
+    const missingPoints = requiredPoints.filter((p) => !String(data[p.key] || '').trim());
+    if (missingPoints.length > 0) {
+      showToast?.(`Please fill all 4 mandatory points before submitting: ${missingPoints[0].label}`);
+      return;
+    }
+
+    const actorLabel = getActorLabel();
+    const mfgModel = doc?.manufacturingProcessModel || doc?.title || data.processName || '';
+    const cpTitle = data.controlPlanLink?.title || data.controlPlan || '';
+
+    try {
+      await processAuditApi.updateCheckSheet(doc?.id || 'checksheet', {
+        title: doc?.title || data.processName || 'Process Audit Check Sheet',
+        code: data.refCode || doc?.code || '',
+        revNo: data.revNo || doc?.revNo || '',
+        department: data.department || doc?.department || '',
+        manufacturingProcessModel: mfgModel,
+        controlPlan: cpTitle,
+        auditorName: data.auditor || '',
+        sheetData: data,
+      }).catch(() => {});
+
+      if (onCheckSheetSubmitted) {
+        await onCheckSheetSubmitted({
+          docId: doc?.id || 'checksheet',
+          unit: selectedUnit || doc?.unit || 'Bawal',
+          title: doc?.title || data.processName || 'Process Audit Check Sheet',
+          code: data.refCode || doc?.code || '',
+          revNo: data.revNo || doc?.revNo || '',
+          revDate: data.revDate || '',
+          submittedBy: actorLabel,
+          snapshotValues: data,
+          snapshotMeta: {
+            manufacturingProcessModel: mfgModel,
+            controlPlan: cpTitle,
+            auditorName: data.auditor || '',
+            submittedDate: new Date().toISOString().slice(0, 10),
+            fourPoints: {
+              sustenanceCheck: data.sustenanceCheck,
+              customerComplainReview: data.customerComplainReview,
+              qualityImprovementSuggestions: data.qualityImprovementSuggestions,
+              kaizenPokaYokeSuggestions: data.kaizenPokaYokeSuggestions,
+            },
+          },
+        });
+      }
+      showToast?.('✓ Check Sheet submitted to Revision -> Pending');
+    } catch (err) {
+      showToast?.(err?.message || 'Failed to submit Check Sheet');
+      return;
+    }
+
+    setSendMailModalState({
+      isOpen: true,
+      title: data.processName
+        ? `${data.refCode || 'CHK'} - ${data.processName}`
+        : doc?.title || 'Process Audit Check Sheet',
+      sheetMeta: {
+        id: doc?.id || 'checksheet',
+        title: doc?.title || data.processName || 'Process Audit Check Sheet',
+        code: data.refCode || doc?.code || '',
+        unit: selectedUnit || doc?.unit || 'Bawal',
+        formKey: 'Process Audit Check Sheet',
+        submittedBy: actorLabel,
+        status: 'Pending',
+      },
+    });
+  };
+
+  const handleApproveAuditee = () => {
+    const actorLabel = getActorLabel();
+    const actionDateTime = getActionDateTime();
+    updateField('auditeeSign', `Approved | ${actorLabel} | ${actionDateTime}`);
+    showToast?.(`✓ Check Sheet Approved by ${actorLabel}`);
+  };
+
+  const handleConfirmRejectAuditee = (e) => {
+    e.preventDefault();
+    const trimmed = rejectModal.reason.trim();
+    if (!trimmed) return;
+    const actorLabel = getActorLabel();
+    const actionDateTime = getActionDateTime();
+    updateField('auditeeSign', `Rejected | ${actorLabel} | ${actionDateTime}\nReason: ${trimmed}`);
+    setRejectModal({ isOpen: false, reason: '' });
+    showToast?.(`✗ Check Sheet Rejected by ${actorLabel}`);
   };
 
   const toggleShift = (shiftKey) => {
@@ -449,6 +988,16 @@ export default function ProcessAuditCheckSheet({
 
           <button
             type="button"
+            onClick={handleOpenSubmitAndMail}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition active:scale-95 cursor-pointer"
+            title="Submit Check Sheet & Send Mail"
+          >
+            <Send className="h-3.5 w-3.5" />
+            <span>Submit &amp; Mail</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handlePrint}
             className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition active:scale-95 cursor-pointer"
             title="Print or Save PDF"
@@ -485,7 +1034,16 @@ export default function ProcessAuditCheckSheet({
               <col style={{ width: '13.8393%' }} />
             </colgroup>
             <tbody>
-              
+              {/* Selected Manufacturing Process / Models Top Banner */}
+              {(doc?.manufacturingProcessModel || doc?.title || data.processName) && (
+                <tr>
+                  <td colSpan={8} className="border border-black bg-emerald-50/70 px-3 py-1.5 text-left text-[12px] font-bold text-slate-900">
+                    <span className="text-emerald-800 uppercase tracking-wide mr-2">Manufacturing Process / Models:</span>
+                    <span>{doc?.manufacturingProcessModel || doc?.title || data.processName}</span>
+                  </td>
+                </tr>
+              )}
+
               {/* 1. TOP DOC CODE ROW */}
               <tr>
                 <td colSpan={3} className="border border-black p-2 pl-3 font-bold text-[12px]">
@@ -619,13 +1177,13 @@ export default function ProcessAuditCheckSheet({
                   Auditor:
                 </td>
                 <td className="border border-black p-1.5">
-                  <input
-                    type="text"
+                  <EmployeeMultiSelectDropdown
                     value={data.auditor}
-                    onChange={(e) => updateField('auditor', e.target.value)}
-                    className="w-full font-semibold focus:outline-none bg-transparent px-1"
-                    placeholder="Auditor Name"
-                    aria-label="Auditor Name"
+                    onChange={(val) => updateField('auditor', val)}
+                    employees={dbEmployees}
+                    loading={employeesLoading}
+                    placeholder="Select Auditor(s)..."
+                    ariaLabel="Auditor Name"
                   />
                 </td>
                 <td colSpan={2} className="border border-black p-1.5 font-bold text-center bg-slate-50/50 text-[10.5px]">
@@ -660,13 +1218,13 @@ export default function ProcessAuditCheckSheet({
                   Auditees:
                 </td>
                 <td className="border border-black p-1.5">
-                  <input
-                    type="text"
+                  <EmployeeMultiSelectDropdown
                     value={data.auditees}
-                    onChange={(e) => updateField('auditees', e.target.value)}
-                    className="w-full font-semibold focus:outline-none bg-transparent px-1"
-                    placeholder="Auditee names..."
-                    aria-label="Auditees"
+                    onChange={(val) => updateField('auditees', val)}
+                    employees={dbEmployees}
+                    loading={employeesLoading}
+                    placeholder="Select Auditee(s)..."
+                    ariaLabel="Auditees"
                   />
                 </td>
                 <td colSpan={2} className="border border-black p-1.5 font-bold text-center bg-slate-50/50 text-[10.5px]">
@@ -714,13 +1272,15 @@ export default function ProcessAuditCheckSheet({
                   PFMEA Plan:
                 </td>
                 <td colSpan={3} className="border border-black p-1.5">
-                  <input
-                    type="text"
-                    value={data.pfmeaPlan}
-                    onChange={(e) => updateField('pfmeaPlan', e.target.value)}
-                    className="w-full font-semibold focus:outline-none bg-transparent px-1"
-                    placeholder="PFMEA Reference"
-                    aria-label="PFMEA Plan"
+                  <PlanAttachmentCell
+                    attachedSheet={data.pfmeaPlanLink}
+                    labelValue={data.pfmeaPlan}
+                    placeholder="Select PFMEA Plan"
+                    selectTitle="Select PFMEA Plan from PE-Documents"
+                    removeTitle="Remove attached PFMEA Plan sheet"
+                    onOpenViewer={(sheet) => setPfmeaViewerDoc(sheet)}
+                    onOpenPicker={() => setPfmeaPicker({ isOpen: true, selectedModelId: '' })}
+                    onRequestRemove={() => setPfmeaRemoveConfirmOpen(true)}
                   />
                 </td>
               </tr>
@@ -731,13 +1291,15 @@ export default function ProcessAuditCheckSheet({
                   Control Plan:
                 </td>
                 <td className="border border-black p-1.5">
-                  <input
-                    type="text"
-                    value={data.controlPlan}
-                    onChange={(e) => updateField('controlPlan', e.target.value)}
-                    className="w-full font-semibold focus:outline-none bg-transparent px-1"
-                    placeholder="CP Reference"
-                    aria-label="Control Plan"
+                  <PlanAttachmentCell
+                    attachedSheet={data.controlPlanLink}
+                    labelValue={data.controlPlan}
+                    placeholder="Select Control Plan"
+                    selectTitle="Select Control Plan from PE-Documents"
+                    removeTitle="Remove attached Control Plan sheet"
+                    onOpenViewer={(sheet) => setCpViewerDoc(sheet)}
+                    onOpenPicker={() => setCpPicker({ isOpen: true, selectedModelId: '' })}
+                    onRequestRemove={() => setCpRemoveConfirmOpen(true)}
                   />
                 </td>
                 <td colSpan={2} className="border border-black p-2 text-center font-bold bg-slate-50/50 text-[10px]">
@@ -1029,16 +1591,56 @@ export default function ProcessAuditCheckSheet({
                   </div>
                 </td>
                 <td colSpan={3} className="border border-black p-3 pl-3 align-bottom">
-                  <div className="flex items-center gap-1">
-                    <span className="font-bold text-slate-800 whitespace-nowrap">Auditee Sign:</span>
-                    <input
-                      type="text"
-                      value={data.auditeeSign}
-                      onChange={(e) => updateField('auditeeSign', e.target.value)}
-                      className="w-full font-semibold focus:outline-none bg-transparent"
-                      aria-label="Auditee Signature"
-                    />
-                  </div>
+                  {(() => {
+                    const rawSign = String(data.auditeeSign || '');
+                    if (rawSign.startsWith('Approved | ')) {
+                      const [, personName = '', actionDateTime = ''] = rawSign.split(' | ');
+                      return (
+                        <div className="flex flex-col gap-1">
+                          <span className="font-bold text-slate-800 whitespace-nowrap">Auditee Sign:</span>
+                          <div className="flex flex-col items-start justify-center gap-0.5 px-2.5 py-1.5 text-[11px] bg-emerald-50/80 rounded border border-emerald-200 w-full">
+                            <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
+                              Approved
+                            </span>
+                            <span className="text-slate-600 font-medium leading-tight">{actionDateTime}</span>
+                            <span className="text-slate-900 font-bold leading-tight">{personName}</span>
+                          </div>
+                        </div>
+                      );
+                    }
+                    if (rawSign.startsWith('Rejected | ')) {
+                      const [firstLine = '', ...restLines] = rawSign.split('\n');
+                      const [, personName = '', actionDateTime = ''] = firstLine.split(' | ');
+                      const reason = restLines.join(' ').replace(/^reason\s*(?:of rejection)?\s*:\s*/i, '');
+                      return (
+                        <div className="flex flex-col gap-1">
+                          <span className="font-bold text-slate-800 whitespace-nowrap">Auditee Sign:</span>
+                          <div className="flex flex-col items-start justify-center gap-0.5 px-2.5 py-1.5 text-[11px] bg-rose-50/80 rounded border border-rose-200 w-full">
+                            <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold">
+                              Rejected
+                            </span>
+                            <span className="text-slate-600 font-medium leading-tight">{actionDateTime}</span>
+                            <span className="text-slate-900 font-bold leading-tight">{personName}</span>
+                            <span className="text-[10.5px] text-rose-800 whitespace-pre-wrap break-words leading-tight">
+                              <span className="font-semibold">Reason:</span> {reason}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="flex items-center gap-1">
+                        <span className="font-bold text-slate-800 whitespace-nowrap">Auditee Sign:</span>
+                        <input
+                          type="text"
+                          value={data.auditeeSign}
+                          onChange={(e) => updateField('auditeeSign', e.target.value)}
+                          className="w-full font-semibold focus:outline-none bg-transparent"
+                          aria-label="Auditee Signature"
+                        />
+                      </div>
+                    );
+                  })()}
                 </td>
                 <td colSpan={2} className="border border-black p-3 pr-3 text-right align-bottom">
                   <input
@@ -1072,6 +1674,148 @@ export default function ProcessAuditCheckSheet({
 
         </div>
       </div>
+
+      <PlanAttachmentPickerModal
+        isOpen={cpPicker.isOpen}
+        title="Attach Control Plan (PE-Documents)"
+        subtitle="Select a Model from Control Plan YHB Floor to view all Line sheets"
+        models={peControlPlanModels}
+        emptyMessage="No Models found under Control Plan YHB Floor in PE-Documents. Please add a Model and Line in PE-Documents first."
+        selectedModelId={cpPicker.selectedModelId}
+        onSelectModel={(selectedModelId) => setCpPicker((prev) => ({ ...prev, selectedModelId }))}
+        onAttach={(sheet) => {
+          const label = sheet.line ? `${sheet.title} (${sheet.line})` : sheet.title;
+          setData((prev) => ({ ...prev, controlPlanLink: sheet, controlPlan: label }));
+          setCpPicker({ isOpen: false, selectedModelId: '' });
+        }}
+        onClose={() => setCpPicker({ isOpen: false, selectedModelId: '' })}
+      />
+
+      <PlanRemoveConfirmModal
+        isOpen={cpRemoveConfirmOpen}
+        title="Remove Attached Control Plan?"
+        message="Are you sure you want to remove the attached Control Plan sheet link from this check sheet?"
+        onCancel={() => setCpRemoveConfirmOpen(false)}
+        onConfirm={() => {
+          setData((prev) => ({ ...prev, controlPlanLink: null, controlPlan: '' }));
+          setCpRemoveConfirmOpen(false);
+        }}
+      />
+
+      {cpViewerDoc && (
+        <div className="fixed inset-0 z-[330] flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-3 sm:p-5 print:hidden">
+          <div className="relative flex h-[92vh] w-[96vw] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl border border-slate-300 [&>main]:static [&>main]:h-full [&>main]:w-full">
+            <ControlPlanSheet
+              key={cpViewerDoc.id}
+              doc={cpViewerDoc}
+              readOnly={true}
+              onBack={() => setCpViewerDoc(null)}
+            />
+          </div>
+        </div>
+      )}
+
+      <PlanAttachmentPickerModal
+        isOpen={pfmeaPicker.isOpen}
+        title="Attach PFMEA Plan (PE-Documents)"
+        subtitle="Select a Model from PFMEA to view all Line sheets"
+        models={pePfmeaModels}
+        emptyMessage="No Models found under PFMEA in PE-Documents. Please add a Model and Line in PE-Documents first."
+        selectedModelId={pfmeaPicker.selectedModelId}
+        onSelectModel={(selectedModelId) => setPfmeaPicker((prev) => ({ ...prev, selectedModelId }))}
+        onAttach={(sheet) => {
+          const label = sheet.line ? `${sheet.title} (${sheet.line})` : sheet.title;
+          setData((prev) => ({ ...prev, pfmeaPlanLink: sheet, pfmeaPlan: label }));
+          setPfmeaPicker({ isOpen: false, selectedModelId: '' });
+        }}
+        onClose={() => setPfmeaPicker({ isOpen: false, selectedModelId: '' })}
+      />
+
+      <PlanRemoveConfirmModal
+        isOpen={pfmeaRemoveConfirmOpen}
+        title="Remove Attached PFMEA Plan?"
+        message="Are you sure you want to remove the attached PFMEA Plan sheet link from this check sheet?"
+        onCancel={() => setPfmeaRemoveConfirmOpen(false)}
+        onConfirm={() => {
+          setData((prev) => ({ ...prev, pfmeaPlanLink: null, pfmeaPlan: '' }));
+          setPfmeaRemoveConfirmOpen(false);
+        }}
+      />
+
+      {pfmeaViewerDoc && (
+        <div className="fixed inset-0 z-[330] flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-3 sm:p-5 print:hidden">
+          <div className="relative flex h-[92vh] w-[96vw] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl border border-slate-300 [&>main]:static [&>main]:h-full [&>main]:w-full">
+            <PfmeaSheet
+              key={pfmeaViewerDoc.id}
+              doc={pfmeaViewerDoc}
+              readOnly={true}
+              onBack={() => setPfmeaViewerDoc(null)}
+            />
+          </div>
+        </div>
+      )}
+
+      {rejectModal.isOpen && (
+        <div
+          className="fixed inset-0 z-[500] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 print:hidden"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setRejectModal({ isOpen: false, reason: '' });
+            }
+          }}
+        >
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-rose-50/40">
+              <h3 className="text-sm font-bold text-slate-900">Confirm Rejection</h3>
+              <button
+                type="button"
+                onClick={() => setRejectModal({ isOpen: false, reason: '' })}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmRejectAuditee} className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Rejection Reason (will be displayed in Auditee Sign)
+                </label>
+                <textarea
+                  rows={3}
+                  value={rejectModal.reason}
+                  onChange={(e) => setRejectModal((prev) => ({ ...prev, reason: e.target.value }))}
+                  placeholder="Enter reason for rejection..."
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                  required
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setRejectModal({ isOpen: false, reason: '' })}
+                  className="px-4 py-1.5 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl cursor-pointer"
+                >
+                  Confirm Reject
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <ProcessAuditSendMailModal
+        isOpen={sendMailModalState.isOpen}
+        onClose={() => setSendMailModalState({ isOpen: false, sheetMeta: null, title: '' })}
+        sheetMeta={sendMailModalState.sheetMeta}
+        title={sendMailModalState.title}
+        onNotify={showToast}
+      />
     </main>
   );
 }

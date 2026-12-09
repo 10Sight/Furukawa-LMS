@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 export const ManualInputOptionsContext = createContext({});
 
@@ -23,18 +23,59 @@ export default function ManualInputBox({
   const rootRef = useRef(null);
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [draftValue, setDraftValue] = useState(value ?? '');
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const debounceTimerRef = useRef(null);
+  const lastEmittedRef = useRef(value ?? '');
+  const latestDraftRef = useRef(value ?? '');
+
+  useEffect(() => {
+    const normalized = value ?? '';
+    if (normalized !== lastEmittedRef.current) {
+      lastEmittedRef.current = normalized;
+      latestDraftRef.current = normalized;
+      setDraftValue(normalized);
+    }
+  }, [value]);
+
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const flushDraft = useCallback((nextVal = latestDraftRef.current) => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    if (nextVal !== lastEmittedRef.current) {
+      lastEmittedRef.current = nextVal;
+      onChangeRef.current?.({ target: { value: nextVal } });
+    }
+  }, []);
+
   const optionsByColumn = useContext(ManualInputOptionsContext);
   const rowAttr = dataRow !== undefined ? dataRow : dataRowAttr;
   const colAttr = dataCol !== undefined ? dataCol : dataColAttr;
   const options = providedOptions || optionsByColumn[colAttr] || [];
   const filteredOptions = useMemo(() => {
+    if (!isOpen) return [];
     const term = query.trim().toLowerCase();
     return options.filter((option) => String(option).toLowerCase().includes(term));
-  }, [options, query]);
+  }, [isOpen, options, query]);
 
   const growToFit = useCallback(() => {
     const el = textareaRef.current;
     if (!el) return;
+    if (!el.value) {
+      el.style.height = `${defaultHeight}px`;
+      return;
+    }
     el.style.height = 'auto';
     const contentHeight = Math.max(defaultHeight, el.scrollHeight);
     el.style.height = `${contentHeight}px`;
@@ -42,10 +83,12 @@ export default function ManualInputBox({
 
   useLayoutEffect(() => {
     growToFit();
-  }, [value, growToFit]);
+  }, [draftValue, growToFit]);
 
   const chooseOption = (option) => {
-    onChange?.({ target: { value: option } });
+    latestDraftRef.current = option;
+    setDraftValue(option);
+    flushDraft(option);
     onOptionSelect?.(option);
     setQuery('');
     setIsOpen(false);
@@ -55,6 +98,7 @@ export default function ManualInputBox({
   const handleKeyDownInternal = (event) => {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
+      flushDraft();
       onKeyDown?.(event);
       return;
     }
@@ -68,6 +112,7 @@ export default function ManualInputBox({
       className="relative min-w-0"
       onBlur={(event) => {
         if (!rootRef.current?.contains(event.relatedTarget)) {
+          flushDraft();
           window.setTimeout(() => setIsOpen(false), 0);
         }
       }}
@@ -75,9 +120,19 @@ export default function ManualInputBox({
       <textarea
         ref={textareaRef}
         rows={1}
-        value={value ?? ''}
+        value={draftValue}
         onChange={(event) => {
-          onChange?.(event);
+          const nextVal = event.target.value;
+          latestDraftRef.current = nextVal;
+          setDraftValue(nextVal);
+          if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+          debounceTimerRef.current = setTimeout(() => {
+            debounceTimerRef.current = null;
+            if (latestDraftRef.current !== lastEmittedRef.current) {
+              lastEmittedRef.current = latestDraftRef.current;
+              onChangeRef.current?.({ target: { value: latestDraftRef.current } });
+            }
+          }, 220);
           requestAnimationFrame(growToFit);
         }}
         onKeyDown={handleKeyDownInternal}

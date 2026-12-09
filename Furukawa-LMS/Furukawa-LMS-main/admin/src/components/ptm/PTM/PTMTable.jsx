@@ -1257,8 +1257,11 @@ export default function PTMTable({
     return list;
   };
 
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+
   const recordManualRowHeight = useCallback((rowIndex, measuredHeight) => {
-    const row = rows[rowIndex];
+    const row = rowsRef.current[rowIndex];
     if (!row?.id || !Number.isFinite(measuredHeight)) return;
     const nextHeight = Math.max(DEFAULT_ROW_HEIGHT, Math.ceil(measuredHeight));
     const targetHeight = nextHeight > DEFAULT_ROW_HEIGHT + 2 ? nextHeight : null;
@@ -1270,21 +1273,7 @@ export default function PTMTable({
       }
       return current[row.id] === targetHeight ? current : { ...current, [row.id]: targetHeight };
     });
-    setRows((currentRows) => {
-      const currentRow = currentRows.find((item) => item.id === row.id);
-      if (!currentRow) return currentRows;
-      if (targetHeight === null) {
-        if (!currentRow.manualRowHeight) return currentRows;
-        return currentRows.map((item) => {
-          if (item.id !== row.id) return item;
-          const { manualRowHeight, ...rest } = item;
-          return rest;
-        });
-      }
-      if (currentRow.manualRowHeight === targetHeight) return currentRows;
-      return currentRows.map((item) => item.id === row.id ? { ...item, manualRowHeight: targetHeight } : item);
-    });
-  }, [rows, setRows]);
+  }, []);
 
   const handleTableInput = useCallback((event) => {
     const input = event.target;
@@ -1298,22 +1287,6 @@ export default function PTMTable({
     }, DEFAULT_ROW_HEIGHT);
     recordManualRowHeight(rowIndex, measuredHeight + 2);
   }, [recordManualRowHeight]);
-
-  useLayoutEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      tableRef.current?.querySelectorAll('tbody tr').forEach((tr) => {
-        const input = tr.querySelector('textarea.manual-input-box');
-        const rowIndex = Number(input?.dataset.row);
-        if (!input || !Number.isInteger(rowIndex)) return;
-        const measuredHeight = [...tr.querySelectorAll('textarea.manual-input-box')].reduce((height, cell) => {
-          const inlineHeight = Number.parseFloat(cell.style.height) || DEFAULT_ROW_HEIGHT;
-          return Math.max(height, inlineHeight, cell.scrollHeight);
-        }, DEFAULT_ROW_HEIGHT);
-        recordManualRowHeight(rowIndex, measuredHeight + 2);
-      });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [rows, recordManualRowHeight]);
 
   const manualOptionsByColumn = useMemo(() => {
     const columns = ['phaseName', 'reqNo', 'customerEvent', 'activity', 'deliverable', 'duration', 'noOfTimesRevised', 'reasonOfFailure', 'actionTaken', 'remarks'];

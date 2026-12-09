@@ -1,8 +1,9 @@
-﻿import { Calendar, Users, FileText, Layers, FileSpreadsheet } from 'lucide-react';
+import { Calendar, Users, FileText, Layers, FileSpreadsheet } from 'lucide-react';
 import procedureLogo from '../assets/procedure-logo.jpeg';
 import auditerListLogo from '../assets/auditer-list-logo.jpeg';
 import planMarker from '../assets/plan-marker.png';
 import { DEFAULT_CONTROL_PLAN_DOCUMENTS } from '../control-plan/controlPlanInitialData';
+import { DEFAULT_PFMEA_DOCUMENTS } from '../pfmea/pfmeaInitialData';
 export const FORM_NAMES = ['Procedure', 'Auditer List', 'Auditer Plan'];
 
 export function loadPeDocumentSheets(pageId) {
@@ -25,6 +26,47 @@ export function loadPeDocumentSheets(pageId) {
       });
     });
     return collected;
+  } catch {
+    return [];
+  }
+}
+
+export function loadPePfmeaModels() {
+  try {
+    const raw = localStorage.getItem('pe_documents_structure_v1');
+    const parsed = raw ? JSON.parse(raw) : {};
+    const models = parsed?.['pfmea']?.models || [];
+    return models.map((model) => {
+      const sheets = [];
+      (model.lines || []).forEach((line) => {
+        const lineSheets =
+          line.checkSheets && line.checkSheets.length > 0
+            ? line.checkSheets
+            : DEFAULT_PFMEA_DOCUMENTS.map((doc, idx) => ({
+                ...doc,
+                id: `pfmea_${model.id}_${line.id}_${doc.id || idx}`,
+                title: doc.title || doc.partName || doc.model || `PFMEA #${idx + 1}`,
+                subtitle: doc.partNo || doc.docNo || doc.line || 'Check Sheet',
+                createdAt: doc.createdAt || new Date().toISOString().slice(0, 10),
+              }));
+        lineSheets.forEach((sheet) => {
+          sheets.push({
+            ...sheet,
+            model: sheet.model || model.name,
+            modelId: model.id,
+            line: sheet.line || line.name,
+            lineId: line.id,
+            title: sheet.title || sheet.partName || `${model.name} - ${line.name}`,
+          });
+        });
+      });
+      return {
+        id: model.id,
+        name: model.name,
+        lines: model.lines || [],
+        sheets,
+      };
+    });
   } catch {
     return [];
   }

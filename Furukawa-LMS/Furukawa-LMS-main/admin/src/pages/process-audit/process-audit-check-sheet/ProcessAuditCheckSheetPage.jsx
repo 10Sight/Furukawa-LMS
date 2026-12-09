@@ -73,9 +73,13 @@ export default function ProcessAuditCheckSheetPage({
   isUnitDefault,
   userLoginDepartment,
   showToast,
+  currentAuditUser,
+  onApproveCheckSheetRevision,
+  onRejectCheckSheetRevision,
 }) {
   const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
   const [modelDropdownSearch, setModelDropdownSearch] = useState('');
+  const [rejectModalState, setRejectModalState] = useState({ isOpen: false, rev: null, reason: '' });
 
   return (
         <div className="space-y-4">
@@ -396,12 +400,15 @@ export default function ProcessAuditCheckSheetPage({
                                 <th className="py-3.5 px-4">Submitted By</th>
                                 <th className="py-3.5 px-4">Submitted At</th>
                                 <th className="py-3.5 px-4">Status</th>
+                                {checkSheetRevisionStatusTab === 'pending' && currentAuditUser?.isAdmin && (
+                                  <th className="py-3.5 px-4 text-right">Actions</th>
+                                )}
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-[#F1F3F5] text-sm">
                               {filteredRevs.length === 0 ? (
                                 <tr>
-                                  <td colSpan={6} className="py-10 text-center text-sm text-slate-400">
+                                  <td colSpan={checkSheetRevisionStatusTab === 'pending' && currentAuditUser?.isAdmin ? 7 : 6} className="py-10 text-center text-sm text-slate-400">
                                     No {targetStatus.toLowerCase()} check sheet revisions found for {selectedUnit}.
                                   </td>
                                 </tr>
@@ -426,6 +433,26 @@ export default function ProcessAuditCheckSheetPage({
                                         {rev.status}
                                       </span>
                                     </td>
+                                    {checkSheetRevisionStatusTab === 'pending' && currentAuditUser?.isAdmin && (
+                                      <td className="py-3.5 px-4 text-right">
+                                        <div className="inline-flex items-center gap-1.5">
+                                          <button
+                                            type="button"
+                                            onClick={() => onApproveCheckSheetRevision?.(rev)}
+                                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                                          >
+                                            Approve
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setRejectModalState({ isOpen: true, rev, reason: '' })}
+                                            className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
+                                          >
+                                            Reject
+                                          </button>
+                                        </div>
+                                      </td>
+                                    )}
                                   </tr>
                                 ))
                               )}
@@ -761,6 +788,61 @@ export default function ProcessAuditCheckSheetPage({
                       className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl cursor-pointer"
                     >
                       Save Sheet
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {rejectModalState.isOpen && (
+            <div className="fixed inset-0 z-[270] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+              <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+                <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50">
+                  <h3 className="text-sm font-bold text-slate-900">Reject Check Sheet Revision</h3>
+                  <button
+                    type="button"
+                    onClick={() => setRejectModalState({ isOpen: false, rev: null, reason: '' })}
+                    className="rounded-lg p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!rejectModalState.reason.trim()) return;
+                    onRejectCheckSheetRevision?.(rejectModalState.rev, rejectModalState.reason.trim());
+                    setRejectModalState({ isOpen: false, rev: null, reason: '' });
+                  }}
+                  className="p-5 space-y-4"
+                >
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      Rejection Reason <span className="text-rose-500">*</span>
+                    </label>
+                    <textarea
+                      required
+                      rows={3}
+                      value={rejectModalState.reason}
+                      onChange={(e) => setRejectModalState((p) => ({ ...p, reason: e.target.value }))}
+                      placeholder="Enter reason for rejection..."
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-rose-500 focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setRejectModalState({ isOpen: false, rev: null, reason: '' })}
+                      className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl cursor-pointer"
+                    >
+                      Confirm Reject
                     </button>
                   </div>
                 </form>

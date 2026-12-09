@@ -15,6 +15,7 @@ import {
   loadPeControlPlanModels,
   mergeRange,
 } from '../shared/processAuditHelpers';
+import processAuditApi from '../shared/processAuditApi';
 
 function OverlayRichText({ html, readOnly, onMouseDown, onChange, style }) {
   const ref = useRef(null);
@@ -74,6 +75,18 @@ export default function EditableSheet({
   const [cpViewerDoc, setCpViewerDoc] = useState(null);
   const [cpRemoveConfirm, setCpRemoveConfirm] = useState({ isOpen: false, address: '' });
   const [durationWatch, setDurationWatch] = useState({ isOpen: false, address: '', initialValue: '' });
+  const [planActuals, setPlanActuals] = useState([]);
+
+  useEffect(() => {
+    if (name !== 'Auditer Plan') return;
+    let active = true;
+    processAuditApi.getAuditorPlanActuals()
+      .then((rows) => {
+        if (active && Array.isArray(rows)) setPlanActuals(rows);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [name]);
   const [auditorPicker, setAuditorPicker] = useState({
     isOpen: false,
     address: '',
@@ -1264,6 +1277,48 @@ export default function EditableSheet({
                         return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
                       };
                       const colLetter = address.replace(/\d+$/, '');
+                      // Auto-match Actual row from submitted Process Audit Check Sheets
+                      // (matching Auditor Name + Control Plan + Manufacturing Process / Models)
+                      let effectiveStarValue = value;
+                      let effectiveDateValue = cellDateValue;
+                      if (isActualRow && planActuals.length > 0) {
+                        const normStr = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+                        const planRowNum = rowIndex; // Plan row is directly above Actual row (1-indexed = rowIndex)
+                        const rowMfgModel = normStr(values[`B${planRowNum}`] ?? form?.rows?.[rowIndex - 1]?.[1]?.value ?? '');
+                        const rowCp = normStr(values[`C${planRowNum}`] ?? form?.rows?.[rowIndex - 1]?.[2]?.value ?? '');
+                        const rowAuditor = normStr(values[`E${planRowNum}`] ?? form?.rows?.[rowIndex - 1]?.[4]?.value ?? '');
+                        const matched = planActuals.find((act) => {
+                          const actModel = normStr(act.manufacturingProcessModel);
+                          const actCp = normStr(act.controlPlan);
+                          const actAuditor = normStr(act.auditorName);
+                          if (!actModel || !actCp || !actAuditor) return false;
+                          const modelMatch = rowMfgModel && (actModel === rowMfgModel || actModel.includes(rowMfgModel) || rowMfgModel.includes(actModel));
+                          const cpMatch = rowCp && (actCp === rowCp || actCp.includes(rowCp) || rowCp.includes(actCp));
+                          const audMatch = rowAuditor && (actAuditor === rowAuditor || actAuditor.includes(rowAuditor) || rowAuditor.includes(actAuditor));
+                          return modelMatch && cpMatch && audMatch;
+                        });
+                        if (matched && matched.submittedAt) {
+                          const subDate = new Date(matched.submittedAt);
+                          if (!Number.isNaN(subDate.getTime())) {
+                            const subMonthIdx = subDate.getMonth();
+                            const monthCols = ['G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R'];
+                            const colMonthIdx = monthCols.indexOf(colLetter);
+                            if (!isWeeklyLayout && colMonthIdx === subMonthIdx) {
+                              const plannedHere = String(values[`${colLetter}${planRowNum}`] || '').trim() === 'yellow';
+                              effectiveStarValue = plannedHere ? 'green' : 'blue';
+                              effectiveDateValue = subDate.toISOString().slice(0, 10);
+                            } else if (isWeeklyLayout) {
+                              const weekOfMonth = Math.min(3, Math.floor((subDate.getDate() - 1) / 7));
+                              const weekCols = ['G', 'I', 'K', 'M'];
+                              if (colLetter === weekCols[weekOfMonth]) {
+                                const plannedHere = String(values[`${colLetter}${planRowNum}`] || '').trim() === 'yellow';
+                                effectiveStarValue = plannedHere ? 'green' : 'blue';
+                                effectiveDateValue = subDate.toISOString().slice(0, 10);
+                              }
+                            }
+                          }
+                        }
+                      }
                       const getWeekLabel = (col) => {
                         if (['G', 'H'].includes(col)) return 'Week-1';
                         if (['I', 'J'].includes(col)) return 'Week-2';
@@ -1281,8 +1336,11 @@ export default function EditableSheet({
                         >
                           <button
                             type="button"
+                            disabled={readOnly || isActualRow}
                             aria-label={`${name} ${address}`}
+                            title={isActualRow ? 'Actual is auto-fetched from submitted Process Audit Check Sheet' : undefined}
                             onClick={() => {
+                              if (isActualRow) return;
                               if (isWeeklyLayout && isPlanRow && isWeeklyDatePickerEnabled) {
                                 setWeekDatePicker({
                                   isOpen: true,
@@ -1303,13 +1361,6 @@ export default function EditableSheet({
                               let nextState = '';
                               if (isPlanRow) {
                                 nextState = value === 'yellow' ? '' : 'yellow';
-                              } else if (isActualRow) {
-                                nextState =
-                                  value === 'green'
-                                    ? 'blue'
-                                    : value === 'blue'
-                                      ? ''
-                                      : 'green';
                               } else {
                                 nextState =
                                   value === 'yellow' ? 'green' :
@@ -1318,13 +1369,13 @@ export default function EditableSheet({
                               }
                               onCellChange(address, nextState);
                             }}
-                            className="process-audit-star-cell flex-col gap-0.5"
+                            className={`process-audit-star-cell flex-col gap-0.5 ${isActualRow ? 'cursor-default' : ''}`}
                             style={textStyle}
                           >
-                            {['yellow', 'green', 'blue'].includes(value) && (
+                            {['yellow', 'green', 'blue'].includes(effectiveStarValue) && (
                               <span
                                 onClick={(e) => {
-                                  if (!isWeeklyLayout && isPlanRow && value === 'yellow' && onOpenMonthlyPlanFromStar) {
+                                  if (!isWeeklyLayout && isPlanRow && effectiveStarValue === 'yellow' && onOpenMonthlyPlanFromStar) {
                                     e.stopPropagation();
                                     const monthIdx = ['G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R'].indexOf(colLetter);
                                     if (monthIdx >= 0) {
@@ -1333,18 +1384,20 @@ export default function EditableSheet({
                                   }
                                 }}
                                 title={
-                                  !isWeeklyLayout && isPlanRow && value === 'yellow' && onOpenMonthlyPlanFromStar
+                                  !isWeeklyLayout && isPlanRow && effectiveStarValue === 'yellow' && onOpenMonthlyPlanFromStar
                                     ? 'Click star to open Monthly Sheet'
-                                    : undefined
+                                    : isActualRow
+                                      ? `Submitted on ${effectiveDateValue || ''}`
+                                      : undefined
                                 }
                                 className="inline-flex items-center justify-center"
                               >
-                                <StarIcon color={value} size={32} />
+                                <StarIcon color={effectiveStarValue} size={32} />
                               </span>
                             )}
-                            {isWeeklyLayout && cellDateValue && (
+                            {(isWeeklyLayout || isActualRow) && effectiveDateValue && (
                               <span className="text-[10px] font-bold text-slate-700 leading-none">
-                                {formatShortDate(cellDateValue)}
+                                {formatShortDate(effectiveDateValue)}
                               </span>
                             )}
                           </button>

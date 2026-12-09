@@ -419,3 +419,125 @@ export const deleteCarryForwardRow = asyncHandler(async (req, res) => {
   await CostSaving.deleteCarryForwardRow(id);
   return res.status(200).json(new ApiResponse(200, null, "Carry forward row deleted"));
 });
+
+export const getSummary = asyncHandler(async (req, res) => {
+  const unit = String(req.query.unit || "Bawal").trim();
+  const year = req.query.year ? String(req.query.year).trim() : undefined;
+  const rawMonth = req.query.month !== undefined ? Number(req.query.month) : new Date().getMonth();
+  const monthIndex = Number.isInteger(rawMonth) && rawMonth >= 0 && rawMonth <= 11 ? rawMonth : new Date().getMonth();
+
+  const raw = await CostSaving.getSummarySheetData({ unit, year, monthIndex });
+
+  const remarkMap = new Map();
+  for (const rm of raw.remarks || []) {
+    const key = String(rm.departmentKey || rm.departmentName || "").trim().toLowerCase();
+    if (key) remarkMap.set(key, rm);
+  }
+
+  const deptMap = new Map();
+  for (const proj of raw.projects || []) {
+    const deptName = String(proj.departmentName || "").trim();
+    const deptKey = deptName.toLowerCase();
+    if (!deptKey) continue;
+
+    if (!deptMap.has(deptKey)) {
+      deptMap.set(deptKey, {
+        department: deptName,
+        departmentId: proj.departmentId || null,
+        investmentPlan: 0,
+        investmentActual: 0,
+        planCumulative: 0,
+        actualCumulative: 0,
+        editable: canEditProject(req.user, proj),
+      });
+    }
+
+    const entry = deptMap.get(deptKey);
+    if (!entry.departmentId && proj.departmentId) entry.departmentId = proj.departmentId;
+    if (canEditProject(req.user, proj)) entry.editable = true;
+
+    for (const r of proj.rows || []) {
+      entry.investmentPlan += toNum(r.investmentMinr);
+      entry.investmentActual += toNum(r.investmentActualMinr);
+      for (let m = 0; m <= monthIndex; m++) {
+        entry.planCumulative += toNum(r.planValues?.[m]);
+        entry.actualCumulative += toNum(r.actualValues?.[m]);
+      }
+    }
+  }
+
+  const rows = Array.from(deptMap.entries()).map(([deptKey, entry]) => {
+    const rm = remarkMap.get(deptKey) || {};
+    const gap = entry.actualCumulative - entry.planCumulative;
+    return {
+      department: entry.department,
+      departmentId: entry.departmentId,
+      investmentPlan: Number(entry.investmentPlan.toFixed(3)),
+      investmentActual: Number(entry.investmentActual.toFixed(3)),
+      planCumulative: Number(entry.planCumulative.toFixed(3)),
+      actualCumulative: Number(entry.actualCumulative.toFixed(3)),
+      gap: Number(gap.toFixed(3)),
+      reason: rm.reason || "",
+      cause: rm.cause || "",
+      recoveryPlan: rm.recoveryPlan || "",
+      editable: entry.editable,
+    };
+  });
+
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      {
+        unit: raw.unit,
+        year: raw.year,
+        monthIndex: raw.monthIndex,
+        availableYears: raw.availableYears,
+        fullAccess: hasFullCostSavingAccess(req.user),
+        rows,
+      },
+      "Summary data fetched"
+    )
+  );
+});
+
+export const saveSummaryRemark = asyncHandler(async (req, res) => {
+  const unit = String(req.body.unit || "Bawal").trim();
+  const year = String(req.body.year || "").trim();
+  const monthIndex = Number(req.body.monthIndex);
+  const departmentName = String(req.body.departmentName || "").trim();
+  const { reason, cause, recoveryPlan } = req.body;
+
+  if (!year) throw new ApiError("Year is required", 400);
+  if (!Number.isInteger(monthIndex) || monthIndex < 0 || monthIndex > 11) {
+    throw new ApiError("Valid monthIndex (0-11) is required", 400);
+  }
+  if (!departmentName) throw new ApiError("Department name is required", 400);
+
+  if (!hasFullCostSavingAccess(req.user)) {
+    const raw = await CostSaving.getSummarySheetData({ unit, year, monthIndex });
+    const deptKey = departmentName.toLowerCase();
+    const matchingProjects = (raw.projects || []).filter(
+      (p) => String(p.departmentName || "").trim().toLowerCase() === deptKey
+    );
+    const allowed = matchingProjects.some((p) => canEditProject(req.user, p));
+    if (!allowed) {
+      throw new ApiError(
+        "Only users from the same department or Full Access users can edit summary remarks",
+        403
+      );
+    }
+  }
+
+  const saved = await CostSaving.upsertSummaryRemark({
+    unit,
+    year,
+    monthIndex,
+    departmentName,
+    reason,
+    cause,
+    recoveryPlan,
+    userId: req.user?.id,
+  });
+
+  return res.status(200).json(new ApiResponse(200, saved, "Summary remark saved"));
+});

@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from "react";
-import { BarChart3, Calendar, Filter, Eye, EyeOff } from "lucide-react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { BarChart3, Calendar, Filter, Eye, EyeOff, Loader2 } from "lucide-react";
+import { toast } from "react-hot-toast";
 import {
   ResponsiveContainer,
   BarChart,
@@ -11,123 +12,124 @@ import {
   Tooltip,
   LabelList,
 } from "recharts";
-import {
-  COST_SAVING_2024_SECTIONS,
-  COST_SAVING_2025_SECTIONS,
-  COST_SAVING_2026_SECTIONS,
-} from "../../data/yearlyCostSavingData.js";
+import { fetchSummaryData, saveSummaryRemark } from "../../../../services/api/costSavingApi.js";
 
-const AVAILABLE_YEARS = ["2024", "2025", "2026"];
 const MONTH_NAMES = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
-const YEAR_SECTIONS_MAP = {
-  "2024": COST_SAVING_2024_SECTIONS,
-  "2025": COST_SAVING_2025_SECTIONS,
-  "2026": COST_SAVING_2026_SECTIONS,
-};
+function AutoGrowTextarea({ value, onChange, onBlur, placeholder, className }) {
+  const ref = useRef(null);
 
-const REMARK_MAP_2026 = {
-  "c&c": {
-    reason: "1. Zero saving from Indirect manpower reduction in Jun'26 (0.085 MINR)",
-    cause: "Supplier - Malhotra cable spool winding machine in breakdown\nExtra Indirect manpower used",
-    recoveryPlan: "Consider WIP reduction in C&C and Sikakari area (Interest saving consider in cost saving)",
-  },
-  store: {
-    reason: "Zero saving from Brass and Copper scrap sale\nNegotiation with vendor as compare of last year",
-    cause: "Oct'26 scrap not sale - Due to holidays / Non availability of store team",
-    recoveryPlan: "Once sale recover the gap - Nov'26",
-  },
-  src: {
-    reason:
-      "1. Terminal scrap reduction by change sample preparation method project delayed (0.08 MINR)\nPlan to start saving from Feb'26\nActual start - Jun'26\n2. YY8 bending jig for sample inspection - Scrap reduction projects delayed (0.120 MINR)\n3. Line -5 manpower reduction in respect to budget by merging to station at design stage project delayed (0.089 MINR)",
-    cause: "2. Excess time in trial and modification of Jig (Apx 2.5 Month delayed)",
-    recoveryPlan: "YY8 2nd phase productivity improvement from 620 Nos / Shift to 800 Nos / shift (0.29 INR)",
-  },
-  "d&d": {
-    reason:
-      "1. Reduction of wire consumption by wire tunning (YED) projects delayed started from Mar'26\n2. Reduction of wire consumption by wire tunning (YHB) projects delayed",
-    cause: "",
-    recoveryPlan:
-      "1. Additional projects taken - Reduction of wire consumption by wire tunning (YHC) coming month upto to Dec'26 cover apx (0.068 MINR)",
-  },
-};
+  const resize = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, []);
 
-function toNum(v) {
-  if (v === null || v === undefined || v === "" || v === "-") return 0;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
+  useLayoutEffect(() => {
+    resize();
+  }, [value, resize]);
+
+  return (
+    <textarea
+      ref={ref}
+      rows={1}
+      value={value}
+      onChange={(e) => {
+        onChange?.(e);
+        resize();
+      }}
+      onBlur={onBlur}
+      placeholder={placeholder}
+      className={className}
+    />
+  );
 }
 
 export default function SummaryTab({ selectedUnit }) {
   const now = new Date();
-  const defaultYear = AVAILABLE_YEARS.includes(String(now.getFullYear()))
-    ? String(now.getFullYear())
-    : "2026";
-
-  const [selectedYear, setSelectedYear] = useState(defaultYear);
+  const [selectedYear, setSelectedYear] = useState(String(now.getFullYear()));
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth());
   const [showInvestmentCols, setShowInvestmentCols] = useState(false);
 
-  const sections = YEAR_SECTIONS_MAP[selectedYear] || COST_SAVING_2026_SECTIONS;
+  const [summaryData, setSummaryData] = useState(null);
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const loadSummary = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await fetchSummaryData({
+        unit: selectedUnit,
+        year: selectedYear,
+        month: selectedMonth,
+      });
+      setSummaryData(data);
+      setRows(data?.rows || []);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Failed to load summary data");
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedUnit, selectedYear, selectedMonth]);
+
+  useEffect(() => {
+    loadSummary();
+  }, [loadSummary]);
+
+  const availableYears = useMemo(() => {
+    const yrs = summaryData?.availableYears;
+    if (Array.isArray(yrs) && yrs.length > 0) return yrs;
+    return [selectedYear];
+  }, [summaryData?.availableYears, selectedYear]);
+
   const yrSuffix = selectedYear.slice(-2);
   const monthLabel = `${MONTH_NAMES[selectedMonth]}'${yrSuffix}`;
 
-  const summaryRows = useMemo(() => {
-    return sections.map((sec, idx) => {
-      const investmentPlan = (sec.items || []).reduce((acc, it) => acc + toNum(it.inv), 0);
-      const investmentActual = investmentPlan;
-      const planMonth = toNum(sec.deptMonthly?.plan?.[selectedMonth]);
-      const rawActual = sec.deptMonthly?.actual?.[selectedMonth];
-      const hasRecordedActual = rawActual !== "" && rawActual !== null && rawActual !== undefined && rawActual !== "-";
-      // For months without recorded actuals yet (e.g. Nov/Dec), provide sample actuals showing both >= Plan (green) and < Plan (red)
-      const actualMonth = hasRecordedActual
-        ? toNum(rawActual)
-        : planMonth > 0
-          ? Number((planMonth * (idx % 2 === 0 ? 1.18 : 0.72)).toFixed(3))
-          : 0;
-      const gap = actualMonth - planMonth;
-      const remarks = selectedYear === "2026"
-        ? REMARK_MAP_2026[String(sec.department || "").toLowerCase()] || {}
-        : {};
+  const handleFieldChange = (deptName, field, val) => {
+    setRows((prev) =>
+      prev.map((r) => (r.department === deptName ? { ...r, [field]: val } : r))
+    );
+  };
 
-      return {
-        department: sec.department,
-        investmentPlan,
-        investmentActual,
-        planMonth,
-        actualMonth,
-        gap,
-        reason: remarks.reason || "",
-        cause: remarks.cause || "",
-        recoveryPlan: remarks.recoveryPlan || "",
-      };
-    });
-  }, [sections, selectedMonth, selectedYear]);
+  const handleSaveRemark = async (row, field, val) => {
+    try {
+      await saveSummaryRemark({
+        unit: selectedUnit,
+        year: selectedYear,
+        monthIndex: selectedMonth,
+        departmentName: row.department,
+        [field]: val,
+      });
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Failed to save remark");
+    }
+  };
 
   const totals = useMemo(() => {
-    return summaryRows.reduce(
+    return rows.reduce(
       (acc, r) => ({
-        investmentPlan: acc.investmentPlan + r.investmentPlan,
-        investmentActual: acc.investmentActual + r.investmentActual,
-        planMonth: acc.planMonth + r.planMonth,
-        actualMonth: acc.actualMonth + r.actualMonth,
-        gap: acc.gap + r.gap,
+        investmentPlan: acc.investmentPlan + (Number(r.investmentPlan) || 0),
+        investmentActual: acc.investmentActual + (Number(r.investmentActual) || 0),
+        planMonth: acc.planMonth + (Number(r.planCumulative) || 0),
+        actualMonth: acc.actualMonth + (Number(r.actualCumulative) || 0),
+        gap: acc.gap + (Number(r.gap) || 0),
       }),
       { investmentPlan: 0, investmentActual: 0, planMonth: 0, actualMonth: 0, gap: 0 }
     );
-  }, [summaryRows]);
+  }, [rows]);
 
   const chartData = useMemo(
     () =>
-      summaryRows.map((r) => ({
+      rows.map((r) => ({
         department: r.department,
-        Plan: Number(r.planMonth.toFixed(3)),
-        Actual: Number(r.actualMonth.toFixed(3)),
+        Plan: Number((Number(r.planCumulative) || 0).toFixed(3)),
+        Actual: Number((Number(r.actualCumulative) || 0).toFixed(3)),
       })),
-    [summaryRows]
+    [rows]
   );
 
   return (
@@ -157,7 +159,7 @@ export default function SummaryTab({ selectedUnit }) {
               onChange={(e) => setSelectedYear(e.target.value)}
               className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer"
             >
-              {AVAILABLE_YEARS.map((yr) => (
+              {availableYears.map((yr) => (
                 <option key={yr} value={yr}>
                   {yr}
                 </option>
@@ -205,45 +207,59 @@ export default function SummaryTab({ selectedUnit }) {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <div className="min-w-[1150px] h-80">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} barGap={8} margin={{ top: 22, right: 20, left: 0, bottom: 12 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                <XAxis
-                  dataKey="department"
-                  tick={{ fontSize: 12, fontWeight: 700, fill: "#1e293b" }}
-                  interval={0}
-                  angle={0}
-                  textAnchor="middle"
-                />
-                <YAxis tick={{ fontSize: 11, fill: "#475569" }} unit=" M" />
-                <Tooltip />
-                <Bar dataKey="Plan" fill="#60a5fa" maxBarSize={30} radius={[4, 4, 0, 0]}>
-                  <LabelList
-                    dataKey="Plan"
-                    position="top"
-                    formatter={(v) => (v > 0 ? v.toFixed(2) : "")}
-                    style={{ fontSize: 10, fontWeight: 700, fill: "#2563eb" }}
+        <div className="overflow-x-auto overflow-y-hidden min-w-0">
+          {chartData.length === 0 ? (
+            <div className="h-80 flex items-center justify-center text-sm font-semibold text-slate-400">
+              {loading ? "Loading chart..." : `No department projects found for ${selectedUnit} Unit in ${selectedYear}.`}
+            </div>
+          ) : (
+            <div
+              className="h-80"
+              style={{ minWidth: chartData.length > 8 ? `${chartData.length * 130}px` : "100%" }}
+            >
+              <ResponsiveContainer width="100%" height={320} debounce={50}>
+                <BarChart
+                  data={chartData}
+                  barGap={6}
+                  barCategoryGap="28%"
+                  margin={{ top: 24, right: 20, left: 0, bottom: 12 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                  <XAxis
+                    dataKey="department"
+                    tick={{ fontSize: 12, fontWeight: 700, fill: "#1e293b" }}
+                    interval={0}
+                    angle={0}
+                    textAnchor="middle"
                   />
-                </Bar>
-                <Bar dataKey="Actual" maxBarSize={30} radius={[4, 4, 0, 0]}>
-                  {chartData.map((entry, idx) => (
-                    <Cell
-                      key={`cell-${idx}`}
-                      fill={entry.Actual >= entry.Plan ? "#10b981" : "#ef4444"}
+                  <YAxis tick={{ fontSize: 11, fill: "#475569" }} unit=" M" />
+                  <Tooltip />
+                  <Bar dataKey="Plan" fill="#60a5fa" maxBarSize={36} radius={[4, 4, 0, 0]} isAnimationActive={false}>
+                    <LabelList
+                      dataKey="Plan"
+                      position="top"
+                      formatter={(v) => (v > 0 ? v.toFixed(2) : "")}
+                      style={{ fontSize: 9.5, fontWeight: 700, fill: "#2563eb" }}
                     />
-                  ))}
-                  <LabelList
-                    dataKey="Actual"
-                    position="top"
-                    formatter={(v) => (v > 0 ? v.toFixed(2) : "")}
-                    style={{ fontSize: 10, fontWeight: 700, fill: "#0f172a" }}
-                  />
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+                  </Bar>
+                  <Bar dataKey="Actual" maxBarSize={36} radius={[4, 4, 0, 0]} isAnimationActive={false}>
+                    {chartData.map((entry, idx) => (
+                      <Cell
+                        key={`cell-${idx}`}
+                        fill={entry.Actual >= entry.Plan ? "#10b981" : "#ef4444"}
+                      />
+                    ))}
+                    <LabelList
+                      dataKey="Actual"
+                      position="top"
+                      formatter={(v) => (v > 0 ? v.toFixed(2) : "")}
+                      style={{ fontSize: 9.5, fontWeight: 700, fill: "#0f172a" }}
+                    />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
       </div>
 
@@ -341,52 +357,99 @@ export default function SummaryTab({ selectedUnit }) {
             </tr>
           </thead>
           <tbody>
-            {summaryRows.map((row) => {
-              const isGood = row.actualMonth >= row.planMonth;
-              return (
-                <tr key={row.department} className="bg-white hover:bg-slate-50/70">
-                  <td className="border border-slate-800 px-3 py-2 text-left font-bold text-slate-900">
-                    {row.department}
-                  </td>
-                  {showInvestmentCols && (
-                    <>
-                      <td className="border border-slate-800 px-2.5 py-2 text-center font-medium text-blue-700 tabular-nums">
-                        {row.investmentPlan.toFixed(3)}
-                      </td>
-                      <td className="border border-slate-800 px-2.5 py-2 text-center font-medium text-emerald-700 tabular-nums">
-                        {row.investmentActual.toFixed(3)}
-                      </td>
-                    </>
-                  )}
-                  <td className="border border-slate-800 px-2.5 py-2 text-center font-semibold text-blue-700 tabular-nums">
-                    {row.planMonth.toFixed(3)}
-                  </td>
-                  <td
-                    className={`border border-slate-800 px-2.5 py-2 text-center font-bold tabular-nums ${
-                      isGood ? "text-emerald-700" : "text-red-600"
-                    }`}
-                  >
-                    {row.actualMonth.toFixed(3)}
-                  </td>
-                  <td
-                    className={`border border-slate-800 px-2.5 py-2 text-center font-bold tabular-nums ${
-                      row.gap < 0 ? "text-red-600" : "text-emerald-700"
-                    }`}
-                  >
-                    {row.gap.toFixed(3)}
-                  </td>
-                  <td className="border border-slate-800 px-3 py-2 text-left text-slate-900 whitespace-pre-line leading-snug">
-                    {row.reason}
-                  </td>
-                  <td className="border border-slate-800 px-3 py-2 text-left text-slate-900 whitespace-pre-line leading-snug">
-                    {row.cause}
-                  </td>
-                  <td className="border border-slate-800 px-3 py-2 text-left text-slate-900 whitespace-pre-line leading-snug">
-                    {row.recoveryPlan}
-                  </td>
-                </tr>
-              );
-            })}
+            {loading ? (
+              <tr>
+                <td colSpan={showInvestmentCols ? 9 : 7} className="border border-slate-800 px-4 py-10 text-center text-slate-500">
+                  <span className="inline-flex items-center gap-2 font-semibold">
+                    <Loader2 size={16} className="animate-spin" />
+                    Loading Summary Data...
+                  </span>
+                </td>
+              </tr>
+            ) : rows.length === 0 ? (
+              <tr>
+                <td colSpan={showInvestmentCols ? 9 : 7} className="border border-slate-800 px-4 py-10 text-center text-slate-500 font-semibold">
+                  No department projects found for {selectedUnit} Unit in {selectedYear}.
+                </td>
+              </tr>
+            ) : (
+              rows.map((row) => {
+                const isGood = row.actualCumulative >= row.planCumulative;
+                return (
+                  <tr key={row.department} className="bg-white hover:bg-slate-50/70">
+                    <td className="border border-slate-800 px-3 py-2 text-left font-bold text-slate-900">
+                      {row.department}
+                    </td>
+                    {showInvestmentCols && (
+                      <>
+                        <td className="border border-slate-800 px-2.5 py-2 text-center font-medium text-blue-700 tabular-nums">
+                          {Number(row.investmentPlan || 0).toFixed(3)}
+                        </td>
+                        <td className="border border-slate-800 px-2.5 py-2 text-center font-medium text-emerald-700 tabular-nums">
+                          {Number(row.investmentActual || 0).toFixed(3)}
+                        </td>
+                      </>
+                    )}
+                    <td className="border border-slate-800 px-2.5 py-2 text-center font-semibold text-blue-700 tabular-nums">
+                      {Number(row.planCumulative || 0).toFixed(3)}
+                    </td>
+                    <td
+                      className={`border border-slate-800 px-2.5 py-2 text-center font-bold tabular-nums ${
+                        isGood ? "text-emerald-700" : "text-red-600"
+                      }`}
+                    >
+                      {Number(row.actualCumulative || 0).toFixed(3)}
+                    </td>
+                    <td
+                      className={`border border-slate-800 px-2.5 py-2 text-center font-bold tabular-nums ${
+                        row.gap < 0 ? "text-red-600" : "text-emerald-700"
+                      }`}
+                    >
+                      {Number(row.gap || 0).toFixed(3)}
+                    </td>
+                    <td className="border border-slate-800 px-2 py-1.5 text-left text-slate-900 align-top">
+                      {row.editable ? (
+                        <AutoGrowTextarea
+                          value={row.reason || ""}
+                          onChange={(e) => handleFieldChange(row.department, "reason", e.target.value)}
+                          onBlur={(e) => handleSaveRemark(row, "reason", e.target.value)}
+                          placeholder="Enter reason..."
+                          className="w-full bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-500 focus:bg-white rounded px-1.5 py-1 text-xs outline-none resize-none overflow-hidden whitespace-pre-wrap break-words leading-snug block"
+                        />
+                      ) : (
+                        <span className="whitespace-pre-wrap break-words leading-snug block">{row.reason || "—"}</span>
+                      )}
+                    </td>
+                    <td className="border border-slate-800 px-2 py-1.5 text-left text-slate-900 align-top">
+                      {row.editable ? (
+                        <AutoGrowTextarea
+                          value={row.cause || ""}
+                          onChange={(e) => handleFieldChange(row.department, "cause", e.target.value)}
+                          onBlur={(e) => handleSaveRemark(row, "cause", e.target.value)}
+                          placeholder="Enter cause..."
+                          className="w-full bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-500 focus:bg-white rounded px-1.5 py-1 text-xs outline-none resize-none overflow-hidden whitespace-pre-wrap break-words leading-snug block"
+                        />
+                      ) : (
+                        <span className="whitespace-pre-wrap break-words leading-snug block">{row.cause || "—"}</span>
+                      )}
+                    </td>
+                    <td className="border border-slate-800 px-2 py-1.5 text-left text-slate-900 align-top">
+                      {row.editable ? (
+                        <AutoGrowTextarea
+                          value={row.recoveryPlan || ""}
+                          onChange={(e) => handleFieldChange(row.department, "recoveryPlan", e.target.value)}
+                          onBlur={(e) => handleSaveRemark(row, "recoveryPlan", e.target.value)}
+                          placeholder="Enter recovery plan..."
+                          className="w-full bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-500 focus:bg-white rounded px-1.5 py-1 text-xs outline-none resize-none overflow-hidden whitespace-pre-wrap break-words leading-snug block"
+                        />
+                      ) : (
+                        <span className="whitespace-pre-wrap break-words leading-snug block">{row.recoveryPlan || "—"}</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })
+            )}
             <tr className="bg-slate-100 font-extrabold">
               <td className="border border-slate-800 px-3 py-2.5 text-left text-slate-900">
                 Total

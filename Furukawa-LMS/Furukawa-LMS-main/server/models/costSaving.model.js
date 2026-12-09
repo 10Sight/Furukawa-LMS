@@ -115,6 +115,26 @@ class CostSaving {
         logger.info("cost_saving_carry_forward table created in MSSQL");
       }
 
+      if (!(await migrationHelper.tableExists("cost_saving_summary_remarks"))) {
+        await executeQuery(`
+          CREATE TABLE cost_saving_summary_remarks (
+            id INT IDENTITY(1,1) PRIMARY KEY,
+            unit NVARCHAR(50) NOT NULL,
+            year NVARCHAR(10) NOT NULL,
+            monthIndex INT NOT NULL,
+            departmentKey NVARCHAR(150) NOT NULL,
+            departmentName NVARCHAR(150) NOT NULL,
+            reason NVARCHAR(MAX) DEFAULT '',
+            cause NVARCHAR(MAX) DEFAULT '',
+            recoveryPlan NVARCHAR(MAX) DEFAULT '',
+            updatedBy INT NULL,
+            createdAt DATETIME DEFAULT GETDATE(),
+            updatedAt DATETIME DEFAULT GETDATE()
+          )
+        `);
+        logger.info("cost_saving_summary_remarks table created in MSSQL");
+      }
+
       await migrationHelper.ensureColumnExists(
         "cost_saving_plans",
         "planType",
@@ -760,6 +780,150 @@ class CostSaving {
   static async deleteCarryForwardRow(id) {
     await executeQuery(`DELETE FROM cost_saving_carry_forward WHERE id = ?`, [id]);
     return true;
+  }
+
+  static async getSummarySheetData({ unit, year, monthIndex }) {
+    const currentYear = String(new Date().getFullYear());
+    const [yearRows] = await executeQuery(
+      `SELECT DISTINCT year FROM cost_saving_plans WHERE unit = ?`,
+      [unit]
+    );
+    const yearSet = new Set((yearRows || []).map((r) => String(r.year)).filter(Boolean));
+    yearSet.add(currentYear);
+    if (year) yearSet.add(String(year));
+    const availableYears = Array.from(yearSet).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true })
+    );
+
+    const targetYear = String(
+      year || (yearSet.has(currentYear) ? currentYear : availableYears[availableYears.length - 1] || currentYear)
+    );
+
+    const [projects] = await executeQuery(
+      `SELECT pr.id, pr.planId, pr.projectIndex, pr.departmentId, pr.departmentName
+       FROM cost_saving_projects pr
+       INNER JOIN cost_saving_plans p ON p.id = pr.planId
+       WHERE p.unit = ? AND p.year = ?
+       ORDER BY p.id ASC, pr.projectIndex ASC, pr.id ASC`,
+      [unit, targetYear]
+    );
+
+    let rows = [];
+    if (projects && projects.length > 0) {
+      const projectIds = projects.map((p) => p.id);
+      const placeholders = projectIds.map(() => "?").join(",");
+      const [rowResults] = await executeQuery(
+        `SELECT id, projectId, investmentMinr, investmentActualMinr, planValues, actualValues
+         FROM cost_saving_rows
+         WHERE projectId IN (${placeholders})`,
+        projectIds
+      );
+      rows = rowResults || [];
+    }
+
+    const rowsByProject = new Map();
+    for (const r of rows) {
+      if (!rowsByProject.has(r.projectId)) rowsByProject.set(r.projectId, []);
+      rowsByProject.get(r.projectId).push({
+        ...r,
+        planValues: safeParseJsonArray(r.planValues),
+        actualValues: safeParseJsonArray(r.actualValues),
+      });
+    }
+
+    const [remarkRows] = await executeQuery(
+      `SELECT departmentKey, departmentName, reason, cause, recoveryPlan
+       FROM cost_saving_summary_remarks
+       WHERE unit = ? AND year = ? AND monthIndex = ?`,
+      [unit, targetYear, Number(monthIndex)]
+    );
+
+    return {
+      unit,
+      year: targetYear,
+      monthIndex: Number(monthIndex),
+      availableYears,
+      projects: (projects || []).map((p) => ({
+        ...p,
+        rows: rowsByProject.get(p.id) || [],
+      })),
+      remarks: remarkRows || [],
+    };
+  }
+
+  static async upsertSummaryRemark({
+    unit,
+    year,
+    monthIndex,
+    departmentName,
+    reason,
+    cause,
+    recoveryPlan,
+    userId,
+  }) {
+    const deptName = String(departmentName || "").trim();
+    const deptKey = deptName.toLowerCase();
+    const mIdx = Number(monthIndex);
+
+    const [existing] = await executeQuery(
+      `SELECT id, reason, cause, recoveryPlan
+       FROM cost_saving_summary_remarks
+       WHERE unit = ? AND year = ? AND monthIndex = ? AND departmentKey = ?`,
+      [unit, String(year), mIdx, deptKey]
+    );
+
+    if (existing && existing.length > 0) {
+      const cur = existing[0];
+      const nextReason = reason !== undefined ? String(reason) : cur.reason || "";
+      const nextCause = cause !== undefined ? String(cause) : cur.cause || "";
+      const nextRecovery =
+        recoveryPlan !== undefined ? String(recoveryPlan) : cur.recoveryPlan || "";
+
+      await executeQuery(
+        `UPDATE cost_saving_summary_remarks
+         SET departmentName = ?, reason = ?, cause = ?, recoveryPlan = ?, updatedBy = ?, updatedAt = GETDATE()
+         WHERE id = ?`,
+        [deptName, nextReason, nextCause, nextRecovery, userId || null, cur.id]
+      );
+      return {
+        unit,
+        year: String(year),
+        monthIndex: mIdx,
+        departmentKey: deptKey,
+        departmentName: deptName,
+        reason: nextReason,
+        cause: nextCause,
+        recoveryPlan: nextRecovery,
+      };
+    }
+
+    await executeQuery(
+      `INSERT INTO cost_saving_summary_remarks
+       (unit, year, monthIndex, departmentKey, departmentName, reason, cause, recoveryPlan, updatedBy)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        unit,
+        String(year),
+        mIdx,
+        deptKey,
+        deptName,
+        reason !== undefined ? String(reason) : "",
+        cause !== undefined ? String(cause) : "",
+        recoveryPlan !== undefined ? String(recoveryPlan) : "",
+        userId || null,
+      ]
+    );
+
+    return {
+      unit,
+      year: String(year),
+      monthIndex: mIdx,
+      departmentKey: deptKey,
+      departmentName: deptName,
+      reason: reason !== undefined ? String(reason) : "",
+      cause: cause !== undefined ? String(cause) : "",
+      recoveryPlan: recoveryPlan !== undefined ? String(recoveryPlan) : "",
+    };
   }
 }
 

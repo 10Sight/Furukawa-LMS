@@ -14,11 +14,16 @@ import {
   carryForwardRow,
   updateCarryForwardRow,
   deleteCarryForwardRow,
+  getSummary,
+  saveSummaryRemark,
 } from "../controllers/costSaving.controller.js";
 
 const router = Router();
 
 router.use(verifyJWT);
+
+router.get("/summary", getSummary);
+router.put("/summary/remarks", saveSummaryRemark);
 
 router.get("/carry-forward", getCarryForwardPlan);
 router.post("/carry-forward/new-year", createCarryForwardYear);

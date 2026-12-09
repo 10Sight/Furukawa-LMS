@@ -1,5 +1,25 @@
 import axiosInstance from "@/services/requests/axiosInstance.js";
 
+export async function fetchSummaryData({ unit, year, month }) {
+  const res = await axiosInstance.get("/api/v1/cost-saving/summary", {
+    params: { unit, ...(year ? { year } : {}), ...(month !== undefined ? { month } : {}) },
+  });
+  return res.data?.data;
+}
+
+export async function saveSummaryRemark({ unit, year, monthIndex, departmentName, reason, cause, recoveryPlan }) {
+  const res = await axiosInstance.put("/api/v1/cost-saving/summary/remarks", {
+    unit,
+    year,
+    monthIndex,
+    departmentName,
+    reason,
+    cause,
+    recoveryPlan,
+  });
+  return res.data?.data;
+}
+
 export async function fetchCarryForwardPlan(unit, year) {
   const res = await axiosInstance.get("/api/v1/cost-saving/carry-forward", {
     params: { unit, ...(year ? { year } : {}) },

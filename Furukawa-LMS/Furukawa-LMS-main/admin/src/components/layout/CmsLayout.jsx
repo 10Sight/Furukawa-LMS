@@ -313,7 +313,7 @@ export function CmsLayout() {
 
             {/* Main Content */}
             <div
-                className={`flex-1 min-w-0 transition-all duration-300 ${isFormView || sidebarHidden ? "ml-0" : collapsed ? "ml-16" : "ml-64"
+                className={`flex-1 min-w-0 transition-[margin] duration-300 ${isFormView || sidebarHidden ? "ml-0" : collapsed ? "ml-16" : "ml-64"
                     }`}
             >
                 {!isFormView && <header

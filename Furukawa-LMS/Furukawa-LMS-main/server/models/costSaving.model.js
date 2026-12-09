@@ -75,6 +75,7 @@ class CostSaving {
             itemName NVARCHAR(500) DEFAULT '',
             deptLabel NVARCHAR(150) NULL,
             investmentMinr NVARCHAR(50) DEFAULT '',
+            investmentActualMinr NVARCHAR(50) DEFAULT '',
             totalPlanSaving NVARCHAR(50) DEFAULT '',
             planValues NVARCHAR(MAX) NULL,
             actualValues NVARCHAR(MAX) NULL,
@@ -87,6 +88,12 @@ class CostSaving {
         `);
         logger.info("cost_saving_rows table created in MSSQL");
       }
+
+      await migrationHelper.ensureColumnExists(
+        "cost_saving_rows",
+        "investmentActualMinr",
+        "NVARCHAR(50) DEFAULT ''"
+      );
 
       await this.seedInitialPlans();
     } catch (error) {
@@ -251,7 +258,7 @@ class CostSaving {
 
     const [allRows] = await executeQuery(
       `SELECT r.id, r.projectId, r.rowIndex, r.srNo, r.itemName, r.deptLabel,
-              r.investmentMinr, r.totalPlanSaving, r.planValues, r.actualValues,
+              r.investmentMinr, r.investmentActualMinr, r.totalPlanSaving, r.planValues, r.actualValues,
               r.rowHighlight, r.isRed, r.createdAt, r.updatedAt
        FROM cost_saving_rows r
        INNER JOIN cost_saving_projects p ON r.projectId = p.id
@@ -270,6 +277,7 @@ class CostSaving {
         itemName: r.itemName || "",
         deptLabel: r.deptLabel || "",
         investmentMinr: r.investmentMinr || "",
+        investmentActualMinr: r.investmentActualMinr || "",
         totalPlanSaving: r.totalPlanSaving || "",
         planValues: safeParseJsonArray(r.planValues),
         actualValues: safeParseJsonArray(r.actualValues),
@@ -341,9 +349,9 @@ class CostSaving {
 
     const [inserted] = await executeQuery(
       `INSERT INTO cost_saving_rows
-       (projectId, rowIndex, srNo, itemName, investmentMinr, totalPlanSaving, planValues, actualValues)
-       OUTPUT INSERTED.id, INSERTED.projectId, INSERTED.rowIndex, INSERTED.srNo, INSERTED.itemName, INSERTED.investmentMinr, INSERTED.totalPlanSaving, INSERTED.planValues, INSERTED.actualValues
-       VALUES (?, ?, ?, '', '', '', ?, ?)`,
+       (projectId, rowIndex, srNo, itemName, investmentMinr, investmentActualMinr, totalPlanSaving, planValues, actualValues)
+       OUTPUT INSERTED.id, INSERTED.projectId, INSERTED.rowIndex, INSERTED.srNo, INSERTED.itemName, INSERTED.investmentMinr, INSERTED.investmentActualMinr, INSERTED.totalPlanSaving, INSERTED.planValues, INSERTED.actualValues
+       VALUES (?, ?, ?, '', '', '', '', ?, ?)`,
       [projectId, nextRowIndex, srNo, emptyMonths, emptyMonths]
     );
     const r = inserted?.[0];
@@ -378,6 +386,10 @@ class CostSaving {
       fields.push("investmentMinr = ?");
       params.push(String(updates.investmentMinr));
     }
+    if (updates.investmentActualMinr !== undefined) {
+      fields.push("investmentActualMinr = ?");
+      params.push(String(updates.investmentActualMinr));
+    }
     if (updates.totalPlanSaving !== undefined) {
       fields.push("totalPlanSaving = ?");
       params.push(String(updates.totalPlanSaving));
@@ -401,6 +413,28 @@ class CostSaving {
       params
     );
     return await this.findRowWithProject(rowId);
+  }
+
+  static async deleteRow(rowId) {
+    const row = await this.findRowWithProject(rowId);
+    if (!row) return null;
+
+    await executeQuery(`DELETE FROM cost_saving_rows WHERE id = ?`, [rowId]);
+
+    // Re-index remaining rows in this project so srNo stays sequential (x.1, x.2, ...)
+    const [remaining] = await executeQuery(
+      `SELECT id FROM cost_saving_rows WHERE projectId = ? ORDER BY rowIndex ASC, id ASC`,
+      [row.projectId]
+    );
+    let idx = 1;
+    for (const r of remaining || []) {
+      await executeQuery(
+        `UPDATE cost_saving_rows SET rowIndex = ?, srNo = ? WHERE id = ?`,
+        [idx, `${row.projectIndex}.${idx}`, r.id]
+      );
+      idx++;
+    }
+    return true;
   }
 }
 

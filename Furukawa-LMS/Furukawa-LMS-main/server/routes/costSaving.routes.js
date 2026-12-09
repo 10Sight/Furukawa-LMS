@@ -8,6 +8,7 @@ import {
   addProjectToPlan,
   addRowToProject,
   updateRow,
+  deleteRow,
 } from "../controllers/costSaving.controller.js";
 
 const router = Router();
@@ -23,5 +24,6 @@ router.post("/plans/:planId/projects", addProjectToPlan);
 
 router.post("/projects/:projectId/rows", addRowToProject);
 router.patch("/rows/:rowId", updateRow);
+router.delete("/rows/:rowId", deleteRow);
 
 export default router;

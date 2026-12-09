@@ -1,20 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Filter, Plus, X, Loader2, Lock, ChevronDown } from "lucide-react";
+import { ArrowLeft, Filter, Plus, X, Loader2, Lock, ChevronDown, Trash2, Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-  LabelList,
-} from "recharts";
 import {
   addProjectToPlan,
   addRowToProject,
+  deleteCostSavingRow,
   fetchDepartmentsList,
   fetchPlanSheet,
   updateCostSavingRow,
@@ -37,7 +27,7 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
   const [sheet, setSheet] = useState(null);
   const [loading, setLoading] = useState(true);
   const [deptFilter, setDeptFilter] = useState("ALL");
-  const [selectedMonthIdx, setSelectedMonthIdx] = useState(new Date().getMonth());
+  const [showRowActions, setShowRowActions] = useState(true);
 
   // Add Project modal
   const [isAddProjOpen, setIsAddProjOpen] = useState(false);
@@ -84,6 +74,7 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
   const projects = useMemo(() => sheet?.projects || [], [sheet]);
   const grandTotal = sheet?.grandTotal || {
     investmentMinr: "",
+    investmentActualMinr: "",
     plan: Array(12).fill("0.000"),
     actual: Array(12).fill("0.000"),
     planTotal: "0.000",
@@ -102,60 +93,6 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
     if (deptFilter === "ALL") return projects;
     return projects.filter((p) => p.departmentName === deptFilter);
   }, [deptFilter, projects]);
-
-  // Graph 1: Department-wise Projects (Projects Count, Saving Plan Total, Actual Total)
-  const deptGraphData = useMemo(() => {
-    const map = new Map();
-    for (const p of projects) {
-      const key = p.departmentName || "Other";
-      if (!map.has(key)) {
-        map.set(key, {
-          department: key,
-          "Projects Count": 0,
-          "Saving Plan Total": 0,
-          "Actual Total": 0,
-        });
-      }
-      const entry = map.get(key);
-      entry["Projects Count"] += (p.rows || []).length;
-      entry["Saving Plan Total"] += Number(p.footer?.planTotal || 0);
-      entry["Actual Total"] += Number(p.footer?.actualTotal || 0);
-    }
-    return Array.from(map.values()).map((d) => ({
-      ...d,
-      "Saving Plan Total": Number(d["Saving Plan Total"].toFixed(3)),
-      "Actual Total": Number(d["Actual Total"].toFixed(3)),
-    }));
-  }, [projects]);
-
-  // Graph 2: Month-wise Department Data (This Month Target, This Month Actual, Cum-Plan, Cum-Actual)
-  const monthGraphData = useMemo(() => {
-    const map = new Map();
-    for (const p of projects) {
-      const key = p.departmentName || "Other";
-      if (!map.has(key)) {
-        map.set(key, {
-          department: key,
-          "This Month Target": 0,
-          "This Month Actual": 0,
-          "Cum-Plan": 0,
-          "Cum-Actual": 0,
-        });
-      }
-      const entry = map.get(key);
-      entry["This Month Target"] += Number(p.footer?.plan?.[selectedMonthIdx] || 0);
-      entry["This Month Actual"] += Number(p.footer?.actual?.[selectedMonthIdx] || 0);
-      entry["Cum-Plan"] += Number(p.footer?.cumPlan?.[selectedMonthIdx] || 0);
-      entry["Cum-Actual"] += Number(p.footer?.cumActual?.[selectedMonthIdx] || 0);
-    }
-    return Array.from(map.values()).map((d) => ({
-      ...d,
-      "This Month Target": Number(d["This Month Target"].toFixed(3)),
-      "This Month Actual": Number(d["This Month Actual"].toFixed(3)),
-      "Cum-Plan": Number(d["Cum-Plan"].toFixed(3)),
-      "Cum-Actual": Number(d["Cum-Actual"].toFixed(3)),
-    }));
-  }, [projects, selectedMonthIdx]);
 
   const filteredDepartments = useMemo(() => {
     const q = deptInput.trim().toLowerCase();
@@ -208,6 +145,16 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
       await loadSheet();
     } catch (err) {
       toast.error(err?.response?.data?.message || "Failed to add row");
+    }
+  };
+
+  const handleDeleteRow = async (rowId) => {
+    try {
+      await deleteCostSavingRow(rowId);
+      toast.success("Row deleted");
+      await loadSheet();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Failed to delete row");
     }
   };
 
@@ -291,74 +238,7 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
         </div>
       </div>
 
-      {/* Analytics Graphs (Above Table) */}
-      {projects.length > 0 && (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          {/* Graph 1: Department-wise Projects */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-            <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-3 m-0">
-              Department-wise Projects (Count, Saving Plan Total & Actual Total)
-            </h4>
-            <div className="w-full h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={deptGraphData} margin={{ top: 24, right: 16, left: 0, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                  <XAxis dataKey="department" tick={{ fontSize: 12, fontWeight: 700, fill: "#1e293b" }} />
-                  <YAxis tick={{ fontSize: 11, fill: "#475569" }} />
-                  <Tooltip />
-                  <Legend wrapperStyle={{ fontSize: 12, fontWeight: 700 }} />
-                  <Bar dataKey="Projects Count" fill="#6366f1" radius={[4, 4, 0, 0]}>
-                    <LabelList dataKey="Projects Count" position="top" style={{ fontSize: 11, fontWeight: 700, fill: "#4338ca" }} />
-                  </Bar>
-                  <Bar dataKey="Saving Plan Total" fill="#0ea5e9" radius={[4, 4, 0, 0]}>
-                    <LabelList dataKey="Saving Plan Total" position="top" style={{ fontSize: 11, fontWeight: 700, fill: "#0369a1" }} />
-                  </Bar>
-                  <Bar dataKey="Actual Total" fill="#10b981" radius={[4, 4, 0, 0]}>
-                    <LabelList dataKey="Actual Total" position="top" style={{ fontSize: 11, fontWeight: 700, fill: "#047857" }} />
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          {/* Graph 2: Month-wise Department Performance */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider m-0">
-                Month-wise Performance ({MONTH_PREFIXES[selectedMonthIdx]}-{yrSuffix})
-              </h4>
-              <select
-                value={selectedMonthIdx}
-                onChange={(e) => setSelectedMonthIdx(Number(e.target.value))}
-                className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-700 outline-none cursor-pointer"
-              >
-                {MONTH_PREFIXES.map((m, idx) => (
-                  <option key={m} value={idx}>
-                    {m}-{yrSuffix}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="w-full h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={monthGraphData} margin={{ top: 24, right: 16, left: 0, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                  <XAxis dataKey="department" tick={{ fontSize: 12, fontWeight: 700, fill: "#1e293b" }} />
-                  <YAxis tick={{ fontSize: 11, fill: "#475569" }} unit=" M" />
-                  <Tooltip />
-                  <Legend wrapperStyle={{ fontSize: 12, fontWeight: 700 }} />
-                  <Bar dataKey="This Month Target" fill="#4f46e5" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="This Month Actual" fill="#059669" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="Cum-Plan" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="Cum-Actual" fill="#0d9488" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Main Sheet Table */}
+      {/* Main Sheet Table (Frozen Sticky Headers) */}
       <div className="bg-white border border-slate-300 rounded-2xl shadow-sm overflow-hidden">
         {loading && !sheet ? (
           <div className="p-12 text-center text-slate-400">
@@ -368,22 +248,55 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
             </span>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-[13px] min-w-[1400px]">
-              <thead>
-                <tr className="bg-slate-100 text-slate-900 font-bold border-b border-slate-400">
-                  <th className="border-r border-slate-300 px-2.5 py-3 text-center w-20">Sr. No</th>
-                  <th className="border-r border-slate-300 px-3 py-3 text-left min-w-[270px]">Items</th>
-                  <th className="border-r border-slate-300 px-2.5 py-3 text-center w-28">Department</th>
-                  <th className="border-r border-slate-300 px-2 py-3 text-center w-24">Investment MINR</th>
-                  <th className="border-r border-slate-300 px-2 py-3 text-center w-24">Total Plan saving</th>
-                  <th className="border-r border-slate-300 px-2 py-3 text-center w-24">Plan Vs Actual</th>
+          <div className="overflow-auto max-h-[75vh]">
+            <table className="w-full border-collapse text-[13px] min-w-[1480px]">
+              <thead className="sticky top-0 z-20 bg-slate-100 shadow-sm">
+                <tr className="bg-slate-100 text-slate-900 font-bold border-b border-slate-300">
+                  <th rowSpan={2} className="border-r border-slate-300 px-2 py-2.5 text-center w-24 bg-slate-100">
+                    <div className="flex flex-col items-center gap-1">
+                      <span>Sr. No</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowRowActions((prev) => !prev)}
+                        title={showRowActions ? "Hide row action buttons" : "Show row action buttons"}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-blue-50 hover:border-blue-300 text-slate-700 text-[10px] font-bold cursor-pointer"
+                      >
+                        {showRowActions ? <EyeOff size={10} /> : <Eye size={10} />}
+                        <span>{showRowActions ? "Hide" : "Actions"}</span>
+                      </button>
+                    </div>
+                  </th>
+                  <th rowSpan={2} className="border-r border-slate-300 px-3 py-2.5 text-left min-w-[270px] bg-slate-100">
+                    Items
+                  </th>
+                  <th rowSpan={2} className="border-r border-slate-300 px-2.5 py-2.5 text-center w-28 bg-slate-100">
+                    Department
+                  </th>
+                  <th colSpan={2} className="border-r border-slate-300 px-2 py-2 text-center bg-amber-50">
+                    Investment MINR
+                  </th>
+                  <th rowSpan={2} className="border-r border-slate-300 px-2 py-2.5 text-center w-24 bg-slate-100">
+                    Total Plan saving
+                  </th>
+                  <th rowSpan={2} className="border-r border-slate-300 px-2 py-2.5 text-center w-24 bg-slate-100">
+                    Plan Vs Actual
+                  </th>
                   {monthHeaders.map((mh) => (
-                    <th key={mh} className="border-r border-slate-300 px-2 py-3 text-center min-w-[68px]">
+                    <th key={mh} rowSpan={2} className="border-r border-slate-300 px-2 py-2.5 text-center min-w-[68px] bg-slate-100">
                       {mh}
                     </th>
                   ))}
-                  <th className="px-2.5 py-3 text-center min-w-[76px] bg-slate-200/70">Total</th>
+                  <th rowSpan={2} className="px-2.5 py-2.5 text-center min-w-[76px] bg-slate-200">
+                    Total
+                  </th>
+                </tr>
+                <tr className="bg-slate-100 text-slate-900 font-bold border-b-2 border-slate-400">
+                  <th className="border-r border-slate-300 px-2 py-1.5 text-center w-20 text-blue-700 bg-amber-50/70">
+                    Plan
+                  </th>
+                  <th className="border-r border-slate-300 px-2 py-1.5 text-center w-20 text-emerald-700 bg-amber-50/70">
+                    Actual
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -413,7 +326,7 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                               <td rowSpan={2} className="border-r border-slate-300 px-2 py-2 text-center font-bold align-middle">
                                 <div className="flex flex-col items-center gap-1">
                                   <span>{row.srNo}</span>
-                                  {rowIdx === 0 && editable && (
+                                  {showRowActions && editable && rowIdx === 0 && (
                                     <button
                                       type="button"
                                       onClick={() => handleAddRow(project.id)}
@@ -422,6 +335,17 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                                     >
                                       <Plus size={11} />
                                       <span>Row</span>
+                                    </button>
+                                  )}
+                                  {showRowActions && editable && rowIdx > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteRow(row.id)}
+                                      title="Delete this row"
+                                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer"
+                                    >
+                                      <Trash2 size={11} />
+                                      <span>Del</span>
                                     </button>
                                   )}
                                 </div>
@@ -454,10 +378,23 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                                     type="text"
                                     defaultValue={row.investmentMinr}
                                     onBlur={(e) => handleSaveRowField(row, "investmentMinr", e.target.value)}
-                                    className="w-full text-center bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-500 focus:bg-white rounded px-1 py-1 text-[13px] outline-none tabular-nums"
+                                    className="w-full text-center bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-500 focus:bg-white rounded px-1 py-1 text-[13px] text-blue-700 outline-none tabular-nums"
                                   />
                                 ) : (
-                                  <span>{row.investmentMinr}</span>
+                                  <span className="text-blue-700 tabular-nums">{row.investmentMinr}</span>
+                                )}
+                              </td>
+
+                              <td rowSpan={2} className="border-r border-slate-300 px-1.5 py-2 text-center align-middle">
+                                {editable ? (
+                                  <input
+                                    type="text"
+                                    defaultValue={row.investmentActualMinr}
+                                    onBlur={(e) => handleSaveRowField(row, "investmentActualMinr", e.target.value)}
+                                    className="w-full text-center bg-transparent border border-transparent hover:border-slate-300 focus:border-emerald-500 focus:bg-white rounded px-1 py-1 text-[13px] text-emerald-700 outline-none tabular-nums"
+                                  />
+                                ) : (
+                                  <span className="text-emerald-700 tabular-nums">{row.investmentActualMinr}</span>
                                 )}
                               </td>
 
@@ -535,6 +472,7 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                             </td>
                             <td rowSpan={2} className="border-r border-slate-300 px-2 py-1.5" />
                             <td rowSpan={2} className="border-r border-slate-300 px-2 py-1.5" />
+                            <td rowSpan={2} className="border-r border-slate-300 px-2 py-1.5" />
                             <td className="border-r border-slate-300 px-2 py-1.5 text-blue-700">Plan</td>
                             {MONTH_PREFIXES.map((_, mIdx) => (
                               <td key={`pm-${project.id}-${mIdx}`} className="border-r border-slate-300 px-2 py-1.5 text-right text-blue-800 tabular-nums">
@@ -565,6 +503,7 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                             </td>
                             <td rowSpan={2} className="border-r border-slate-300 px-2 py-1.5" />
                             <td rowSpan={2} className="border-r border-slate-300 px-2 py-1.5" />
+                            <td rowSpan={2} className="border-r border-slate-300 px-2 py-1.5" />
                             <td className="border-r border-slate-300 px-2 py-1.5 text-blue-800">Cum-Plan</td>
                             {MONTH_PREFIXES.map((_, mIdx) => (
                               <td key={`cp-${project.id}-${mIdx}`} className="border-r border-slate-300 px-2 py-1.5 text-right text-blue-800 tabular-nums">
@@ -583,7 +522,7 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                             <td className="px-2 py-1.5" />
                           </tr>
                           <tr aria-hidden="true" className="bg-slate-200/70 border-b-[3px] border-slate-700">
-                            <td colSpan={19} className="h-1.5 p-0" />
+                            <td colSpan={20} className="h-1.5 p-0" />
                           </tr>
                         </>
                       )}
@@ -605,6 +544,7 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                       {grandTotal.investmentMinr}
                     </td>
                     <td className="border-r border-slate-300 px-2 py-2.5" />
+                    <td className="border-r border-slate-300 px-2 py-2.5" />
                     <td className="border-r border-slate-300 px-2 py-2.5 text-blue-700">Plan</td>
                     {MONTH_PREFIXES.map((_, mIdx) => (
                       <td key={`gt-p-${mIdx}`} className="border-r border-slate-300 px-2 py-2.5 text-right text-blue-700 tabular-nums">
@@ -622,6 +562,9 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                     </td>
                     <td className="border-r border-slate-300 px-2.5 py-2.5" />
                     <td className="border-r border-slate-300 px-2 py-2.5" />
+                    <td className="border-r border-slate-300 px-2 py-2.5 text-center text-emerald-700 tabular-nums">
+                      {grandTotal.investmentActualMinr}
+                    </td>
                     <td className="border-r border-slate-300 px-2 py-2.5" />
                     <td className="border-r border-slate-300 px-2 py-2.5 text-emerald-700">Actual</td>
                     {MONTH_PREFIXES.map((_, mIdx) => (

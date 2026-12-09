@@ -44,6 +44,7 @@ function buildComputedSheet(raw) {
   const grandPlan = Array(12).fill(0);
   const grandActual = Array(12).fill(0);
   let grandInv = 0;
+  let grandInvActual = 0;
 
   const computedProjects = projects.map((proj) => {
     const monthlyPlan = Array(12).fill(0);
@@ -79,6 +80,7 @@ function buildComputedSheet(raw) {
       }
 
       grandInv += toNum(r.investmentMinr);
+      grandInvActual += toNum(r.investmentActualMinr);
 
       return {
         ...r,
@@ -125,6 +127,7 @@ function buildComputedSheet(raw) {
     projects: computedProjects,
     grandTotal: {
       investmentMinr: grandInv > 0 ? formatTotal(grandInv) : "",
+      investmentActualMinr: grandInvActual > 0 ? formatTotal(grandInvActual) : "",
       plan: grandPlan.map((v) => formatTotal(v)),
       actual: grandActual.map((v) => formatTotal(v)),
       planTotal: formatTotal(grandPlanTotal),
@@ -258,14 +261,35 @@ export const updateRow = asyncHandler(async (req, res) => {
     );
   }
 
-  const { itemName, investmentMinr, totalPlanSaving, planValues, actualValues } = req.body;
+  const { itemName, investmentMinr, investmentActualMinr, totalPlanSaving, planValues, actualValues } = req.body;
   const updated = await CostSaving.updateRow(rowId, {
     itemName,
     investmentMinr,
+    investmentActualMinr,
     totalPlanSaving,
     planValues,
     actualValues,
   });
 
   return res.status(200).json(new ApiResponse(200, updated, "Row updated"));
+});
+
+export const deleteRow = asyncHandler(async (req, res) => {
+  const { rowId } = req.params;
+  const rowWithProj = await CostSaving.findRowWithProject(rowId);
+  if (!rowWithProj) throw new ApiError("Row not found", 404);
+
+  if (!canEditProject(req.user, rowWithProj)) {
+    throw new ApiError(
+      "Only users from the same department or Full Access users can delete this row",
+      403
+    );
+  }
+
+  if (Number(rowWithProj.rowIndex) <= 1) {
+    throw new ApiError("The first row of a project cannot be deleted", 400);
+  }
+
+  await CostSaving.deleteRow(rowId);
+  return res.status(200).json(new ApiResponse(200, null, "Row deleted"));
 });

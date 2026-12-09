@@ -45,6 +45,11 @@ export async function updateCostSavingRow(rowId, payload) {
   return res.data?.data;
 }
 
+export async function deleteCostSavingRow(rowId) {
+  const res = await axiosInstance.delete(`/api/v1/cost-saving/rows/${rowId}`);
+  return res.data;
+}
+
 export async function fetchDepartmentsList() {
   const res = await axiosInstance.get("/api/departments", {
     params: { page: 1, limit: 200 },

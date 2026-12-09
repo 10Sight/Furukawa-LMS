@@ -137,16 +137,37 @@ export default function PTMExcelEditorPage() {
       if (!sheetKey || !rowId || !fileMeta) return;
       setIsSaving(true);
       try {
-        const base64 = arrayBufferToBase64(buffer);
         const originalName = fileMeta.name || 'deliverable.xlsx';
         const nextName = /\.csv$/i.test(originalName)
           ? originalName.replace(/\.csv$/i, '.xlsx')
           : originalName;
 
+        let nextUrl = '';
+        try {
+          const blob = new Blob([buffer], {
+            type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          });
+          const formData = new FormData();
+          formData.append('file', new File([blob], nextName, { type: blob.type }));
+          const uploadRes = await axiosInstance.post('/api/upload/single', formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+          });
+          nextUrl = uploadRes?.data?.data?.url || '';
+        } catch {
+          // Fallback to data URL only if server upload fails
+        }
+
+        if (!nextUrl) {
+          const base64 = arrayBufferToBase64(buffer);
+          nextUrl = `data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${base64}`;
+        }
+
         const updatedFile = {
           ...fileMeta,
           name: nextName,
-          url: `data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${base64}`,
+          url: nextUrl,
+          size: buffer?.byteLength || fileMeta.size,
+          isLazy: false,
           type: 'excel',
           lastModified: Date.now(),
         };

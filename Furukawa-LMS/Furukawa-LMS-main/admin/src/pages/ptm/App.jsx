@@ -418,6 +418,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
   const [listItems, setListItems] = useState(() =>
     recoverLocalStoragePtmItems(getStoredJson('ptm_dashboard_items', []))
   );
+  const [isOpeningSheet, setIsOpeningSheet] = useState(false);
 
   // Sync PTM items from SQLite backend API on mount and when user context updates.
   // Any localStorage-only or newer localStorage sheets are preserved and synced up to the database.
@@ -429,13 +430,28 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       const dbItems = res.data;
       const dbById = new Map(dbItems.map((item) => [item.id, item]));
 
-      const localStored = getStoredJson('ptm_dashboard_items', []);
-      const localRecovered = recoverLocalStoragePtmItems(Array.isArray(localStored) ? localStored : []);
+      let hasLocalSheetKeys = false;
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i) || '';
+          if (k.startsWith('ptm_rows_item_') || k.startsWith('ptm_header_info_item_')) {
+            hasLocalSheetKeys = true;
+            break;
+          }
+        }
+      } catch { }
+
+      const localStored = hasLocalSheetKeys ? getStoredJson('ptm_dashboard_items', []) : [];
+      const localRecovered = hasLocalSheetKeys
+        ? recoverLocalStoragePtmItems(Array.isArray(localStored) ? localStored : [])
+        : [];
       const localOnlyItems = localRecovered.filter((item) => item?.id && !dbById.has(item.id));
 
       if (!cancelled) {
         setListItems(localOnlyItems.length > 0 ? [...dbItems, ...localOnlyItems] : dbItems);
       }
+
+      if (!hasLocalSheetKeys) return;
 
       let syncedAny = false;
 
@@ -1212,7 +1228,8 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
   }, [filteredListItems, currentPage, itemsPerPage]);
 
   const handleOpenForm = async (item) => {
-    if (!selectedUnit) return;
+    if (!selectedUnit || isOpeningSheet) return;
+    setIsOpeningSheet(true);
     setSelectedTopicItem(item);
     const hasTopicId = Boolean(item?.id);
     const sheetKey = hasTopicId ? `item_${item.id}` : `unit_${selectedUnit === 'All Units' ? (item?.plant || 'All Units') : selectedUnit}`;
@@ -1228,6 +1245,8 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
       }
     } catch (e) {
       console.warn('Could not load sheet from backend API', e);
+    } finally {
+      setIsOpeningSheet(false);
     }
 
     let nextRows = Array.isArray(apiRows) && apiRows.length > 0 ? apiRows : null;
@@ -1547,6 +1566,14 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
         <div className="fixed bottom-6 right-6 z-[95] bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 animate-fade-in">
           <span className="w-2 h-2 rounded-full bg-emerald-400 flex-shrink-0"></span>
           {toastMessage}
+        </div>
+      )}
+      {isOpeningSheet && (
+        <div className="fixed inset-0 z-[110] bg-slate-900/20 backdrop-blur-[1px] flex items-center justify-center">
+          <div className="bg-white rounded-xl px-5 py-3 shadow-lg border border-slate-200 flex items-center gap-3 text-sm font-semibold text-slate-700">
+            <span className="h-4 w-4 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
+            <span>Opening PTM Sheet...</span>
+          </div>
         </div>
       )}
 

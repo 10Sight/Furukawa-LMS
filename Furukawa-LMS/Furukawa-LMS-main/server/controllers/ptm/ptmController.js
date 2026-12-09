@@ -3,39 +3,82 @@ import { pool } from '../../db/connectDB.js';
 import PTMModel from '../../models/ptm/ptm.model.js';
 import { isUserAdmin } from '../../utils/ptm/authCheck.js';
 
-const stripHeavyRowPayloads = (rows) => {
+const projectSummaryRows = (rows) => {
   if (!Array.isArray(rows)) return [];
-  return rows.map((row) => {
-    if (!row || typeof row !== 'object') return row;
-    const { deliverableFile, deliverableFiles, ...rest } = row;
-    for (const key of Object.keys(rest)) {
-      const val = rest[key];
-      if (typeof val === 'string' && val.length > 2048 && val.startsWith('data:')) {
-        rest[key] = '';
-      }
-    }
-    return rest;
-  });
+  return rows
+    .filter((row) => row && typeof row === 'object')
+    .map((row) => ({
+      id: row.id,
+      status: row.status,
+      activity: row.activity,
+      deliverable: row.deliverable,
+      reqName: row.reqName,
+      phaseName: row.phaseName,
+      departments: row.departments,
+      staffEmployees: row.staffEmployees,
+      staffName: row.staffName,
+      staffEmployee: row.staffEmployee,
+      staffId: row.staffId,
+      staffCode: row.staffCode,
+      empCode: row.empCode,
+      pic: row.pic,
+      picCode: row.picCode,
+      responsiblePerson: row.responsiblePerson,
+      employeeId: row.employeeId,
+      unit: row.unit,
+    }));
 };
+
+const sheetSummaryCache = new Map();
 
 export async function getAllPTM(req, res) {
   try {
     await PTMModel.ensureInitialized();
-    const [[rows], [sheetRows]] = await Promise.all([
+    const [[rows], [sheetMetaRows]] = await Promise.all([
       executeQuery('SELECT * FROM dbo.ptm_items WHERE (is_deleted = 0 OR is_deleted IS NULL) ORDER BY created_at DESC'),
-      executeQuery("SELECT sheet_key, header_info, rows_data FROM dbo.ptm_sheets WHERE sheet_key LIKE 'item_%'")
+      executeQuery("SELECT sheet_key, updated_at, LEN(rows_data) AS rows_len, header_info FROM dbo.ptm_sheets WHERE sheet_key LIKE 'item_%'")
     ]);
+
+    const staleKeys = [];
     const sheetMap = new Map();
-    for (const s of sheetRows) {
+
+    for (const s of sheetMetaRows) {
+      const updatedMs = s.updated_at ? new Date(s.updated_at).getTime() : 0;
+      const rowsLen = Number(s.rows_len || 0);
       let parsedHeader = null;
-      let parsedRows = [];
       try {
         if (s.header_info) parsedHeader = JSON.parse(s.header_info);
       } catch { }
-      try {
-        if (s.rows_data) parsedRows = stripHeavyRowPayloads(JSON.parse(s.rows_data));
-      } catch { }
-      sheetMap.set(s.sheet_key, { headerInfo: parsedHeader, rows: parsedRows });
+
+      const cached = sheetSummaryCache.get(s.sheet_key);
+      if (cached && cached.updatedMs === updatedMs && cached.rowsLen === rowsLen) {
+        sheetMap.set(s.sheet_key, { headerInfo: parsedHeader, rows: cached.rows });
+      } else {
+        staleKeys.push({ sheetKey: s.sheet_key, updatedMs, rowsLen, headerInfo: parsedHeader });
+      }
+    }
+
+    if (staleKeys.length > 0) {
+      const placeholders = staleKeys.map(() => '?').join(', ');
+      const [staleDataRows] = await executeQuery(
+        `SELECT sheet_key, rows_data FROM dbo.ptm_sheets WHERE sheet_key IN (${placeholders})`,
+        staleKeys.map((k) => k.sheetKey)
+      );
+      const dataByKey = new Map((staleDataRows || []).map((r) => [r.sheet_key, r.rows_data]));
+
+      for (const meta of staleKeys) {
+        let parsedRows = [];
+        const rawRows = dataByKey.get(meta.sheetKey);
+        try {
+          if (rawRows) parsedRows = projectSummaryRows(JSON.parse(rawRows));
+        } catch { }
+        sheetSummaryCache.set(meta.sheetKey, {
+          updatedMs: meta.updatedMs,
+          rowsLen: meta.rowsLen,
+          rows: parsedRows,
+        });
+        sheetMap.set(meta.sheetKey, { headerInfo: meta.headerInfo, rows: parsedRows });
+      }
     }
 
     const items = rows.map((r) => {

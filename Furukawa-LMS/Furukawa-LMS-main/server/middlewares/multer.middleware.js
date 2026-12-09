@@ -22,6 +22,8 @@ const fileFilter = (req, file, cb) => {
         "image/jpeg",
         "image/png",
         "image/jpg",
+        "image/webp",
+        "image/svg+xml",
         "application/pdf",
         "video/mp4",
         "video/mpeg",

@@ -11,7 +11,7 @@ import { useUploadMonthlyReportRecordMutation } from "@/services/api/MonthlyMeet
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const CURRENT_YEAR = new Date().getFullYear();
 const YEARS = [CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1].map(String);
-const MAX_FILE_SIZE_BYTES = 300 * 1024 * 1024;
+const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024;
 
 export default function UploadRecordDialog({ open, onOpenChange, folderId }) {
     const [title, setTitle] = useState("");
@@ -35,7 +35,7 @@ export default function UploadRecordDialog({ open, onOpenChange, folderId }) {
             return;
         }
         if (file.size > MAX_FILE_SIZE_BYTES) {
-            toast.error("File is too large — the limit is 300 MB.");
+            toast.error("File is too large — the limit is 50 MB.");
             return;
         }
         setSelectedFile(file);
@@ -125,7 +125,7 @@ export default function UploadRecordDialog({ open, onOpenChange, folderId }) {
                             ) : (
                                 <div>
                                     <div className="text-xs font-bold text-slate-800">Choose a .pptx file or click to browse</div>
-                                    <div className="text-[11px] text-slate-400">Up to 300 MB</div>
+                                    <div className="text-[11px] text-slate-400">Up to 50 MB</div>
                                 </div>
                             )}
                         </div>

@@ -5140,7 +5140,7 @@ export default function PDCASheet({
     const { rowIndex, field, nameField, typeField } = uploadSelectionModal;
     if (rowIndex === null || !fileOrFiles) return;
 
-    const IMAGE_MAX_SIZE = 15 * 1024 * 1024; // 15 MB limit for images
+    const IMAGE_MAX_SIZE = 50 * 1024 * 1024; // 50 MB limit for images
 
     // Multiple uploads permitted strictly for Images
     if (uploadTypeId === 'image') {
@@ -5154,7 +5154,7 @@ export default function PDCASheet({
           isOpen: true,
           type: 'warning',
           title: 'File Too Large',
-          message: `File "${oversized[0].name}" is ${sizeMB} MB, which exceeds the maximum allowed limit of 15 MB. Please select smaller files.`,
+          message: `File "${oversized[0].name}" is ${sizeMB} MB, which exceeds the maximum allowed limit of 50 MB. Please select smaller files.`,
           confirmText: 'Understood'
         });
         return;
@@ -5226,8 +5226,8 @@ export default function PDCASheet({
     if (!file) return;
 
     const isVideo = uploadTypeId === 'video';
-    const MAX_SIZE = isVideo ? 200 * 1024 * 1024 : 15 * 1024 * 1024;
-    const maxMbLabel = isVideo ? '200 MB' : '15 MB';
+    const MAX_SIZE = isVideo ? 200 * 1024 * 1024 : 50 * 1024 * 1024;
+    const maxMbLabel = isVideo ? '200 MB' : '50 MB';
 
     if (file.size > MAX_SIZE) {
       const sizeMB = (file.size / (1024 * 1024)).toFixed(1);

@@ -11,7 +11,7 @@ import {
     Loader2,
 } from 'lucide-react';
 
-const MAX_FILE_BYTES = 200 * 1024 * 1024; // 200 MB max limit (supports 50 MB - 200 MB uploads)
+const MAX_FILE_BYTES = 50 * 1024 * 1024; // 50 MB max limit for Image, PDF, Excel, PPT
 
 const UPLOAD_OPTIONS = [
     {
@@ -145,7 +145,7 @@ export default function QALabUploadModal({
 
         if (file.size > MAX_FILE_BYTES) {
             const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
-            window.alert(`File "${file.name}" is ${sizeMB} MB, which exceeds the maximum 200 MB upload limit.`);
+            window.alert(`File "${file.name}" is ${sizeMB} MB, which exceeds the maximum 50 MB upload limit.`);
             return;
         }
 
@@ -201,7 +201,7 @@ export default function QALabUploadModal({
                 };
                 reader.readAsDataURL(file);
             } else {
-                window.alert('Server upload failed. Large files (above 3 MB up to 200 MB) require the backend upload server to be reachable.');
+                window.alert('Server upload failed. Large files (above 3 MB up to 50 MB) require the backend upload server to be reachable.');
             }
         } finally {
             setUploading(false);
@@ -339,7 +339,7 @@ export default function QALabUploadModal({
                                 <UploadCloud className="mx-auto mb-2 h-6 w-6 text-blue-600" />
                                 <p className="text-sm font-semibold text-slate-700">Drag and drop files here</p>
                                 <p className="mt-1 text-xs text-slate-500">
-                                    Drop Image, PDF, PPT, or Excel files here, choose an upload card below, or paste an image with Ctrl+V (limit 200 MB).
+                                    Drop Image, PDF, PPT, or Excel files here, choose an upload card below, or paste an image with Ctrl+V (limit 50 MB).
                                 </p>
                             </>
                         )}
@@ -456,7 +456,7 @@ export default function QALabUploadModal({
 
                 {/* Footer */}
                 <div className="px-5 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500 flex-wrap">
-                    <span>Supported: Images, PDF, PowerPoint (.ppt, .pptx), Excel (.xlsx, .xls, .csv) (max limit 200 MB)</span>
+                    <span>Supported: Images, PDF, PowerPoint (.ppt, .pptx), Excel (.xlsx, .xls, .csv) (max limit 50 MB)</span>
                     <div className="flex items-center gap-2">
                         {enableDescription && onSaveDescriptionOnly && (
                             <button

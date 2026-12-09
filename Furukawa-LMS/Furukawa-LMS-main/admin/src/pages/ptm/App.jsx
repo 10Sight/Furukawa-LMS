@@ -1,7 +1,10 @@
 import React, { useState, useMemo, useEffect, useRef, lazy, Suspense } from 'react';
 import Sidebar from '../../components/ptm/PTM/Sidebar';
 import TopHeader from '../../components/ptm/PTM/TopHeader';
-import PTMDashboardTable from '../../components/ptm/PTM/PTMDashboardTable';
+import PlantPtmPage from './pages/plant/PlantPtmPage';
+import DepartmentPtmPage from './pages/department/DepartmentPtmPage';
+import SelfPtmPage from './pages/self-pdca/SelfPtmPage';
+import TemplatePtmPage from './pages/template/TemplatePtmPage';
 import FilterToolbar from '../../components/ptm/PTM/FilterToolbar';
 import Pagination from '../../components/ptm/PTM/Pagination';
 import AddPTMModal from '../../components/ptm/PTM/AddPTMModal';
@@ -13,7 +16,6 @@ import RecycleBinModal from '../../components/common/RecycleBinModal';
 import LoginPage from '../../components/ptm/Auth/LoginPage';
 import FormZoomControls from '../../components/shared/FormZoomControls';
 import PTMTabNavigation from '../../components/ptm/PTM/PTMTabNavigation';
-import PTMTemplateManager from '../../components/ptm/PTM/PTMTemplateManager';
 import PTMTemplatePickerModal from '../../components/ptm/PTM/PTMTemplatePickerModal';
 import PTMAddPhaseModal from '../../components/ptm/PTM/PTMAddPhaseModal';
 import {
@@ -1614,7 +1616,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
             )}
 
             {activeTab === 'Template' ? (
-              <PTMTemplateManager
+              <TemplatePtmPage
                 isAdmin={isAdmin}
                 currentUser={currentUser}
                 dbEmployees={dbEmployees}
@@ -1700,20 +1702,52 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
 
                 {/* 3. Table matching user screenshot with BLUE clickable topic links */}
                 <div>
-                  <PTMDashboardTable
-                    items={paginatedItems}
-                    unitSelected={Boolean(selectedUnit)}
-                    onOpenForm={handleOpenForm}
-                    onEdit={(row) => {
-                      setEditingSheetItem(row);
-                      setIsAddModalOpen(true);
-                    }}
-                    onCopy={handleCopyListItem}
-                    onDelete={handleDeleteListItem}
-                    onExportRow={handleExportList}
-                    pageStartIndex={(currentPage - 1) * itemsPerPage}
-                    canDelete={isAdmin}
-                  />
+                  {activeTab === 'Department' ? (
+                    <DepartmentPtmPage
+                      items={paginatedItems}
+                      unitSelected={Boolean(selectedUnit)}
+                      onOpenForm={handleOpenForm}
+                      onEdit={(row) => {
+                        setEditingSheetItem(row);
+                        setIsAddModalOpen(true);
+                      }}
+                      onCopy={handleCopyListItem}
+                      onDelete={handleDeleteListItem}
+                      onExportRow={handleExportList}
+                      pageStartIndex={(currentPage - 1) * itemsPerPage}
+                      canDelete={isAdmin}
+                    />
+                  ) : activeTab === 'Self PTM' ? (
+                    <SelfPtmPage
+                      items={paginatedItems}
+                      unitSelected={Boolean(selectedUnit)}
+                      onOpenForm={handleOpenForm}
+                      onEdit={(row) => {
+                        setEditingSheetItem(row);
+                        setIsAddModalOpen(true);
+                      }}
+                      onCopy={handleCopyListItem}
+                      onDelete={handleDeleteListItem}
+                      onExportRow={handleExportList}
+                      pageStartIndex={(currentPage - 1) * itemsPerPage}
+                      canDelete={isAdmin}
+                    />
+                  ) : (
+                    <PlantPtmPage
+                      items={paginatedItems}
+                      unitSelected={Boolean(selectedUnit)}
+                      onOpenForm={handleOpenForm}
+                      onEdit={(row) => {
+                        setEditingSheetItem(row);
+                        setIsAddModalOpen(true);
+                      }}
+                      onCopy={handleCopyListItem}
+                      onDelete={handleDeleteListItem}
+                      onExportRow={handleExportList}
+                      pageStartIndex={(currentPage - 1) * itemsPerPage}
+                      canDelete={isAdmin}
+                    />
+                  )}
                 </div>
 
                 {/* 4. Pagination */}

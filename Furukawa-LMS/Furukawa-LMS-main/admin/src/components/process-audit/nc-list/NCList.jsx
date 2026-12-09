@@ -1,4 +1,4 @@
-import FormZoomControls from '../shared/FormZoomControls';
+import FormZoomControls from '../../shared/FormZoomControls';
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -7,19 +7,16 @@ import {
   Calendar, BarChart3, FileText, Clock, ChevronRight, ExternalLink, Layers,
   FileSpreadsheet, Presentation, Users, Search,
 } from 'lucide-react';
-import { SubNavTabs, getTodayDateStr } from './AuditorPlan';
-import { PDCA_DEPARTMENTS, PDCA_UNITS } from '../../pages/pdca/data/pdcaConstants.js';
-import { getSectionsForDepartment, getLineAreasForSection, VERIFIED_SECTIONS_WITH_LINES } from '../../pages/pdca/data/pdcaHierarchy.js';
-import { employeeApi } from '../../pages/ptm/services/api';
-import FileUploadSelectionModal from '../pdca/FileUploadSelectionModal';
-import ControlPlanSheet from './control-plan/ControlPlanSheet';
-import { DEFAULT_CONTROL_PLAN_DOCUMENTS } from './control-plan/controlPlanInitialData';
-import PfmeaSheet from './pfmea/PfmeaSheet';
-import { DEFAULT_PFMEA_DOCUMENTS } from './pfmea/pfmeaInitialData';
+import { SubNavTabs, getTodayDateStr } from '../auditor-plan/AuditorPlan';
+import { PDCA_DEPARTMENTS, PDCA_UNITS } from '../../../pages/pdca/data/pdcaConstants.js';
+import { getSectionsForDepartment, getLineAreasForSection, VERIFIED_SECTIONS_WITH_LINES } from '../../../pages/pdca/data/pdcaHierarchy.js';
+import { employeeApi } from '../../../pages/ptm/services/api';
+import FileUploadSelectionModal from '../../pdca/FileUploadSelectionModal';
+import ControlPlanSheet from '../control-plan/ControlPlanSheet';
+import { DEFAULT_CONTROL_PLAN_DOCUMENTS } from '../control-plan/controlPlanInitialData';
+import PfmeaSheet from '../pfmea/PfmeaSheet';
+import { DEFAULT_PFMEA_DOCUMENTS } from '../pfmea/pfmeaInitialData';
 
-/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-   CONSTANTS
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -186,9 +183,6 @@ function NcCheckboxMultiSelect({ value = [], options = [], onChange, placeholder
   );
 }
 
-/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-   STORAGE HELPERS
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
 function storageKeyMonthly(unit, year, monthIdx) {
   return `nc_list_monthly_${unit || 'All'}_${year}_${monthIdx}`;
 }
@@ -235,9 +229,6 @@ function buildInitialIndex(unit) {
   return [];
 }
 
-/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-   IMAGE POPUP EDITOR
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
 function ImagePopup({ images, onClose, onSave }) {
   const [localImages, setLocalImages] = useState(images || []);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -344,9 +335,6 @@ function ImagePopup({ images, onClose, onSave }) {
   );
 }
 
-/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-   EVIDENCE CELL
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
 function EvidenceCell({ value, images = [], files = [], onValueChange, onImagesChange, onFilesChange, compact = false, readOnly = false }) {
   const [popupOpen, setPopupOpen] = useState(false);
   const [dropOpen, setDropOpen] = useState(false);
@@ -428,7 +416,7 @@ function EvidenceCell({ value, images = [], files = [], onValueChange, onImagesC
         </div>
       )}
       {readOnly && totalCount === 0 && (
-        <span className="text-[11px] text-slate-400">{isNA ? 'Not Available' : 'â€”'}</span>
+        <span className="text-[11px] text-slate-400">{isNA ? 'Not Available' : '-'}</span>
       )}
 
       {imageCount > 0 && (
@@ -503,9 +491,6 @@ function EvidenceCell({ value, images = [], files = [], onValueChange, onImagesC
   );
 }
 
-/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-   TEXT CELL
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
 function TextCell({ value, onChange, placeholder = '', centered = false, disabled = false }) {
   return (
     <textarea
@@ -704,7 +689,7 @@ function NCDataTable({
                       </div>
                     </td>
                     {showMonthColumn && (
-                      <td className={`${dc} font-bold text-blue-700 !align-middle`}>{row._monthLabel || 'â€”'}</td>
+                      <td className={`${dc} font-bold text-blue-700 !align-middle`}>{row._monthLabel || '-'}</td>
                     )}
                     <td className={dc}>
                       <input
@@ -768,7 +753,7 @@ function NCDataTable({
                       ) : (
                         <div className="flex items-center justify-between gap-1 w-full min-h-[30px] px-1">
                           <span className="text-[11px] text-slate-400 truncate flex-1 min-w-0">
-                            {row.controlPlan || (readOnly ? 'â€”' : 'Select Control Plan')}
+                            {row.controlPlan || (readOnly ? '-' : 'Select Control Plan')}
                           </span>
                           {!readOnly && (
                             <button
@@ -809,7 +794,7 @@ function NCDataTable({
                       ) : (
                         <div className="flex items-center justify-between gap-1 w-full min-h-[30px] px-1">
                           <span className="text-[11px] text-slate-400 truncate flex-1 min-w-0">
-                            {row.pfmea || (readOnly ? 'â€”' : 'Select PFMEA')}
+                            {row.pfmea || (readOnly ? '-' : 'Select PFMEA')}
                           </span>
                           {!readOnly && (
                             <button
@@ -960,7 +945,7 @@ function NCDataTable({
                                     ))}
                                   </div>
                                 ) : readOnly ? (
-                                  <span className="text-[11px] text-slate-400">{row.resp || 'â€”'}</span>
+                                  <span className="text-[11px] text-slate-400">{row.resp || '-'}</span>
                                 ) : null}
                                 {!readOnly && (
                                   <button
@@ -995,7 +980,7 @@ function NCDataTable({
                           onChange={(e) => onUpdateRow?.(row.id, field, e.target.value)}
                           className="w-full rounded-lg border border-slate-200 bg-white px-1 py-1.5 text-center text-[11px] text-slate-700 focus:border-blue-400 focus:outline-none cursor-pointer disabled:cursor-default disabled:bg-slate-50"
                         >
-                          <option value="">â€”</option>
+                          <option value="">-</option>
                           <option value="Open">Open</option>
                           <option value="Closed">Closed</option>
                           <option value="In Progress">In Progress</option>
@@ -1103,7 +1088,7 @@ function NCDataTable({
                             <div className="min-w-0 flex-1">
                               <div className="text-xs font-bold text-slate-800 truncate">{sheet.title}</div>
                               <div className="text-[11px] text-slate-500 truncate">
-                                Line: <span className="font-semibold text-slate-700">{sheet.line || 'â€”'}</span>
+                                Line: <span className="font-semibold text-slate-700">{sheet.line || '-'}</span>
                                 {sheet.controlPlanNo ? ` â€¢ ${sheet.controlPlanNo}` : sheet.pfmeaNo ? ` â€¢ ${sheet.pfmeaNo}` : ''}
                               </div>
                             </div>
@@ -1487,9 +1472,7 @@ function YearlyView({ unit, index, year, onBack, onViewChange, employees = [] })
     </main>
   );
 }
-/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-   CREATE MONTH MODAL
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
+
 function YearlyFolderView({ unit, index, onBack, onOpenYear }) {
   const years = useMemo(() => {
     const dataYears = (index || []).map((entry) => Number(entry.year)).filter(Number.isFinite);
@@ -1595,9 +1578,7 @@ function CreateMonthModal({ isOpen, existingEntries, onClose, onConfirm }) {
   );
 }
 
-/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-   MONTHLY FOLDER VIEW
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
+
 function MonthlyFolderView({ unit, index, onBack, onOpenMonth, onCreateMonth }) {
   return (
     <main className="flex h-full min-h-0 w-full flex-col overflow-y-auto bg-[#F4F6F9] p-4 md:p-6 space-y-5">
@@ -1639,7 +1620,7 @@ function MonthlyFolderView({ unit, index, onBack, onOpenMonth, onCreateMonth }) 
                 <td className="px-4 py-3"><div className="flex items-center gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600"><Calendar className="h-4 w-4" /></span><span className="font-semibold text-slate-800 group-hover:text-blue-700">{entry.label}</span></div></td>
                 <td className="px-4 py-3 text-sm text-slate-600">{entry.year}</td><td className="px-4 py-3 text-sm text-slate-600">{rows.length}</td>
                 <td className="px-4 py-3 text-xs"><span className="font-semibold text-emerald-700">{closed} closed</span><span className="mx-2 text-slate-300">Â·</span><span className="font-semibold text-amber-700">{open} open</span></td>
-                <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{entry.createdAt ? new Date(entry.createdAt).toLocaleDateString('en-GB') : 'â€”'}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{entry.createdAt ? new Date(entry.createdAt).toLocaleDateString('en-GB') : '-'}</td>
               </tr>;
             })}
             {(index || []).length === 0 && <tr><td colSpan={5} className="px-4 py-12 text-center text-sm text-slate-500">No monthly records yet. Use â€œCreate Monthâ€ to add the first folder.</td></tr>}
@@ -1650,9 +1631,6 @@ function MonthlyFolderView({ unit, index, onBack, onOpenMonth, onCreateMonth }) 
   );
 }
 
-/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-   TODAY NC VIEW â€” View and log NCs for Today's date
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
 function TodayNCView({ unit, onBack, onViewChange, employees = [], onEnsureMonthIndexed }) {
   const todayStr = getTodayDateStr();
   const todayHuman = new Date().toLocaleDateString('en-GB', {
@@ -1783,9 +1761,6 @@ function TodayNCView({ unit, onBack, onViewChange, employees = [], onEnsureMonth
   );
 }
 
-/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-   NC-LIST ROOT â€” 3 Linked Pages (Monthly | Yearly | Today)
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
 export default function NCList({
   onBack,
   unit,
@@ -1974,7 +1949,7 @@ export default function NCList({
                 </h1>
                 <p className="text-[11px] text-slate-500">
                   {unit && <span className="font-bold text-slate-700">{unit} Unit Â· </span>}
-                  Choose a view â€” Monthly, Yearly, or Today's NCs
+                  Choose a view - Monthly, Yearly, or Today's NCs
                 </p>
               </div>
             </div>

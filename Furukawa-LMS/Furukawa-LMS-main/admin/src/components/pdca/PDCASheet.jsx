@@ -293,14 +293,22 @@ function AutoResizeTextarea({
   inputRef,
   minHeight = 44,
   readOnly = false,
+  colWidth,
 }) {
   const localRef = useRef(null);
 
   const resize = () => {
     const el = localRef.current;
     if (!el) return;
+    if (!value) {
+      const target = `${minHeight}px`;
+      if (el.style.height !== target) {
+        el.style.height = target;
+      }
+      return;
+    }
     el.style.height = 'auto';
-    const lines = (value || '').split('\n').length;
+    const lines = String(value).split('\n').length;
     const estimatedHeight = 16 + (lines * 18);
     const targetHeight = Math.max(minHeight, el.scrollHeight, estimatedHeight);
     el.style.height = `${targetHeight}px`;
@@ -308,22 +316,7 @@ function AutoResizeTextarea({
 
   useLayoutEffect(() => {
     resize();
-  }, [value]);
-
-  // Dynamically recompute height if column width changes (e.g. user drags Observation width handle)
-  useLayoutEffect(() => {
-    const el = localRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    let prevWidth = el.offsetWidth;
-    const ro = new ResizeObserver(() => {
-      if (el.offsetWidth !== prevWidth) {
-        prevWidth = el.offsetWidth;
-        resize();
-      }
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+  }, [value, colWidth]);
 
   return (
     <textarea
@@ -359,6 +352,37 @@ function AutoResizeTextarea({
     />
   );
 }
+
+const MemoizedPdcaRow = React.memo(
+  function MemoizedPdcaRow({ renderRowRef, item }) {
+    return renderRowRef.current(item);
+  },
+  (prev, next) =>
+    prev.row === next.row &&
+    prev.idx === next.idx &&
+    prev.sNo === next.sNo &&
+    prev.canEditEntireRow === next.canEditEntireRow &&
+    prev.unitSelected === next.unitSelected &&
+    prev.responsibleUnitSelected === next.responsibleUnitSelected &&
+    prev.canEditActionCols === next.canEditActionCols &&
+    prev.canConfirmThisRow === next.canConfirmThisRow &&
+    prev.observationWidth === next.observationWidth &&
+    prev.rootCauseWidth === next.rootCauseWidth &&
+    prev.actionTakenWidth === next.actionTakenWidth &&
+    prev.counterMeasureWidth === next.counterMeasureWidth &&
+    prev.dateColWidth === next.dateColWidth &&
+    prev.sectionColWidth === next.sectionColWidth &&
+    prev.lineAreaColWidth === next.lineAreaColWidth &&
+    prev.usesCheckboxMultiSelects === next.usesCheckboxMultiSelects &&
+    prev.isCftOpen === next.isCftOpen &&
+    prev.isStaffOpen === next.isStaffOpen &&
+    prev.isReasonRequired === next.isReasonRequired &&
+    prev.dbEmployees === next.dbEmployees &&
+    prev.canDeleteRow === next.canDeleteRow &&
+    prev.canAddRow === next.canAddRow &&
+    prev.isOnlyRow === next.isOnlyRow &&
+    prev.imageDimensions === next.imageDimensions
+);
 
 // Auto-adjusting input for revision reason with dynamic width based on content and Shift+Enter multiline support
 function AutoWidthInput({
@@ -1621,38 +1645,43 @@ export default function PDCASheet({
   useEffect(() => {
     if (isInitialMountRef.current) {
       isInitialMountRef.current = false;
-      return;
+      return undefined;
     }
     if (isInternalUpdateRef.current) {
       userHasEditedRef.current = false;
       isDirtyRef.current = false;
-      return;
+      return undefined;
     }
-    const snap = initialSnapshotRef.current;
-    const lastSaved = lastSavedSnapshotRef.current;
-    if (snap || lastSaved) {
-      const current = serializeSheet(rows, headerInfo);
-      if (current === snap || current === lastSaved) {
-        isDirtyRef.current = false;
-        userHasEditedRef.current = false;
-      } else {
-        const sanitizedRows = rows.map((r) => {
-          const hasDate = Boolean(r.date?.trim());
-          const norm = normalizePDCAStatus(r.status);
-          if (!hasDate && (!norm || norm === 'Not-Started')) return { ...r, status: '' };
-          if (hasDate && !norm) return { ...r, status: 'Not-Started' };
-          return r;
-        });
-        const sanitizedCurrent = serializeSheet(sanitizedRows, headerInfo);
-        if (sanitizedCurrent === snap || sanitizedCurrent === lastSaved) {
+    isDirtyRef.current = true;
+    userHasEditedRef.current = true;
+    const timer = setTimeout(() => {
+      const snap = initialSnapshotRef.current;
+      const lastSaved = lastSavedSnapshotRef.current;
+      if (snap || lastSaved) {
+        const current = serializeSheet(rows, headerInfo);
+        if (current === snap || current === lastSaved) {
           isDirtyRef.current = false;
           userHasEditedRef.current = false;
         } else {
-          isDirtyRef.current = true;
-          userHasEditedRef.current = true;
+          const sanitizedRows = rows.map((r) => {
+            const hasDate = Boolean(r.date?.trim());
+            const norm = normalizePDCAStatus(r.status);
+            if (!hasDate && (!norm || norm === 'Not-Started')) return { ...r, status: '' };
+            if (hasDate && !norm) return { ...r, status: 'Not-Started' };
+            return r;
+          });
+          const sanitizedCurrent = serializeSheet(sanitizedRows, headerInfo);
+          if (sanitizedCurrent === snap || sanitizedCurrent === lastSaved) {
+            isDirtyRef.current = false;
+            userHasEditedRef.current = false;
+          } else {
+            isDirtyRef.current = true;
+            userHasEditedRef.current = true;
+          }
         }
       }
-    }
+    }, 250);
+    return () => clearTimeout(timer);
   }, [rows, headerInfo]);
   const responsibleConfirmationReasonRefs = useRef({});
   const responsibleConfirmationSelectRefs = useRef({});
@@ -5554,6 +5583,7 @@ export default function PDCASheet({
       if (typeof showToast === 'function') showToast('You do not have permission to add rows.');
       return;
     }
+    setRenderLimit((prev) => Math.max(prev, rows.length + 1));
     setRows((prev) => [...prev, createTopicDefaultRow()]);
   };
 
@@ -5562,6 +5592,7 @@ export default function PDCASheet({
       if (typeof showToast === 'function') showToast('You do not have permission to add rows.');
       return;
     }
+    setRenderLimit((prev) => Math.max(prev, rows.length + 1));
     setRows((prev) => {
       const updated = [...prev];
       updated.splice(rowIndex, 0, createTopicDefaultRow());
@@ -5866,6 +5897,22 @@ export default function PDCASheet({
     isAssignedStaffAnywhere,
     usesCheckboxMultiSelects,
   ]);
+
+  // Progressive chunked rendering so large sheets open instantaneously without freezing the main thread
+  const [renderLimit, setRenderLimit] = useState(40);
+  useEffect(() => {
+    setRenderLimit(40);
+  }, [topic?.id]);
+
+  useEffect(() => {
+    if (renderLimit >= visiblePdcaRows.length) return undefined;
+    const rafId = requestAnimationFrame(() => {
+      setRenderLimit((prev) => Math.min(visiblePdcaRows.length, prev + 50));
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [renderLimit, visiblePdcaRows.length]);
+
+  const renderRowFnRef = useRef(null);
 
   return (
     <div className="pdca-form-root w-full min-w-0 flex-1 flex flex-col min-h-0 space-y-2 animate-in fade-in duration-150">
@@ -6766,7 +6813,7 @@ export default function PDCASheet({
               {/* Table Rows with thin bordered cells matching reference style */}
               <tbody className="bg-white">
                 {(() => {
-                  const renderedRows = visiblePdcaRows.map(({
+                  renderRowFnRef.current = ({
                     row,
                     idx,
                     sNo,
@@ -6779,6 +6826,7 @@ export default function PDCASheet({
                     return (
                       <tr
                         key={idx}
+                        style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 68px' }}
                         className="group/row transition-colors"
                       >
                         {/* 1. Date (Stacked: Format on top, Calendar icon below) */}
@@ -7051,6 +7099,7 @@ export default function PDCASheet({
                           <AutoResizeTextarea
                             inputRef={(el) => registerRef(idx, 'observation', el)}
                             value={row.observation}
+                            colWidth={observationWidth}
                             readOnly={!canEditEntireRow}
                             onChange={(e) => handleCellChange(idx, 'observation', e.target.value)}
                             onKeyDown={(e) => handleKeyDown(e, idx, 'observation')}
@@ -7136,6 +7185,8 @@ export default function PDCASheet({
                                         <img
                                           src={getMediaUrl(beforeImages[0].url)}
                                           alt={beforeImages[0].name || `Row ${sNo} Before`}
+                                          loading="lazy"
+                                          decoding="async"
                                           onLoad={(e) => handleImageLoad(beforeImages[0].url, e)}
                                           className="w-full h-full object-cover block m-0 p-0 rounded-md transition-transform duration-200 group-hover/imgcell:scale-105"
                                           style={{
@@ -7198,6 +7249,7 @@ export default function PDCASheet({
                             <AutoResizeTextarea
                               inputRef={(el) => registerRef(idx, 'rootCause', el)}
                               value={row.rootCause}
+                              colWidth={rootCauseWidth}
                               readOnly={!canEditActionCols}
                               onChange={(e) => handleCellChange(idx, 'rootCause', e.target.value)}
                               onKeyDown={(e) => handleKeyDown(e, idx, 'rootCause')}
@@ -7220,6 +7272,7 @@ export default function PDCASheet({
                             <AutoResizeTextarea
                               inputRef={(el) => registerRef(idx, 'actionTaken', el)}
                               value={row.actionTaken || ''}
+                              colWidth={actionTakenWidth}
                               readOnly={!canEditActionCols}
                               onChange={(e) => handleCellChange(idx, 'actionTaken', e.target.value)}
                               onKeyDown={(e) => handleKeyDown(e, idx, 'actionTaken')}
@@ -7242,6 +7295,7 @@ export default function PDCASheet({
                             <AutoResizeTextarea
                               inputRef={(el) => registerRef(idx, 'counterMeasure', el)}
                               value={row.counterMeasure}
+                              colWidth={counterMeasureWidth}
                               readOnly={!canEditActionCols}
                               onChange={(e) => handleCellChange(idx, 'counterMeasure', e.target.value)}
                               onKeyDown={(e) => handleKeyDown(e, idx, 'counterMeasure')}
@@ -7328,6 +7382,8 @@ export default function PDCASheet({
                                         <img
                                           src={getMediaUrl(afterImages[0].url)}
                                           alt={afterImages[0].name || `Row ${sNo} After`}
+                                          loading="lazy"
+                                          decoding="async"
                                           onLoad={(e) => handleImageLoad(afterImages[0].url, e)}
                                           className="w-full h-full object-cover block m-0 p-0 rounded-md transition-transform duration-200 group-hover/imgcell:scale-105"
                                           style={{
@@ -8154,7 +8210,39 @@ export default function PDCASheet({
 
                       </tr>
                     );
-                  });
+                  };
+
+                  const renderedRows = visiblePdcaRows.slice(0, renderLimit).map((item) => (
+                    <MemoizedPdcaRow
+                      key={item.idx}
+                      renderRowRef={renderRowFnRef}
+                      item={item}
+                      row={item.row}
+                      idx={item.idx}
+                      sNo={item.sNo}
+                      canEditEntireRow={item.canEditEntireRow}
+                      unitSelected={item.unitSelected}
+                      responsibleUnitSelected={item.responsibleUnitSelected}
+                      canEditActionCols={item.canEditActionCols}
+                      canConfirmThisRow={item.canConfirmThisRow}
+                      observationWidth={observationWidth}
+                      rootCauseWidth={rootCauseWidth}
+                      actionTakenWidth={actionTakenWidth}
+                      counterMeasureWidth={counterMeasureWidth}
+                      dateColWidth={dateColWidth}
+                      sectionColWidth={sectionColWidth}
+                      lineAreaColWidth={lineAreaColWidth}
+                      usesCheckboxMultiSelects={usesCheckboxMultiSelects}
+                      isCftOpen={openCFTDropdown?.rowIndex === item.idx}
+                      isStaffOpen={openStaffDropdown?.rowIndex === item.idx}
+                      isReasonRequired={missingRequiredInputs.some((m) => m.type === 'confirmation' && m.rowIndex === item.idx)}
+                      dbEmployees={dbEmployees}
+                      canDeleteRow={canDeleteRow}
+                      canAddRow={canAddRow}
+                      isOnlyRow={rows.length <= 1}
+                      imageDimensions={imageDimensions}
+                    />
+                  ));
 
                   if (visiblePdcaRows.length === 0) {
                     let candidateRows = rows;

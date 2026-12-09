@@ -30,6 +30,27 @@
   box-shadow: inset 0 0 0 1px #217346;
 }
 
+.procedure-word-sheet .process-audit-excel-cell:focus {
+  box-shadow: none;
+  overflow: visible;
+}
+
+.procedure-word-sheet td {
+  overflow: visible;
+}
+
+.procedure-word-sheet [contenteditable="true"] ul {
+  list-style-type: disc;
+  padding-left: 1.25em;
+  margin: 2px 0;
+}
+
+.procedure-word-sheet [contenteditable="true"] ol {
+  list-style-type: decimal;
+  padding-left: 1.25em;
+  margin: 2px 0;
+}
+
 .process-audit-star-cell {
   position: absolute;
   inset: 0;

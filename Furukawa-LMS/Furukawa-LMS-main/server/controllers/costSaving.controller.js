@@ -137,19 +137,58 @@ function buildComputedSheet(raw) {
 }
 
 export const getCarryForwardPlan = asyncHandler(async (req, res) => {
-  const { unit = "Bawal" } = req.query;
-  const currentYear = String(new Date().getFullYear());
-  const ownerId = req.user?.id || req.user?._id || null;
-  const ownerName = req.user?.fullName || req.user?.userName || "Cost Saving Team";
+  const { unit = "Bawal", year } = req.query;
+  const targetYear = String(year || new Date().getFullYear());
 
-  const plan = await CostSaving.getOrCreateCarryForwardPlan({
+  const raw = await CostSaving.getCarryForwardSheet({
     unit: String(unit).trim() || "Bawal",
-    year: currentYear,
-    ownerId,
-    ownerName,
+    year: targetYear,
   });
 
-  return res.status(200).json(new ApiResponse(200, plan, "Carry Forward plan fetched"));
+  const fullAccess = hasFullCostSavingAccess(req.user);
+  const sheet = buildComputedSheet(raw);
+  sheet.availableYears = raw.availableYears || [targetYear];
+  sheet.projects = sheet.projects.map((p) => ({
+    ...p,
+    canEdit: canEditProject(req.user, p),
+  }));
+  sheet.permissions = {
+    fullAccess,
+    userDepartmentId: req.user?.departmentId || null,
+  };
+
+  return res.status(200).json(new ApiResponse(200, sheet, "Carry Forward sheet fetched"));
+});
+
+export const createCarryForwardYear = asyncHandler(async (req, res) => {
+  const { unit = "Bawal", targetYear } = req.body;
+  if (!targetYear || !/^\d{4}$/.test(String(targetYear).trim())) {
+    throw new ApiError("Valid 4-digit year is required (e.g. 2027)", 400);
+  }
+
+  const result = await CostSaving.duplicateCarryForwardYear({
+    unit: String(unit).trim() || "Bawal",
+    targetYear: String(targetYear).trim(),
+    userId: req.user?.id || req.user?._id || null,
+  });
+
+  if (result.alreadyExists) {
+    throw new ApiError(`Carry Forward data for ${result.destYear} already exists`, 400);
+  }
+  if (result.noSourceData) {
+    throw new ApiError(
+      `No Carry Forward data found in immediate previous year (${result.prevYear}) to duplicate into ${result.destYear}`,
+      400
+    );
+  }
+
+  return res.status(201).json(
+    new ApiResponse(
+      201,
+      result,
+      `Duplicated ${result.createdCount} row(s) from ${result.prevYear} into ${result.destYear}`
+    )
+  );
 });
 
 export const getYearlyPlans = asyncHandler(async (req, res) => {
@@ -310,4 +349,73 @@ export const deleteRow = asyncHandler(async (req, res) => {
       result?.deletedProject ? "Last row deleted; project removed" : "Row deleted"
     )
   );
+});
+
+export const carryForwardRow = asyncHandler(async (req, res) => {
+  const { rowId } = req.params;
+  const rowWithProj = await CostSaving.findRowWithProject(rowId);
+  if (!rowWithProj) throw new ApiError("Row not found", 404);
+
+  if (!canEditProject(req.user, rowWithProj)) {
+    throw new ApiError(
+      "Only users from the same department or Full Access users can carry forward this row",
+      403
+    );
+  }
+
+  const result = await CostSaving.carryForwardRow({
+    rowId,
+    userId: req.user?.id || req.user?._id || null,
+  });
+
+  if (result?.alreadyExists) {
+    return res
+      .status(200)
+      .json(new ApiResponse(200, result, "Row is already in Carry Forward for this year"));
+  }
+
+  return res
+    .status(201)
+    .json(new ApiResponse(201, result, "Row carried forward successfully"));
+});
+
+export const updateCarryForwardRow = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const existing = await CostSaving.findCarryForwardRowById(id);
+  if (!existing) throw new ApiError("Carry forward row not found", 404);
+
+  if (!canEditProject(req.user, existing)) {
+    throw new ApiError(
+      "Only users from the same department or Full Access users can edit this row",
+      403
+    );
+  }
+
+  const { itemName, investmentMinr, investmentActualMinr, totalPlanSaving, planValues, actualValues } = req.body;
+  const updated = await CostSaving.updateCarryForwardRow(id, {
+    itemName,
+    investmentMinr,
+    investmentActualMinr,
+    totalPlanSaving,
+    planValues,
+    actualValues,
+  });
+
+  return res.status(200).json(new ApiResponse(200, updated, "Carry forward row updated"));
+});
+
+export const deleteCarryForwardRow = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const existing = await CostSaving.findCarryForwardRowById(id);
+  if (!existing) throw new ApiError("Carry forward row not found", 404);
+
+  if (!canEditProject(req.user, existing)) {
+    throw new ApiError(
+      "Only users from the same department or Full Access users can delete this row",
+      403
+    );
+  }
+
+  await CostSaving.deleteCarryForwardRow(id);
+  return res.status(200).json(new ApiResponse(200, null, "Carry forward row deleted"));
 });

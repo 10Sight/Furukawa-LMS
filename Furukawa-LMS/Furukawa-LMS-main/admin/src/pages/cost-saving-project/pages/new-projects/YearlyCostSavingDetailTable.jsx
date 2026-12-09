@@ -1,12 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Filter, Plus, X, Loader2, Lock, ChevronDown, Trash2, SlidersHorizontal, AlertTriangle } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Filter, Plus, X, Loader2, Lock, ChevronDown, Trash2, SlidersHorizontal, AlertTriangle, Repeat, Calendar } from "lucide-react";
 import { toast } from "sonner";
 import {
   addProjectToPlan,
   addRowToProject,
+  carryForwardCostSavingRow,
+  createCarryForwardYear,
+  deleteCarryForwardRow,
   deleteCostSavingRow,
+  fetchCarryForwardPlan,
   fetchDepartmentsList,
   fetchPlanSheet,
+  updateCarryForwardRow,
   updateCostSavingRow,
 } from "@/services/api/costSavingApi.js";
 
@@ -23,11 +28,48 @@ function sumValues(arr) {
   }, 0);
 }
 
-export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit, onBack, allowAddProject = true }) {
+function AutoGrowTextarea({ defaultValue, onBlur, placeholder, className }) {
+  const ref = useRef(null);
+
+  const resize = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, []);
+
+  useEffect(() => {
+    resize();
+  }, [defaultValue, resize]);
+
+  return (
+    <textarea
+      ref={ref}
+      rows={1}
+      defaultValue={defaultValue}
+      onInput={resize}
+      onBlur={onBlur}
+      placeholder={placeholder}
+      className={className}
+    />
+  );
+}
+
+export default function YearlyCostSavingDetailTable({
+  selectedPlan,
+  selectedUnit,
+  onBack,
+  allowAddProject = true,
+  isCarryForward = false,
+}) {
   const [sheet, setSheet] = useState(null);
   const [loading, setLoading] = useState(true);
   const [deptFilter, setDeptFilter] = useState("ALL");
-  const [showRowActions, setShowRowActions] = useState(true);
+  const [cfYear, setCfYear] = useState(String(new Date().getFullYear()));
+  const [isNewYearModalOpen, setIsNewYearModalOpen] = useState(false);
+  const [newYearInput, setNewYearInput] = useState(String(new Date().getFullYear() + 1));
+  const [creatingNewYear, setCreatingNewYear] = useState(false);
+  const [showRowActions, setShowRowActions] = useState(false);
   const [rowToDelete, setRowToDelete] = useState(null);
   const [deletingRow, setDeletingRow] = useState(false);
 
@@ -50,17 +92,19 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
   }, []);
 
   const loadSheet = useCallback(async () => {
-    if (!selectedPlan?.id) return;
+    if (!isCarryForward && !selectedPlan?.id) return;
     setLoading(true);
     try {
-      const data = await fetchPlanSheet(selectedPlan.id);
+      const data = isCarryForward
+        ? await fetchCarryForwardPlan(selectedUnit, cfYear)
+        : await fetchPlanSheet(selectedPlan.id);
       setSheet(data);
     } catch (err) {
       toast.error(err?.response?.data?.message || "Failed to load plan sheet");
     } finally {
       setLoading(false);
     }
-  }, [selectedPlan?.id]);
+  }, [cfYear, isCarryForward, selectedPlan?.id, selectedUnit]);
 
   useEffect(() => {
     loadSheet();
@@ -154,16 +198,54 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
     if (!rowToDelete?.row) return;
     setDeletingRow(true);
     try {
-      const res = await deleteCostSavingRow(rowToDelete.row.id);
-      toast.success(
-        res?.data?.deletedProject ? "Last row deleted; project removed" : "Row deleted"
-      );
+      if (isCarryForward) {
+        await deleteCarryForwardRow(rowToDelete.row.id);
+        toast.success("Carry forward row deleted");
+      } else {
+        const res = await deleteCostSavingRow(rowToDelete.row.id);
+        toast.success(
+          res?.data?.deletedProject ? "Last row deleted; project removed" : "Row deleted"
+        );
+      }
       setRowToDelete(null);
       await loadSheet();
     } catch (err) {
       toast.error(err?.response?.data?.message || "Failed to delete row");
     } finally {
       setDeletingRow(false);
+    }
+  };
+
+  const handleCarryForwardRow = async (row) => {
+    try {
+      const res = await carryForwardCostSavingRow(row.id);
+      if (res?.data?.alreadyExists) {
+        toast.info(res.message || "Already in Carry Forward for this year");
+      } else {
+        toast.success(res?.message || "Row carried forward to Carry Forward table");
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Failed to carry forward row");
+    }
+  };
+
+  const handleCreateNewYear = async (e) => {
+    e.preventDefault();
+    const yr = String(newYearInput || "").trim();
+    if (!/^\d{4}$/.test(yr)) {
+      toast.error("Please enter a valid 4-digit year (e.g. 2027)");
+      return;
+    }
+    setCreatingNewYear(true);
+    try {
+      const res = await createCarryForwardYear({ unit: selectedUnit, targetYear: yr });
+      toast.success(res?.message || `Created Carry Forward sheet for ${yr}`);
+      setIsNewYearModalOpen(false);
+      setCfYear(yr);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Failed to create new year");
+    } finally {
+      setCreatingNewYear(false);
     }
   };
 
@@ -184,7 +266,11 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
         if (String(row[field] ?? "") === String(value)) return;
         payload = { [field]: value };
       }
-      await updateCostSavingRow(row.id, payload);
+      if (isCarryForward) {
+        await updateCarryForwardRow(row.id, payload);
+      } else {
+        await updateCostSavingRow(row.id, payload);
+      }
       await loadSheet();
     } catch (err) {
       toast.error(err?.response?.data?.message || "Failed to update row");
@@ -220,13 +306,33 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {isCarryForward && (
+            <div className="flex items-center gap-2.5 bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 shadow-xs">
+              <Calendar size={18} className="text-blue-600 shrink-0" />
+              <select
+                value={cfYear}
+                onChange={(e) => {
+                  setDeptFilter("ALL");
+                  setCfYear(e.target.value);
+                }}
+                className="bg-transparent text-sm font-bold text-slate-800 outline-none cursor-pointer pr-2 min-w-[72px]"
+              >
+                {(sheet?.availableYears || [cfYear]).map((yr) => (
+                  <option key={yr} value={yr}>
+                    {yr}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {departmentNames.length > 0 && (
             <div className="flex items-center gap-2">
-              <Filter size={15} className="text-slate-400" />
+              <Filter size={17} className="text-slate-400" />
               <select
                 value={deptFilter}
                 onChange={(e) => setDeptFilter(e.target.value)}
-                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 outline-none cursor-pointer"
+                className="bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none cursor-pointer shadow-xs"
               >
                 <option value="ALL">All Departments</option>
                 {departmentNames.map((dept) => (
@@ -236,6 +342,20 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                 ))}
               </select>
             </div>
+          )}
+
+          {isCarryForward && (
+            <button
+              type="button"
+              onClick={() => {
+                setNewYearInput(String(Number(cfYear) + 1));
+                setIsNewYearModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold border-none cursor-pointer shadow-sm"
+            >
+              <Plus size={17} />
+              <span>Create Year</span>
+            </button>
           )}
 
           {allowAddProject && (
@@ -261,48 +381,52 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
             </span>
           </div>
         ) : (
-          <div className="overflow-auto max-h-[75vh]">
-            <table className="w-full border-collapse text-[13px] min-w-[1480px]">
+          <div className="overflow-y-auto overflow-x-auto max-h-[75vh]">
+            <table className="w-full border-collapse text-xs">
               <thead className="sticky top-0 z-20 bg-slate-100 shadow-sm">
                 <tr className="bg-slate-100 text-slate-900 font-bold border-b border-slate-300">
-                  <th rowSpan={2} className="border-r border-slate-300 px-2 py-2.5 text-center w-24 bg-slate-100">
-                    <div className="flex flex-col items-center gap-1.5">
+                  {isCarryForward && (
+                    <th rowSpan={2} className="border-r border-slate-300 px-1.5 py-2 text-center w-16 bg-amber-50/70 leading-tight">
+                      Carry Forward From
+                    </th>
+                  )}
+                  <th rowSpan={2} className="border-r border-slate-300 px-1 py-2 text-center w-14 bg-slate-100">
+                    <div className="flex flex-col items-center gap-1">
                       <span>Sr. No</span>
                       <button
                         type="button"
                         onClick={() => setShowRowActions((prev) => !prev)}
                         title={showRowActions ? "Hide row actions" : "Show row actions"}
-                        className={`inline-flex items-center justify-center w-7 h-6 rounded border cursor-pointer transition-colors ${
-                          showRowActions
+                        className={`inline-flex items-center justify-center w-7 h-6 rounded border cursor-pointer transition-colors ${showRowActions
                             ? "border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100"
                             : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
-                        }`}
+                          }`}
                       >
                         <SlidersHorizontal size={13} />
                       </button>
                     </div>
                   </th>
-                  <th rowSpan={2} className="border-r border-slate-300 px-3 py-2.5 text-left min-w-[270px] bg-slate-100">
+                  <th rowSpan={2} className="border-r border-slate-300 px-2 py-2 text-left min-w-[150px] w-[16%] bg-slate-100">
                     Items
                   </th>
-                  <th rowSpan={2} className="border-r border-slate-300 px-2.5 py-2.5 text-center w-28 bg-slate-100">
+                  <th rowSpan={2} className="border-r border-slate-300 px-1.5 py-2 text-center w-20 bg-slate-100">
                     Department
                   </th>
-                  <th colSpan={2} className="border-r border-slate-300 px-2 py-2 text-center bg-amber-50">
+                  <th colSpan={2} className="border-r border-slate-300 px-1 py-1.5 text-center bg-amber-50">
                     Investment MINR
                   </th>
-                  <th rowSpan={2} className="border-r border-slate-300 px-2 py-2.5 text-center w-24 bg-slate-100">
+                  <th rowSpan={2} className="border-r border-slate-300 px-1 py-2 text-center w-16 bg-slate-100 leading-tight">
                     Total Plan saving
                   </th>
-                  <th rowSpan={2} className="border-r border-slate-300 px-2 py-2.5 text-center w-24 bg-slate-100">
+                  <th rowSpan={2} className="border-r border-slate-300 px-1 py-2 text-center w-16 bg-slate-100 leading-tight">
                     Plan Vs Actual
                   </th>
                   {monthHeaders.map((mh) => (
-                    <th key={mh} rowSpan={2} className="border-r border-slate-300 px-2 py-2.5 text-center min-w-[68px] bg-slate-100">
+                    <th key={mh} rowSpan={2} className="border-r border-slate-300 px-1 py-2 text-center bg-slate-100 whitespace-nowrap">
                       {mh}
                     </th>
                   ))}
-                  <th rowSpan={2} className="px-2.5 py-2.5 text-center min-w-[76px] bg-slate-200">
+                  <th rowSpan={2} className="px-1.5 py-2 text-center w-16 bg-slate-200">
                     Total
                   </th>
                 </tr>
@@ -339,10 +463,17 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                         return (
                           <React.Fragment key={row.id}>
                             <tr className={`border-b border-slate-200 ${bgClass || "hover:bg-slate-50/60"}`}>
+                              {isCarryForward && (
+                                <td rowSpan={2} className="border-r border-slate-300 px-2 py-2 text-center font-bold text-amber-800 bg-amber-50/40 align-middle">
+                                  <span className="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-200 text-xs">
+                                    {row.carryForwardFromYear || "—"}
+                                  </span>
+                                </td>
+                              )}
                               <td rowSpan={2} className="border-r border-slate-300 px-2 py-2 text-center font-bold align-middle">
                                 <div className="flex flex-col items-center gap-1">
                                   <span>{row.srNo}</span>
-                                  {showRowActions && editable && rowIdx === 0 && (
+                                  {showRowActions && editable && !isCarryForward && rowIdx === 0 && (
                                     <button
                                       type="button"
                                       onClick={() => handleAddRow(project.id)}
@@ -353,6 +484,17 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                                       <span>Row</span>
                                     </button>
                                   )}
+                                  {showRowActions && editable && !isCarryForward && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCarryForwardRow(row)}
+                                      title="Carry forward this row"
+                                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold cursor-pointer"
+                                    >
+                                      <Repeat size={11} />
+                                      <span>CF</span>
+                                    </button>
+                                  )}
                                   {showRowActions && editable && (
                                     <button
                                       type="button"
@@ -360,7 +502,7 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                                         setRowToDelete({
                                           row,
                                           project,
-                                          isLastRow: rows.length === 1,
+                                          isLastRow: !isCarryForward && rows.length === 1,
                                         })
                                       }
                                       title="Delete this row"
@@ -373,17 +515,16 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                                 </div>
                               </td>
 
-                              <td rowSpan={2} className={`border-r border-slate-300 px-2.5 py-2 align-middle ${row.isRed && !isRedBg ? "text-red-600 font-medium" : ""}`}>
+                              <td rowSpan={2} className={`border-r border-slate-300 px-2 py-1.5 align-middle ${row.isRed && !isRedBg ? "text-red-600 font-medium" : ""}`}>
                                 {editable ? (
-                                  <input
-                                    type="text"
+                                  <AutoGrowTextarea
                                     defaultValue={row.itemName}
                                     onBlur={(e) => handleSaveRowField(row, "itemName", e.target.value)}
                                     placeholder="Enter project item..."
-                                    className="w-full bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-500 focus:bg-white rounded px-1.5 py-1 text-[13px] outline-none"
+                                    className="w-full bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-500 focus:bg-white rounded px-1.5 py-1 text-xs outline-none resize-none overflow-hidden whitespace-pre-wrap break-words leading-snug block"
                                   />
                                 ) : (
-                                  <span className="leading-snug">{row.itemName || "—"}</span>
+                                  <span className="leading-snug whitespace-pre-wrap break-words block">{row.itemName || "—"}</span>
                                 )}
                               </td>
 
@@ -487,6 +628,7 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                       {project.footer && (
                         <>
                           <tr className="bg-[#DCE6F1] border-b border-slate-300 font-semibold">
+                            {isCarryForward && <td rowSpan={2} className="border-r border-slate-300 px-2 py-1.5" />}
                             <td rowSpan={2} className="border-r border-slate-300 px-2 py-1.5" />
                             <td rowSpan={2} className="border-r border-slate-300 px-3 py-1.5" />
                             <td rowSpan={2} className="border-r border-slate-300 px-2.5 py-1.5 text-center font-bold text-slate-900">
@@ -518,6 +660,7 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                           </tr>
 
                           <tr className="bg-[#FFF2CC] border-b border-slate-300 font-bold">
+                            {isCarryForward && <td rowSpan={2} className="border-r border-slate-300 px-2 py-1.5" />}
                             <td rowSpan={2} className="border-r border-slate-300 px-2 py-1.5" />
                             <td rowSpan={2} className="border-r border-slate-300 px-3 py-1.5" />
                             <td rowSpan={2} className="border-r border-slate-300 px-2.5 py-1.5 text-center text-slate-900">
@@ -544,7 +687,7 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                             <td className="px-2 py-1.5" />
                           </tr>
                           <tr aria-hidden="true" className="bg-slate-200/70 border-b-[3px] border-slate-700">
-                            <td colSpan={20} className="h-1.5 p-0" />
+                            <td colSpan={isCarryForward ? 21 : 20} className="h-1.5 p-0" />
                           </tr>
                         </>
                       )}
@@ -557,6 +700,7 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
               {deptFilter === "ALL" && (
                 <tfoot>
                   <tr className="bg-white border-t-2 border-slate-400 border-b border-slate-300 font-bold">
+                    {isCarryForward && <td className="border-r border-slate-300 px-2 py-2.5" />}
                     <td className="border-r border-slate-300 px-2 py-2.5" />
                     <td className="border-r border-slate-300 px-3 py-2.5 text-center text-base text-blue-700 font-black">
                       Plan
@@ -578,6 +722,7 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                     </td>
                   </tr>
                   <tr className="bg-white border-b-2 border-slate-400 font-bold">
+                    {isCarryForward && <td className="border-r border-slate-300 px-2 py-2.5" />}
                     <td className="border-r border-slate-300 px-2 py-2.5" />
                     <td className="border-r border-slate-300 px-3 py-2.5 text-center text-base text-emerald-600 font-black">
                       Actual
@@ -766,6 +911,71 @@ export default function YearlyCostSavingDetailTable({ selectedPlan, selectedUnit
                     : "Confirm Delete"}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* New Year Carry Forward Modal */}
+      {isNewYearModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
+          <div className="bg-white border border-slate-200 rounded-3xl p-6 max-w-[440px] w-full shadow-2xl">
+            <div className="flex items-start justify-between pb-4 border-b border-slate-100">
+              <div>
+                <h3 className="text-base font-black text-slate-900 m-0">
+                  Create New Carry Forward Year
+                </h3>
+                <p className="text-xs text-slate-500 mt-1 m-0">
+                  Duplicates data from the immediate previous year while keeping each item&apos;s
+                  original <strong>Carry Forward From</strong> year.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsNewYearModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 border-none bg-transparent cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateNewYear} className="mt-4 flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-bold text-slate-700">New Year *</label>
+                <input
+                  type="number"
+                  min={2000}
+                  max={2100}
+                  value={newYearInput}
+                  onChange={(e) => setNewYearInput(e.target.value)}
+                  placeholder="e.g. 2027"
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500"
+                />
+                {/^\d{4}$/.test(String(newYearInput || "")) && (
+                  <span className="text-[11px] text-slate-500">
+                    Will copy all Carry Forward rows from{" "}
+                    <strong>{Number(newYearInput) - 1}</strong> into{" "}
+                    <strong>{newYearInput}</strong>.
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsNewYearModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingNewYear}
+                  className="px-5 py-2 rounded-xl border-none bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-xs font-bold text-white cursor-pointer"
+                >
+                  {creatingNewYear ? "Creating..." : "Duplicate & Create"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

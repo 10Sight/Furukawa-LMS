@@ -316,8 +316,69 @@ export default function ProjectStatusTab({ selectedUnit }) {
           )}
         </div>
 
-        {/* Table 1: Department-wise 2026 Project Status */}
+        {/* Table 1: Monthly Cost Saving Summary */}
         <div className="overflow-x-auto mb-8">
+          <table className="w-full border-collapse text-xs sm:text-sm min-w-[960px]">
+            <thead>
+              <tr>
+                <th className="border border-slate-800 px-3 py-2 text-left font-bold text-slate-900 bg-white min-w-[200px]">
+                  Particulars
+                </th>
+                {MONTHS.map((month) => (
+                  <th
+                    key={month}
+                    className="border border-slate-800 px-2.5 py-2 text-center font-bold text-slate-900 bg-white min-w-[60px]"
+                  >
+                    {month}
+                  </th>
+                ))}
+                <th className="border border-slate-800 px-3 py-2 text-center font-bold text-slate-900 bg-white min-w-[85px]">
+                  Cumulative
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {MONTHLY_SAVING_ROWS.map((row) => (
+                <tr key={row.particulars}>
+                  <td
+                    className={`border border-slate-800 px-3 py-2 font-bold text-slate-900 ${
+                      row.labelBg || "bg-white"
+                    }`}
+                  >
+                    {row.particulars}
+                  </td>
+                  {row.values.map((val, idx) => {
+                    const textColor = row.getCellTextClass
+                      ? row.getCellTextClass(idx)
+                      : row.valueClass;
+                    return (
+                      <td
+                        key={`${row.particulars}-${MONTHS[idx]}`}
+                        className={`border border-slate-800 px-2.5 py-2 text-right font-medium ${
+                          row.cellBg || "bg-white"
+                        } ${textColor}`}
+                      >
+                        {val}
+                      </td>
+                    );
+                  })}
+                  {row.hasCumulativeCell ? (
+                    <td
+                      className={`border border-slate-800 px-3 py-2 text-right font-semibold bg-white ${row.cumulativeClass}`}
+                    >
+                      {row.cumulative}
+                    </td>
+                  ) : (
+                    <td className="px-3 py-2 bg-transparent border-0" />
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Table 2: Department-wise 2026 Project Status */}
+        <div className="overflow-x-auto">
           <table className="w-full max-w-2xl border-collapse border border-slate-800 text-xs sm:text-sm">
             <thead>
               <tr>
@@ -415,67 +476,6 @@ export default function ProjectStatusTab({ selectedUnit }) {
                 </td>
                 <td className="border border-slate-800 px-3 py-1.5 bg-white" />
               </tr>
-            </tbody>
-          </table>
-        </div>
-
-        {/* Table 2: Monthly Cost Saving Summary */}
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-xs sm:text-sm min-w-[960px]">
-            <thead>
-              <tr>
-                <th className="border border-slate-800 px-3 py-2 text-left font-bold text-slate-900 bg-white min-w-[200px]">
-                  Particulars
-                </th>
-                {MONTHS.map((month) => (
-                  <th
-                    key={month}
-                    className="border border-slate-800 px-2.5 py-2 text-center font-bold text-slate-900 bg-white min-w-[60px]"
-                  >
-                    {month}
-                  </th>
-                ))}
-                <th className="border border-slate-800 px-3 py-2 text-center font-bold text-slate-900 bg-white min-w-[85px]">
-                  Cumulative
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {MONTHLY_SAVING_ROWS.map((row) => (
-                <tr key={row.particulars}>
-                  <td
-                    className={`border border-slate-800 px-3 py-2 font-bold text-slate-900 ${
-                      row.labelBg || "bg-white"
-                    }`}
-                  >
-                    {row.particulars}
-                  </td>
-                  {row.values.map((val, idx) => {
-                    const textColor = row.getCellTextClass
-                      ? row.getCellTextClass(idx)
-                      : row.valueClass;
-                    return (
-                      <td
-                        key={`${row.particulars}-${MONTHS[idx]}`}
-                        className={`border border-slate-800 px-2.5 py-2 text-right font-medium ${
-                          row.cellBg || "bg-white"
-                        } ${textColor}`}
-                      >
-                        {val}
-                      </td>
-                    );
-                  })}
-                  {row.hasCumulativeCell ? (
-                    <td
-                      className={`border border-slate-800 px-3 py-2 text-right font-semibold bg-white ${row.cumulativeClass}`}
-                    >
-                      {row.cumulative}
-                    </td>
-                  ) : (
-                    <td className="px-3 py-2 bg-transparent border-0" />
-                  )}
-                </tr>
-              ))}
             </tbody>
           </table>
         </div>

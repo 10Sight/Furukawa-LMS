@@ -49,6 +49,7 @@ export function CmsLayout() {
     const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
     const [pageName, setPageName] = useState("CMS Dashboard");
     const [isFormView, setIsFormView] = useState(false);
+    const [sidebarHidden, setSidebarHidden] = useState(false);
 
     const { t, language } = useTranslate();
     const dispatch = useDispatch();
@@ -62,6 +63,7 @@ export function CmsLayout() {
         const getBaseSection = (p) => (p || '').split('/').slice(0, 3).join('/');
         if (getBaseSection(prevSectionRef.current) !== getBaseSection(pathname)) {
             setIsFormView(false);
+            setSidebarHidden(false);
         }
         prevSectionRef.current = pathname;
     }, [pathname]);
@@ -72,8 +74,17 @@ export function CmsLayout() {
                 setCollapsed(e.detail);
             }
         };
+        const onHideEvent = (e) => {
+            if (typeof e?.detail === "boolean") {
+                setSidebarHidden(e.detail);
+            }
+        };
         window.addEventListener("cms-sidebar-collapse", onCollapseEvent);
-        return () => window.removeEventListener("cms-sidebar-collapse", onCollapseEvent);
+        window.addEventListener("cms-sidebar-hide", onHideEvent);
+        return () => {
+            window.removeEventListener("cms-sidebar-collapse", onCollapseEvent);
+            window.removeEventListener("cms-sidebar-hide", onHideEvent);
+        };
     }, []);
 
     const tabs = useMemo(() => getSidebarTabs("cms", user, t), [user, t]);
@@ -193,7 +204,7 @@ export function CmsLayout() {
 
     return (
         <div className={`flex min-h-screen ${theme.mainBg}`}>
-            {!isFormView && !collapsed && isMobile && (
+            {!isFormView && !sidebarHidden && !collapsed && isMobile && (
                 <div
                     className="fixed inset-0 bg-black/60 backdrop-blur-sm z-10 md:hidden animate-in fade-in duration-300"
                     onClick={toggleSidebar}
@@ -201,7 +212,7 @@ export function CmsLayout() {
             )}
 
             {/* CMS SIDEBAR */}
-            {!isFormView && <nav
+            {!isFormView && !sidebarHidden && <nav
                 className={`fixed top-0 left-0 h-screen ${theme.card} backdrop-blur-xl ${theme.border} border-r ${theme.textMain} shadow-2xl transition-all duration-300 z-20
                 ${collapsed ? "w-16" : "w-64"} 
                 ${isMobile && !collapsed ? 'shadow-3xl border-r-2' : ''}`}
@@ -302,11 +313,11 @@ export function CmsLayout() {
 
             {/* Main Content */}
             <div
-                className={`flex-1 min-w-0 transition-all duration-300 ${isFormView ? "ml-0" : collapsed ? "ml-16" : "ml-64"
+                className={`flex-1 min-w-0 transition-all duration-300 ${isFormView || sidebarHidden ? "ml-0" : collapsed ? "ml-16" : "ml-64"
                     }`}
             >
                 {!isFormView && <header
-                    className={`px-4 sm:px-6 ${theme.card} backdrop-blur-lg shadow-sm border-b ${theme.border} flex h-16 items-center justify-between gap-2 sm:gap-4 fixed right-0 top-0 z-30 transition-all duration-300 ${collapsed ? "w-[calc(100%-4rem)]" : "w-[calc(100%-16rem)]"
+                    className={`px-4 sm:px-6 ${theme.card} backdrop-blur-lg shadow-sm border-b ${theme.border} flex h-16 items-center justify-between gap-2 sm:gap-4 fixed right-0 top-0 z-30 transition-all duration-300 ${sidebarHidden ? "w-full" : collapsed ? "w-[calc(100%-4rem)]" : "w-[calc(100%-16rem)]"
                         }`}
                 >
                     <div className="flex items-center gap-3">

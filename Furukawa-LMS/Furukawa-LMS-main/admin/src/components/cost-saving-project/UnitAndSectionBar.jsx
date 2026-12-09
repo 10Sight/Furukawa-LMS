@@ -1,5 +1,5 @@
 import React from "react";
-import { MapPin, Target, Activity, BarChart3, FolderKanban, Repeat } from "lucide-react";
+import { ArrowLeft, MapPin, Target, Activity, BarChart3, FolderKanban, Repeat } from "lucide-react";
 
 const UNITS = ["Bawal", "Gujrat"];
 
@@ -20,6 +20,20 @@ export default function UnitAndSectionBar({
   return (
     <div className="flex flex-wrap items-center justify-between gap-4 bg-white border border-slate-200 rounded-2xl p-3.5 px-5 shadow-sm">
       <div className="flex flex-wrap items-center gap-3">
+        {activeTab !== "targets" && (
+          <>
+            <button
+              type="button"
+              onClick={() => onTabChange?.("targets")}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 cursor-pointer transition-all"
+            >
+              <ArrowLeft size={14} />
+              <span>Back</span>
+            </button>
+            <div className="h-6 w-px bg-slate-200 hidden sm:block" />
+          </>
+        )}
+
         {/* Unit Selector */}
         <div className="flex items-center gap-2.5">
           <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 uppercase tracking-wider">

@@ -1,10 +1,18 @@
 import axiosInstance from "@/services/requests/axiosInstance.js";
 
-export async function fetchCarryForwardPlan(unit) {
+export async function fetchCarryForwardPlan(unit, year) {
   const res = await axiosInstance.get("/api/v1/cost-saving/carry-forward", {
-    params: { unit },
+    params: { unit, ...(year ? { year } : {}) },
   });
   return res.data?.data;
+}
+
+export async function createCarryForwardYear({ unit, targetYear }) {
+  const res = await axiosInstance.post("/api/v1/cost-saving/carry-forward/new-year", {
+    unit,
+    targetYear,
+  });
+  return res.data;
 }
 
 export async function fetchYearlyPlans({ unit, year = "ALL" }) {
@@ -54,6 +62,21 @@ export async function updateCostSavingRow(rowId, payload) {
 
 export async function deleteCostSavingRow(rowId) {
   const res = await axiosInstance.delete(`/api/v1/cost-saving/rows/${rowId}`);
+  return res.data;
+}
+
+export async function carryForwardCostSavingRow(rowId) {
+  const res = await axiosInstance.post(`/api/v1/cost-saving/rows/${rowId}/carry-forward`);
+  return res.data;
+}
+
+export async function updateCarryForwardRow(id, payload) {
+  const res = await axiosInstance.patch(`/api/v1/cost-saving/carry-forward/rows/${id}`, payload);
+  return res.data?.data;
+}
+
+export async function deleteCarryForwardRow(id) {
+  const res = await axiosInstance.delete(`/api/v1/cost-saving/carry-forward/rows/${id}`);
   return res.data;
 }
 

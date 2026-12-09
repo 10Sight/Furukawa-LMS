@@ -2,6 +2,7 @@ import { Router } from "express";
 import verifyJWT from "../middlewares/auth.middleware.js";
 import {
   getCarryForwardPlan,
+  createCarryForwardYear,
   getYearlyPlans,
   createYearlyPlan,
   deleteYearlyPlan,
@@ -10,6 +11,9 @@ import {
   addRowToProject,
   updateRow,
   deleteRow,
+  carryForwardRow,
+  updateCarryForwardRow,
+  deleteCarryForwardRow,
 } from "../controllers/costSaving.controller.js";
 
 const router = Router();
@@ -17,6 +21,10 @@ const router = Router();
 router.use(verifyJWT);
 
 router.get("/carry-forward", getCarryForwardPlan);
+router.post("/carry-forward/new-year", createCarryForwardYear);
+router.patch("/carry-forward/rows/:id", updateCarryForwardRow);
+router.delete("/carry-forward/rows/:id", deleteCarryForwardRow);
+
 router.get("/plans", getYearlyPlans);
 router.post("/plans", createYearlyPlan);
 router.delete("/plans/:planId", deleteYearlyPlan);
@@ -27,5 +35,6 @@ router.post("/plans/:planId/projects", addProjectToPlan);
 router.post("/projects/:projectId/rows", addRowToProject);
 router.patch("/rows/:rowId", updateRow);
 router.delete("/rows/:rowId", deleteRow);
+router.post("/rows/:rowId/carry-forward", carryForwardRow);
 
 export default router;

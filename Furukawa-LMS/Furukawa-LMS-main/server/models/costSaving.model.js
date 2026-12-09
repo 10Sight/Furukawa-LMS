@@ -90,6 +90,31 @@ class CostSaving {
         logger.info("cost_saving_rows table created in MSSQL");
       }
 
+      if (!(await migrationHelper.tableExists("cost_saving_carry_forward"))) {
+        await executeQuery(`
+          CREATE TABLE cost_saving_carry_forward (
+            id INT IDENTITY(1,1) PRIMARY KEY,
+            unit NVARCHAR(50) NOT NULL,
+            year NVARCHAR(10) NOT NULL,
+            carryForwardFromYear NVARCHAR(10) NOT NULL,
+            sourceRowId INT NULL,
+            departmentId INT NULL,
+            departmentName NVARCHAR(150) NOT NULL,
+            itemName NVARCHAR(500) DEFAULT '',
+            deptLabel NVARCHAR(150) NULL,
+            investmentMinr NVARCHAR(50) DEFAULT '',
+            investmentActualMinr NVARCHAR(50) DEFAULT '',
+            totalPlanSaving NVARCHAR(50) DEFAULT '',
+            planValues NVARCHAR(MAX) NULL,
+            actualValues NVARCHAR(MAX) NULL,
+            createdBy INT NULL,
+            createdAt DATETIME DEFAULT GETDATE(),
+            updatedAt DATETIME DEFAULT GETDATE()
+          )
+        `);
+        logger.info("cost_saving_carry_forward table created in MSSQL");
+      }
+
       await migrationHelper.ensureColumnExists(
         "cost_saving_plans",
         "planType",
@@ -497,6 +522,244 @@ class CostSaving {
       idx++;
     }
     return { deletedProject: false };
+  }
+
+  static async carryForwardRow({ rowId, userId }) {
+    const [rows] = await executeQuery(
+      `SELECT r.*, p.planId, p.projectIndex, p.departmentId, p.departmentName,
+              pl.unit AS planUnit, pl.year AS planYear
+       FROM cost_saving_rows r
+       INNER JOIN cost_saving_projects p ON r.projectId = p.id
+       INNER JOIN cost_saving_plans pl ON p.planId = pl.id
+       WHERE r.id = ?`,
+      [rowId]
+    );
+    const src = rows?.[0];
+    if (!src) return null;
+
+    const targetYear = String(new Date().getFullYear());
+    const fromYear = String(src.planYear || targetYear);
+
+    const [dup] = await executeQuery(
+      `SELECT id FROM cost_saving_carry_forward
+       WHERE sourceRowId = ? AND unit = ? AND year = ?`,
+      [rowId, src.planUnit, targetYear]
+    );
+    if (dup?.[0]) {
+      return { alreadyExists: true, id: dup[0].id };
+    }
+
+    const [inserted] = await executeQuery(
+      `INSERT INTO cost_saving_carry_forward
+       (unit, year, carryForwardFromYear, sourceRowId, departmentId, departmentName,
+        itemName, deptLabel, investmentMinr, investmentActualMinr, totalPlanSaving,
+        planValues, actualValues, createdBy)
+       OUTPUT INSERTED.id
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        src.planUnit,
+        targetYear,
+        fromYear,
+        rowId,
+        src.departmentId || null,
+        src.departmentName,
+        src.itemName || "",
+        src.deptLabel || null,
+        src.investmentMinr || "",
+        src.investmentActualMinr || "",
+        src.totalPlanSaving || "",
+        src.planValues || JSON.stringify(EMPTY_MONTHS()),
+        src.actualValues || JSON.stringify(EMPTY_MONTHS()),
+        userId || null,
+      ]
+    );
+
+    return { alreadyExists: false, id: inserted?.[0]?.id, carryForwardFromYear: fromYear };
+  }
+
+  static async getCarryForwardSheet({ unit, year }) {
+    const currentYear = String(new Date().getFullYear());
+    const targetYear = String(year || currentYear);
+    const [rows] = await executeQuery(
+      `SELECT id, unit, year, carryForwardFromYear, sourceRowId, departmentId, departmentName,
+              itemName, deptLabel, investmentMinr, investmentActualMinr, totalPlanSaving,
+              planValues, actualValues, createdAt, updatedAt
+       FROM cost_saving_carry_forward
+       WHERE unit = ? AND year = ?
+       ORDER BY id ASC`,
+      [unit, targetYear]
+    );
+
+    const [yearRows] = await executeQuery(
+      `SELECT DISTINCT year FROM cost_saving_carry_forward WHERE unit = ? ORDER BY year DESC`,
+      [unit]
+    );
+    const yearSet = new Set((yearRows || []).map((r) => String(r.year)).filter(Boolean));
+    yearSet.add(currentYear);
+    yearSet.add(targetYear);
+    const availableYears = Array.from(yearSet).sort((a, b) =>
+      b.localeCompare(a, undefined, { numeric: true })
+    );
+
+    const deptGroups = new Map();
+    for (const r of rows || []) {
+      const key = `${r.departmentId || "custom"}::${String(r.departmentName || "").trim().toLowerCase()}`;
+      if (!deptGroups.has(key)) {
+        deptGroups.set(key, {
+          id: key,
+          departmentId: r.departmentId || null,
+          departmentName: r.departmentName,
+          rows: [],
+        });
+      }
+      deptGroups.get(key).rows.push(r);
+    }
+
+    const projects = [];
+    let pIdx = 1;
+    for (const grp of deptGroups.values()) {
+      const enrichedRows = grp.rows.map((r, idx) => ({
+        id: r.id,
+        projectId: grp.id,
+        rowIndex: idx + 1,
+        srNo: `${pIdx}.${idx + 1}`,
+        carryForwardFromYear: r.carryForwardFromYear,
+        itemName: r.itemName || "",
+        deptLabel: r.deptLabel || "",
+        investmentMinr: r.investmentMinr || "",
+        investmentActualMinr: r.investmentActualMinr || "",
+        totalPlanSaving: r.totalPlanSaving || "",
+        planValues: safeParseJsonArray(r.planValues),
+        actualValues: safeParseJsonArray(r.actualValues),
+      }));
+
+      projects.push({
+        id: grp.id,
+        projectIndex: pIdx,
+        departmentId: grp.departmentId,
+        departmentName: grp.departmentName,
+        rows: enrichedRows,
+      });
+      pIdx++;
+    }
+
+    return {
+      plan: {
+        id: `cf-${unit}-${targetYear}`,
+        unit,
+        year: targetYear,
+        projectName: "Carry Forward",
+        ownerName: "Cost Saving Team",
+      },
+      projects,
+      availableYears,
+    };
+  }
+
+  static async duplicateCarryForwardYear({ unit, targetYear, userId }) {
+    const destYear = String(targetYear).trim();
+    const prevYear = String(Number(destYear) - 1);
+
+    const [existingDest] = await executeQuery(
+      `SELECT COUNT(*) as cnt FROM cost_saving_carry_forward WHERE unit = ? AND year = ?`,
+      [unit, destYear]
+    );
+    if ((existingDest?.[0]?.cnt || 0) > 0) {
+      return { alreadyExists: true, destYear, prevYear, createdCount: 0 };
+    }
+
+    const [prevRows] = await executeQuery(
+      `SELECT * FROM cost_saving_carry_forward WHERE unit = ? AND year = ? ORDER BY id ASC`,
+      [unit, prevYear]
+    );
+
+    if (!prevRows || prevRows.length === 0) {
+      return { noSourceData: true, destYear, prevYear, createdCount: 0 };
+    }
+
+    let createdCount = 0;
+    for (const r of prevRows) {
+      await executeQuery(
+        `INSERT INTO cost_saving_carry_forward
+         (unit, year, carryForwardFromYear, sourceRowId, departmentId, departmentName,
+          itemName, deptLabel, investmentMinr, investmentActualMinr, totalPlanSaving,
+          planValues, actualValues, createdBy)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          unit,
+          destYear,
+          // Keep the original source year (e.g. 2023, 2024), NOT overwritten with prevYear
+          r.carryForwardFromYear || prevYear,
+          r.sourceRowId || null,
+          r.departmentId || null,
+          r.departmentName,
+          r.itemName || "",
+          r.deptLabel || null,
+          r.investmentMinr || "",
+          r.investmentActualMinr || "",
+          "",
+          JSON.stringify(EMPTY_MONTHS()),
+          JSON.stringify(EMPTY_MONTHS()),
+          userId || null,
+        ]
+      );
+      createdCount++;
+    }
+
+    return { alreadyExists: false, noSourceData: false, destYear, prevYear, createdCount };
+  }
+
+  static async findCarryForwardRowById(id) {
+    const [rows] = await executeQuery(
+      `SELECT * FROM cost_saving_carry_forward WHERE id = ?`,
+      [id]
+    );
+    return rows?.[0] || null;
+  }
+
+  static async updateCarryForwardRow(id, updates) {
+    const fields = [];
+    const params = [];
+
+    if (updates.itemName !== undefined) {
+      fields.push("itemName = ?");
+      params.push(String(updates.itemName));
+    }
+    if (updates.investmentMinr !== undefined) {
+      fields.push("investmentMinr = ?");
+      params.push(String(updates.investmentMinr));
+    }
+    if (updates.investmentActualMinr !== undefined) {
+      fields.push("investmentActualMinr = ?");
+      params.push(String(updates.investmentActualMinr));
+    }
+    if (updates.totalPlanSaving !== undefined) {
+      fields.push("totalPlanSaving = ?");
+      params.push(String(updates.totalPlanSaving));
+    }
+    if (updates.planValues !== undefined) {
+      fields.push("planValues = ?");
+      params.push(JSON.stringify(normalizeMonths(updates.planValues)));
+    }
+    if (updates.actualValues !== undefined) {
+      fields.push("actualValues = ?");
+      params.push(JSON.stringify(normalizeMonths(updates.actualValues)));
+    }
+
+    if (fields.length === 0) return null;
+    fields.push("updatedAt = GETDATE()");
+    params.push(id);
+
+    await executeQuery(
+      `UPDATE cost_saving_carry_forward SET ${fields.join(", ")} WHERE id = ?`,
+      params
+    );
+    return await this.findCarryForwardRowById(id);
+  }
+
+  static async deleteCarryForwardRow(id) {
+    await executeQuery(`DELETE FROM cost_saving_carry_forward WHERE id = ?`, [id]);
+    return true;
   }
 }
 

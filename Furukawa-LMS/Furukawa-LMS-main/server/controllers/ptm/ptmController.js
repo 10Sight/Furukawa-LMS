@@ -8,6 +8,12 @@ const stripHeavyRowPayloads = (rows) => {
   return rows.map((row) => {
     if (!row || typeof row !== 'object') return row;
     const { deliverableFile, deliverableFiles, ...rest } = row;
+    for (const key of Object.keys(rest)) {
+      const val = rest[key];
+      if (typeof val === 'string' && val.length > 2048 && val.startsWith('data:')) {
+        rest[key] = '';
+      }
+    }
     return rest;
   });
 };

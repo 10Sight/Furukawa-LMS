@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, ChevronDown, X, Check, Building2, AlertCircle } from 'lucide-react';
-import { fetchPdcaSections } from './CascadingLineAreaSelect.jsx';
+import { fetchPdcaSections, getCachedDbSections } from './CascadingLineAreaSelect.jsx';
 
 import { VERIFIED_SECTION_MASTER, isSectionRelatedToDepartment } from '../../pages/pdca/data/pdcaSections.js';
 import { getSectionsForDepartment, doesSectionBelongToDept, VERIFIED_SECTIONS_WITH_LINES } from '../../pages/pdca/data/pdcaHierarchy.js';
@@ -24,15 +24,20 @@ export default function SearchableSectionSelect({
   const [isOpen, setIsOpen] = useState(false);
   const [popoverPos, setPopoverPos] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [sections, setSections] = useState(VERIFIED_SECTION_MASTER);
+  const [sections, setSections] = useState(() => getCachedDbSections() || VERIFIED_SECTION_MASTER);
   const [isLoading, setIsLoading] = useState(false);
 
   const containerRef = useRef(null);
   const popoverRef = useRef(null);
   const searchInputRef = useRef(null);
 
-  // Fetch live database sections on mount
+  // Fetch live database sections on mount only if not already cached
   useEffect(() => {
+    const cached = getCachedDbSections();
+    if (Array.isArray(cached) && cached.length > 0) {
+      setSections(cached);
+      return undefined;
+    }
     let active = true;
     setIsLoading(true);
     fetchPdcaSections()

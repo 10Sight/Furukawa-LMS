@@ -9,8 +9,8 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import axiosInstance from '../../services/requests/axiosInstance.js';
-import { ptmMailApi } from '../../pages/ptm/services/api';
+import axiosInstance from '../../../services/requests/axiosInstance.js';
+import { ptmMailApi } from '../../../pages/ptm/services/api';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

@@ -37,8 +37,13 @@ export default function SearchableLineAreaSelect({
   const popoverRef = useRef(null);
   const searchInputRef = useRef(null);
 
-  // Fetch live database sections on mount
+  // Fetch live database sections on mount only if not already cached
   useEffect(() => {
+    const cached = getCachedDbSections();
+    if (Array.isArray(cached) && cached.length > 0) {
+      setSections(cached);
+      return undefined;
+    }
     let active = true;
     setIsLoading(true);
     fetchPdcaSections()

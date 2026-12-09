@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { filterPDCARecords, matchesDateRange } from './recordFilters.js';
+import {
+  filterPDCARecords,
+  matchesDateRange,
+  getMissingConfirmationMandatoryFields,
+  getMissingImageAfterFormatRequirement
+} from './recordFilters.js';
 import { commitSaved, readSaved } from '../../../components/shared/formPersistence.js';
 for (const plant of ['Bawal', 'Gujrat']) {
   for (const scope of ['Company', 'Department', 'Self PDCA', 'CFT']) {
@@ -225,6 +230,82 @@ test('PDCA Sheet access rules: Sheet Creator and Admin have full access, respons
   assert.equal(EDITABLE_RESPONSIBLE_COLUMNS.includes('observation'), false);
   assert.equal(EDITABLE_RESPONSIBLE_COLUMNS.includes('imageBefore'), false);
   assert.equal(EDITABLE_RESPONSIBLE_COLUMNS.includes('responsiblePersonDept'), false);
+});
+
+const createConfirmationReadyRow = (overrides = {}) => ({
+  date: '2026-12-09',
+  shift: 'A',
+  status: 'In- Progress',
+  unit: 'Bawal',
+  department: 'Assembly',
+  observation: 'Wire routing issue',
+  rootCause: 'Clamp loose',
+  actionTaken: 'Tightened clamp',
+  counterMeasure: 'Add torque check',
+  stdDurationMin: '15',
+  responseDate: '2026-12-09',
+  respUnit: 'Bawal',
+  responsiblePersonDept: 'Assembly',
+  staffName: 'Ramesh Kumar',
+  ...overrides
+});
+
+test('Confirmation is blocked when Image (Before) format is not present in Image (After)', () => {
+  const rowMissingAfter = createConfirmationReadyRow({
+    imageBefore: 'https://example.com/before.png',
+    imageBeforeName: 'before.png',
+    fileTypeBefore: 'image',
+    imagesBefore: [{ id: 'b1', url: 'https://example.com/before.png', name: 'before.png', type: 'image' }]
+  });
+  assert.deepEqual(getMissingImageAfterFormatRequirement(rowMissingAfter), {
+    requiredFormat: 'image',
+    isMissing: true
+  });
+  assert.ok(getMissingConfirmationMandatoryFields(rowMissingAfter).includes('Image (After) (IMAGE)'));
+
+  const rowWrongFormatOnly = createConfirmationReadyRow({
+    imageBefore: 'https://example.com/before.png',
+    imageBeforeName: 'before.png',
+    fileTypeBefore: 'image',
+    imagesBefore: [{ id: 'b1', url: 'https://example.com/before.png', name: 'before.png', type: 'image' }],
+    imageAfter: 'https://example.com/report.xlsx',
+    imageAfterName: 'report.xlsx',
+    fileTypeAfter: 'excel',
+    attachmentsAfter: [{ id: 'a1', url: 'https://example.com/report.xlsx', name: 'report.xlsx', type: 'excel' }]
+  });
+  assert.deepEqual(getMissingImageAfterFormatRequirement(rowWrongFormatOnly), {
+    requiredFormat: 'image',
+    isMissing: true
+  });
+  assert.ok(getMissingConfirmationMandatoryFields(rowWrongFormatOnly).includes('Image (After) (IMAGE)'));
+});
+
+test('Confirmation is allowed when Image (After) has the same format as Image (Before) plus optional extra formats', () => {
+  const rowWithMatchingAndOptional = createConfirmationReadyRow({
+    imageBefore: 'https://example.com/before.png',
+    imageBeforeName: 'before.png',
+    fileTypeBefore: 'image',
+    imagesBefore: [{ id: 'b1', url: 'https://example.com/before.png', name: 'before.png', type: 'image' }],
+    imageAfter: 'https://example.com/after.png',
+    imageAfterName: 'after.png',
+    fileTypeAfter: 'image',
+    imagesAfter: [{ id: 'a1', url: 'https://example.com/after.png', name: 'after.png', type: 'image' }],
+    attachmentsAfter: [{ id: 'a2', url: 'https://example.com/report.xlsx', name: 'report.xlsx', type: 'excel' }]
+  });
+  assert.deepEqual(getMissingImageAfterFormatRequirement(rowWithMatchingAndOptional), {
+    requiredFormat: 'image',
+    isMissing: false
+  });
+  assert.deepEqual(getMissingConfirmationMandatoryFields(rowWithMatchingAndOptional), []);
+});
+
+test('Confirmation is not blocked by Image (After) format rule when Image (Before) has no attachment', () => {
+  const rowWithoutBefore = createConfirmationReadyRow();
+  assert.deepEqual(getMissingImageAfterFormatRequirement(rowWithoutBefore), {
+    requiredFormat: null,
+    isMissing: false
+  });
+  assert.deepEqual(getMissingConfirmationMandatoryFields(rowWithoutBefore), []);
 });
 
 

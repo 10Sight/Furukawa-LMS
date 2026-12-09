@@ -97,12 +97,18 @@ const createEmptyRow = (customDefaults = {}) => ({
 });
 
 // Auto-expanding textarea that dynamically expands row height when lines are added
-function AutoResizeTextarea({ value, onChange, onKeyDown, placeholder, className, inputRef }) {
+function AutoResizeTextarea({ value, onChange, onKeyDown, placeholder, className, inputRef, colWidth }) {
   const textareaRef = useRef(null);
 
   const adjustHeight = () => {
     const el = textareaRef.current;
     if (!el) return;
+    if (!value) {
+      if (el.style.height !== '28px') {
+        el.style.height = '28px';
+      }
+      return;
+    }
     el.style.height = 'auto';
     const computedHeight = Math.max(el.scrollHeight, 28);
     el.style.height = `${computedHeight}px`;
@@ -110,11 +116,7 @@ function AutoResizeTextarea({ value, onChange, onKeyDown, placeholder, className
 
   useLayoutEffect(() => {
     adjustHeight();
-  }, [value]);
-
-  useEffect(() => {
-    adjustHeight();
-  }, [value]);
+  }, [value, colWidth]);
 
   const handleRef = (el) => {
     textareaRef.current = el;
@@ -151,6 +153,31 @@ function AutoResizeTextarea({ value, onChange, onKeyDown, placeholder, className
     />
   );
 }
+
+const MemoizedLpaRow = React.memo(
+  function MemoizedLpaRow({ renderRowRef, item }) {
+    return renderRowRef.current(item);
+  },
+  (prev, next) =>
+    prev.row === next.row &&
+    prev.idx === next.idx &&
+    prev.visibleIdx === next.visibleIdx &&
+    prev.canEditEntireSheet === next.canEditEntireSheet &&
+    prev.isAssignedStaffAnywhere === next.isAssignedStaffAnywhere &&
+    prev.isAdmin === next.isAdmin &&
+    prev.isCreator === next.isCreator &&
+    prev.isSameDepartmentAsSheet === next.isSameDepartmentAsSheet &&
+    prev.readOnly === next.readOnly &&
+    prev.observationWidth === next.observationWidth &&
+    prev.rootCauseWidth === next.rootCauseWidth &&
+    prev.counterMeasureWidth === next.counterMeasureWidth &&
+    prev.sectionColWidth === next.sectionColWidth &&
+    prev.lineAreaColWidth === next.lineAreaColWidth &&
+    prev.isReasonRequired === next.isReasonRequired &&
+    prev.isCftOpen === next.isCftOpen &&
+    prev.isStaffOpen === next.isStaffOpen &&
+    prev.dbEmployees === next.dbEmployees
+);
 
 // Compact Date Picker Cell
 function CompactDateCell({ value, onChange, smallText = false, readOnly = false }) {
@@ -1564,12 +1591,14 @@ export default function LpaPdcaSheet({
 
   useLayoutEffect(() => {
     if (theadRef.current) {
-      setTheadHeight(theadRef.current.getBoundingClientRect().height);
+      const h = theadRef.current.getBoundingClientRect().height;
+      setTheadHeight((prev) => (prev === h ? prev : h));
     }
     if (actionsHeaderRef.current) {
-      setActionsHeaderHeight(actionsHeaderRef.current.getBoundingClientRect().height);
+      const ah = actionsHeaderRef.current.getBoundingClientRect().height;
+      setActionsHeaderHeight((prev) => (prev === ah ? prev : ah));
     }
-  });
+  }, [rows.length, observationWidth, rootCauseWidth, counterMeasureWidth]);
 
   useEffect(() => {
     const observer = new ResizeObserver((entries) => {
@@ -1749,6 +1778,7 @@ export default function LpaPdcaSheet({
   // Add Row
   const handleAddRow = () => {
     const defaultDept = topic?.section === 'cc' ? 'C&C' : (topic?.section === 'assembly' ? 'Assembly' : '');
+    setRenderLimit((prev) => Math.max(prev, rows.length + 1));
     setRows((prev) => [
       ...prev,
       createEmptyRow({
@@ -1762,6 +1792,7 @@ export default function LpaPdcaSheet({
   // Insert Row Above
   const handleInsertRowAbove = (idx) => {
     const defaultDept = topic?.section === 'cc' ? 'C&C' : (topic?.section === 'assembly' ? 'Assembly' : '');
+    setRenderLimit((prev) => Math.max(prev, rows.length + 1));
     setRows((prev) => {
       const updated = [...prev];
       updated.splice(
@@ -1891,6 +1922,22 @@ export default function LpaPdcaSheet({
         r.cftTopic?.toLowerCase().includes(query)
       );
   }, [rows, sheetSearch]);
+
+  // Progressive chunked rendering so large sheets open instantaneously
+  const [renderLimit, setRenderLimit] = useState(40);
+  useEffect(() => {
+    setRenderLimit(40);
+  }, [topic?.id]);
+
+  useEffect(() => {
+    if (renderLimit >= filteredRows.length) return undefined;
+    const rafId = requestAnimationFrame(() => {
+      setRenderLimit((prev) => Math.min(filteredRows.length, prev + 50));
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [renderLimit, filteredRows.length]);
+
+  const renderRowFnRef = useRef(null);
 
   return (
     <div className="w-full flex flex-col font-sans text-slate-800 bg-[#F4F6F8] pdca-form-root">
@@ -2362,22 +2409,24 @@ export default function LpaPdcaSheet({
 
               {/* Table Rows */}
               <tbody className="bg-white">
-                {filteredRows.map((row, visibleIdx) => {
-                  const idx = row.originalIndex;
-                  const sNo = visibleIdx + 1;
-                  const isResponsiblePerson = isUserResponsibleForRow(row, effectiveUser);
-                  const isDeptMember = isUserInResponsibleDepartment(row, effectiveUser);
-                  const isRowResponsible = isResponsiblePerson || (isDeptMember && !isAssignedStaffAnywhere);
-                  const canEditEntireRow = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere && !isResponsiblePerson)));
-                  const canEditActionCols = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere) || isRowResponsible));
-                  const canConfirmThisRow = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere)) && !isResponsiblePerson);
+                {(() => {
+                  renderRowFnRef.current = ({ row, visibleIdx }) => {
+                    const idx = row.originalIndex;
+                    const sNo = visibleIdx + 1;
+                    const isResponsiblePerson = isUserResponsibleForRow(row, effectiveUser);
+                    const isDeptMember = isUserInResponsibleDepartment(row, effectiveUser);
+                    const isRowResponsible = isResponsiblePerson || (isDeptMember && !isAssignedStaffAnywhere);
+                    const canEditEntireRow = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere && !isResponsiblePerson)));
+                    const canEditActionCols = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere) || isRowResponsible));
+                    const canConfirmThisRow = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere)) && !isResponsiblePerson);
 
-                  return (
-                    <tr
-                      key={idx}
-                      ref={(el) => registerTrRef(idx, el)}
-                      className="border-b border-[#64748B] hover:bg-[#F8FAFC] transition-colors"
-                    >
+                    return (
+                      <tr
+                        key={idx}
+                        ref={(el) => registerTrRef(idx, el)}
+                        style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 68px' }}
+                        className="border-b border-[#64748B] hover:bg-[#F8FAFC] transition-colors"
+                      >
                       {/* 1. Date */}
                       <td className="p-0 align-middle text-center border-r border-[#64748B] w-[110px] min-w-[105px]">
                         <CompactDateCell
@@ -2543,6 +2592,7 @@ export default function LpaPdcaSheet({
                           readOnly={!canEditEntireRow}
                           inputRef={(el) => registerRef(idx, 'observation', el)}
                           value={row.observation}
+                          colWidth={observationWidth}
                           onChange={(e) => handleCellChange(idx, 'observation', e.target.value)}
                           onKeyDown={(e) => handleKeyDown(e, idx, 'observation')}
                           placeholder=""
@@ -2607,6 +2657,8 @@ export default function LpaPdcaSheet({
                                   <img
                                     src={row.imageBefore}
                                     alt="Before"
+                                    loading="lazy"
+                                    decoding="async"
                                     className="w-full h-full object-cover block m-0 p-0 rounded-md transition-transform duration-200 group-hover/imgcell:scale-105"
                                     style={{ minHeight: '85px', maxHeight: '240px' }}
                                   />
@@ -2651,6 +2703,7 @@ export default function LpaPdcaSheet({
                           readOnly={!canEditActionCols}
                           inputRef={(el) => registerRef(idx, 'rootCause', el)}
                           value={row.rootCause}
+                          colWidth={rootCauseWidth}
                           onChange={(e) => handleCellChange(idx, 'rootCause', e.target.value)}
                           onKeyDown={(e) => handleKeyDown(e, idx, 'rootCause')}
                           placeholder={canEditActionCols ? "Root cause..." : ""}
@@ -2671,6 +2724,7 @@ export default function LpaPdcaSheet({
                           readOnly={!canEditActionCols}
                           inputRef={(el) => registerRef(idx, 'counterMeasure', el)}
                           value={row.counterMeasure}
+                          colWidth={counterMeasureWidth}
                           onChange={(e) => handleCellChange(idx, 'counterMeasure', e.target.value)}
                           onKeyDown={(e) => handleKeyDown(e, idx, 'counterMeasure')}
                           placeholder={canEditActionCols ? "Counter measure..." : ""}
@@ -2757,6 +2811,8 @@ export default function LpaPdcaSheet({
                                 <img
                                   src={row.imageAfter}
                                   alt="After"
+                                  loading="lazy"
+                                  decoding="async"
                                   onClick={() => setSelectedImageAction({
                                     type: 'after',
                                     rowIndex: idx,
@@ -3103,7 +3159,34 @@ export default function LpaPdcaSheet({
                       </td>
                     </tr>
                   );
-                })}
+                };
+
+                return filteredRows.slice(0, renderLimit).map((row, visibleIdx) => (
+                  <MemoizedLpaRow
+                    key={row.originalIndex}
+                    renderRowRef={renderRowFnRef}
+                    item={{ row, visibleIdx }}
+                    row={row}
+                    idx={row.originalIndex}
+                    visibleIdx={visibleIdx}
+                    canEditEntireSheet={canEditEntireSheet}
+                    isAssignedStaffAnywhere={isAssignedStaffAnywhere}
+                    isAdmin={isAdmin}
+                    isCreator={isCreator}
+                    isSameDepartmentAsSheet={isSameDepartmentAsSheet}
+                    readOnly={readOnly}
+                    observationWidth={observationWidth}
+                    rootCauseWidth={rootCauseWidth}
+                    counterMeasureWidth={counterMeasureWidth}
+                    sectionColWidth={sectionColWidth}
+                    lineAreaColWidth={lineAreaColWidth}
+                    isReasonRequired={missingConfirmationReasonIndices.includes(row.originalIndex)}
+                    isCftOpen={openCFTDropdown?.rowIndex === row.originalIndex}
+                    isStaffOpen={openStaffDropdown?.rowIndex === row.originalIndex}
+                    dbEmployees={dbEmployees}
+                  />
+                ));
+              })()}
               </tbody>
             </table>
           </div>
@@ -3114,7 +3197,7 @@ export default function LpaPdcaSheet({
 
             <div style={{ height: Math.max(0, theadHeight - actionsHeaderHeight), boxSizing: 'border-box' }} aria-hidden="true" />
 
-            {filteredRows.map((row) => {
+            {filteredRows.slice(0, renderLimit).map((row) => {
               const idx = row.originalIndex;
               return (
                 <div

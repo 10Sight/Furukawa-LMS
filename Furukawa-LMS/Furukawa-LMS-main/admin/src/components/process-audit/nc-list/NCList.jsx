@@ -1,25 +1,25 @@
-import FormZoomControls from '../shared/FormZoomControls';
+import FormZoomControls from '../../shared/FormZoomControls';
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft, Plus, Trash2, Upload, X, ZoomIn, ZoomOut, RotateCcw,
   Save, Image as ImageIcon, ChevronDown, Folder, FolderOpen,
   Calendar, BarChart3, FileText, Clock, ChevronRight, ExternalLink, Layers,
-  FileSpreadsheet, Presentation, Users, Search,
+  FileSpreadsheet, Presentation, Users, Search, Download, Copy, Edit3, AlignLeft, Check,
 } from 'lucide-react';
-import { SubNavTabs, getTodayDateStr } from './AuditorPlan';
-import { PDCA_DEPARTMENTS, PDCA_UNITS } from '../../pages/pdca/data/pdcaConstants.js';
-import { getSectionsForDepartment, getLineAreasForSection, VERIFIED_SECTIONS_WITH_LINES } from '../../pages/pdca/data/pdcaHierarchy.js';
-import { employeeApi } from '../../pages/ptm/services/api';
-import FileUploadSelectionModal from '../pdca/FileUploadSelectionModal';
-import ControlPlanSheet from './control-plan/ControlPlanSheet';
-import { DEFAULT_CONTROL_PLAN_DOCUMENTS } from './control-plan/controlPlanInitialData';
-import PfmeaSheet from './pfmea/PfmeaSheet';
-import { DEFAULT_PFMEA_DOCUMENTS } from './pfmea/pfmeaInitialData';
+import { SubNavTabs, getTodayDateStr } from '../auditor-plan/AuditorPlan';
+import { PDCA_DEPARTMENTS, PDCA_UNITS } from '../../../pages/pdca/data/pdcaConstants.js';
+import { getSectionsForDepartment, getLineAreasForSection, VERIFIED_SECTIONS_WITH_LINES } from '../../../pages/pdca/data/pdcaHierarchy.js';
+import { employeeApi } from '../../../pages/ptm/services/api';
+import FileUploadSelectionModal from '../../pdca/FileUploadSelectionModal';
+import CascadingLineAreaSelect from '../../pdca/CascadingLineAreaSelect';
+import { getCurrentAuditUser } from '../shared/processAuditHelpers';
+import processAuditApi from '../shared/processAuditApi';
+import ControlPlanSheet from '../control-plan/ControlPlanSheet';
+import { DEFAULT_CONTROL_PLAN_DOCUMENTS } from '../control-plan/controlPlanInitialData';
+import PfmeaSheet from '../pfmea/PfmeaSheet';
+import { DEFAULT_PFMEA_DOCUMENTS } from '../pfmea/pfmeaInitialData';
 
-/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-   CONSTANTS
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -186,9 +186,6 @@ function NcCheckboxMultiSelect({ value = [], options = [], onChange, placeholder
   );
 }
 
-/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-   STORAGE HELPERS
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
 function storageKeyMonthly(unit, year, monthIdx) {
   return `nc_list_monthly_${unit || 'All'}_${year}_${monthIdx}`;
 }
@@ -235,9 +232,82 @@ function buildInitialIndex(unit) {
   return [];
 }
 
-/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-   IMAGE POPUP EDITOR
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
+function storageKeyWeeklySheets(unit) {
+  return `nc_list_weekly_sheets_${unit || 'All'}`;
+}
+
+function loadWeeklySheets(unit) {
+  try {
+    const raw = localStorage.getItem(storageKeyWeeklySheets(unit));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveWeeklySheets(unit, sheets) {
+  try {
+    localStorage.setItem(storageKeyWeeklySheets(unit), JSON.stringify(sheets));
+  } catch {}
+}
+
+function getYearMonthFromDateStr(dateStr) {
+  const parsed = dateStr ? new Date(dateStr) : new Date();
+  if (Number.isNaN(parsed.getTime())) {
+    const now = new Date();
+    return { year: now.getFullYear(), monthIdx: now.getMonth() };
+  }
+  return { year: parsed.getFullYear(), monthIdx: parsed.getMonth() };
+}
+
+function syncWeeklySheetRowsToMonthly(unit, sheet, onEnsureMonthIndexed) {
+  if (!sheet?.id) return;
+  const { year, monthIdx } = getYearMonthFromDateStr(sheet.date);
+  const existing = loadMonthRows(unit, year, monthIdx) || [];
+  const otherRows = existing.filter((r) => r.weeklySheetId !== sheet.id);
+  const taggedRows = (sheet.rows || []).map((r) => ({ ...r, weeklySheetId: sheet.id }));
+  saveMonthRows(unit, year, monthIdx, [...taggedRows, ...otherRows]);
+  onEnsureMonthIndexed?.(year, monthIdx);
+}
+
+function removeWeeklySheetRowsFromMonthly(unit, sheet) {
+  if (!sheet?.id) return;
+  const { year, monthIdx } = getYearMonthFromDateStr(sheet.date);
+  const existing = loadMonthRows(unit, year, monthIdx);
+  if (!Array.isArray(existing)) return;
+  saveMonthRows(
+    unit,
+    year,
+    monthIdx,
+    existing.filter((r) => r.weeklySheetId !== sheet.id)
+  );
+}
+
+function formatHumanSheetDate(dateStr) {
+  if (!dateStr) return '-';
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function getWeeklySheetStatusCounts(rows = []) {
+  const todayStr = getTodayDateStr();
+  let open = 0;
+  let closed = 0;
+  let delay = 0;
+  (rows || []).forEach((r) => {
+    if (r.statusCA === 'Closed') {
+      closed += 1;
+    } else if (r.targetDateCA && r.targetDateCA < todayStr) {
+      delay += 1;
+    } else {
+      open += 1;
+    }
+  });
+  return { open, closed, delay };
+}
+
 function ImagePopup({ images, onClose, onSave }) {
   const [localImages, setLocalImages] = useState(images || []);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -344,9 +414,6 @@ function ImagePopup({ images, onClose, onSave }) {
   );
 }
 
-/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-   EVIDENCE CELL
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
 function EvidenceCell({ value, images = [], files = [], onValueChange, onImagesChange, onFilesChange, compact = false, readOnly = false }) {
   const [popupOpen, setPopupOpen] = useState(false);
   const [dropOpen, setDropOpen] = useState(false);
@@ -428,7 +495,7 @@ function EvidenceCell({ value, images = [], files = [], onValueChange, onImagesC
         </div>
       )}
       {readOnly && totalCount === 0 && (
-        <span className="text-[11px] text-slate-400">{isNA ? 'Not Available' : 'â€”'}</span>
+        <span className="text-[11px] text-slate-400">{isNA ? 'Not Available' : '-'}</span>
       )}
 
       {imageCount > 0 && (
@@ -503,9 +570,6 @@ function EvidenceCell({ value, images = [], files = [], onValueChange, onImagesC
   );
 }
 
-/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-   TEXT CELL
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
 function TextCell({ value, onChange, placeholder = '', centered = false, disabled = false }) {
   return (
     <textarea
@@ -553,8 +617,52 @@ function emptyRow(id) {
   };
 }
 
+function computeEffectiveNcStatus(auditDate, targetDate, currentStatus) {
+  let st = String(currentStatus || '').trim();
+  if (st.toLowerCase() === 'in progress' || st.toLowerCase() === 'in-progress') {
+    st = 'Delay';
+  }
+  if (st === 'Closed') return 'Closed';
+  const todayStr = getTodayDateStr();
+  if (targetDate && String(targetDate).trim() !== '' && String(targetDate).trim() < todayStr) {
+    return 'Delay';
+  }
+  if (auditDate && String(auditDate).trim() !== '' && (!st || st === '-')) {
+    return 'Open';
+  }
+  return st;
+}
+
+function isUserRowResponsible(user, row) {
+  if (!user || !row) return false;
+  const userNames = [user.name, user.fullName, user.employeeId]
+    .filter(Boolean)
+    .map((v) => String(v).trim().toLowerCase());
+  const staffMap = row.respStaffByUnit || {};
+  const allStaff = Object.values(staffMap).flat().filter(Boolean);
+  return allStaff.some((s) => {
+    const sn = String(s).trim().toLowerCase();
+    return userNames.some((un) => sn === un || sn.includes(un) || un.includes(sn));
+  });
+}
+
+function isUserSheetCreatorOrAdmin(user, sheet, row) {
+  if (!user) return false;
+  if (user.isAdmin) return true;
+  const uName = String(user.name || '').trim().toLowerCase();
+  const uEmp = String(user.employeeId || '').trim().toLowerCase();
+  const sheetCreatorName = String(sheet?.createdBy?.name || '').trim().toLowerCase();
+  const sheetCreatorCode = String(sheet?.createdBy?.code || '').trim().toLowerCase();
+  const rowCreator = String(row?.createdBy || '').trim().toLowerCase();
+  if (uEmp && sheetCreatorCode && uEmp === sheetCreatorCode) return true;
+  if (uName && sheetCreatorName && uName === sheetCreatorName) return true;
+  if (uName && rowCreator && uName === rowCreator) return true;
+  return false;
+}
+
 function NCDataTable({
   rows = [],
+  sheet = null,
   readOnly = false,
   showMonthColumn = false,
   employees = [],
@@ -565,6 +673,7 @@ function NCDataTable({
   addRowLabel = 'Add Row',
   emptyMessage = 'No NC records found.',
 }) {
+  const currentUser = getCurrentAuditUser();
   const [pePicker, setPePicker] = useState({ isOpen: false, rowId: null, pageId: 'control-plan', selectedModelId: '' });
   const [peViewer, setPeViewer] = useState({ pageId: 'control-plan', doc: null });
   const [peRemoveConfirm, setPeRemoveConfirm] = useState({ isOpen: false, rowId: null, pageId: 'control-plan' });
@@ -685,13 +794,19 @@ function NCDataTable({
                 const unitKeys = respUnits.length > 0 ? respUnits : ['__default__'];
                 const deptsByUnit = row.respDeptsByUnit || {};
                 const staffByUnit = row.respStaffByUnit || {};
+                const isAdminOrCreator = isUserSheetCreatorOrAdmin(currentUser, sheet, row);
+                const isResponsible = isUserRowResponsible(currentUser, row);
+                const canEditGeneral = !readOnly && isAdminOrCreator;
+                const canEditRespCols = !readOnly && (isAdminOrCreator || isResponsible);
+                const effectiveStatusCA = computeEffectiveNcStatus(row.auditDate, row.targetDateCA, row.statusCA);
+                const effectiveStatusPA = computeEffectiveNcStatus(row.auditDate, row.targetDatePA, row.statusPA);
 
                 return (
                   <tr key={`${row._monthLabel || 'row'}-${row.id}`} className="hover:bg-blue-50/30 group/row transition">
                     <td className={`${dc} text-slate-500 font-bold`}>
                       <div className="flex flex-col items-center gap-1">
                         <span>{idx + 1}</span>
-                        {!readOnly && onDeleteRow && (
+                        {canEditGeneral && onDeleteRow && (
                           <button
                             type="button"
                             onClick={() => onDeleteRow(row.id)}
@@ -704,12 +819,12 @@ function NCDataTable({
                       </div>
                     </td>
                     {showMonthColumn && (
-                      <td className={`${dc} font-bold text-blue-700 !align-middle`}>{row._monthLabel || 'â€”'}</td>
+                      <td className={`${dc} font-bold text-blue-700 !align-middle`}>{row._monthLabel || '-'}</td>
                     )}
                     <td className={dc}>
                       <input
                         type="date"
-                        disabled={readOnly}
+                        disabled={!canEditGeneral}
                         value={row.auditDate || ''}
                         onChange={(e) => onUpdateRow?.(row.id, 'auditDate', e.target.value)}
                         className="w-full rounded border border-transparent bg-transparent text-[11px] text-slate-800 focus:border-blue-300 focus:bg-white focus:outline-none px-1 py-1 cursor-pointer disabled:cursor-default"
@@ -717,7 +832,7 @@ function NCDataTable({
                     </td>
                     <td className={dc}>
                       <NcCheckboxMultiSelect
-                        disabled={readOnly}
+                        disabled={!canEditGeneral}
                         value={row.departments || []}
                         options={departmentOptions}
                         placeholder="Dept..."
@@ -726,7 +841,7 @@ function NCDataTable({
                     </td>
                     <td className={dc}>
                       <NcCheckboxMultiSelect
-                        disabled={readOnly}
+                        disabled={!canEditGeneral}
                         value={row.sections || []}
                         options={getSectionOptionsForRow(row)}
                         placeholder="Section..."
@@ -735,7 +850,7 @@ function NCDataTable({
                     </td>
                     <td className={dc}>
                       <NcCheckboxMultiSelect
-                        disabled={readOnly}
+                        disabled={!canEditGeneral}
                         value={row.lineAreas || (row.lineAreaName ? [row.lineAreaName] : [])}
                         options={getLineAreaOptionsForRow(row)}
                         placeholder="Line/Area..."
@@ -754,7 +869,7 @@ function NCDataTable({
                             {row.controlPlanLink.title}
                             {row.controlPlanLink.line ? ` (${row.controlPlanLink.line})` : ''}
                           </button>
-                          {!readOnly && (
+                          {canEditGeneral && (
                             <button
                               type="button"
                               onClick={() => setPeRemoveConfirm({ isOpen: true, rowId: row.id, pageId: 'control-plan' })}
@@ -768,9 +883,9 @@ function NCDataTable({
                       ) : (
                         <div className="flex items-center justify-between gap-1 w-full min-h-[30px] px-1">
                           <span className="text-[11px] text-slate-400 truncate flex-1 min-w-0">
-                            {row.controlPlan || (readOnly ? 'â€”' : 'Select Control Plan')}
+                            {row.controlPlan || (canEditGeneral ? 'Select Control Plan' : '-')}
                           </span>
-                          {!readOnly && (
+                          {canEditGeneral && (
                             <button
                               type="button"
                               onClick={() => setPePicker({ isOpen: true, rowId: row.id, pageId: 'control-plan', selectedModelId: '' })}
@@ -795,7 +910,7 @@ function NCDataTable({
                             {row.pfmeaLink.title}
                             {row.pfmeaLink.line ? ` (${row.pfmeaLink.line})` : ''}
                           </button>
-                          {!readOnly && (
+                          {canEditGeneral && (
                             <button
                               type="button"
                               onClick={() => setPeRemoveConfirm({ isOpen: true, rowId: row.id, pageId: 'pfmea' })}
@@ -809,9 +924,9 @@ function NCDataTable({
                       ) : (
                         <div className="flex items-center justify-between gap-1 w-full min-h-[30px] px-1">
                           <span className="text-[11px] text-slate-400 truncate flex-1 min-w-0">
-                            {row.pfmea || (readOnly ? 'â€”' : 'Select PFMEA')}
+                            {row.pfmea || (canEditGeneral ? 'Select PFMEA' : '-')}
                           </span>
-                          {!readOnly && (
+                          {canEditGeneral && (
                             <button
                               type="button"
                               onClick={() => setPePicker({ isOpen: true, rowId: row.id, pageId: 'pfmea', selectedModelId: '' })}
@@ -825,14 +940,14 @@ function NCDataTable({
                       )}
                     </td>
                     <td className={dc}>
-                      <TextCell disabled={readOnly} value={row.processName} onChange={(v) => onUpdateRow?.(row.id, 'processName', v)} placeholder="Process..." />
+                      <TextCell disabled={!canEditGeneral} value={row.processName} onChange={(v) => onUpdateRow?.(row.id, 'processName', v)} placeholder="Process..." />
                     </td>
                     <td className={dc}>
-                      <TextCell disabled={readOnly} value={row.observations} onChange={(v) => onUpdateRow?.(row.id, 'observations', v)} placeholder="Describe observation..." />
+                      <TextCell disabled={!canEditGeneral} value={row.observations} onChange={(v) => onUpdateRow?.(row.id, 'observations', v)} placeholder="Describe observation..." />
                     </td>
                     <td className={dc}>
                       <EvidenceCell
-                        readOnly={readOnly}
+                        readOnly={!canEditGeneral}
                         value={row.evidence1Value}
                         images={row.evidence1Images}
                         files={row.evidence1Files || []}
@@ -842,11 +957,11 @@ function NCDataTable({
                       />
                     </td>
                     <td className={dc}>
-                      <TextCell disabled={readOnly} value={row.preventiveActions} onChange={(v) => onUpdateRow?.(row.id, 'preventiveActions', v)} placeholder="Actions taken..." />
+                      <TextCell disabled={!canEditRespCols} value={row.preventiveActions} onChange={(v) => onUpdateRow?.(row.id, 'preventiveActions', v)} placeholder="Actions taken..." />
                     </td>
                     <td className={dc}>
                       <EvidenceCell
-                        readOnly={readOnly}
+                        readOnly={!canEditRespCols}
                         value={row.evidence2Value}
                         images={row.evidence2Images}
                         files={row.evidence2Files || []}
@@ -858,7 +973,7 @@ function NCDataTable({
                     <td className={dc}>
                       <input
                         type="date"
-                        disabled={readOnly}
+                        disabled={!canEditRespCols}
                         value={row.targetDateCA || ''}
                         onChange={(e) => onUpdateRow?.(row.id, 'targetDateCA', e.target.value)}
                         className="w-full rounded border border-transparent bg-transparent text-[11px] text-slate-800 focus:border-blue-300 focus:bg-white focus:outline-none px-1 py-1 cursor-pointer disabled:cursor-default"
@@ -867,7 +982,7 @@ function NCDataTable({
                     <td className={dc}>
                       <input
                         type="date"
-                        disabled={readOnly}
+                        disabled={!canEditRespCols}
                         value={row.targetDatePA || ''}
                         onChange={(e) => onUpdateRow?.(row.id, 'targetDatePA', e.target.value)}
                         className="w-full rounded border border-transparent bg-transparent text-[11px] text-slate-800 focus:border-blue-300 focus:bg-white focus:outline-none px-1 py-1 cursor-pointer disabled:cursor-default"
@@ -887,7 +1002,7 @@ function NCDataTable({
                               <div className="p-1 flex items-center">
                                 {uIdx === 0 || isDefaultSlot ? (
                                   <NcCheckboxMultiSelect
-                                    disabled={readOnly}
+                                    disabled={!canEditGeneral}
                                     value={respUnits}
                                     options={unitOptions}
                                     placeholder="Unit..."
@@ -912,7 +1027,7 @@ function NCDataTable({
                                   />
                                 ) : (
                                   <NcCheckboxMultiSelect
-                                    disabled={readOnly}
+                                    disabled={!canEditGeneral}
                                     value={respUnits}
                                     options={unitOptions}
                                     placeholder="Unit..."
@@ -923,7 +1038,7 @@ function NCDataTable({
                               {/* Dept */}
                               <div className="p-1 flex items-center">
                                 <NcCheckboxMultiSelect
-                                  disabled={readOnly}
+                                  disabled={!canEditGeneral}
                                   value={rowDepts}
                                   options={departmentOptions}
                                   placeholder="Dept..."
@@ -941,7 +1056,7 @@ function NCDataTable({
                                     {rowStaff.map((stName) => (
                                       <div key={stName} className="flex items-center justify-between gap-1 text-[11px] font-bold text-slate-800 uppercase">
                                         <span className="truncate flex-1 text-left" title={stName}>{stName}</span>
-                                        {!readOnly && (
+                                        {canEditGeneral && (
                                           <button
                                             type="button"
                                             onClick={() => {
@@ -959,10 +1074,10 @@ function NCDataTable({
                                       </div>
                                     ))}
                                   </div>
-                                ) : readOnly ? (
-                                  <span className="text-[11px] text-slate-400">{row.resp || 'â€”'}</span>
+                                ) : !canEditGeneral ? (
+                                  <span className="text-[11px] text-slate-400">{row.resp || '-'}</span>
                                 ) : null}
-                                {!readOnly && (
+                                {canEditGeneral && (
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -987,23 +1102,29 @@ function NCDataTable({
                       </div>
                     </td>
 
-                    {['statusCA', 'statusPA'].map((field) => (
+                    {[
+                      { field: 'statusCA', effective: effectiveStatusCA },
+                      { field: 'statusPA', effective: effectiveStatusPA },
+                    ].map(({ field, effective }) => (
                       <td key={field} className={`${dc} !align-middle !text-center`}>
                         <select
-                          disabled={readOnly}
-                          value={row[field] || ''}
-                          onChange={(e) => onUpdateRow?.(row.id, field, e.target.value)}
+                          disabled={!canEditGeneral}
+                          value={effective || ''}
+                          onChange={(e) => {
+                            if (e.target.value === 'Closed' && !isAdminOrCreator) return;
+                            onUpdateRow?.(row.id, field, e.target.value);
+                          }}
                           className="w-full rounded-lg border border-slate-200 bg-white px-1 py-1.5 text-center text-[11px] text-slate-700 focus:border-blue-400 focus:outline-none cursor-pointer disabled:cursor-default disabled:bg-slate-50"
                         >
-                          <option value="">â€”</option>
+                          <option value="">-</option>
                           <option value="Open">Open</option>
-                          <option value="Closed">Closed</option>
-                          <option value="In Progress">In Progress</option>
+                          <option value="Delay">Delay</option>
+                          <option value="Closed" disabled={!isAdminOrCreator}>Closed</option>
                         </select>
                       </td>
                     ))}
                     <td className={`${dc} !align-middle !text-center`}>
-                      <TextCell disabled={readOnly} centered value={row.verification} onChange={(v) => onUpdateRow?.(row.id, 'verification', v)} placeholder="Verified by..." />
+                      <TextCell disabled={!canEditGeneral} centered value={row.verification} onChange={(v) => onUpdateRow?.(row.id, 'verification', v)} placeholder="Verified by..." />
                     </td>
                   </tr>
                 );
@@ -1103,7 +1224,7 @@ function NCDataTable({
                             <div className="min-w-0 flex-1">
                               <div className="text-xs font-bold text-slate-800 truncate">{sheet.title}</div>
                               <div className="text-[11px] text-slate-500 truncate">
-                                Line: <span className="font-semibold text-slate-700">{sheet.line || 'â€”'}</span>
+                                Line: <span className="font-semibold text-slate-700">{sheet.line || '-'}</span>
                                 {sheet.controlPlanNo ? ` â€¢ ${sheet.controlPlanNo}` : sheet.pfmeaNo ? ` â€¢ ${sheet.pfmeaNo}` : ''}
                               </div>
                             </div>
@@ -1487,9 +1608,7 @@ function YearlyView({ unit, index, year, onBack, onViewChange, employees = [] })
     </main>
   );
 }
-/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-   CREATE MONTH MODAL
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
+
 function YearlyFolderView({ unit, index, onBack, onOpenYear }) {
   const years = useMemo(() => {
     const dataYears = (index || []).map((entry) => Number(entry.year)).filter(Number.isFinite);
@@ -1595,9 +1714,7 @@ function CreateMonthModal({ isOpen, existingEntries, onClose, onConfirm }) {
   );
 }
 
-/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-   MONTHLY FOLDER VIEW
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
+
 function MonthlyFolderView({ unit, index, onBack, onOpenMonth, onCreateMonth }) {
   return (
     <main className="flex h-full min-h-0 w-full flex-col overflow-y-auto bg-[#F4F6F9] p-4 md:p-6 space-y-5">
@@ -1639,7 +1756,7 @@ function MonthlyFolderView({ unit, index, onBack, onOpenMonth, onCreateMonth }) 
                 <td className="px-4 py-3"><div className="flex items-center gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600"><Calendar className="h-4 w-4" /></span><span className="font-semibold text-slate-800 group-hover:text-blue-700">{entry.label}</span></div></td>
                 <td className="px-4 py-3 text-sm text-slate-600">{entry.year}</td><td className="px-4 py-3 text-sm text-slate-600">{rows.length}</td>
                 <td className="px-4 py-3 text-xs"><span className="font-semibold text-emerald-700">{closed} closed</span><span className="mx-2 text-slate-300">Â·</span><span className="font-semibold text-amber-700">{open} open</span></td>
-                <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{entry.createdAt ? new Date(entry.createdAt).toLocaleDateString('en-GB') : 'â€”'}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{entry.createdAt ? new Date(entry.createdAt).toLocaleDateString('en-GB') : '-'}</td>
               </tr>;
             })}
             {(index || []).length === 0 && <tr><td colSpan={5} className="px-4 py-12 text-center text-sm text-slate-500">No monthly records yet. Use â€œCreate Monthâ€ to add the first folder.</td></tr>}
@@ -1650,79 +1767,476 @@ function MonthlyFolderView({ unit, index, onBack, onOpenMonth, onCreateMonth }) 
   );
 }
 
-/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-   TODAY NC VIEW â€” View and log NCs for Today's date
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
-function TodayNCView({ unit, onBack, onViewChange, employees = [], onEnsureMonthIndexed }) {
-  const todayStr = getTodayDateStr();
-  const todayHuman = new Date().toLocaleDateString('en-GB', {
-    weekday: 'long',
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-  });
-  const currentYear = new Date().getFullYear();
-  const currentMonthIdx = new Date().getMonth();
-
-  const [allMonthRows, setAllMonthRows] = useState(() => {
-    const saved = loadMonthRows(unit, currentYear, currentMonthIdx);
-    return Array.isArray(saved) ? saved : [];
+function CreateWeeklySheetModal({ isOpen, onClose, onSave, editSheet = null }) {
+  const isEditMode = Boolean(editSheet);
+  const [formData, setFormData] = useState({
+    topic: '',
+    description: '',
+    department: '',
+    date: getTodayDateStr(),
+    section: '',
+    sectionId: '',
   });
 
   useEffect(() => {
-    const saved = loadMonthRows(unit, currentYear, currentMonthIdx);
-    setAllMonthRows(Array.isArray(saved) ? saved : []);
-  }, [unit, currentYear, currentMonthIdx]);
+    if (!isOpen) return;
+    if (editSheet) {
+      setFormData({
+        topic: editSheet.topic || '',
+        description: editSheet.description || '',
+        department: editSheet.department || '',
+        date: editSheet.date || getTodayDateStr(),
+        section: editSheet.section || '',
+        sectionId: editSheet.sectionId || '',
+      });
+    } else {
+      setFormData({
+        topic: '',
+        description: '',
+        department: '',
+        date: getTodayDateStr(),
+        section: '',
+        sectionId: '',
+      });
+    }
+  }, [isOpen, editSheet]);
+
+  if (!isOpen) return null;
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!formData.topic.trim() || !formData.date || !formData.section.trim()) return;
+    onSave(formData);
+  };
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/30 backdrop-blur-sm"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 max-w-lg w-full overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-[#FAFAFC]">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600">
+              <Layers className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-800">
+                {isEditMode ? 'Edit Weekly NC Sheet' : 'Create Weekly NC Sheet'}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {isEditMode ? 'Update Weekly NC sheet details' : 'Create a new Weekly NC sheet to log and track NCs'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[78vh] overflow-y-auto">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-blue-600" />
+              <span>Topic *</span>
+            </label>
+            <input
+              type="text"
+              required
+              value={formData.topic}
+              onChange={(e) => setFormData((prev) => ({ ...prev, topic: e.target.value }))}
+              placeholder="e.g. Testing"
+              className="w-full text-sm font-medium border border-slate-300 rounded-xl px-3.5 py-2.5 bg-white text-slate-800 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none placeholder-slate-400 shadow-2xs transition-all"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
+              <AlignLeft className="w-3.5 h-3.5 text-blue-600" />
+              <span>Description</span>
+              <span className="text-[11px] font-normal text-slate-400">(optional)</span>
+            </label>
+            <textarea
+              rows={3}
+              value={formData.description}
+              onChange={(e) => setFormData((prev) => ({ ...prev, description: e.target.value }))}
+              placeholder="Describe the NC scope or observation..."
+              className="w-full text-sm font-medium border border-slate-300 rounded-xl px-3.5 py-2.5 bg-white text-slate-800 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none placeholder-slate-400 resize-none shadow-2xs transition-all"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="weekly-nc-department" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Department
+              </label>
+              <div className="relative">
+                <select
+                  id="weekly-nc-department"
+                  value={formData.department}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, department: e.target.value }))}
+                  className="w-full appearance-none text-sm font-medium border border-slate-300 rounded-xl px-3.5 py-2.5 bg-white text-slate-800 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none pr-10 shadow-2xs"
+                >
+                  <option value="">Select Department</option>
+                  {PDCA_DEPARTMENTS.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="weekly-nc-date" className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Date *</span>
+                </span>
+                <span className="text-[10px] font-semibold text-blue-600 uppercase tracking-wide">Required</span>
+              </label>
+              <input
+                type="date"
+                id="weekly-nc-date"
+                required
+                value={formData.date}
+                onChange={(e) => setFormData((prev) => ({ ...prev, date: e.target.value }))}
+                className="w-full text-sm font-medium border border-slate-300 rounded-xl px-3.5 py-2.5 bg-white text-slate-800 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none shadow-2xs transition-all cursor-pointer"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="weekly-nc-section" className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center justify-between">
+              <span>Line / Area / Section *</span>
+              <span className="text-[10px] font-semibold text-blue-600 uppercase tracking-wide">Required</span>
+            </label>
+            <CascadingLineAreaSelect
+              id="weekly-nc-section"
+              value={formData.section}
+              onChange={(val, meta) => {
+                setFormData((prev) => ({
+                  ...prev,
+                  section: val,
+                  sectionId: meta?.id || meta?.sectionId || '',
+                }));
+              }}
+              placeholder="Select Line / Area / Section"
+              required
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#2563EB] hover:bg-blue-700 rounded-xl shadow-md shadow-blue-500/20 transition active:scale-95 cursor-pointer"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>{isEditMode ? 'Save Changes' : 'Create Sheet'}</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+function WeeklyFolderView({
+  sheets = [],
+  onOpenSheet,
+  onCreateSheet,
+  onEditSheet,
+  onDownloadSheet,
+  onCopySheet,
+  onDeleteSheet,
+}) {
+  return (
+    <div className="flex flex-col space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-100 text-orange-600">
+            <Clock className="h-4 w-4" />
+          </div>
+          <div>
+            <h1 className="text-base font-bold text-slate-800">Weekly NC Sheets</h1>
+            <p className="text-[11px] text-slate-500">Create and manage your Weekly NC sheets separately</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onCreateSheet}
+          className="flex items-center gap-1.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white px-4 py-2 text-xs font-bold shadow-md shadow-blue-500/25 transition active:scale-95 cursor-pointer"
+        >
+          <Plus className="h-4 w-4" />
+          <span>Create Sheet</span>
+        </button>
+      </div>
+
+      <div className="w-full min-w-0 bg-white rounded-2xl border border-[#ECEFF3] shadow-[0_2px_8px_rgba(0,0,0,0.03)] overflow-hidden">
+        <div className="w-full overflow-x-auto">
+          <table className="w-full min-w-[820px] text-left border-collapse table-fixed">
+            <thead>
+              <tr className="border-b border-[#F1F3F5] bg-[#FAFAFC]">
+                <th className="py-3 pl-3 pr-2 w-14 text-center text-[13px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">
+                  S.No
+                </th>
+                <th className="py-3 px-2 min-w-[150px] text-[13px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">
+                  Topic
+                </th>
+                <th className="py-3 px-2 text-[13px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">
+                  Description
+                </th>
+                <th className="py-3 px-2 w-28 text-[13px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">
+                  Date
+                </th>
+                <th className="py-3 px-2 w-24 text-[13px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">
+                  Time
+                </th>
+                <th className="py-3 px-2 w-44 text-[13px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">
+                  Created By
+                </th>
+                <th className="py-3 px-2 w-48 text-[13px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">
+                  Status
+                </th>
+                <th className="py-3 px-2 w-16 text-center text-[13px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">
+                  Actions
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#F3F4F6] text-sm">
+              {sheets.map((sheet, idx) => {
+                const counts = getWeeklySheetStatusCounts(sheet.rows);
+                return (
+                  <tr key={sheet.id} className="hover:bg-[#F9FAFD] transition-colors group">
+                    <td className="py-3 pl-3 pr-2 whitespace-nowrap text-center">
+                      <span className="w-7 h-7 rounded-full bg-slate-100 text-slate-600 text-[13px] font-bold flex items-center justify-center mx-auto">
+                        {idx + 1}
+                      </span>
+                    </td>
+
+                    <td className="py-3 px-2 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => onOpenSheet(sheet)}
+                        className="text-left font-bold text-blue-600 hover:text-blue-800 hover:underline text-[16px] leading-snug line-clamp-2 cursor-pointer transition-colors"
+                        title="Open Weekly NC Sheet"
+                      >
+                        {sheet.topic}
+                      </button>
+                      {(sheet.department || sheet.section) && (
+                        <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                          {[sheet.department, sheet.section].filter(Boolean).join(' • ')}
+                        </div>
+                      )}
+                    </td>
+
+                    <td className="py-3 px-2 min-w-0">
+                      <p className="text-sm text-slate-600 leading-snug line-clamp-2 break-words" title={sheet.description}>
+                        {sheet.description || ''}
+                      </p>
+                    </td>
+
+                    <td className="py-3 px-2 whitespace-nowrap">
+                      <span className="text-sm font-semibold text-slate-700">
+                        {formatHumanSheetDate(sheet.date)}
+                      </span>
+                    </td>
+
+                    <td className="py-3 px-2 whitespace-nowrap">
+                      <span className="text-[13px] text-slate-600 bg-slate-50 border border-slate-200 px-1.5 py-0.5 rounded font-mono">
+                        {sheet.time || '-'}
+                      </span>
+                    </td>
+
+                    <td className="py-3 px-2 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <div
+                          className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 ${
+                            sheet.createdBy?.avatarBg || 'bg-amber-100 text-amber-700'
+                          }`}
+                        >
+                          {sheet.createdBy?.initials || 'NA'}
+                        </div>
+                        <div className="flex flex-col min-w-0">
+                          <span
+                            className="text-sm font-semibold text-slate-800 truncate max-w-[115px]"
+                            title={sheet.createdBy?.name || 'N/A'}
+                          >
+                            {sheet.createdBy?.name || 'N/A'}
+                          </span>
+                          <span className="text-[11px] font-mono text-blue-600 bg-blue-50 px-1 py-px rounded border border-blue-100 mt-0.5 self-start">
+                            {sheet.createdBy?.code || 'EMP'}
+                          </span>
+                        </div>
+                      </div>
+                    </td>
+
+                    <td className="py-3 px-2 min-w-0">
+                      <div className="grid grid-cols-2 gap-1 w-full">
+                        <span className="inline-flex items-center justify-between gap-1 px-1.5 py-0.5 rounded text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+                          <span>Open</span>
+                          <span className="px-1 py-0.2 rounded bg-amber-100/80 text-amber-900 font-bold text-[11px] leading-none">
+                            {counts.open}
+                          </span>
+                        </span>
+                        <span className="inline-flex items-center justify-between gap-1 px-1.5 py-0.5 rounded text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                          <span>Closed</span>
+                          <span className="px-1 py-0.2 rounded bg-emerald-100/80 text-emerald-900 font-bold text-[11px] leading-none">
+                            {counts.closed}
+                          </span>
+                        </span>
+                        <span className="inline-flex items-center justify-between gap-1 px-1.5 py-0.5 rounded text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
+                          <span>Delay</span>
+                          <span className="px-1 py-0.2 rounded bg-rose-100/80 text-rose-900 font-bold text-[11px] leading-none">
+                            {counts.delay}
+                          </span>
+                        </span>
+                      </div>
+                    </td>
+
+                    <td className="py-3 px-2 whitespace-nowrap text-center">
+                      <div className="flex flex-col items-center justify-center gap-1 w-fit mx-auto">
+                        <button
+                          type="button"
+                          onClick={() => onEditSheet(sheet)}
+                          title="Edit sheet details"
+                          className="p-1 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDownloadSheet(sheet)}
+                          title="Download Sheet"
+                          className="p-1 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                        >
+                          <Download className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onCopySheet(sheet)}
+                          title="Copy reference"
+                          className="p-1 rounded text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer"
+                        >
+                          <Copy className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteSheet(sheet.id)}
+                          title="Delete sheet"
+                          className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+
+              {sheets.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="px-4 py-12 text-center text-sm text-slate-500">
+                    No Weekly NC sheets yet. Click &ldquo;Create Sheet&rdquo; to create your first sheet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TodayNCView({ unit, sheet, onBack, onViewChange, employees = [], onUpdateSheetRows }) {
+  const sheetDateStr = sheet?.date || getTodayDateStr();
+  const sheetDateHuman = formatHumanSheetDate(sheetDateStr);
+  const [rows, setRows] = useState(() => (Array.isArray(sheet?.rows) ? sheet.rows : []));
+
+  useEffect(() => {
+    setRows(Array.isArray(sheet?.rows) ? sheet.rows : []);
+  }, [sheet?.id, sheet?.rows]);
 
   const persistRows = (next) => {
-    saveMonthRows(unit, currentYear, currentMonthIdx, next);
-    onEnsureMonthIndexed?.(currentYear, currentMonthIdx);
+    onUpdateSheetRows?.(sheet.id, next);
   };
 
   const updateRow = (id, field, value) => {
-    setAllMonthRows((prev) => {
-      const next = prev.map((r) => (r.id === id ? { ...r, [field]: value } : r));
+    setRows((prev) => {
+      const next = prev.map((r) => {
+        if (r.id !== id) return r;
+        const updated = { ...r, [field]: value };
+        if (field === 'auditDate' && value) {
+          if (!updated.statusCA || updated.statusCA === '-') updated.statusCA = 'Open';
+          if (!updated.statusPA || updated.statusPA === '-') updated.statusPA = 'Open';
+        }
+        updated.statusCA = computeEffectiveNcStatus(updated.auditDate, updated.targetDateCA, updated.statusCA);
+        updated.statusPA = computeEffectiveNcStatus(updated.auditDate, updated.targetDatePA, updated.statusPA);
+        return updated;
+      });
       persistRows(next);
       return next;
+    });
+    processAuditApi.updateNcRow(String(id), { [field]: value }).catch((err) => {
+      console.warn('NC row update DB error:', err);
     });
   };
 
   const updateRowFields = (id, patch) => {
-    setAllMonthRows((prev) => {
+    setRows((prev) => {
       const next = prev.map((r) => (r.id === id ? { ...r, ...patch } : r));
       persistRows(next);
       return next;
     });
-  };
-
-  const addRow = () => {
-    setAllMonthRows((prev) => {
-      const next = [
-        {
-          ...emptyRow(Date.now()),
-          auditDate: todayStr,
-          statusCA: 'Open',
-          statusPA: 'Open',
-          targetDateCA: todayStr,
-        },
-        ...prev,
-      ];
-      persistRows(next);
-      return next;
+    processAuditApi.updateNcRow(String(id), patch).catch((err) => {
+      console.warn('NC row fields update DB error:', err);
     });
   };
 
+  const addRow = () => {
+    const newRow = {
+      ...emptyRow(Date.now()),
+      auditDate: sheetDateStr,
+      statusCA: 'Open',
+      statusPA: 'Open',
+      targetDateCA: sheetDateStr,
+    };
+    setRows((prev) => {
+      const next = [newRow, ...prev];
+      persistRows(next);
+      return next;
+    });
+    processAuditApi.createNcRow({
+      sheetUid: String(sheet?.id || ''),
+      unit: unit || 'Bawal',
+      row: newRow,
+    }).catch((err) => console.warn('NC row create DB error:', err));
+  };
+
   const deleteRow = (id) => {
-    setAllMonthRows((prev) => {
+    setRows((prev) => {
       const next = prev.filter((r) => r.id !== id);
       persistRows(next);
       return next;
     });
+    processAuditApi.deleteNcRow(String(id)).catch((err) => console.warn('NC row delete DB error:', err));
   };
-
-  const todayRows = useMemo(() => {
-    return allMonthRows.filter((r) => r.auditDate === todayStr);
-  }, [allMonthRows, todayStr]);
 
   return (
     <main className="nc-form fixed inset-0 z-[200] flex h-screen w-screen flex-col overflow-hidden bg-slate-100">
@@ -1740,18 +2254,23 @@ function TodayNCView({ unit, onBack, onViewChange, employees = [], onEnsureMonth
           <div className="flex items-center gap-2 min-w-0">
             <Clock className="h-4 w-4 text-orange-600 shrink-0" />
             <span className="truncate text-xs md:text-sm font-bold text-slate-800">
-              Weekly NC - List ({todayHuman})
+              {sheet?.topic || 'Weekly NC - List'} ({sheetDateHuman})
             </span>
             {unit && (
               <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700 border border-slate-200 shrink-0">
                 Unit: {unit}
               </span>
             )}
+            {sheet?.section && (
+              <span className="hidden md:inline rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 border border-blue-200 shrink-0">
+                {sheet.section}
+              </span>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-2">
           <div className="hidden lg:flex items-center gap-1 text-[11px] font-medium text-emerald-600 bg-emerald-50 px-2 py-1 rounded-md border border-emerald-200">
-            <span>âœ“ Auto-synced to Monthly &amp; Yearly</span>
+            <span>✓ Auto-synced to Monthly &amp; Yearly</span>
           </div>
           <button
             type="button"
@@ -1759,7 +2278,7 @@ function TodayNCView({ unit, onBack, onViewChange, employees = [], onEnsureMonth
             className="flex items-center gap-1.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white px-3.5 py-1.5 text-xs font-bold shadow-md shadow-orange-500/25 transition active:scale-95 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>Log NC for Today</span>
+            <span>Log NC</span>
           </button>
         </div>
         <SubNavTabs currentView="today" onViewChange={onViewChange} />
@@ -1768,24 +2287,22 @@ function TodayNCView({ unit, onBack, onViewChange, employees = [], onEnsureMonth
 
       <div className="flex flex-1 min-h-0 flex-col overflow-hidden p-2 md:p-3">
         <NCDataTable
-          rows={todayRows}
+          rows={rows}
+          sheet={sheet}
           readOnly={false}
           employees={employees}
           onUpdateRow={updateRow}
           onUpdateRowFields={updateRowFields}
           onDeleteRow={deleteRow}
           onAddRow={addRow}
-          addRowLabel="Add Today's NC Row"
-          emptyMessage="No NC records found for today. Click &quot;Add Today's NC Row&quot; to log a non-conformance."
+          addRowLabel="Add NC Row"
+          emptyMessage="No NC records in this sheet yet. Click &quot;Add NC Row&quot; to log a non-conformance."
         />
       </div>
     </main>
   );
 }
 
-/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-   NC-LIST ROOT â€” 3 Linked Pages (Monthly | Yearly | Today)
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
 export default function NCList({
   onBack,
   unit,
@@ -1808,6 +2325,10 @@ export default function NCList({
   const [activeMonthEntry, setActiveMonthEntry] = useState(null);
   const [selectedYear, setSelectedYear] = useState(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [weeklySheets, setWeeklySheets] = useState(() => loadWeeklySheets(unit));
+  const [activeWeeklySheetId, setActiveWeeklySheetId] = useState(null);
+  const [weeklyModalOpen, setWeeklyModalOpen] = useState(false);
+  const [editingWeeklySheet, setEditingWeeklySheet] = useState(null);
   const [allEmployees, setAllEmployees] = useState([]);
 
   useEffect(() => {
@@ -1840,18 +2361,23 @@ export default function NCList({
       } else {
         setIndex(buildInitialIndex(unit));
       }
+      setWeeklySheets(loadWeeklySheets(unit));
+      setActiveWeeklySheetId(null);
     }
   }, [unit]);
 
   useEffect(() => {
     if (initialSubView) {
       setView(initialSubView);
+      setActiveWeeklySheetId(null);
     }
   }, [initialSubView]);
 
   useEffect(() => {
-    onFormOpenChange?.(view === 'form' || view === 'yearly-records' || view === 'today');
-  }, [view, onFormOpenChange]);
+    onFormOpenChange?.(
+      view === 'form' || view === 'yearly-records' || (view === 'today' && Boolean(activeWeeklySheetId))
+    );
+  }, [view, onFormOpenChange, activeWeeklySheetId]);
 
   const ensureMonthIndexed = useCallback((year, monthIdx) => {
     setIndex((prev) => {
@@ -1868,7 +2394,145 @@ export default function NCList({
     setView(newView);
     setActiveMonthEntry(null);
     setSelectedYear(null);
+    setActiveWeeklySheetId(null);
     onSubViewChange?.(newView);
+  };
+
+  const activeWeeklySheet = useMemo(
+    () => weeklySheets.find((s) => s.id === activeWeeklySheetId) || null,
+    [weeklySheets, activeWeeklySheetId]
+  );
+
+  const handleSaveWeeklySheet = (formData) => {
+    const user = getCurrentAuditUser();
+    const creatorName = String(user?.name || 'User').trim();
+    const initials =
+      creatorName
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((w) => w[0].toUpperCase())
+        .slice(0, 2)
+        .join('') || 'NA';
+
+    if (editingWeeklySheet) {
+      const next = weeklySheets.map((s) =>
+        s.id === editingWeeklySheet.id
+          ? {
+              ...s,
+              topic: formData.topic.trim(),
+              description: formData.description.trim(),
+              department: formData.department,
+              date: formData.date,
+              section: formData.section,
+              sectionId: formData.sectionId,
+            }
+          : s
+      );
+      setWeeklySheets(next);
+      saveWeeklySheets(unit, next);
+      setEditingWeeklySheet(null);
+      setWeeklyModalOpen(false);
+      return;
+    }
+
+    const now = new Date();
+    const newSheet = {
+      id: `weekly_${Date.now()}`,
+      topic: formData.topic.trim(),
+      description: formData.description.trim(),
+      department: formData.department,
+      date: formData.date,
+      time: now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }),
+      section: formData.section,
+      sectionId: formData.sectionId,
+      createdBy: {
+        name: creatorName,
+        code: user?.employeeId || 'EMP',
+        initials,
+        avatarBg: 'bg-amber-100 text-amber-700',
+      },
+      createdAt: now.toISOString(),
+      rows: [],
+    };
+    const next = [newSheet, ...weeklySheets];
+    setWeeklySheets(next);
+    saveWeeklySheets(unit, next);
+    const dObj = new Date(formData.date || Date.now());
+    processAuditApi.createNcSheet({
+      sheetUid: newSheet.id,
+      unit: unit || 'Bawal',
+      year: dObj.getFullYear(),
+      monthIdx: dObj.getMonth(),
+      title: newSheet.topic,
+      sheetDate: newSheet.date,
+    }).catch((err) => console.warn('NC sheet create DB error:', err));
+    setWeeklyModalOpen(false);
+  };
+
+  const handleUpdateWeeklySheetRows = useCallback(
+    (sheetId, nextRows) => {
+      setWeeklySheets((prev) => {
+        let updatedSheet = null;
+        const next = prev.map((s) => {
+          if (s.id === sheetId) {
+            updatedSheet = { ...s, rows: nextRows };
+            return updatedSheet;
+          }
+          return s;
+        });
+        saveWeeklySheets(unit, next);
+        if (updatedSheet) {
+          syncWeeklySheetRowsToMonthly(unit, updatedSheet, ensureMonthIndexed);
+        }
+        return next;
+      });
+    },
+    [unit, ensureMonthIndexed]
+  );
+
+  const handleDeleteWeeklySheet = (sheetId) => {
+    const target = weeklySheets.find((s) => s.id === sheetId);
+    if (target) {
+      removeWeeklySheetRowsFromMonthly(unit, target);
+    }
+    const next = weeklySheets.filter((s) => s.id !== sheetId);
+    setWeeklySheets(next);
+    saveWeeklySheets(unit, next);
+    if (activeWeeklySheetId === sheetId) setActiveWeeklySheetId(null);
+  };
+
+  const handleDownloadWeeklySheet = (sheet) => {
+    const headers = ['S.No', 'Audit Date', 'Line / Process', 'NC Description', 'Containment Action', 'Root Cause', 'Corrective Action', 'Status (CA)', 'Target Date'];
+    const csvRows = [
+      headers.join(','),
+      ...(sheet.rows || []).map((r, i) =>
+        [
+          i + 1,
+          r.auditDate || '',
+          r.lineProcess || '',
+          r.ncDescription || '',
+          r.containmentAction || '',
+          r.rootCause || '',
+          r.correctiveAction || '',
+          r.statusCA || '',
+          r.targetDateCA || '',
+        ]
+          .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+          .join(',')
+      ),
+    ];
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(sheet.topic || 'weekly-nc-sheet').replace(/[^a-z0-9_-]+/gi, '_')}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCopyWeeklySheet = (sheet) => {
+    const text = `${sheet.topic} (${formatHumanSheetDate(sheet.date)})`;
+    navigator.clipboard?.writeText(text).catch(() => {});
   };
 
   const handleOpenMonth = (year, monthIdx) => {
@@ -1925,15 +2589,16 @@ export default function NCList({
     );
   }
 
-  // 3. Weekly NC Sheet (Full-Screen, Editable)
-  if (view === 'today') {
+  // 3. Weekly NC Sheet (Full-Screen, Editable when a sheet is opened)
+  if (view === 'today' && activeWeeklySheet) {
     return (
       <TodayNCView
         unit={unit}
+        sheet={activeWeeklySheet}
         employees={allEmployees}
-        onBack={() => handleSubViewSwitch('monthly')}
+        onBack={() => setActiveWeeklySheetId(null)}
         onViewChange={handleSubViewSwitch}
-        onEnsureMonthIndexed={ensureMonthIndexed}
+        onUpdateSheetRows={handleUpdateWeeklySheetRows}
       />
     );
   }
@@ -1974,7 +2639,7 @@ export default function NCList({
                 </h1>
                 <p className="text-[11px] text-slate-500">
                   {unit && <span className="font-bold text-slate-700">{unit} Unit Â· </span>}
-                  Choose a view â€” Monthly, Yearly, or Today's NCs
+                  Choose a view - Monthly, Yearly, or Today's NCs
                 </p>
               </div>
             </div>
@@ -2028,9 +2693,32 @@ export default function NCList({
       )}
 
       {view === 'today' && (
-        <TodayNCView
-          unit={unit}
-        />
+        <>
+          <WeeklyFolderView
+            sheets={weeklySheets}
+            onOpenSheet={(sheet) => setActiveWeeklySheetId(sheet.id)}
+            onCreateSheet={() => {
+              setEditingWeeklySheet(null);
+              setWeeklyModalOpen(true);
+            }}
+            onEditSheet={(sheet) => {
+              setEditingWeeklySheet(sheet);
+              setWeeklyModalOpen(true);
+            }}
+            onDownloadSheet={handleDownloadWeeklySheet}
+            onCopySheet={handleCopyWeeklySheet}
+            onDeleteSheet={handleDeleteWeeklySheet}
+          />
+          <CreateWeeklySheetModal
+            isOpen={weeklyModalOpen}
+            editSheet={editingWeeklySheet}
+            onClose={() => {
+              setWeeklyModalOpen(false);
+              setEditingWeeklySheet(null);
+            }}
+            onSave={handleSaveWeeklySheet}
+          />
+        </>
       )}
     </RootContainer>
   );

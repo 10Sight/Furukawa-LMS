@@ -53,6 +53,7 @@ import {
   isUserResponsibleForAnyRow,
   EDITABLE_RESPONSIBLE_COLUMNS,
   getMissingConfirmationMandatoryFields,
+  getMissingImageAfterFormatRequirement,
   CONFIRMATION_MANDATORY_COLUMNS,
   SAVE_MANDATORY_COLUMNS,
   isRowStartedForSave,
@@ -253,7 +254,14 @@ const createEmptyRow = (customDefaults = {}) => ({
   counterMeasure: customDefaults.counterMeasure || '',
   imagesAfter: Array.isArray(customDefaults.imagesAfter)
     ? customDefaults.imagesAfter
-    : (customDefaults.imageAfter ? [{ id: 'legacy-after-0', url: customDefaults.imageAfter, name: customDefaults.imageAfterName || 'After Image', type: customDefaults.fileTypeAfter || 'image' }] : []),
+    : (customDefaults.imageAfter && (!customDefaults.fileTypeAfter || customDefaults.fileTypeAfter === 'image')
+      ? [{ id: 'legacy-after-0', url: customDefaults.imageAfter, name: customDefaults.imageAfterName || 'After Image', type: customDefaults.fileTypeAfter || 'image' }]
+      : []),
+  attachmentsAfter: Array.isArray(customDefaults.attachmentsAfter)
+    ? customDefaults.attachmentsAfter
+    : (customDefaults.imageAfter && customDefaults.fileTypeAfter && ['pdf', 'excel', 'ppt', 'document', 'video'].includes(customDefaults.fileTypeAfter)
+      ? [{ id: 'legacy-doc-after-0', url: customDefaults.imageAfter, name: customDefaults.imageAfterName || 'After Document', type: customDefaults.fileTypeAfter }]
+      : []),
   imageAfter: customDefaults.imageAfter || null,
   imageAfterName: customDefaults.imageAfterName || '',
   fileTypeAfter: customDefaults.fileTypeAfter || 'image',
@@ -293,14 +301,22 @@ function AutoResizeTextarea({
   inputRef,
   minHeight = 44,
   readOnly = false,
+  colWidth,
 }) {
   const localRef = useRef(null);
 
   const resize = () => {
     const el = localRef.current;
     if (!el) return;
+    if (!value) {
+      const target = `${minHeight}px`;
+      if (el.style.height !== target) {
+        el.style.height = target;
+      }
+      return;
+    }
     el.style.height = 'auto';
-    const lines = (value || '').split('\n').length;
+    const lines = String(value).split('\n').length;
     const estimatedHeight = 16 + (lines * 18);
     const targetHeight = Math.max(minHeight, el.scrollHeight, estimatedHeight);
     el.style.height = `${targetHeight}px`;
@@ -308,22 +324,7 @@ function AutoResizeTextarea({
 
   useLayoutEffect(() => {
     resize();
-  }, [value]);
-
-  // Dynamically recompute height if column width changes (e.g. user drags Observation width handle)
-  useLayoutEffect(() => {
-    const el = localRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    let prevWidth = el.offsetWidth;
-    const ro = new ResizeObserver(() => {
-      if (el.offsetWidth !== prevWidth) {
-        prevWidth = el.offsetWidth;
-        resize();
-      }
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+  }, [value, colWidth]);
 
   return (
     <textarea
@@ -359,6 +360,37 @@ function AutoResizeTextarea({
     />
   );
 }
+
+const MemoizedPdcaRow = React.memo(
+  function MemoizedPdcaRow({ renderRowRef, item }) {
+    return renderRowRef.current(item);
+  },
+  (prev, next) =>
+    prev.row === next.row &&
+    prev.idx === next.idx &&
+    prev.sNo === next.sNo &&
+    prev.canEditEntireRow === next.canEditEntireRow &&
+    prev.unitSelected === next.unitSelected &&
+    prev.responsibleUnitSelected === next.responsibleUnitSelected &&
+    prev.canEditActionCols === next.canEditActionCols &&
+    prev.canConfirmThisRow === next.canConfirmThisRow &&
+    prev.observationWidth === next.observationWidth &&
+    prev.rootCauseWidth === next.rootCauseWidth &&
+    prev.actionTakenWidth === next.actionTakenWidth &&
+    prev.counterMeasureWidth === next.counterMeasureWidth &&
+    prev.dateColWidth === next.dateColWidth &&
+    prev.sectionColWidth === next.sectionColWidth &&
+    prev.lineAreaColWidth === next.lineAreaColWidth &&
+    prev.usesCheckboxMultiSelects === next.usesCheckboxMultiSelects &&
+    prev.isCftOpen === next.isCftOpen &&
+    prev.isStaffOpen === next.isStaffOpen &&
+    prev.isReasonRequired === next.isReasonRequired &&
+    prev.dbEmployees === next.dbEmployees &&
+    prev.canDeleteRow === next.canDeleteRow &&
+    prev.canAddRow === next.canAddRow &&
+    prev.isOnlyRow === next.isOnlyRow &&
+    prev.imageDimensions === next.imageDimensions
+);
 
 // Auto-adjusting input for revision reason with dynamic width based on content and Shift+Enter multiline support
 function AutoWidthInput({
@@ -976,9 +1008,14 @@ export default function PDCASheet({
       ? row.imagesBefore
       : (!isDocBefore && row.imageBefore ? [{ id: 'legacy-before-0', url: row.imageBefore, name: row.imageBeforeName || 'Before Image', type: row.fileTypeBefore || 'image' }] : []);
     const isDocAfter = row.fileTypeAfter && ['pdf', 'excel', 'ppt', 'document', 'video'].includes(row.fileTypeAfter);
-    const imagesAfter = Array.isArray(row.imagesAfter) && !isDocAfter
+    const imagesAfter = Array.isArray(row.imagesAfter) && row.imagesAfter.length > 0
       ? row.imagesAfter
       : (!isDocAfter && row.imageAfter ? [{ id: 'legacy-after-0', url: row.imageAfter, name: row.imageAfterName || 'After Image', type: row.fileTypeAfter || 'image' }] : []);
+    const attachmentsAfter = Array.isArray(row.attachmentsAfter)
+      ? row.attachmentsAfter
+      : (isDocAfter && row.imageAfter
+        ? [{ id: 'legacy-doc-after-0', url: row.imageAfter, name: row.imageAfterName || 'After Document', type: row.fileTypeAfter }]
+        : []);
     let staffEmployee = stripEmployeeId(row.staffEmployee || row.responsiblePersonConfirmation || '');
     let staffEmployees = Array.isArray(row.staffEmployees) ? row.staffEmployees : [];
     let staffId = (row.staffId || row.employeeId || '').trim();
@@ -1176,12 +1213,13 @@ export default function PDCASheet({
       responsiblePersonDept,
       imagesBefore,
       imagesAfter,
+      attachmentsAfter,
       imageBefore: isDocBefore ? row.imageBefore : (imagesBefore[0]?.url || row.imageBefore || null),
       imageBeforeName: isDocBefore ? row.imageBeforeName : (imagesBefore[0]?.name || row.imageBeforeName || ''),
       fileTypeBefore: row.fileTypeBefore || (imagesBefore.length > 0 ? 'image' : ''),
-      imageAfter: isDocAfter ? row.imageAfter : (imagesAfter[0]?.url || row.imageAfter || null),
-      imageAfterName: isDocAfter ? row.imageAfterName : (imagesAfter[0]?.name || row.imageAfterName || ''),
-      fileTypeAfter: row.fileTypeAfter || (imagesAfter.length > 0 ? 'image' : ''),
+      imageAfter: imagesAfter[0]?.url || attachmentsAfter[0]?.url || (isDocAfter ? row.imageAfter : null) || null,
+      imageAfterName: imagesAfter[0]?.name || attachmentsAfter[0]?.name || (isDocAfter ? row.imageAfterName : '') || '',
+      fileTypeAfter: imagesAfter.length > 0 ? 'image' : (attachmentsAfter[0]?.type || row.fileTypeAfter || ''),
       actionTaken: row.actionTaken || '',
       staffEmployee,
       staffEmployees,
@@ -1621,38 +1659,43 @@ export default function PDCASheet({
   useEffect(() => {
     if (isInitialMountRef.current) {
       isInitialMountRef.current = false;
-      return;
+      return undefined;
     }
     if (isInternalUpdateRef.current) {
       userHasEditedRef.current = false;
       isDirtyRef.current = false;
-      return;
+      return undefined;
     }
-    const snap = initialSnapshotRef.current;
-    const lastSaved = lastSavedSnapshotRef.current;
-    if (snap || lastSaved) {
-      const current = serializeSheet(rows, headerInfo);
-      if (current === snap || current === lastSaved) {
-        isDirtyRef.current = false;
-        userHasEditedRef.current = false;
-      } else {
-        const sanitizedRows = rows.map((r) => {
-          const hasDate = Boolean(r.date?.trim());
-          const norm = normalizePDCAStatus(r.status);
-          if (!hasDate && (!norm || norm === 'Not-Started')) return { ...r, status: '' };
-          if (hasDate && !norm) return { ...r, status: 'Not-Started' };
-          return r;
-        });
-        const sanitizedCurrent = serializeSheet(sanitizedRows, headerInfo);
-        if (sanitizedCurrent === snap || sanitizedCurrent === lastSaved) {
+    isDirtyRef.current = true;
+    userHasEditedRef.current = true;
+    const timer = setTimeout(() => {
+      const snap = initialSnapshotRef.current;
+      const lastSaved = lastSavedSnapshotRef.current;
+      if (snap || lastSaved) {
+        const current = serializeSheet(rows, headerInfo);
+        if (current === snap || current === lastSaved) {
           isDirtyRef.current = false;
           userHasEditedRef.current = false;
         } else {
-          isDirtyRef.current = true;
-          userHasEditedRef.current = true;
+          const sanitizedRows = rows.map((r) => {
+            const hasDate = Boolean(r.date?.trim());
+            const norm = normalizePDCAStatus(r.status);
+            if (!hasDate && (!norm || norm === 'Not-Started')) return { ...r, status: '' };
+            if (hasDate && !norm) return { ...r, status: 'Not-Started' };
+            return r;
+          });
+          const sanitizedCurrent = serializeSheet(sanitizedRows, headerInfo);
+          if (sanitizedCurrent === snap || sanitizedCurrent === lastSaved) {
+            isDirtyRef.current = false;
+            userHasEditedRef.current = false;
+          } else {
+            isDirtyRef.current = true;
+            userHasEditedRef.current = true;
+          }
         }
       }
-    }
+    }, 250);
+    return () => clearTimeout(timer);
   }, [rows, headerInfo]);
   const responsibleConfirmationReasonRefs = useRef({});
   const responsibleConfirmationSelectRefs = useRef({});
@@ -4739,19 +4782,31 @@ export default function PDCASheet({
     }
     const isSelectingConfirmation = ['Confirmed', 'Confirm', 'Not - Confirmed', 'Not-Confirmed', 'Not-Confirm'].includes((value || '').trim());
     if (isSelectingConfirmation && targetRow) {
+      const formatReq = getMissingImageAfterFormatRequirement(targetRow);
       const missing = getMissingConfirmationMandatoryFields(targetRow);
       if (missing.length > 0) {
+        const formatAlertMessage = formatReq.isMissing
+          ? `Image (Before) is uploaded in ${formatReq.requiredFormat.toUpperCase()} format, so Image (After) must include a mandatory ${formatReq.requiredFormat.toUpperCase()} attachment before selecting Confirmation (other formats are optional).`
+          : '';
         setAlertModal({
           isOpen: true,
           type: 'mandatory',
-          title: 'Mandatory Columns Required for Confirmation',
+          title: formatReq.isMissing && missing.length === 1
+            ? 'Matching Format Required in Image (After)'
+            : 'Mandatory Columns Required for Confirmation',
           rowNumber: rowIndex + 1,
           missingFields: missing,
-          message: `Row ${rowIndex + 1}: Please fill all mandatory columns before selecting Confirmation (${missing.join(', ')}).`,
+          message: formatReq.isMissing && missing.length === 1
+            ? `Row ${rowIndex + 1}: ${formatAlertMessage}`
+            : `Row ${rowIndex + 1}: Please fill all mandatory columns before selecting Confirmation (${missing.join(', ')}).${formatAlertMessage ? ` ${formatAlertMessage}` : ''}`,
           confirmText: "I'll fill them"
         });
         if (typeof showToast === 'function') {
-          showToast(`Row ${rowIndex + 1}: Mandatory column${missing.length > 1 ? 's' : ''} (${missing.join(', ')}) required to select Confirmation.`);
+          showToast(
+            formatReq.isMissing && missing.length === 1
+              ? `Row ${rowIndex + 1}: ${formatAlertMessage}`
+              : `Row ${rowIndex + 1}: Mandatory column${missing.length > 1 ? 's' : ''} (${missing.join(', ')}) required to select Confirmation.`
+          );
         }
         return false;
       }
@@ -5067,24 +5122,8 @@ export default function PDCASheet({
     return 'document';
   };
 
-  const getRowBeforeFormat = (row) => {
-    if (!row) return null;
-    const arr = Array.isArray(row.imagesBefore) ? row.imagesBefore : [];
-    if (arr.length > 0) {
-      const first = arr[0];
-      const t = first?.type || getFileType(first?.name || '', String(first?.url || '').startsWith('data:image/') ? 'image/' : '');
-      if (['image', 'pdf', 'ppt', 'excel', 'video'].includes(t)) return t;
-    }
-    if (row.imageBefore) {
-      const t = row.imageBeforeType || getFileType(row.imageBeforeName || '', String(row.imageBefore).startsWith('data:image/') ? 'image/' : '');
-      if (['image', 'pdf', 'ppt', 'excel', 'video'].includes(t)) return t;
-    }
-    return null;
-  };
-
   // Open 4-box Upload Selection Modal
   const handleOpenUploadModal = (rowIndex, field, nameField, typeField, columnTitle) => {
-    const beforeFormat = field === 'imageAfter' ? getRowBeforeFormat(rows[rowIndex]) : null;
     setUploadSelectionModal({
       isOpen: true,
       rowIndex,
@@ -5092,7 +5131,7 @@ export default function PDCASheet({
       nameField,
       typeField,
       columnTitle,
-      allowedTypes: beforeFormat ? [beforeFormat] : null,
+      allowedTypes: null,
     });
   };
 
@@ -5100,20 +5139,6 @@ export default function PDCASheet({
   const handleFileUploadFromModal = async (uploadTypeId, fileOrFiles) => {
     const { rowIndex, field, nameField, typeField } = uploadSelectionModal;
     if (rowIndex === null || !fileOrFiles) return;
-
-    if (field === 'imageAfter') {
-      const requiredFormat = getRowBeforeFormat(rows[rowIndex]);
-      if (requiredFormat && uploadTypeId !== requiredFormat) {
-        setAlertModal({
-          isOpen: true,
-          type: 'warning',
-          title: 'Format Mismatch',
-          message: `Image (Before) is uploaded in ${requiredFormat.toUpperCase()} format. Image (After) must be uploaded in the same ${requiredFormat.toUpperCase()} format.`,
-          confirmText: 'Understood',
-        });
-        return;
-      }
-    }
 
     const IMAGE_MAX_SIZE = 15 * 1024 * 1024; // 15 MB limit for images
 
@@ -5238,16 +5263,46 @@ export default function PDCASheet({
     const handleProcessedFile = (dataUrl) => {
       const fileSrc = serverUrl || dataUrl;
       const imagesField = field === 'imageBefore' ? 'imagesBefore' : 'imagesAfter';
+      const newAttachmentId = field === 'imageAfter'
+        ? `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+        : null;
 
       setRows((prev) => {
         const updated = [...prev];
-        updated[rowIndex] = {
-          ...updated[rowIndex],
-          [field]: fileSrc,
-          [nameField]: file.name,
-          [typeField]: finalType,
-          [imagesField]: []
-        };
+        const currentRow = updated[rowIndex] || {};
+        if (field === 'imageAfter') {
+          const existingImages = Array.isArray(currentRow.imagesAfter) ? currentRow.imagesAfter : [];
+          const existingAttachments = Array.isArray(currentRow.attachmentsAfter)
+            ? currentRow.attachmentsAfter
+            : (currentRow.imageAfter && currentRow.fileTypeAfter && ['pdf', 'excel', 'ppt', 'document', 'video'].includes(currentRow.fileTypeAfter)
+              ? [{ id: 'legacy-doc-after-0', url: currentRow.imageAfter, name: currentRow.imageAfterName || 'Document', type: currentRow.fileTypeAfter }]
+              : []);
+          const newAttachment = {
+            id: newAttachmentId,
+            url: fileSrc,
+            name: file.name,
+            size: file.size,
+            type: finalType,
+            createdAt: new Date().toISOString()
+          };
+          const updatedAttachments = [...existingAttachments, newAttachment];
+          updated[rowIndex] = {
+            ...currentRow,
+            attachmentsAfter: updatedAttachments,
+            imagesAfter: existingImages,
+            [field]: existingImages[0]?.url || updatedAttachments[0]?.url || fileSrc,
+            [nameField]: existingImages[0]?.name || updatedAttachments[0]?.name || file.name,
+            [typeField]: existingImages.length > 0 ? 'image' : (updatedAttachments[0]?.type || finalType)
+          };
+        } else {
+          updated[rowIndex] = {
+            ...currentRow,
+            [field]: fileSrc,
+            [nameField]: file.name,
+            [typeField]: finalType,
+            [imagesField]: []
+          };
+        }
         return updated;
       });
 
@@ -5263,7 +5318,8 @@ export default function PDCASheet({
         title: field === 'imageBefore' ? 'Image (Before)' : 'Image (After)',
         imageSrc: dataUrl || getMediaUrl(fileSrc),
         imageName: file.name,
-        fileType: finalType
+        fileType: finalType,
+        ...(newAttachmentId ? { attachmentId: newAttachmentId } : {})
       });
     };
 
@@ -5411,12 +5467,17 @@ export default function PDCASheet({
         ? currentRow[imagesField]
         : (currentRow[field] ? [{ id: 'legacy-0', url: currentRow[field], name: currentRow[nameField] || 'Image', type: 'image' }] : []);
       const updatedList = currentList.filter((img) => img.id !== imageId);
+      const remainingAttachments = field === 'imageAfter' && Array.isArray(currentRow.attachmentsAfter)
+        ? currentRow.attachmentsAfter
+        : [];
+      const typeField = field === 'imageBefore' ? 'fileTypeBefore' : 'fileTypeAfter';
 
       updated[rowIndex] = {
         ...currentRow,
         [imagesField]: updatedList,
-        [field]: updatedList[0]?.url || null,
-        [nameField]: updatedList[0]?.name || ''
+        [field]: updatedList[0]?.url || remainingAttachments[0]?.url || null,
+        [nameField]: updatedList[0]?.name || remainingAttachments[0]?.name || '',
+        [typeField]: updatedList.length > 0 ? 'image' : (remainingAttachments[0]?.type || 'image')
       };
       return updated;
     });
@@ -5494,7 +5555,7 @@ export default function PDCASheet({
     });
   };
 
-  const handleRemoveFile = (rowIndex, field, nameField, typeField) => {
+  const handleRemoveFile = (rowIndex, field, nameField, typeField, attachmentId = null, attachmentSrc = null) => {
     if (effectiveReadOnly) return;
     const canEdit = field === 'imageAfter'
       ? (canEditEntireSheet || (rows[rowIndex] && isUserResponsibleForRow(rows[rowIndex], effectiveUser)))
@@ -5502,14 +5563,35 @@ export default function PDCASheet({
     if (!canEdit) return;
     setRows((prev) => {
       const updated = [...prev];
+      const currentRow = updated[rowIndex] || {};
       const imagesField = field === 'imageBefore' ? 'imagesBefore' : 'imagesAfter';
-      updated[rowIndex] = {
-        ...updated[rowIndex],
-        [field]: null,
-        [nameField]: '',
-        [typeField]: 'image',
-        [imagesField]: []
-      };
+      if (field === 'imageAfter') {
+        const existingImages = Array.isArray(currentRow.imagesAfter) ? currentRow.imagesAfter : [];
+        const existingAttachments = Array.isArray(currentRow.attachmentsAfter)
+          ? currentRow.attachmentsAfter
+          : (currentRow.imageAfter && currentRow.fileTypeAfter && ['pdf', 'excel', 'ppt', 'document', 'video'].includes(currentRow.fileTypeAfter)
+            ? [{ id: 'legacy-doc-after-0', url: currentRow.imageAfter, name: currentRow.imageAfterName || 'Document', type: currentRow.fileTypeAfter }]
+            : []);
+        const nextAttachments = (attachmentId || attachmentSrc)
+          ? existingAttachments.filter((att) => (attachmentId ? att.id !== attachmentId : att.url !== attachmentSrc))
+          : [];
+        updated[rowIndex] = {
+          ...currentRow,
+          attachmentsAfter: nextAttachments,
+          [imagesField]: existingImages,
+          [field]: existingImages[0]?.url || nextAttachments[0]?.url || null,
+          [nameField]: existingImages[0]?.name || nextAttachments[0]?.name || '',
+          [typeField]: existingImages.length > 0 ? 'image' : (nextAttachments[0]?.type || 'image')
+        };
+      } else {
+        updated[rowIndex] = {
+          ...currentRow,
+          [field]: null,
+          [nameField]: '',
+          [typeField]: 'image',
+          [imagesField]: []
+        };
+      }
       return updated;
     });
   };
@@ -5554,6 +5636,7 @@ export default function PDCASheet({
       if (typeof showToast === 'function') showToast('You do not have permission to add rows.');
       return;
     }
+    setRenderLimit((prev) => Math.max(prev, rows.length + 1));
     setRows((prev) => [...prev, createTopicDefaultRow()]);
   };
 
@@ -5562,6 +5645,7 @@ export default function PDCASheet({
       if (typeof showToast === 'function') showToast('You do not have permission to add rows.');
       return;
     }
+    setRenderLimit((prev) => Math.max(prev, rows.length + 1));
     setRows((prev) => {
       const updated = [...prev];
       updated.splice(rowIndex, 0, createTopicDefaultRow());
@@ -5866,6 +5950,22 @@ export default function PDCASheet({
     isAssignedStaffAnywhere,
     usesCheckboxMultiSelects,
   ]);
+
+  // Progressive chunked rendering so large sheets open instantaneously without freezing the main thread
+  const [renderLimit, setRenderLimit] = useState(40);
+  useEffect(() => {
+    setRenderLimit(40);
+  }, [topic?.id]);
+
+  useEffect(() => {
+    if (renderLimit >= visiblePdcaRows.length) return undefined;
+    const rafId = requestAnimationFrame(() => {
+      setRenderLimit((prev) => Math.min(visiblePdcaRows.length, prev + 50));
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [renderLimit, visiblePdcaRows.length]);
+
+  const renderRowFnRef = useRef(null);
 
   return (
     <div className="pdca-form-root w-full min-w-0 flex-1 flex flex-col min-h-0 space-y-2 animate-in fade-in duration-150">
@@ -6766,7 +6866,7 @@ export default function PDCASheet({
               {/* Table Rows with thin bordered cells matching reference style */}
               <tbody className="bg-white">
                 {(() => {
-                  const renderedRows = visiblePdcaRows.map(({
+                  renderRowFnRef.current = ({
                     row,
                     idx,
                     sNo,
@@ -6779,6 +6879,7 @@ export default function PDCASheet({
                     return (
                       <tr
                         key={idx}
+                        style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 68px' }}
                         className="group/row transition-colors"
                       >
                         {/* 1. Date (Stacked: Format on top, Calendar icon below) */}
@@ -7051,6 +7152,7 @@ export default function PDCASheet({
                           <AutoResizeTextarea
                             inputRef={(el) => registerRef(idx, 'observation', el)}
                             value={row.observation}
+                            colWidth={observationWidth}
                             readOnly={!canEditEntireRow}
                             onChange={(e) => handleCellChange(idx, 'observation', e.target.value)}
                             onKeyDown={(e) => handleKeyDown(e, idx, 'observation')}
@@ -7136,6 +7238,8 @@ export default function PDCASheet({
                                         <img
                                           src={getMediaUrl(beforeImages[0].url)}
                                           alt={beforeImages[0].name || `Row ${sNo} Before`}
+                                          loading="lazy"
+                                          decoding="async"
                                           onLoad={(e) => handleImageLoad(beforeImages[0].url, e)}
                                           className="w-full h-full object-cover block m-0 p-0 rounded-md transition-transform duration-200 group-hover/imgcell:scale-105"
                                           style={{
@@ -7198,6 +7302,7 @@ export default function PDCASheet({
                             <AutoResizeTextarea
                               inputRef={(el) => registerRef(idx, 'rootCause', el)}
                               value={row.rootCause}
+                              colWidth={rootCauseWidth}
                               readOnly={!canEditActionCols}
                               onChange={(e) => handleCellChange(idx, 'rootCause', e.target.value)}
                               onKeyDown={(e) => handleKeyDown(e, idx, 'rootCause')}
@@ -7220,6 +7325,7 @@ export default function PDCASheet({
                             <AutoResizeTextarea
                               inputRef={(el) => registerRef(idx, 'actionTaken', el)}
                               value={row.actionTaken || ''}
+                              colWidth={actionTakenWidth}
                               readOnly={!canEditActionCols}
                               onChange={(e) => handleCellChange(idx, 'actionTaken', e.target.value)}
                               onKeyDown={(e) => handleKeyDown(e, idx, 'actionTaken')}
@@ -7242,6 +7348,7 @@ export default function PDCASheet({
                             <AutoResizeTextarea
                               inputRef={(el) => registerRef(idx, 'counterMeasure', el)}
                               value={row.counterMeasure}
+                              colWidth={counterMeasureWidth}
                               readOnly={!canEditActionCols}
                               onChange={(e) => handleCellChange(idx, 'counterMeasure', e.target.value)}
                               onKeyDown={(e) => handleKeyDown(e, idx, 'counterMeasure')}
@@ -7251,15 +7358,22 @@ export default function PDCASheet({
                           </div>
                         </td>
 
-                        {/* 10. Image After - Auto-adjusts width/height, shows image in whole cell, hover reveals View and count */}
+                        {/* 10. Image After - Auto-adjusts width/height, shows image in whole cell, hover reveals View and count, plus optional extra attachments */}
                         {(() => {
                           const isDoc = row.fileTypeAfter && ['pdf', 'excel', 'ppt', 'document', 'video'].includes(row.fileTypeAfter);
-                          const afterImages = Array.isArray(row.imagesAfter)
+                          const afterImages = Array.isArray(row.imagesAfter) && row.imagesAfter.length > 0
                             ? row.imagesAfter
                             : (row.imageAfter && (!row.fileTypeAfter || row.fileTypeAfter === 'image')
                               ? [{ id: 'legacy-after-0', url: row.imageAfter, name: row.imageAfterName || 'After Image', type: 'image' }]
                               : []);
-                          const hasImages = !isDoc && afterImages.length > 0;
+                          const afterDocs = Array.isArray(row.attachmentsAfter) && row.attachmentsAfter.length > 0
+                            ? row.attachmentsAfter
+                            : (isDoc && row.imageAfter
+                              ? [{ id: 'legacy-doc-after-0', url: row.imageAfter, name: row.imageAfterName || 'Document', type: row.fileTypeAfter }]
+                              : []);
+                          const hasImages = afterImages.length > 0;
+                          const hasDocs = afterDocs.length > 0;
+                          const hasAnyAttachment = hasImages || hasDocs;
 
                           return (
                             <td
@@ -7267,86 +7381,103 @@ export default function PDCASheet({
                                 width: `${imageAfterColWidth}px`,
                                 minWidth: `${imageAfterColWidth}px`
                               }}
-                              className={`align-middle border-r border-b border-[#64748B] bg-white group-hover/row:bg-[#F8FAFC] text-center transition-all ${hasImages ? 'p-0 overflow-hidden' : 'p-1'
+                              className={`align-middle border-r border-b border-[#64748B] bg-white group-hover/row:bg-[#F8FAFC] text-center transition-all ${hasImages && !hasDocs ? 'p-0 overflow-hidden' : 'p-1'
                                 }`}
                             >
                               {(() => {
-                                if (isDoc && row.imageAfter) {
-                                  return (
-                                    <div className="flex items-center justify-center w-full py-1">
-                                      <button
-                                        type="button"
-                                        onClick={() => setSelectedImageAction({
-                                          rowIndex: idx,
-                                          field: 'imageAfter',
-                                          nameField: 'imageAfterName',
-                                          typeField: 'fileTypeAfter',
-                                          title: 'Image (After)',
-                                          imageSrc: row.imageAfter,
-                                          imageName: row.imageAfterName || 'Document',
-                                          fileType: row.fileTypeAfter
-                                        })}
-                                        className="group relative inline-flex flex-col items-center justify-center p-2 rounded-xl border border-slate-300 hover:border-blue-500 hover:ring-2 hover:ring-blue-100 transition-all cursor-pointer bg-slate-50/80 shadow-2xs overflow-hidden w-full"
-                                        title={`Click to view, download, edit, or replace ${row.imageAfterName || 'file'}`}
-                                      >
-                                        <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-white shadow-2xs border border-slate-200 mb-1">
-                                          {row.fileTypeAfter === 'pdf' ? (
-                                            <FileText className="w-5 h-5 text-rose-600" />
-                                          ) : row.fileTypeAfter === 'excel' ? (
-                                            <FileSpreadsheet className="w-5 h-5 text-emerald-600" />
-                                          ) : row.fileTypeAfter === 'ppt' ? (
-                                            <Presentation className="w-5 h-5 text-amber-600" />
-                                          ) : row.fileTypeAfter === 'video' ? (
-                                            <Video className="w-5 h-5 text-purple-600" />
-                                          ) : (
-                                            <File className="w-5 h-5 text-blue-600" />
-                                          )}
-                                        </div>
-                                        <span className="text-[10px] font-semibold text-slate-700 truncate max-w-[120px] block">
-                                          {row.imageAfterName || row.fileTypeAfter?.toUpperCase()}
-                                        </span>
-                                        <span className="text-[9px] uppercase font-bold text-slate-400 mt-0.5">
-                                          {row.fileTypeAfter}
-                                        </span>
-                                      </button>
-                                    </div>
-                                  );
-                                }
-
-                                if (hasImages) {
+                                if (hasAnyAttachment) {
                                   const count = afterImages.length;
                                   const countText = `${count} ${count === 1 ? 'Photo' : 'Photos'}`;
 
                                   return (
-                                    <div className="relative w-full h-full min-h-[90px] flex items-center justify-center p-1.5 m-0 overflow-hidden group/imgcell">
-                                      <button
-                                        type="button"
-                                        onClick={() => handleOpenEvidenceViewer(idx, 'imageAfter')}
-                                        className="relative w-full h-full min-h-[85px] flex items-center justify-center p-0 m-0 border-0 rounded-md bg-transparent cursor-pointer overflow-hidden block"
-                                        title={`View evidence: ${countText}`}
-                                      >
-                                        <img
-                                          src={getMediaUrl(afterImages[0].url)}
-                                          alt={afterImages[0].name || `Row ${sNo} After`}
-                                          onLoad={(e) => handleImageLoad(afterImages[0].url, e)}
-                                          className="w-full h-full object-cover block m-0 p-0 rounded-md transition-transform duration-200 group-hover/imgcell:scale-105"
-                                          style={{
-                                            minHeight: '85px',
-                                            maxHeight: '260px',
-                                            aspectRatio: imageDimensions[afterImages[0].url]
-                                              ? `${imageDimensions[afterImages[0].url].width} / ${imageDimensions[afterImages[0].url].height}`
-                                              : 'auto'
-                                          }}
-                                        />
-                                        <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover/imgcell:opacity-100 flex items-center justify-center transition-opacity duration-150 pointer-events-none rounded-md">
-                                          <span className="flex items-center gap-1.5 bg-black/75 backdrop-blur-xs px-2.5 py-1 rounded-md text-[11px] font-semibold text-white shadow-md">
-                                            <Eye className="w-3.5 h-3.5" />
-                                            <span>View</span>
-                                            <span className="text-white/60">•</span>
-                                            <span>{countText}</span>
-                                          </span>
+                                    <div className="flex flex-col items-center justify-center w-full gap-1">
+                                      {hasImages && (
+                                        <div className="relative w-full h-full min-h-[85px] flex items-center justify-center p-1 m-0 overflow-hidden group/imgcell">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleOpenEvidenceViewer(idx, 'imageAfter')}
+                                            className="relative w-full h-full min-h-[80px] flex items-center justify-center p-0 m-0 border-0 rounded-md bg-transparent cursor-pointer overflow-hidden block"
+                                            title={`View evidence: ${countText}`}
+                                          >
+                                            <img
+                                              src={getMediaUrl(afterImages[0].url)}
+                                              alt={afterImages[0].name || `Row ${sNo} After`}
+                                              loading="lazy"
+                                              decoding="async"
+                                              onLoad={(e) => handleImageLoad(afterImages[0].url, e)}
+                                              className="w-full h-full object-cover block m-0 p-0 rounded-md transition-transform duration-200 group-hover/imgcell:scale-105"
+                                              style={{
+                                                minHeight: '80px',
+                                                maxHeight: '240px',
+                                                aspectRatio: imageDimensions[afterImages[0].url]
+                                                  ? `${imageDimensions[afterImages[0].url].width} / ${imageDimensions[afterImages[0].url].height}`
+                                                  : 'auto'
+                                              }}
+                                            />
+                                            <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover/imgcell:opacity-100 flex items-center justify-center transition-opacity duration-150 pointer-events-none rounded-md">
+                                              <span className="flex items-center gap-1.5 bg-black/75 backdrop-blur-xs px-2.5 py-1 rounded-md text-[11px] font-semibold text-white shadow-md">
+                                                <Eye className="w-3.5 h-3.5" />
+                                                <span>View</span>
+                                                <span className="text-white/60">•</span>
+                                                <span>{countText}</span>
+                                              </span>
+                                            </div>
+                                          </button>
                                         </div>
-                                      </button>
+                                      )}
+
+                                      {hasDocs && (
+                                        <div className="flex flex-col items-center justify-center w-full gap-1">
+                                          {afterDocs.map((doc, docIdx) => (
+                                            <button
+                                              key={doc.id || `doc-${docIdx}`}
+                                              type="button"
+                                              onClick={() => setSelectedImageAction({
+                                                rowIndex: idx,
+                                                field: 'imageAfter',
+                                                nameField: 'imageAfterName',
+                                                typeField: 'fileTypeAfter',
+                                                title: 'Image (After)',
+                                                imageSrc: doc.url,
+                                                imageName: doc.name || 'Document',
+                                                fileType: doc.type,
+                                                attachmentId: doc.id
+                                              })}
+                                              className="group relative inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-300 hover:border-blue-500 hover:ring-2 hover:ring-blue-100 transition-all cursor-pointer bg-slate-50/80 shadow-2xs overflow-hidden w-full"
+                                              title={`Click to view, download, or delete ${doc.name || 'file'}`}
+                                            >
+                                              <span className="flex items-center justify-center w-6 h-6 rounded bg-white shadow-2xs border border-slate-200 flex-shrink-0">
+                                                {doc.type === 'pdf' ? (
+                                                  <FileText className="w-3.5 h-3.5 text-rose-600" />
+                                                ) : doc.type === 'excel' ? (
+                                                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+                                                ) : doc.type === 'ppt' ? (
+                                                  <Presentation className="w-3.5 h-3.5 text-amber-600" />
+                                                ) : doc.type === 'video' ? (
+                                                  <Video className="w-3.5 h-3.5 text-purple-600" />
+                                                ) : (
+                                                  <File className="w-3.5 h-3.5 text-blue-600" />
+                                                )}
+                                              </span>
+                                              <span className="text-[10px] font-semibold text-slate-700 truncate flex-1 text-left">
+                                                {doc.name || doc.type?.toUpperCase()}
+                                              </span>
+                                            </button>
+                                          ))}
+                                        </div>
+                                      )}
+
+                                      {canEditActionCols && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleOpenUploadModal(idx, 'imageAfter', 'imageAfterName', 'fileTypeAfter', 'Image (After)')}
+                                          className="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded border border-dashed border-slate-300 hover:border-blue-500 bg-slate-50/80 hover:bg-blue-50/60 text-[10px] font-semibold text-slate-500 hover:text-blue-600 transition-colors cursor-pointer w-full"
+                                          title="Upload additional attachment (optional)"
+                                        >
+                                          <Plus className="w-3 h-3" />
+                                          <span>Add</span>
+                                        </button>
+                                      )}
                                     </div>
                                   );
                                 }
@@ -8154,7 +8285,39 @@ export default function PDCASheet({
 
                       </tr>
                     );
-                  });
+                  };
+
+                  const renderedRows = visiblePdcaRows.slice(0, renderLimit).map((item) => (
+                    <MemoizedPdcaRow
+                      key={item.idx}
+                      renderRowRef={renderRowFnRef}
+                      item={item}
+                      row={item.row}
+                      idx={item.idx}
+                      sNo={item.sNo}
+                      canEditEntireRow={item.canEditEntireRow}
+                      unitSelected={item.unitSelected}
+                      responsibleUnitSelected={item.responsibleUnitSelected}
+                      canEditActionCols={item.canEditActionCols}
+                      canConfirmThisRow={item.canConfirmThisRow}
+                      observationWidth={observationWidth}
+                      rootCauseWidth={rootCauseWidth}
+                      actionTakenWidth={actionTakenWidth}
+                      counterMeasureWidth={counterMeasureWidth}
+                      dateColWidth={dateColWidth}
+                      sectionColWidth={sectionColWidth}
+                      lineAreaColWidth={lineAreaColWidth}
+                      usesCheckboxMultiSelects={usesCheckboxMultiSelects}
+                      isCftOpen={openCFTDropdown?.rowIndex === item.idx}
+                      isStaffOpen={openStaffDropdown?.rowIndex === item.idx}
+                      isReasonRequired={missingRequiredInputs.some((m) => m.type === 'confirmation' && m.rowIndex === item.idx)}
+                      dbEmployees={dbEmployees}
+                      canDeleteRow={canDeleteRow}
+                      canAddRow={canAddRow}
+                      isOnlyRow={rows.length <= 1}
+                      imageDimensions={imageDimensions}
+                    />
+                  ));
 
                   if (visiblePdcaRows.length === 0) {
                     let candidateRows = rows;
@@ -8552,8 +8715,8 @@ export default function PDCASheet({
                   <button
                     type="button"
                     onClick={() => {
-                      const { rowIndex, field, nameField, typeField } = selectedImageAction;
-                      handleRemoveFile(rowIndex, field, nameField, typeField);
+                      const { rowIndex, field, nameField, typeField, attachmentId, imageSrc } = selectedImageAction;
+                      handleRemoveFile(rowIndex, field, nameField, typeField, attachmentId, imageSrc);
                       setSelectedImageAction(null);
                     }}
                     className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold rounded-lg transition-colors cursor-pointer border border-rose-200"

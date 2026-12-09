@@ -1,4 +1,4 @@
-import FormZoomControls from '../shared/FormZoomControls';
+import FormZoomControls from '../../shared/FormZoomControls';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Calendar,

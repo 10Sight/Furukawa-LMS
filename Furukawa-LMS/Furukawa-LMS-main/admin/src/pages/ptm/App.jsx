@@ -1,7 +1,10 @@
 import React, { useState, useMemo, useEffect, useRef, lazy, Suspense } from 'react';
 import Sidebar from '../../components/ptm/PTM/Sidebar';
 import TopHeader from '../../components/ptm/PTM/TopHeader';
-import PTMDashboardTable from '../../components/ptm/PTM/PTMDashboardTable';
+import PlantPtmPage from './pages/plant/PlantPtmPage';
+import DepartmentPtmPage from './pages/department/DepartmentPtmPage';
+import SelfPtmPage from './pages/self-pdca/SelfPtmPage';
+import TemplatePtmPage from './pages/template/TemplatePtmPage';
 import FilterToolbar from '../../components/ptm/PTM/FilterToolbar';
 import Pagination from '../../components/ptm/PTM/Pagination';
 import AddPTMModal from '../../components/ptm/PTM/AddPTMModal';
@@ -13,7 +16,6 @@ import RecycleBinModal from '../../components/common/RecycleBinModal';
 import LoginPage from '../../components/ptm/Auth/LoginPage';
 import FormZoomControls from '../../components/shared/FormZoomControls';
 import PTMTabNavigation from '../../components/ptm/PTM/PTMTabNavigation';
-import PTMTemplateManager from '../../components/ptm/PTM/PTMTemplateManager';
 import PTMTemplatePickerModal from '../../components/ptm/PTM/PTMTemplatePickerModal';
 import PTMAddPhaseModal from '../../components/ptm/PTM/PTMAddPhaseModal';
 import {
@@ -334,38 +336,48 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
 
   useEffect(() => {
     const handleContextMessage = (event) => {
-      if (event.data?.type === 'fme-cms-user-context' && event.data?.user) {
-        const u = event.data.user;
-        const role = u.role || (u.isAdmin ? 'ADMIN' : 'EMPLOYEE');
-        const adminStatus = Boolean(
-          u.isAdmin === true ||
-          u.isAdmin === 1 ||
-          String(role).toUpperCase() === 'ADMIN' ||
-          String(role).toUpperCase() === 'SUPERADMIN'
-        );
-        const mappedUser = {
-          id: u.id || 1,
-          username: u.username || u.name || u.code || '',
-          name: u.name || u.fullName || u.username || '',
-          employeeId: u.code || u.employeeId || u.empId || '',
-          department: u.department || u.deptName || 'Assembly',
-          role: role,
-          isAdmin: adminStatus,
-        };
-        try {
-          localStorage.setItem('ptm_auth_user', JSON.stringify(mappedUser));
-        } catch { }
-        setCurrentUser(mappedUser);
+      if (event.origin !== window.location.origin) return;
+      if (event.data?.type === 'fme-cms-user-context') {
+        if (event.data?.token) {
+          try {
+            window.__FME_CMS_TOKEN__ = event.data.token;
+            sessionStorage.setItem('token', event.data.token);
+            sessionStorage.setItem('ptm_auth_token', event.data.token);
+          } catch { }
+        }
+        if (event.data?.user) {
+          const u = event.data.user;
+          const role = u.role || (u.isAdmin ? 'ADMIN' : 'EMPLOYEE');
+          const adminStatus = Boolean(
+            u.isAdmin === true ||
+            u.isAdmin === 1 ||
+            String(role).toUpperCase() === 'ADMIN' ||
+            String(role).toUpperCase() === 'SUPERADMIN'
+          );
+          const mappedUser = {
+            id: u.id || 1,
+            username: u.username || u.name || u.code || '',
+            name: u.name || u.fullName || u.username || '',
+            employeeId: u.code || u.employeeId || u.empId || '',
+            department: u.department || u.deptName || 'Assembly',
+            role: role,
+            isAdmin: adminStatus,
+          };
+          try {
+            localStorage.setItem('ptm_auth_user', JSON.stringify(mappedUser));
+          } catch { }
+          setCurrentUser(mappedUser);
+        }
       }
     };
     window.addEventListener('message', handleContextMessage);
     try {
       if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: 'fme-cms-user-context-request', page: 'ptm' }, '*');
+        window.parent.postMessage({ type: 'fme-cms-user-context-request', page: activeSection || 'ptm' }, window.location.origin);
       }
     } catch { }
     return () => window.removeEventListener('message', handleContextMessage);
-  }, []);
+  }, [activeSection]);
 
   const handleLogout = async () => {
     try {
@@ -572,7 +584,9 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
   }, [currentUser, isAdmin, selectedTopicItem]);
 
   const formStateRef = useRef({ headerInfo, ptmRows });
-  const savedSnapshotRef = useRef('');
+  const formRevisionRef = useRef(0);
+  const savedRevisionRef = useRef(0);
+  const lastHistoryPushAtRef = useRef(0);
   const historyRef = useRef({ undo: [], redo: [] });
   const [, refreshHistory] = useState(0);
   const [isSendMailOpen, setIsSendMailOpen] = useState(false);
@@ -749,16 +763,39 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
     };
   }, [currentView, ptmRows.length]);
 
+  const MAX_HISTORY_ENTRIES = 30;
+  const HISTORY_COALESCE_MS = 800;
+
+  const cloneFormStateForHistory = (state) => ({
+    headerInfo: state?.headerInfo ? { ...state.headerInfo } : {},
+    ptmRows: Array.isArray(state?.ptmRows) ? state.ptmRows.map((row) => (row && typeof row === 'object' ? { ...row } : row)) : [],
+  });
+
   const updateFormState = (key, setter, update) => {
     const current = formStateRef.current;
     const resolved = typeof update === 'function' ? update(current[key]) : update;
     if (Object.is(resolved, current[key])) return;
-    historyRef.current.undo.push(structuredClone(current));
-    historyRef.current.redo = [];
+    const now = Date.now();
+    const shouldPushHistory =
+      historyRef.current.undo.length === 0 ||
+      now - lastHistoryPushAtRef.current >= HISTORY_COALESCE_MS;
+    if (shouldPushHistory) {
+      if (historyRef.current.undo.length >= MAX_HISTORY_ENTRIES) {
+        historyRef.current.undo.shift();
+      }
+      historyRef.current.undo.push(cloneFormStateForHistory(current));
+      lastHistoryPushAtRef.current = now;
+      if (historyRef.current.undo.length === 1) {
+        refreshHistory((version) => version + 1);
+      }
+    }
+    if (historyRef.current.redo.length > 0) {
+      historyRef.current.redo = [];
+    }
     const next = { ...current, [key]: resolved };
     formStateRef.current = next;
+    formRevisionRef.current += 1;
     setter(resolved);
-    refreshHistory((version) => version + 1);
   };
 
   const updateHeaderInfo = (update) => updateFormState('headerInfo', setHeaderInfo, update);
@@ -954,8 +991,12 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
   const undoFormChange = () => {
     const previous = historyRef.current.undo.pop();
     if (!previous) return;
-    historyRef.current.redo.push(structuredClone(formStateRef.current));
+    if (historyRef.current.redo.length >= MAX_HISTORY_ENTRIES) {
+      historyRef.current.redo.shift();
+    }
+    historyRef.current.redo.push(cloneFormStateForHistory(formStateRef.current));
     formStateRef.current = previous;
+    formRevisionRef.current += 1;
     setHeaderInfo(previous.headerInfo);
     setPtmRows(previous.ptmRows);
     refreshHistory((version) => version + 1);
@@ -964,8 +1005,12 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
   const redoFormChange = () => {
     const next = historyRef.current.redo.pop();
     if (!next) return;
-    historyRef.current.redo.push(structuredClone(formStateRef.current));
+    if (historyRef.current.undo.length >= MAX_HISTORY_ENTRIES) {
+      historyRef.current.undo.shift();
+    }
+    historyRef.current.undo.push(cloneFormStateForHistory(formStateRef.current));
     formStateRef.current = next;
+    formRevisionRef.current += 1;
     setHeaderInfo(next.headerInfo);
     setPtmRows(next.ptmRows);
     refreshHistory((version) => version + 1);
@@ -1056,16 +1101,18 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
     try {
       const hasTopicId = Boolean(selectedTopicItem?.id);
       const sheetKey = hasTopicId ? `item_${selectedTopicItem.id}` : `unit_${selectedUnit}`;
+      const revisionAtSave = formRevisionRef.current;
 
       const saveRes = await sheetApi.save(sheetKey, {
         headerInfo: updatedHeaderInfo,
         rows: currentRows,
+        isAutoSave: silent,
       });
       if (saveRes && saveRes.success === false) {
         throw new Error(saveRes.message || 'Failed to save sheet data');
       }
 
-      savedSnapshotRef.current = JSON.stringify(formStateRef.current);
+      savedRevisionRef.current = revisionAtSave;
       if (!silent) showToast('Changes saved to database.');
     } catch (error) {
       console.warn('Could not save PTM form changes to database', error);
@@ -1076,12 +1123,11 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
   useEffect(() => {
     if (currentView !== 'form') return undefined;
     formStateRef.current = { headerInfo, ptmRows };
-    const currentSnapshot = JSON.stringify(formStateRef.current);
-    if (currentSnapshot === savedSnapshotRef.current) return undefined;
+    if (formRevisionRef.current === savedRevisionRef.current) return undefined;
 
     const timer = setTimeout(() => {
       persistFormChanges({ silent: true });
-    }, 650);
+    }, 1200);
 
     return () => clearTimeout(timer);
   }, [ptmRows, headerInfo, currentView, selectedUnit, selectedTopicItem?.id]);
@@ -1203,7 +1249,9 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
     setPtmRows(nextRows);
     setHeaderInfo(nextHeaderInfo);
     formStateRef.current = { ptmRows: nextRows, headerInfo: nextHeaderInfo };
-    savedSnapshotRef.current = JSON.stringify(formStateRef.current);
+    formRevisionRef.current = 0;
+    savedRevisionRef.current = 0;
+    lastHistoryPushAtRef.current = 0;
     historyRef.current = { undo: [], redo: [] };
     setCurrentView('form');
     showToast(`Opening PTM Form for: ${item.topic}`);
@@ -1614,7 +1662,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
             )}
 
             {activeTab === 'Template' ? (
-              <PTMTemplateManager
+              <TemplatePtmPage
                 isAdmin={isAdmin}
                 currentUser={currentUser}
                 dbEmployees={dbEmployees}
@@ -1700,20 +1748,52 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
 
                 {/* 3. Table matching user screenshot with BLUE clickable topic links */}
                 <div>
-                  <PTMDashboardTable
-                    items={paginatedItems}
-                    unitSelected={Boolean(selectedUnit)}
-                    onOpenForm={handleOpenForm}
-                    onEdit={(row) => {
-                      setEditingSheetItem(row);
-                      setIsAddModalOpen(true);
-                    }}
-                    onCopy={handleCopyListItem}
-                    onDelete={handleDeleteListItem}
-                    onExportRow={handleExportList}
-                    pageStartIndex={(currentPage - 1) * itemsPerPage}
-                    canDelete={isAdmin}
-                  />
+                  {activeTab === 'Department' ? (
+                    <DepartmentPtmPage
+                      items={paginatedItems}
+                      unitSelected={Boolean(selectedUnit)}
+                      onOpenForm={handleOpenForm}
+                      onEdit={(row) => {
+                        setEditingSheetItem(row);
+                        setIsAddModalOpen(true);
+                      }}
+                      onCopy={handleCopyListItem}
+                      onDelete={handleDeleteListItem}
+                      onExportRow={handleExportList}
+                      pageStartIndex={(currentPage - 1) * itemsPerPage}
+                      canDelete={isAdmin}
+                    />
+                  ) : activeTab === 'Self PTM' ? (
+                    <SelfPtmPage
+                      items={paginatedItems}
+                      unitSelected={Boolean(selectedUnit)}
+                      onOpenForm={handleOpenForm}
+                      onEdit={(row) => {
+                        setEditingSheetItem(row);
+                        setIsAddModalOpen(true);
+                      }}
+                      onCopy={handleCopyListItem}
+                      onDelete={handleDeleteListItem}
+                      onExportRow={handleExportList}
+                      pageStartIndex={(currentPage - 1) * itemsPerPage}
+                      canDelete={isAdmin}
+                    />
+                  ) : (
+                    <PlantPtmPage
+                      items={paginatedItems}
+                      unitSelected={Boolean(selectedUnit)}
+                      onOpenForm={handleOpenForm}
+                      onEdit={(row) => {
+                        setEditingSheetItem(row);
+                        setIsAddModalOpen(true);
+                      }}
+                      onCopy={handleCopyListItem}
+                      onDelete={handleDeleteListItem}
+                      onExportRow={handleExportList}
+                      pageStartIndex={(currentPage - 1) * itemsPerPage}
+                      canDelete={isAdmin}
+                    />
+                  )}
                 </div>
 
                 {/* 4. Pagination */}

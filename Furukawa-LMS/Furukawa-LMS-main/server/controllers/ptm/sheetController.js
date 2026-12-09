@@ -29,11 +29,14 @@ export async function getSheet(req, res) {
   }
 }
 
+const lastAutoSnapshotByKey = new Map();
+const AUTO_SNAPSHOT_INTERVAL_MS = 5 * 60 * 1000;
+
 export async function saveSheet(req, res) {
   try {
     await PTMModel.ensureInitialized();
     const { key } = req.params;
-    const { headerInfo, rows } = req.body;
+    const { headerInfo, rows, isAutoSave } = req.body;
 
     // Check if rows are being deleted from an existing sheet
     if (Array.isArray(rows)) {
@@ -66,10 +69,17 @@ export async function saveSheet(req, res) {
     const headerStr = headerInfo ? JSON.stringify(headerInfo) : null;
     const rowsStr = rows ? JSON.stringify(rows) : null;
 
-    await PTMModel.snapshotSheetRevision(key, {
-      savedBy: req.headers['x-user-name'] || '',
-      reason: 'save',
-    });
+    const now = Date.now();
+    const lastSnapshotAt = lastAutoSnapshotByKey.get(key) || 0;
+    const shouldSnapshot = !isAutoSave || (now - lastSnapshotAt >= AUTO_SNAPSHOT_INTERVAL_MS);
+
+    if (shouldSnapshot) {
+      lastAutoSnapshotByKey.set(key, now);
+      await PTMModel.snapshotSheetRevision(key, {
+        savedBy: req.headers['x-user-name'] || '',
+        reason: isAutoSave ? 'autosave' : 'save',
+      });
+    }
 
     await PTMModel.upsertSheet(key, headerStr, rowsStr);
 

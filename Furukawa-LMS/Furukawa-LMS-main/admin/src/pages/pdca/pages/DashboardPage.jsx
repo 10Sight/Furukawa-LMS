@@ -18,8 +18,10 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import FilterToolbar, { TableActionBar } from '@components/pdca/FilterToolbar';
 import TabNavigation from '@components/pdca/TabNavigation';
-import PDCATable from '@components/pdca/PDCATable';
-import CFTCardGrid from '@components/pdca/CFTCardGrid';
+import PlantPdcaPage from './plant/PlantPdcaPage';
+import DepartmentPdcaPage from './department/DepartmentPdcaPage';
+import SelfPdcaPage from './self-pdca/SelfPdcaPage';
+import CftPdcaPage from './cft/CftPdcaPage';
 import Pagination from '@components/pdca/Pagination';
 import AddPDCAModal from '@components/pdca/AddPDCAModal';
 import AddCFTModal from '@components/pdca/AddCFTModal';
@@ -554,7 +556,7 @@ export default function DashboardPage() {
 
       {/* 4. Table or CFT Card Boxes */}
       {activeTab === 'CFT' ? (
-        <CFTCardGrid
+        <CftPdcaPage
           items={paginatedData}
           currentUser={userContext?.user}
           pageStartIndex={pageStartIndex}
@@ -567,8 +569,42 @@ export default function DashboardPage() {
           onOpenAddMember={(item) => setTargetItemForMemberModal(item)}
           onEdit={handleEditPDCA}
         />
+      ) : activeTab === 'Department' ? (
+        <DepartmentPdcaPage
+          items={paginatedData}
+          currentUser={userContext?.user}
+          activeTab={activeTab}
+          selectedDepartment={deptFilterToApply}
+          pageStartIndex={pageStartIndex}
+          selectedPlant={selectedPlant}
+          selectedDate={selectedDate}
+          onClearDate={() => setSelectedDate('')}
+          onDownload={handleDownloadPDCASheet}
+          onCopy={handleCopy}
+          onDelete={requestDeletePDCA}
+          onTopicClick={(topicRow) => navigate(`/sheet/${encodeURIComponent(topicRow.id)}`, { state: { fromScope: activeTab, targetDept: deptFilterToApply, returnTo: '/' } })}
+          onOpenAddMember={(item) => setTargetItemForMemberModal(item)}
+          onEdit={handleEditPDCA}
+        />
+      ) : activeTab === 'Self PDCA' ? (
+        <SelfPdcaPage
+          items={paginatedData}
+          currentUser={userContext?.user}
+          activeTab={activeTab}
+          selectedDepartment={deptFilterToApply}
+          pageStartIndex={pageStartIndex}
+          selectedPlant={selectedPlant}
+          selectedDate={selectedDate}
+          onClearDate={() => setSelectedDate('')}
+          onDownload={handleDownloadPDCASheet}
+          onCopy={handleCopy}
+          onDelete={requestDeletePDCA}
+          onTopicClick={(topicRow) => navigate(`/sheet/${encodeURIComponent(topicRow.id)}`, { state: { fromScope: activeTab, targetDept: deptFilterToApply, returnTo: '/' } })}
+          onOpenAddMember={(item) => setTargetItemForMemberModal(item)}
+          onEdit={handleEditPDCA}
+        />
       ) : (
-        <PDCATable
+        <PlantPdcaPage
           items={paginatedData}
           currentUser={userContext?.user}
           activeTab={activeTab}

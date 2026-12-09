@@ -25,6 +25,11 @@ import { getLpaPdcaTopic, saveLpaPdcaSnapshot, extractObservationsFromSheet, cre
 import { isRecordCreator, isUserInSameDepartmentAsRecord, canEditRecord, resolvePDCASheetRows, getPDCASheetStatusSummary, getUserPrimaryDepartment, getUserPrimarySection } from '@pages/pdca/data/recordFilters.js';
 import LpaTable from '../../components/lpa/LpaTable';
 import LpaGraphSection from '../../components/lpa/LpaGraphSection';
+import LpaGraphPage from './graph/LpaGraphPage';
+import LpaAssemblyPage from './assembly/LpaAssemblyPage';
+import LpaAssemblyPdcaPage from './assembly/LpaAssemblyPdcaPage';
+import LpaCcPage from './cc/LpaCcPage';
+import LpaCcPdcaPage from './cc/LpaCcPdcaPage';
 import { matchesLpaDateRange, normalizeLpaDate } from './lpaDateFilters.js';
 import { PDCA_DEPARTMENTS } from '@pages/pdca/data/pdcaConstants.js';
 
@@ -215,7 +220,7 @@ function LpaPageContent({ viewContext }) {
     try {
       await lpaApi.restoreRecord(item.id);
       setRecycleBinItems((prev) => prev.filter((r) => r.id !== item.id));
-      await refresh();
+      await load();
       setMessage({ text: `Restored "${item.name || item.id}" from Recycle Bin.` });
     } catch (err) {
       setMessage({ error: true, text: err?.response?.data?.message || err?.message || 'Failed to restore LPA sheet.' });
@@ -743,7 +748,7 @@ function LpaPageContent({ viewContext }) {
 
     const newRecord = {
       section: formData.section,
-      name: `${isAssembly ? 'Assembly LPA Check Sheet' : 'C&C LPA Check Sheet'} · ${formData.date} (${createdLevelName}) · Shift ${formData.shift || (targetLevel === 'L3' ? 'A' : 'G')}`,
+      name: `${isAssembly ? 'Assembly LPA Check Sheet' : 'C&C LPA Check Sheet'} Â· ${formData.date} (${createdLevelName}) Â· Shift ${formData.shift || (targetLevel === 'L3' ? 'A' : 'G')}`,
       unit: targetUnit,
       targetLevel,
       level: targetLevel,
@@ -1062,27 +1067,19 @@ function LpaPageContent({ viewContext }) {
     return { ...item, source: 'lpa', section: activeSection, sheet: sheetData };
   }), [allPdcaSheets, activeSection, selectedUnit, pdcaDate, records, assemblyTemplate, ccTemplate]);
 
-  const handleOpenSpecificPdcaSheet = async (sheetItem) => {
+  const handleOpenSpecificPdcaSheet = (sheetItem) => {
     let sheetData = null;
     const hasMeaningfulRows = (s) => Array.isArray(s?.rows) && s.rows.some(r => Boolean(
       r?.date?.trim() || r?.observation?.trim() || r?.rootCause?.trim() || r?.counterMeasure?.trim() ||
       (r?.status && r?.status !== 'Not-Started') || r?.staffEmployee?.trim() || r?.department?.trim()
     ));
 
-    // 1. Fetch fresh sheet directly from backend API
-    try {
-      const fetched = await pdcaApi.getSheet(sheetItem.id);
-      if (hasMeaningfulRows(fetched)) {
-        sheetData = fetched;
-        try {
-          localStorage.setItem(`lpa_pdca_saved_${sheetItem.id}`, JSON.stringify(fetched));
-        } catch { }
-      }
-    } catch (err) {
-      console.warn('Could not fetch sheet from backend API:', err);
+    // 1. Use in-memory sheetItem.sheet immediately if it has meaningful rows
+    if (sheetItem.sheet && hasMeaningfulRows(sheetItem.sheet)) {
+      sheetData = sheetItem.sheet;
     }
 
-    // 2. Check localStorage if backend didn't return meaningful rows
+    // 2. Otherwise check localStorage cache synchronously for instant open
     if (!sheetData) {
       try {
         const saved = localStorage.getItem(`lpa_pdca_saved_${sheetItem.id}`);
@@ -1097,19 +1094,9 @@ function LpaPageContent({ viewContext }) {
       }
     }
 
-    // 3. Check sheetItem.sheet
-    if (!sheetData && sheetItem.sheet && hasMeaningfulRows(sheetItem.sheet)) {
+    // 3. Use sheetItem.sheet even if unstarted, or fallback template (PDCASheet hydrates fresh data from backend on mount)
+    if (!sheetData && sheetItem.sheet && Array.isArray(sheetItem.sheet.rows) && sheetItem.sheet.rows.length > 0) {
       sheetData = sheetItem.sheet;
-    }
-
-    // 4. Fallback to fetched backend or localStorage even if unstarted
-    if (!sheetData) {
-      try {
-        const fetched = await pdcaApi.getSheet(sheetItem.id);
-        if (fetched && Array.isArray(fetched.rows) && fetched.rows.length > 0) {
-          sheetData = fetched;
-        }
-      } catch { }
     }
 
     if (!sheetData) {
@@ -1271,7 +1258,7 @@ function LpaPageContent({ viewContext }) {
     }
 
     setIsCreatePdcaModalOpen(false);
-    setMessage({ text: `✓ PDCA Sheet "${newSheet.title}" created successfully.` });
+    setMessage({ text: `âœ“ PDCA Sheet "${newSheet.title}" created successfully.` });
   };
 
   const canDeletePdcaSheet = (sheet) => {
@@ -1336,14 +1323,14 @@ function LpaPageContent({ viewContext }) {
     };
     handleAddPDCA(recordToSave);
     setPdcaModalMode(null);
-    showToast?.('✓ PDCA record created successfully');
+    showToast?.('âœ“ PDCA record created successfully');
     refreshData?.();
   };
 
   const handleUpdatePdca = (updatedRecord) => {
     handleUpdatePDCA(updatedRecord);
     setPdcaModalMode(null);
-    showToast?.('✓ PDCA record updated successfully');
+    showToast?.('âœ“ PDCA record updated successfully');
     refreshData?.();
   };
 
@@ -1440,7 +1427,7 @@ function LpaPageContent({ viewContext }) {
   if (editor && sheet) return <div className="fixed inset-0 z-40 h-dvh w-full bg-white text-slate-800 flex flex-col overflow-hidden">
     <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-3 py-2 bg-white shrink-0">
       {canEditCurrentRecord ? (
-        <button type="button" disabled={busy} onClick={saveEditor} className={primary}><Save size={16} />{busy ? 'Saving…' : 'Save'}</button>
+        <button type="button" disabled={busy} onClick={saveEditor} className={primary}><Save size={16} />{busy ? 'Savingâ€¦' : 'Save'}</button>
       ) : (
         <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-xs font-bold" title="Only the creator and admin can edit this form">
           <Eye size={14} className="text-amber-600" />
@@ -1448,7 +1435,7 @@ function LpaPageContent({ viewContext }) {
         </span>
       )}
       <button type="button" disabled={busy} onClick={handleBack} className={button}><ArrowLeft size={16} />Back</button>
-      <span className="text-xs text-slate-500 truncate max-w-xs">{editor.name} · {sheet.name}{dirty ? ' · Unsaved changes' : ''}</span>
+      <span className="text-xs text-slate-500 truncate max-w-xs">{editor.name} Â· {sheet.name}{dirty ? ' Â· Unsaved changes' : ''}</span>
       <div className="ml-auto flex items-center gap-2">
         <button type="button" onClick={() => setZoom(value => Math.min(200, value + 10))} disabled={zoom >= 200} className={button} title="Zoom In"><ZoomIn size={16} /><span className="sr-only">Zoom In</span></button>
         <span className="text-xs w-10 text-center">{zoom}%</span>
@@ -1548,7 +1535,7 @@ function LpaPageContent({ viewContext }) {
           </div>
         </div>
       </div>
-      <LpaGraphSection
+      <LpaGraphPage
         records={graphRecords}
         loading={loading}
         selectedUnit={selectedUnit}
@@ -1556,7 +1543,7 @@ function LpaPageContent({ viewContext }) {
         isAdmin={isAdmin}
       />
       <input ref={fileInput} type="file" accept=".xlsx,.xls" onChange={selectFile} className="hidden" aria-label="Upload LPA Excel" />
-      {loading ? <p role="status" className="text-sm text-slate-500">Loading saved LPA workbooks…</p> : <section className="space-y-5">
+      {loading ? <p role="status" className="text-sm text-slate-500">Loading saved LPA workbooksâ€¦</p> : <section className="space-y-5">
         {status}
         {pendingUpload && selectedUnit && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm"><span>{pendingUpload.name} has not been saved.</span><button type="button" disabled={busy || (pendingUpload.unit && pendingUpload.unit !== selectedUnit)} onClick={() => upload(pendingUpload)} className={button}>Retry Upload</button></div>}
         {!selectedUnit ? (
@@ -1633,391 +1620,103 @@ function LpaPageContent({ viewContext }) {
             )}
 
             {['assembly', 'cc'].includes(activeSection) && activeSubTab === 'pdca' ? (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 p-3 bg-white">
-                  <div className="flex flex-wrap items-center gap-3 flex-1">
-                    {dateRangeControls}
-                    <label className="flex items-center gap-2 text-sm font-medium text-slate-600">
-                      <CalendarDays size={17} />
-                      <span>Audit date</span>
-                      <input
-                        type="date"
-                        value={pdcaDate}
-                        onChange={event => setPdcaDate(event.target.value)}
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100"
-                      />
-                    </label>
-                    <label className="relative min-w-[240px] flex-1 max-w-md">
-                      <Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                      <input
-                        value={searchQuery}
-                        onChange={event => setSearchQuery(event.target.value)}
-                        placeholder="Search by worksheet or department…"
-                        className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-blue-400"
-                      />
-                    </label>
-                  </div>
-
-                  <div className="flex items-center gap-2.5">
-                    {/* Create PDCA Option - Available to all users */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const userDept = (effectiveAuthUser && getUserPrimaryDepartment(effectiveAuthUser)) ||
-                          (typeof effectiveAuthUser?.department === 'string' ? effectiveAuthUser.department : effectiveAuthUser?.department?.name) ||
-                          effectiveAuthUser?.deptName ||
-                          (activeSection === 'assembly' ? 'Assembly' : 'C&C');
-                        setNewPdcaForm({
-                          title: '',
-                          date: pdcaDate || todayIso,
-                          unit: selectedUnit || 'Bawal',
-                          department: userDept
-                        });
-                        setIsCreatePdcaModalOpen(true);
-                      }}
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 text-white font-semibold text-xs hover:bg-blue-700 transition-all cursor-pointer shadow-xs active:scale-98 ${!canCreatePdca ? 'hidden' : ''}`}
-                      title="Create new PDCA Sheet"
-                    >
-                      <Plus size={15} />
-                      <span>Create PDCA</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="overflow-x-auto rounded-2xl border border-[#ECEFF3] bg-white shadow-[0_2px_8px_rgba(0,0,0,0.03)]">
-                  <table className="w-full text-sm table-fixed">
-                    <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                      <tr>
-                        <th className="px-4 py-3 text-left">S.NO.</th>
-                        <th className="px-4 py-3 text-left">Worksheet</th>
-                        <th className="px-4 py-3 text-left">Unit</th>
-                        <th className="px-4 py-3 text-left">department</th>
-                        <th className="px-4 py-3 text-left">Observations</th>
-                        <th className="px-4 py-3 text-left">Status</th>
-                        <th className="px-3 py-3 text-center">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {(() => {
-                        const query = searchQuery.trim().toLowerCase();
-                        const filteredSheets = visiblePdcaSheets.filter(sh => {
-                          if (!query) return true;
-                          return (
-                            sh.title.toLowerCase().includes(query) ||
-                            (sh.unit || '').toLowerCase().includes(query) ||
-                            (sh.department || '').toLowerCase().includes(query)
-                          );
-                        });
-
-                        if (filteredSheets.length === 0) {
-                          return (
-                            <tr>
-                              <td colSpan={7} className="p-8 text-center text-sm text-slate-500">
-                                No PDCA sheets matching "{searchQuery}".
-                              </td>
-                            </tr>
-                          );
-                        }
-
-                        return filteredSheets.map((sh, idx) => {
-                          let rows = [];
-                          try {
-                            if (sh.sheet?.rows && sh.sheet.rows.length > 0) {
-                              rows = sh.sheet.rows;
-                            } else {
-                              const saved = localStorage.getItem(`lpa_pdca_saved_${sh.id}`);
-                              if (saved) {
-                                rows = JSON.parse(saved)?.rows || [];
-                              } else if (sh.isDefault) {
-                                rows = pdcaTopic?.sheet?.rows || [];
-                              }
-                            }
-                          } catch { }
-
-                          const activeCount = rows.filter(r =>
-                            Boolean(
-                              r.observation?.trim() ||
-                              r.lineArea?.trim() ||
-                              (Array.isArray(r.lineAreas) && r.lineAreas.some(l => l?.lineArea?.trim())) ||
-                              r.rootCause?.trim() ||
-                              r.counterMeasure?.trim()
-                            )
-                          ).length;
-
-                          return (
-                            <tr key={sh.id} className="hover:bg-slate-50 transition-colors">
-                              <td className="px-4 py-4 text-slate-500 font-medium">{idx + 1}</td>
-                              <td className="px-4 py-4 font-semibold">
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenSpecificPdcaSheet(sh)}
-                                  className="text-left font-semibold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer transition-colors"
-                                  title={`Open ${sh.title}`}
-                                >
-                                  {sh.title}
-                                </button>
-                              </td>
-                              <td className="px-4 py-4 text-slate-700">{sh.unit || selectedUnit || 'Bawal'}</td>
-                              <td className="px-4 py-4 text-slate-700">{sh.department || (activeSection === 'assembly' ? 'Assembly' : 'C&C')}</td>
-                              <td className="px-4 py-4 text-slate-700">
-                                {activeCount > 0 ? (
-                                  <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                                    {activeCount} active observation{activeCount === 1 ? '' : 's'} ({rows.length} total rows)
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-50 text-slate-600 border border-slate-200">
-                                    {rows.length || 10} rows (Click to add observations)
-                                  </span>
-                                )}
-                              </td>
-                              <td className="px-4 py-4 text-slate-700">
-                                <div className="grid grid-cols-2 gap-1.5 w-full">
-                                  {(() => {
-                                    const resolvedRows = resolvePDCASheetRows(sh, rows.length > 0 ? rows : (sh.isDefault ? (pdcaTopic?.sheet?.rows || []) : []));
-                                    const statusSummary = getPDCASheetStatusSummary(resolvedRows.length > 0 ? resolvedRows : rows, pdcaDate);
-                                    return (
-                                      <>
-                                        <span className="inline-flex items-center justify-between gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
-                                          <span>In-progress</span>
-                                          <span className="px-1.5 py-0.5 rounded bg-amber-100/80 text-amber-900 font-bold text-[10px] leading-none">{statusSummary.inProgress}</span>
-                                        </span>
-                                        <span className="inline-flex items-center justify-between gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-                                          <span>Done</span>
-                                          <span className="px-1.5 py-0.5 rounded bg-emerald-100/80 text-emerald-900 font-bold text-[10px] leading-none">{statusSummary.done}</span>
-                                        </span>
-                                        <span className="inline-flex items-center justify-between gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
-                                          <span>Delay</span>
-                                          <span className="px-1.5 py-0.5 rounded bg-rose-100/80 text-rose-900 font-bold text-[10px] leading-none">{statusSummary.delay}</span>
-                                        </span>
-                                        <span className="inline-flex items-center justify-between gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">
-                                          <span>Not-Started</span>
-                                          <span className="px-1.5 py-0.5 rounded bg-blue-100/80 text-blue-900 font-bold text-[10px] leading-none">{statusSummary.notStarted}</span>
-                                        </span>
-                                      </>
-                                    );
-                                  })()}
-                                </div>
-                                <span className="hidden">
-                                  Active
-                                </span>
-                              </td>
-                              <td className="px-3 py-3 text-center whitespace-nowrap">
-                                <div className="flex flex-col items-center justify-center gap-1 w-fit mx-auto">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenSpecificPdcaSheet(sh)}
-                                    className="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg border border-blue-600 bg-blue-600 text-white hover:bg-blue-700 text-xs font-semibold cursor-pointer transition-colors shadow-xs w-full"
-                                    title="Open PDCA Sheet"
-                                  >
-                                    <Eye size={13} /> Open
-                                  </button>
-                                  {canDeletePdcaSheet(sh) && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeletePdcaSheet(sh)}
-                                      className="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-[11px] font-semibold cursor-pointer transition-colors w-full"
-                                      title="Delete PDCA Sheet"
-                                    >
-                                      <Trash2 size={12} /> Delete
-                                    </button>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        });
-                      })()}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+              activeSection === 'assembly' ? (
+                <LpaAssemblyPdcaPage
+                  selectedUnit={selectedUnit}
+                  searchQuery={searchQuery}
+                  setSearchQuery={setSearchQuery}
+                  pdcaDate={pdcaDate}
+                  setPdcaDate={setPdcaDate}
+                  todayIso={todayIso}
+                  canCreatePdca={canCreatePdca}
+                  setNewPdcaForm={setNewPdcaForm}
+                  setIsCreatePdcaModalOpen={setIsCreatePdcaModalOpen}
+                  visiblePdcaSheets={visiblePdcaSheets}
+                  dateRangeControls={dateRangeControls}
+                  effectiveAuthUser={effectiveAuthUser}
+                  pdcaTopic={pdcaTopic}
+                  handleOpenSpecificPdcaSheet={handleOpenSpecificPdcaSheet}
+                  canDeletePdcaSheet={canDeletePdcaSheet}
+                  handleDeletePdcaSheet={handleDeletePdcaSheet}
+                />
+              ) : (
+                <LpaCcPdcaPage
+                  selectedUnit={selectedUnit}
+                  searchQuery={searchQuery}
+                  setSearchQuery={setSearchQuery}
+                  pdcaDate={pdcaDate}
+                  setPdcaDate={setPdcaDate}
+                  todayIso={todayIso}
+                  canCreatePdca={canCreatePdca}
+                  setNewPdcaForm={setNewPdcaForm}
+                  setIsCreatePdcaModalOpen={setIsCreatePdcaModalOpen}
+                  visiblePdcaSheets={visiblePdcaSheets}
+                  dateRangeControls={dateRangeControls}
+                  effectiveAuthUser={effectiveAuthUser}
+                  pdcaTopic={pdcaTopic}
+                  handleOpenSpecificPdcaSheet={handleOpenSpecificPdcaSheet}
+                  canDeletePdcaSheet={canDeletePdcaSheet}
+                  handleDeletePdcaSheet={handleDeletePdcaSheet}
+                />
+              )
+            ) : activeSection === 'assembly' ? (
+              <LpaAssemblyPage
+                selectedUnit={selectedUnit}
+                dateRangeControls={dateRangeControls}
+                searchQuery={searchQuery}
+                setSearchQuery={setSearchQuery}
+                setIsSendMailOpen={setIsSendMailOpen}
+                busy={busy}
+                exportAllRecords={exportAllRecords}
+                visibleRecords={visibleRecords}
+                fileInput={fileInput}
+                uploadSection={uploadSection}
+                isAdmin={isAdmin}
+                hasPermission={hasPermission}
+                canCreateLpa={canCreateLpa}
+                handleOpenCreateModal={handleOpenCreateModal}
+                paginatedSheetRows={paginatedSheetRows}
+                safeCurrentPage={safeCurrentPage}
+                itemsPerPage={itemsPerPage}
+                openSheet={openSheet}
+                formatLpaDate={formatLpaDate}
+                canDeleteWorkbook={canDeleteWorkbook}
+                deleteWorkbook={deleteWorkbook}
+                totalSheetRows={totalSheetRows}
+                totalSheetPages={totalSheetPages}
+                setCurrentPage={setCurrentPage}
+                primary={primary}
+                button={button}
+              />
             ) : (
-              <div>
-                <div className="flex flex-nowrap items-center gap-2 rounded-xl border border-slate-100 p-3 overflow-x-auto">
-                  <div className="shrink-0">{dateRangeControls}</div>
-                  <label className="relative min-w-[180px] flex-1">
-                    <Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      value={searchQuery}
-                      onChange={event => setSearchQuery(event.target.value)}
-                      placeholder="Search by form or worksheet name…"
-                      className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-blue-400"
-                    />
-                  </label>
-                  <button type="button" onClick={() => setIsSendMailOpen(true)} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-blue-600 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"><Mail size={15} />Send Mail</button>
-                  <button
-                    type="button"
-                    disabled={busy || !selectedUnit}
-                    onClick={handleOpenCreateModal}
-                    className={`${primary} shrink-0 ${!canCreateLpa ? 'hidden' : ''}`}
-                    title="Create a new blank LPA check sheet"
-                  >
-                    <Plus size={16} />Create LPA
-                  </button>
-                  <button type="button" onClick={exportAllRecords} className={`${button} shrink-0`}>
-                    <Download size={16} />Export Excel
-                  </button>
-                  {(isAdmin || hasPermission('lpa:manage') || hasPermission('lpa:upload_excel')) && (
-                    <button
-                      type="button"
-                      disabled={busy || !selectedUnit}
-                      onClick={() => { uploadSection.current = activeSection; fileInput.current?.click(); }}
-                      className={`${button} shrink-0`}
-                      title="Upload Excel workbook (Admin only)"
-                    >
-                      <Upload size={16} />Upload Excel
-                    </button>
-                  )}
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm text-slate-600">
-                    <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                      <tr>
-                        <th className="px-4 py-3 text-left">S.NO.</th>
-                        <th className="px-4 py-3 text-left">Worksheet</th>
-                        <th className="px-4 py-3 text-left">Date</th>
-                        <th className="px-4 py-3 text-left">Unit</th>
-                        <th className="px-4 py-3 text-left">Auditor Name</th>
-                        <th className="px-4 py-3 text-left">Score</th>
-                        <th className="px-4 py-3 text-left">Department</th>
-                        <th className="px-4 py-3 text-left">Section</th>
-                        <th className="px-4 py-3 text-left">Line</th>
-                        <th className="px-4 py-3 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {paginatedSheetRows.map(({ record, current, index }, rowIndex) => {
-                        const serialNo = (safeCurrentPage - 1) * itemsPerPage + rowIndex + 1;
-                        const unitVal = record.unit || selectedUnit || 'Bawal';
-                        const dateVal = formatLpaDate(current.auditDate || current.date || record.auditDate || record.date);
-                        const scoresList = getWorksheetScoresList(current, record);
-                        const deptVal = current.department || record.department || '-';
-                        const secVal = current.sectionName || current.section || record.sectionName || record.section || '-';
-                        const lineVal = current.line || record.line || '-';
-                        const auditorVal = (current.auditors && current.auditors.length > 0 && current.auditors.some(Boolean))
-                          ? current.auditors.filter(Boolean).join(', ')
-                          : (current.auditor || (record.auditors && record.auditors.length > 0 && record.auditors.some(Boolean))
-                            ? record.auditors.filter(Boolean).join(', ')
-                            : record.auditor || record.createdBy || '-');
-
-                        const levelsList = Array.isArray(record.levels) && record.levels.length > 0
-                          ? record.levels
-                          : (record.level ? [record.level] : ['L3']);
-
-                        const shiftDisplay = Array.isArray(record.shifts) && record.shifts.length > 0
-                          ? record.shifts.join(', ')
-                          : (record.shift || current.shift || 'A');
-
-                        return (
-                          <tr key={`${record.id || 'template'}-${index}`} className="hover:bg-slate-50">
-                            <td className="px-4 py-4 text-slate-500 font-medium">{serialNo}</td>
-                            <td className="px-4 py-4 font-semibold">
-                              <button
-                                type="button"
-                                onClick={() => openSheet(record, index)}
-                                className="text-left font-semibold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer transition-colors block text-sm"
-                                title={`Open ${current.name}`}
-                              >
-                                {current.name}
-                              </button>
-                              <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                                {levelsList.map(lvl => (
-                                  <span key={lvl} className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                                    {lvl === 'L3' ? 'Level 3' : lvl === 'L2' ? 'Level 2' : lvl === 'L1' ? 'Level 1' : lvl}
-                                  </span>
-                                ))}
-                                {shiftDisplay && (
-                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                                    Shift {shiftDisplay}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                            <td className="px-4 py-4 text-slate-700 whitespace-nowrap">{dateVal}</td>
-                            <td className="px-4 py-4 text-slate-700">{unitVal}</td>
-                            <td className="px-4 py-4 text-slate-700">
-                              <div className="flex items-center gap-1.5 font-medium text-xs text-slate-800">
-                                <User size={13} className="text-slate-400 shrink-0" />
-                                <span className="truncate max-w-[170px]" title={auditorVal}>{auditorVal}</span>
-                              </div>
-                            </td>
-                            <td className="px-4 py-4">
-                              <div className="flex flex-col gap-0.5 text-xs">
-                                {scoresList.map(s => (
-                                  <div key={s.label} className="whitespace-nowrap leading-tight">
-                                    <span className="text-slate-500 font-semibold">{s.label} - </span>
-                                    <span className="font-bold text-slate-900">{s.percentage}</span>
-                                  </div>
-                                ))}
-                              </div>
-                            </td>
-                            <td className="px-4 py-4 text-slate-700">{deptVal}</td>
-                            <td className="px-4 py-4 text-slate-700">{secVal}</td>
-                            <td className="px-4 py-4 text-slate-700">{lineVal}</td>
-                            <td className="px-4 py-4 text-right">
-                              {record.id && canDeleteWorkbook(record) ? (
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => deleteWorkbook(record)}
-                                  className="inline-flex items-center justify-center p-1.5 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-50 cursor-pointer transition-colors"
-                                  title="Delete form"
-                                >
-                                  <Trash2 size={15} />
-                                </button>
-                              ) : (
-                                <span className="text-slate-300">-</span>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                  {visibleRecords.length === 0 && (
-                    <p className="p-8 text-center text-sm text-slate-500">
-                      No {activeSection === 'assembly' ? 'Assembly' : 'C&C'} forms for {selectedUnit}. Click "+ Create LPA" to create a check sheet.
-                    </p>
-                  )}
-                  {totalSheetRows > 0 && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-600">
-                      <span>
-                        Showing{' '}
-                        <span className="font-semibold text-slate-800">{(safeCurrentPage - 1) * itemsPerPage + 1}</span>
-                        –
-                        <span className="font-semibold text-slate-800">{Math.min(safeCurrentPage * itemsPerPage, totalSheetRows)}</span>
-                        {' '}of{' '}
-                        <span className="font-semibold text-slate-800">{totalSheetRows}</span>
-                        {' '}sheets
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                          disabled={safeCurrentPage <= 1}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          <ChevronLeft size={14} />
-                          Previous
-                        </button>
-                        <span className="px-2 font-semibold text-slate-700">
-                          Page {safeCurrentPage} of {totalSheetPages}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setCurrentPage(prev => Math.min(totalSheetPages, prev + 1))}
-                          disabled={safeCurrentPage >= totalSheetPages}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          Next
-                          <ChevronRight size={14} />
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
+              <LpaCcPage
+                selectedUnit={selectedUnit}
+                dateRangeControls={dateRangeControls}
+                searchQuery={searchQuery}
+                setSearchQuery={setSearchQuery}
+                setIsSendMailOpen={setIsSendMailOpen}
+                busy={busy}
+                exportAllRecords={exportAllRecords}
+                visibleRecords={visibleRecords}
+                fileInput={fileInput}
+                uploadSection={uploadSection}
+                isAdmin={isAdmin}
+                hasPermission={hasPermission}
+                canCreateLpa={canCreateLpa}
+                handleOpenCreateModal={handleOpenCreateModal}
+                paginatedSheetRows={paginatedSheetRows}
+                safeCurrentPage={safeCurrentPage}
+                itemsPerPage={itemsPerPage}
+                openSheet={openSheet}
+                formatLpaDate={formatLpaDate}
+                canDeleteWorkbook={canDeleteWorkbook}
+                deleteWorkbook={deleteWorkbook}
+                totalSheetRows={totalSheetRows}
+                totalSheetPages={totalSheetPages}
+                setCurrentPage={setCurrentPage}
+                primary={primary}
+                button={button}
+              />
             )}
           </div>
         </>}

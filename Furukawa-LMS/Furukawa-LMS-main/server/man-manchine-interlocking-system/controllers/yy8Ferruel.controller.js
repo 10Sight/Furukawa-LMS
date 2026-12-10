@@ -115,6 +115,7 @@ export const getYy8Records = async (req, res) => {
             page: req.query.page,
             limit: req.query.limit,
             date: req.query.date,
+            month: req.query.month,
             shift: req.query.shift,
             status: req.query.status,
             search: req.query.search,

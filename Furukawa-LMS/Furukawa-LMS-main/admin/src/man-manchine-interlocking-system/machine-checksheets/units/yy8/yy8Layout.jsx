@@ -17,7 +17,6 @@ import {
   ResponsiveContainer,
   BarChart,
   Bar,
-  Cell,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -110,14 +109,19 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
   const [records, setRecords] = useState([]);
   const [totalRecords, setTotalRecords] = useState(0);
   const [todayCount, setTodayCount] = useState(0);
-  const [dailySummary, setDailySummary] = useState({ date: '', total: 0, ok: 0, ng: 0 });
+  const [dailySummary, setDailySummary] = useState({ month: '', total: 0, ok: 0, ng: 0 });
+  const [monthlyDailySeries, setMonthlyDailySeries] = useState([]);
   const [totalPages, setTotalPages] = useState(1);
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   // Top + Excel-style Column Filters
-  const [dateFilter, setDateFilter] = useState('');
+  const defaultMonth = useMemo(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  }, []);
+  const [monthFilter, setMonthFilter] = useState(defaultMonth);
   const [shiftFilter, setShiftFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [searchInput, setSearchInput] = useState('');
@@ -265,7 +269,7 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
         const data = await fetchYy8FerruelRecords({
           page: currentPage,
           limit: PAGE_SIZE,
-          date: dateFilter,
+          month: monthFilter,
           shift: shiftFilter,
           status: statusFilter,
           search: debouncedSearch,
@@ -278,11 +282,14 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
         setTodayCount(Number(data?.todayCount || 0));
         if (data?.dailySummary) {
           setDailySummary({
-            date: data.dailySummary.date || '',
+            month: data.dailySummary.month || '',
             total: Number(data.dailySummary.total || 0),
             ok: Number(data.dailySummary.ok || 0),
             ng: Number(data.dailySummary.ng || 0),
           });
+        }
+        if (Array.isArray(data?.monthlyDailySeries)) {
+          setMonthlyDailySeries(data.monthlyDailySeries);
         }
         setTotalPages(Math.max(1, Number(data?.totalPages || 1)));
         setErrorMsg('');
@@ -292,7 +299,7 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
         if (!silent) setLoading(false);
       }
     },
-    [isGujrat, currentPage, dateFilter, shiftFilter, statusFilter, debouncedSearch, excelFilters, sortBy, sortDir]
+    [isGujrat, currentPage, monthFilter, shiftFilter, statusFilter, debouncedSearch, excelFilters, sortBy, sortDir]
   );
 
   useEffect(() => {
@@ -308,14 +315,36 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
 
   const startIndex = (currentPage - 1) * PAGE_SIZE;
 
-  const dailyChartData = useMemo(
-    () => [
-      { name: 'Total Process', count: dailySummary.total, color: '#2563eb' },
-      { name: 'OK', count: dailySummary.ok, color: '#10b981' },
-      { name: 'NG', count: dailySummary.ng, color: '#ef4444' },
-    ],
-    [dailySummary]
-  );
+  const monthlyChartData = useMemo(() => {
+    if (Array.isArray(monthlyDailySeries) && monthlyDailySeries.length > 0) {
+      return monthlyDailySeries;
+    }
+    const [yr, mo] = (monthFilter && /^\d{4}-\d{2}$/.test(monthFilter) ? monthFilter : defaultMonth)
+      .split('-')
+      .map(Number);
+    const days = new Date(yr, mo, 0).getDate();
+    return Array.from({ length: days }, (_, idx) => {
+      const d = String(idx + 1).padStart(2, '0');
+      return {
+        date: `${yr}-${String(mo).padStart(2, '0')}-${d}`,
+        label: d,
+        total: 0,
+        ok: 0,
+        ng: 0,
+      };
+    });
+  }, [monthlyDailySeries, monthFilter, defaultMonth]);
+
+  const monthlyChartTitle = useMemo(() => {
+    if (dailySummary.month) {
+      const [yr, mo] = dailySummary.month.split('-').map(Number);
+      if (yr && mo) {
+        return new Date(yr, mo - 1, 1).toLocaleString('en-US', { month: 'short', year: 'numeric' });
+      }
+      return dailySummary.month;
+    }
+    return new Date().toLocaleString('en-US', { month: 'short', year: 'numeric' });
+  }, [dailySummary.month]);
 
   return (
     <div className="flex flex-col gap-5 w-full">
@@ -431,14 +460,14 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
               </div>
 
               <input
-                type="date"
-                min="2026-12-01"
-                value={dateFilter}
+                type="month"
+                min="2026-12"
+                value={monthFilter}
                 onChange={(e) => {
-                  setDateFilter(e.target.value);
+                  setMonthFilter(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:border-blue-500 outline-none"
+                className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:border-blue-500 outline-none font-semibold text-slate-700"
               />
 
               <select
@@ -468,11 +497,11 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
                 <option value="NG">NG Only</option>
               </select>
 
-              {(dateFilter || shiftFilter || statusFilter || searchInput || Object.keys(excelFilters).length > 0 || sortBy) && (
+              {(monthFilter !== defaultMonth || shiftFilter || statusFilter || searchInput || Object.keys(excelFilters).length > 0 || sortBy) && (
                 <button
                   type="button"
                   onClick={() => {
-                    setDateFilter('');
+                    setMonthFilter(defaultMonth);
                     setShiftFilter('');
                     setStatusFilter('');
                     setSearchInput('');
@@ -495,7 +524,7 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
             </div>
           )}
 
-          {/* Daily Process Graph (Total in Blue, OK in Green, NG in Red) */}
+          {/* Monthly Day-wise Process Graph (Total in Blue, OK in Green, NG in Red) */}
           <div className="bg-white border border-slate-200 rounded-2xl p-4 px-5 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
               <div className="flex items-center gap-2">
@@ -504,10 +533,10 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
                 </div>
                 <div>
                   <h4 className="text-sm font-extrabold text-slate-900 m-0">
-                    Daily Ferruel Crimping Summary {dailySummary.date ? `(${dailySummary.date})` : ''}
+                    Monthly Ferruel Crimping Summary {monthlyChartTitle ? `— ${monthlyChartTitle}` : ''}
                   </h4>
                   <p className="text-xs text-slate-500 m-0">
-                    Total Process vs. OK &amp; NG inspection counts
+                    Day-wise Total Process vs. OK &amp; NG inspection counts for the month
                   </p>
                 </div>
               </div>
@@ -528,31 +557,59 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
               </div>
             </div>
 
-            <div className="w-full max-w-xl h-56">
-              <ResponsiveContainer width="100%" height={224} debounce={50}>
-                <BarChart data={dailyChartData} barCategoryGap="30%" margin={{ top: 24, right: 20, left: 0, bottom: 6 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                  <XAxis
-                    dataKey="name"
-                    tick={{ fontSize: 13, fontWeight: 700, fill: "#1e293b" }}
-                    axisLine={{ stroke: "#cbd5e1" }}
-                    tickLine={false}
-                  />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: "#475569" }} />
-                  <Tooltip />
-                  <Bar dataKey="count" maxBarSize={64} radius={[6, 6, 0, 0]} isAnimationActive={false}>
-                    {dailyChartData.map((entry) => (
-                      <Cell key={entry.name} fill={entry.color} />
-                    ))}
-                    <LabelList
-                      dataKey="count"
-                      position="top"
-                      formatter={(v) => Number(v || 0).toLocaleString()}
-                      style={{ fontSize: 13, fontWeight: 800, fill: "#0f172a" }}
+            <div className="overflow-x-auto overflow-y-hidden min-w-0 border border-slate-200 rounded-xl p-3 bg-slate-50/40">
+              <div
+                className="h-72"
+                style={{ minWidth: `${Math.max(1100, monthlyChartData.length * 95)}px` }}
+              >
+                <ResponsiveContainer width="100%" height={280} debounce={50}>
+                  <BarChart
+                    data={monthlyChartData}
+                    barGap={4}
+                    barCategoryGap="18%"
+                    margin={{ top: 26, right: 16, left: 0, bottom: 8 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fontSize: 13, fontWeight: 700, fill: "#1e293b" }}
+                      axisLine={{ stroke: "#cbd5e1" }}
+                      tickLine={false}
+                      interval={0}
                     />
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+                    <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: "#475569" }} />
+                    <Tooltip
+                      labelFormatter={(lbl) =>
+                        dailySummary.month ? `Date: ${dailySummary.month}-${lbl}` : `Day ${lbl}`
+                      }
+                    />
+                    <Bar dataKey="total" name="Total Process" fill="#2563eb" barSize={24} maxBarSize={28} radius={[4, 4, 0, 0]} isAnimationActive={false}>
+                      <LabelList
+                        dataKey="total"
+                        position="top"
+                        formatter={(v) => (v > 0 ? v : '')}
+                        style={{ fontSize: 12, fontWeight: 800, fill: "#1d4ed8" }}
+                      />
+                    </Bar>
+                    <Bar dataKey="ok" name="OK" fill="#10b981" barSize={24} maxBarSize={28} radius={[4, 4, 0, 0]} isAnimationActive={false}>
+                      <LabelList
+                        dataKey="ok"
+                        position="top"
+                        formatter={(v) => (v > 0 ? v : '')}
+                        style={{ fontSize: 12, fontWeight: 800, fill: "#047857" }}
+                      />
+                    </Bar>
+                    <Bar dataKey="ng" name="NG" fill="#ef4444" barSize={24} maxBarSize={28} radius={[4, 4, 0, 0]} isAnimationActive={false}>
+                      <LabelList
+                        dataKey="ng"
+                        position="top"
+                        formatter={(v) => (v > 0 ? v : '')}
+                        style={{ fontSize: 12, fontWeight: 800, fill: "#dc2626" }}
+                      />
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
             </div>
           </div>
 

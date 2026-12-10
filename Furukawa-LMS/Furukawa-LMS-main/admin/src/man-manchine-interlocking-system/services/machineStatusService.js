@@ -110,6 +110,7 @@ export async function fetchYy8FerruelRecords({
   page = 1,
   limit = 20,
   date = "",
+  month = "",
   shift = "",
   status = "",
   search = "",
@@ -131,6 +132,7 @@ export async function fetchYy8FerruelRecords({
     limit: String(limit),
   });
   if (date) params.set("date", date);
+  if (month) params.set("month", month);
   if (shift) params.set("shift", shift);
   if (status) params.set("status", status);
   if (search) params.set("search", search);

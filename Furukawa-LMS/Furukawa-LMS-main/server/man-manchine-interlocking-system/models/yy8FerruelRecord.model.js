@@ -213,6 +213,7 @@ class Yy8FerruelRecord {
         page = 1,
         limit = 20,
         date = "",
+        month = "",
         shift = "",
         status = "",
         search = "",
@@ -244,6 +245,10 @@ class Yy8FerruelRecord {
         if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
             whereParts.push("recordDate = CAST(? AS DATE)");
             params.push(date);
+        } else if (month && /^\d{4}-\d{2}$/.test(month)) {
+            const [mYr, mMo] = month.split("-").map((n) => Number.parseInt(n, 10));
+            whereParts.push("YEAR(recordDate) = ? AND MONTH(recordDate) = ?");
+            params.push(mYr, mMo);
         }
         if (shift && ["A", "B", "C"].includes(shift.toUpperCase())) {
             whereParts.push("shift = ?");
@@ -336,21 +341,64 @@ class Yy8FerruelRecord {
         );
         const todayCount = Number(todayRows?.[0]?.todayCount || 0);
 
-        const summaryDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : todayIso;
-        const [summaryRows] = await executeQuery(
+        const summaryMonth =
+            month && /^\d{4}-\d{2}$/.test(month)
+                ? month
+                : date && /^\d{4}-\d{2}-\d{2}$/.test(date)
+                  ? date.slice(0, 7)
+                  : todayIso.slice(0, 7);
+        const [yrStr, moStr] = summaryMonth.split("-");
+        const targetYearNum = Number.parseInt(yrStr, 10);
+        const targetMonthNum = Number.parseInt(moStr, 10);
+        const daysInMonth = new Date(targetYearNum, targetMonthNum, 0).getDate();
+
+        const [monthRows] = await executeQuery(
             `SELECT
+                CONVERT(VARCHAR(10), recordDate, 23) AS dayIso,
                 COUNT(*) AS totalCount,
                 SUM(CASE WHEN (visualCheck1 = 'OK' AND (visualCheck2 = 'OK' OR visualCheck2 = '')) THEN 1 ELSE 0 END) AS okCount,
                 SUM(CASE WHEN (visualCheck1 = 'NG' OR visualCheck2 = 'NG') THEN 1 ELSE 0 END) AS ngCount
              FROM mmi_yy8_ferruel_records
-             WHERE recordDate = CAST(? AS DATE)`,
-            [summaryDate]
+             WHERE YEAR(recordDate) = ? AND MONTH(recordDate) = ?
+             GROUP BY CONVERT(VARCHAR(10), recordDate, 23)
+             ORDER BY dayIso ASC`,
+            [targetYearNum, targetMonthNum]
         );
+
+        const byDay = new Map();
+        for (const r of monthRows || []) {
+            byDay.set(String(r.dayIso), {
+                total: Number(r.totalCount || 0),
+                ok: Number(r.okCount || 0),
+                ng: Number(r.ngCount || 0),
+            });
+        }
+
+        const monthlyDailySeries = [];
+        let monthTotal = 0;
+        let monthOk = 0;
+        let monthNg = 0;
+        for (let d = 1; d <= daysInMonth; d++) {
+            const dayStr = String(d).padStart(2, "0");
+            const dayIso = `${yrStr}-${moStr}-${dayStr}`;
+            const stats = byDay.get(dayIso) || { total: 0, ok: 0, ng: 0 };
+            monthTotal += stats.total;
+            monthOk += stats.ok;
+            monthNg += stats.ng;
+            monthlyDailySeries.push({
+                date: dayIso,
+                label: dayStr,
+                total: stats.total,
+                ok: stats.ok,
+                ng: stats.ng,
+            });
+        }
+
         const dailySummary = {
-            date: summaryDate,
-            total: Number(summaryRows?.[0]?.totalCount || 0),
-            ok: Number(summaryRows?.[0]?.okCount || 0),
-            ng: Number(summaryRows?.[0]?.ngCount || 0),
+            month: `${yrStr}-${moStr}`,
+            total: monthTotal,
+            ok: monthOk,
+            ng: monthNg,
         };
 
         const [rows] = await executeQuery(
@@ -393,6 +441,7 @@ class Yy8FerruelRecord {
             total,
             todayCount,
             dailySummary,
+            monthlyDailySeries,
             page: safePage,
             limit: safeLimit,
             totalPages: Math.max(1, Math.ceil(total / safeLimit)),

@@ -36,15 +36,21 @@ function getAuditorPlanProcessModels() {
     counts.set(item.processName, (counts.get(item.processName) || 0) + 1);
   }
 
-  return rawItems.map((item) => {
-    if (counts.get(item.processName) > 1 && item.controlPlan) {
-      return `${item.processName} (${item.controlPlan})`;
+  const cpMap = {};
+  const list = rawItems.map((item) => {
+    const label =
+      counts.get(item.processName) > 1 && item.controlPlan
+        ? `${item.processName} (${item.controlPlan})`
+        : item.processName;
+    if (item.controlPlan && !cpMap[label]) {
+      cpMap[label] = item.controlPlan;
     }
-    return item.processName;
+    return label;
   });
+  return { list, cpMap };
 }
 
-const AUDITOR_PLAN_PROCESS_MODELS = getAuditorPlanProcessModels();
+const { list: AUDITOR_PLAN_PROCESS_MODELS, cpMap: AUDITOR_PLAN_CP_MAP } = getAuditorPlanProcessModels();
 
 export default function ProcessAuditCheckSheetPage({
   selectedUnit,
@@ -56,6 +62,7 @@ export default function ProcessAuditCheckSheetPage({
   checkSheetRevisionStatusTab,
   setCheckSheetRevisionStatusTab,
   checkSheetRevisions,
+  oldCheckSheets = [],
   searchQuery,
   setSearchQuery,
   handleExportCurrentTab,
@@ -80,6 +87,7 @@ export default function ProcessAuditCheckSheetPage({
   const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
   const [modelDropdownSearch, setModelDropdownSearch] = useState('');
   const [rejectModalState, setRejectModalState] = useState({ isOpen: false, rev: null, reason: '' });
+  const [processingRevId, setProcessingRevId] = useState(null);
 
   return (
         <div className="space-y-4">
@@ -272,6 +280,17 @@ export default function ProcessAuditCheckSheetPage({
                 >
                   <span>Revision</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setAllSheetsSubPage('old-procedures')}
+                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                    allSheetsSubPage === 'old-procedures'
+                      ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 ring-1 ring-black/5 font-bold'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
+                  }`}
+                >
+                  <span>Old Procedures</span>
+                </button>
               </div>
 
               {allSheetsSubPage === 'process-wise' ? (
@@ -347,7 +366,7 @@ export default function ProcessAuditCheckSheetPage({
                     </table>
                   </div>
                 </div>
-              ) : (
+              ) : allSheetsSubPage === 'revision' ? (
                 <div className="space-y-3">
                   {/* Revision 3 Status Sub-Tabs: Approved | Pending | Rejected */}
                   <div className="flex flex-wrap items-center gap-2 bg-white rounded-2xl p-2.5 border border-[#ECEFF3]">
@@ -414,7 +433,31 @@ export default function ProcessAuditCheckSheetPage({
                                 </tr>
                               ) : (
                                 filteredRevs.map((rev, idx) => (
-                                  <tr key={rev.id} className="hover:bg-[#F8FAFC] transition-colors">
+                                  <tr
+                                    key={rev.id}
+                                    onClick={() =>
+                                      setActiveDoc({
+                                        ...(rev.snapshotValues || {}),
+                                        id: rev.docId || rev.id,
+                                        title: rev.title,
+                                        code: rev.code,
+                                        manufacturingProcessModel:
+                                          rev.snapshotMeta?.manufacturingProcessModel ||
+                                          rev.snapshotValues?.manufacturingProcessModel ||
+                                          rev.title,
+                                        controlPlan:
+                                          rev.snapshotMeta?.controlPlan ||
+                                          rev.snapshotValues?.controlPlan ||
+                                          '',
+                                        folderId: 'check-sheet',
+                                        formKey: 'Process Audit Check Sheet',
+                                        unit: rev.unit || selectedUnit || 'Bawal',
+                                        isRevisionSnapshot: true,
+                                        readOnly: true,
+                                      })
+                                    }
+                                    className="hover:bg-[#F8FAFC] transition-colors cursor-pointer"
+                                  >
                                     <td className="py-3.5 px-4 text-center font-bold text-slate-400">{idx + 1}</td>
                                     <td className="py-3.5 px-4 font-bold text-slate-800">{rev.title || '-'}</td>
                                     <td className="py-3.5 px-4 font-mono text-xs text-slate-600">{rev.code || '-'}</td>
@@ -434,19 +477,29 @@ export default function ProcessAuditCheckSheetPage({
                                       </span>
                                     </td>
                                     {checkSheetRevisionStatusTab === 'pending' && currentAuditUser?.isAdmin && (
-                                      <td className="py-3.5 px-4 text-right">
+                                      <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                                         <div className="inline-flex items-center gap-1.5">
                                           <button
                                             type="button"
-                                            onClick={() => onApproveCheckSheetRevision?.(rev)}
-                                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                                            disabled={processingRevId === rev.id}
+                                            onClick={async () => {
+                                              if (processingRevId) return;
+                                              setProcessingRevId(rev.id);
+                                              try {
+                                                await onApproveCheckSheetRevision?.(rev);
+                                              } finally {
+                                                setProcessingRevId(null);
+                                              }
+                                            }}
+                                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-semibold cursor-pointer"
                                           >
-                                            Approve
+                                            {processingRevId === rev.id ? 'Approving...' : 'Approve'}
                                           </button>
                                           <button
                                             type="button"
+                                            disabled={processingRevId === rev.id}
                                             onClick={() => setRejectModalState({ isOpen: true, rev, reason: '' })}
-                                            className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
+                                            className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-semibold cursor-pointer"
                                           >
                                             Reject
                                           </button>
@@ -462,6 +515,65 @@ export default function ProcessAuditCheckSheetPage({
                       </div>
                     );
                   })()}
+                </div>
+              ) : (
+                <div className="w-full min-w-0 bg-white rounded-2xl border border-[#ECEFF3] shadow-[0_2px_8px_rgba(0,0,0,0.03)] overflow-hidden">
+                  <div className="w-full overflow-x-auto">
+                    <table className="w-full text-left border-collapse min-w-[780px]">
+                      <thead>
+                        <tr className="border-b border-[#F1F3F5] bg-[#FAFAFC] text-[11px] uppercase tracking-wider text-slate-500 font-bold">
+                          <th className="py-3.5 px-4 text-center w-14">S.No</th>
+                          <th className="py-3.5 px-4">Check Sheet / Process Name</th>
+                          <th className="py-3.5 px-4">Reference</th>
+                          <th className="py-3.5 px-4">Rev. No</th>
+                          <th className="py-3.5 px-4">Archived By</th>
+                          <th className="py-3.5 px-4">Archived At</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#F1F3F5] text-sm">
+                        {oldCheckSheets.filter((o) => !o.unit || o.unit === selectedUnit).length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="py-10 text-center text-sm text-slate-400">
+                              No old check sheet versions found for {selectedUnit}.
+                            </td>
+                          </tr>
+                        ) : (
+                          oldCheckSheets
+                            .filter((o) => !o.unit || o.unit === selectedUnit)
+                            .map((oldItem, idx) => (
+                              <tr
+                                key={oldItem.id}
+                                onClick={() =>
+                                  setActiveDoc({
+                                    ...(oldItem.snapshotValues || {}),
+                                    id: oldItem.docId || oldItem.id,
+                                    title: oldItem.title,
+                                    code: oldItem.code,
+                                    revNo: oldItem.revNo,
+                                    manufacturingProcessModel:
+                                      oldItem.snapshotMeta?.manufacturingProcessModel || oldItem.title,
+                                    controlPlan: oldItem.snapshotMeta?.controlPlan || '',
+                                    folderId: 'check-sheet',
+                                    formKey: 'Process Audit Check Sheet',
+                                    unit: oldItem.unit || selectedUnit || 'Bawal',
+                                    isOldProcedure: true,
+                                    readOnly: true,
+                                  })
+                                }
+                                className="hover:bg-[#F8FAFC] transition-colors cursor-pointer"
+                              >
+                                <td className="py-3.5 px-4 text-center font-bold text-slate-400">{idx + 1}</td>
+                                <td className="py-3.5 px-4 font-bold text-slate-800">{oldItem.title || '-'}</td>
+                                <td className="py-3.5 px-4 font-mono text-xs text-slate-600">{oldItem.code || '-'}</td>
+                                <td className="py-3.5 px-4 text-xs text-slate-600">{oldItem.revNo || '-'}</td>
+                                <td className="py-3.5 px-4 text-slate-700">{oldItem.approvedBy || '-'}</td>
+                                <td className="py-3.5 px-4 text-xs text-slate-500">{oldItem.archivedAt || '-'}</td>
+                              </tr>
+                            ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               )}
             </div>
@@ -719,7 +831,11 @@ export default function ProcessAuditCheckSheetPage({
                                         key={modelName}
                                         type="button"
                                         onClick={() => {
-                                          setNewSummaryForm((p) => ({ ...p, title: modelName }));
+                                          setNewSummaryForm((p) => ({
+                                            ...p,
+                                            title: modelName,
+                                            controlPlan: AUDITOR_PLAN_CP_MAP[modelName] || p.controlPlan || '',
+                                          }));
                                           setIsModelDropdownOpen(false);
                                           setModelDropdownSearch('');
                                         }}
@@ -809,11 +925,19 @@ export default function ProcessAuditCheckSheetPage({
                   </button>
                 </div>
                 <form
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
-                    if (!rejectModalState.reason.trim()) return;
-                    onRejectCheckSheetRevision?.(rejectModalState.rev, rejectModalState.reason.trim());
-                    setRejectModalState({ isOpen: false, rev: null, reason: '' });
+                    if (!rejectModalState.reason.trim() || processingRevId) return;
+                    const targetRev = rejectModalState.rev;
+                    setProcessingRevId(targetRev?.id || 'rejecting');
+                    try {
+                      const ok = await onRejectCheckSheetRevision?.(targetRev, rejectModalState.reason.trim());
+                      if (ok !== false) {
+                        setRejectModalState({ isOpen: false, rev: null, reason: '' });
+                      }
+                    } finally {
+                      setProcessingRevId(null);
+                    }
                   }}
                   className="p-5 space-y-4"
                 >
@@ -840,9 +964,10 @@ export default function ProcessAuditCheckSheetPage({
                     </button>
                     <button
                       type="submit"
-                      className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl cursor-pointer"
+                      disabled={Boolean(processingRevId)}
+                      className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-60 disabled:cursor-not-allowed rounded-xl cursor-pointer"
                     >
-                      Confirm Reject
+                      {processingRevId ? 'Rejecting...' : 'Confirm Reject'}
                     </button>
                   </div>
                 </form>

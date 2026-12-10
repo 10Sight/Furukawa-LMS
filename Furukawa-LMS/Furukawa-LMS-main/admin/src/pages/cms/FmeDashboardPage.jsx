@@ -23,7 +23,7 @@ export default function FmeDashboardPage({ page }) {
     const sectionId = user?.sectionId?.id || user?.sectionId?._id || user?.sectionId || user?.sections?.[0]?.id || user?.sections?.[0]?._id || user?.sections?.[0];
     const section = (Array.isArray(sections) ? sections : []).find(item => String(item.id || item._id) === String(sectionId));
     const contextRef = useRef(null);
-    const authToken = authSession.getItem('token') || sessionStorage.getItem('token') || '';
+    const authToken = authSession.getItem('token') || sessionStorage.getItem('token') || localStorage.getItem('token') || '';
     const userDept = user?.department?.name || (typeof user?.department === 'string' ? user?.department : '') || user?.deptName || (departments[0]?.name || '');
     contextRef.current = {
         lpaSource: null,
@@ -50,7 +50,7 @@ export default function FmeDashboardPage({ page }) {
         error: false,
     };
     const publishUserContext = useCallback(() => {
-        if ((page === 'pdca' || page === 'ptm') && frameRef.current?.contentWindow) {
+        if ((page === 'pdca' || page === 'ptm' || page === 'process-audit') && frameRef.current?.contentWindow) {
             frameRef.current.contentWindow.postMessage({ type: 'fme-cms-user-context', ...contextRef.current }, window.location.origin);
         }
     }, [page]);

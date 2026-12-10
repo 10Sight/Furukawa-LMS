@@ -1513,7 +1513,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
     <div className={`${isFormFullScreen ? 'h-screen min-h-0 overflow-hidden' : 'min-h-screen'} bg-[#F4F6F9] text-slate-800 flex`}>
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-[95] bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 animate-fade-in">
+        <div className="fixed bottom-6 right-6 z-[300] bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 animate-fade-in">
           <span className="w-2 h-2 rounded-full bg-emerald-400 flex-shrink-0"></span>
           {toastMessage}
         </div>
@@ -1886,7 +1886,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
 
               {/* MERGED PTM FORM + MATRIX TABLE AS A SINGLE UNIFIED DOCUMENT */}
               <div className="relative z-0 w-full min-w-0 shrink-0 bg-white rounded-xl border border-slate-300 shadow-sm overflow-x-clip">
-                <div ref={sheetScrollRef} className="ptm-sheet-scroll-container min-w-0 overflow-auto max-h-[calc(100vh-120px)]">
+                <div ref={sheetScrollRef} className="ptm-sheet-scroll-container min-w-0 overflow-x-auto overflow-y-visible">
                   <div ref={zoomSurfaceRef} className="min-w-[3200px] w-full ptm-zoom-surface">
                     <PTMHeader
                       headerInfo={headerInfo}

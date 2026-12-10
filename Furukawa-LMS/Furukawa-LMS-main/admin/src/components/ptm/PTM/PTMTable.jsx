@@ -615,7 +615,53 @@ export default function PTMTable({
   onEnsureSheetSaved = null,
 }) {
   const tableRef = useRef(null);
+  const theadRef = useRef(null);
   const activeResizeRef = useRef(null);
+
+  useEffect(() => {
+    if (!isMerged) return undefined;
+    const wrapperEl = tableRef.current;
+    const theadEl = theadRef.current;
+    if (!wrapperEl || !theadEl) return undefined;
+    const tableEl = theadEl.closest('table');
+    const bodyEl = wrapperEl.closest('.ptm-body-scroll-container');
+    if (!tableEl || !bodyEl) return undefined;
+
+    let rafId = null;
+    const updateHeaderOffset = () => {
+      rafId = null;
+      const bodyRect = bodyEl.getBoundingClientRect();
+      const tableRect = tableEl.getBoundingClientRect();
+      const theadRect = theadEl.getBoundingClientRect();
+      const zoomScale = tableEl.offsetWidth > 0 ? tableRect.width / tableEl.offsetWidth : 1;
+      const rawOffset = Math.max(0, bodyRect.top - tableRect.top);
+      const maxOffset = Math.max(0, tableRect.height - theadRect.height);
+      const clampedPx = Math.min(rawOffset, maxOffset) / (zoomScale || 1);
+      theadEl.style.transform = clampedPx > 0.5 ? `translateY(${clampedPx}px)` : '';
+    };
+
+    const scheduleUpdate = () => {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(updateHeaderOffset);
+    };
+
+    updateHeaderOffset();
+    bodyEl.addEventListener('scroll', scheduleUpdate, { passive: true });
+    window.addEventListener('resize', scheduleUpdate);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleUpdate) : null;
+    if (ro) {
+      ro.observe(bodyEl);
+      ro.observe(tableEl);
+    }
+
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      theadEl.style.transform = '';
+      bodyEl.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
+      if (ro) ro.disconnect();
+    };
+  }, [isMerged, rows.length]);
   const initialCollapsePrefs = useMemo(() => readCollapsePrefs(), []);
   const [actionsCollapsed, setActionsCollapsed] = useState(initialCollapsePrefs.actions);
   const [ranksCollapsed, setRanksCollapsed] = useState(initialCollapsePrefs.ranks);
@@ -2395,7 +2441,11 @@ export default function PTMTable({
             {/* ══════════════════════════════════════════════════════════════════
               HEADER ROW: INDIVIDUAL COLUMN TITLES WITH MATCHING TINTS
               ══════════════════════════════════════════════════════════════════ */}
-            <thead className="sticky top-0 z-30 bg-white shadow-xs border-t border-b border-[#64748B]">
+            <thead
+              ref={theadRef}
+              className="sticky top-0 z-30 bg-white shadow-xs border-t border-b border-[#64748B]"
+              style={isMerged ? { position: 'relative', zIndex: 35 } : undefined}
+            >
               {/* ══════════════════════════════════════════════════════════════════
                 COLUMN TITLES
                 ══════════════════════════════════════════════════════════════════ */}

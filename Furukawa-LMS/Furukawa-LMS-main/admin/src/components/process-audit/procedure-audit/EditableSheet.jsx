@@ -66,6 +66,8 @@ export default function EditableSheet({
   onOpenMonthlyPlanFromStar = null,
   isWeeklyDatePickerEnabled = false,
   employees = [],
+  initialExtraRows = null,
+  initialOverlays = null,
 }) {
   const rowKey = `process_audit_extra_auditors_${documentId}`;
   const [rejectModal, setRejectModal] = useState({ isOpen: false, stepAddress: null, reason: '' });
@@ -144,6 +146,7 @@ export default function EditableSheet({
   const canEditProcOverlays = name === 'Procedure' && !readOnly && !isRevisionSnapshot;
   const [procOverlays, setProcOverlays] = useState(() => {
     if (name !== 'Procedure') return [];
+    if (Array.isArray(initialOverlays)) return initialOverlays;
     if (values?.__procOverlays !== undefined) {
       try {
         const parsed = typeof values.__procOverlays === 'string'
@@ -152,23 +155,25 @@ export default function EditableSheet({
         if (Array.isArray(parsed)) return parsed;
       } catch {}
     }
-    if (isRevisionSnapshot) return [];
-    try { return JSON.parse(localStorage.getItem(`process_audit_proc_overlays_${documentId}`)) || []; }
-    catch { return []; }
+    return [];
   });
   const procOverlaysRef = useRef(procOverlays);
   procOverlaysRef.current = procOverlays;
   const [selectedOverlayId, setSelectedOverlayId] = useState(null);
+  const [procRowTops, setProcRowTops] = useState({});
   const [drawDraft, setDrawDraft] = useState(null);
   const drawStartRef = useRef(null);
   const dragStateRef = useRef(null);
-  const [extraRows, setExtraRows] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(rowKey)) || { active: [], left: [] }; }
-    catch { return { active: [], left: [] }; }
-  });
+  const [extraRows, setExtraRows] = useState(() => initialExtraRows || { active: [], left: [] });
+  useEffect(() => {
+    if (initialExtraRows && typeof initialExtraRows === 'object') {
+      setExtraRows(initialExtraRows);
+    } else {
+      setExtraRows({ active: [], left: [] });
+    }
+  }, [documentId, initialExtraRows]);
   const saveExtraRows = (next) => {
     setExtraRows(next);
-    localStorage.setItem(rowKey, JSON.stringify(next));
     onExtraRowsChange?.(next);
   };
   const extraSection = (section) => <>
@@ -631,14 +636,77 @@ export default function EditableSheet({
     }
   }, [canEditProcOverlays, selectedOverlayId]);
 
+  const measureProcRowTops = () => {
+    const surface = surfaceRef.current;
+    if (!surface || name !== 'Procedure') return {};
+    const surfaceRect = surface.getBoundingClientRect();
+    const scale = surfaceRect.width > 0 ? surfaceRect.width / viewWidth : 1;
+    const rows = surface.querySelectorAll('tr[data-proc-row]');
+    const map = {};
+    rows.forEach((tr) => {
+      const key = tr.getAttribute('data-proc-row');
+      if (!key) return;
+      const trRect = tr.getBoundingClientRect();
+      map[key] = (trRect.top - surfaceRect.top) / scale;
+    });
+    return map;
+  };
+
+  useLayoutEffect(() => {
+    if (name !== 'Procedure') return undefined;
+    const update = () => {
+      const next = measureProcRowTops();
+      setProcRowTops((prev) => {
+        const prevKeys = Object.keys(prev);
+        const nextKeys = Object.keys(next);
+        if (
+          prevKeys.length === nextKeys.length &&
+          nextKeys.every((k) => Math.abs((prev[k] ?? 0) - next[k]) < 0.25)
+        ) {
+          return prev;
+        }
+        return next;
+      });
+    };
+    update();
+    const tableEl = surfaceRef.current?.querySelector('table');
+    if (!tableEl || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(update);
+    ro.observe(tableEl);
+    return () => ro.disconnect();
+  }, [name, isRevisionSnapshot, readOnly, viewportWidth, formZoom, values, procExtraRows.length, procHiddenRows.size, approvedDynamicRevisions?.length, Boolean(pendingRevisionRow)]);
+
+  const attachOverlayRowAnchors = (list) => {
+    if (name !== 'Procedure') return list;
+    const tops = measureProcRowTops();
+    const entries = Object.entries(tops).sort((a, b) => a[1] - b[1]);
+    if (entries.length === 0) return list;
+    return list.map((ov) => {
+      let bestKey = entries[0][0];
+      let bestTop = entries[0][1];
+      for (let i = 0; i < entries.length; i += 1) {
+        if (entries[i][1] <= ov.y + 2) {
+          bestKey = entries[i][0];
+          bestTop = entries[i][1];
+        } else {
+          break;
+        }
+      }
+      return {
+        ...ov,
+        anchorRowKey: bestKey,
+        anchorOffsetY: Math.round((ov.y - bestTop) * 100) / 100,
+      };
+    });
+  };
+
   const commitProcOverlays = (nextOrUpdater) => {
-    const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(procOverlaysRef.current) : nextOrUpdater;
+    const rawNext = typeof nextOrUpdater === 'function' ? nextOrUpdater(procOverlaysRef.current) : nextOrUpdater;
+    const next = attachOverlayRowAnchors(rawNext);
     procOverlaysRef.current = next;
     setProcOverlays(next);
     if (name === 'Procedure') {
-      if (!isRevisionSnapshot) {
-        try { localStorage.setItem(overlayStorageKey, JSON.stringify(next)); } catch {}
-      }
+      // Do not auto-save unapproved overlays to localStorage; keep in docValues until Approved
       onCellChange('__procOverlays', JSON.stringify(next));
     }
   };
@@ -703,7 +771,8 @@ export default function EditableSheet({
         setProcOverlays((prev) => prev.map((ov) => {
           if (ov.id !== id) return ov;
           if (mode === 'move') {
-            return { ...ov, x: Math.max(0, Math.round(origX + dx)), y: Math.max(0, Math.round(origY + dy)) };
+            const { anchorRowKey, anchorOffsetY, ...rest } = ov;
+            return { ...rest, x: Math.max(0, Math.round(origX + dx)), y: Math.max(0, Math.round(origY + dy)) };
           }
           return {
             ...ov,
@@ -927,6 +996,7 @@ export default function EditableSheet({
     return (
       <tr
         key={extraRow.id}
+        data-proc-row={`extra-${extraRow.id}`}
         style={{ height: rowH, minHeight: rowH }}
         className="group/procrow"
       >
@@ -1054,6 +1124,7 @@ export default function EditableSheet({
                 {name === 'Procedure' && procExtraRows.filter((r) => r.anchorRowIndex === rowIndex && r.position === 'above').map(renderProcExtraRow)}
                 <tr
                   key={rowIndex}
+                  data-proc-row={name === 'Procedure' ? `base-${rowIndex}` : undefined}
                   onMouseEnter={() => { if (name === 'Procedure' && !readOnly) setHoveredProcRow(rowIndex); }}
                   onMouseLeave={() => { if (name === 'Procedure' && hoveredProcRow === rowIndex) setHoveredProcRow(null); }}
                   style={{
@@ -1281,15 +1352,26 @@ export default function EditableSheet({
                       // (matching Auditor Name + Control Plan + Manufacturing Process / Models)
                       let effectiveStarValue = value;
                       let effectiveDateValue = cellDateValue;
+                      let isAutoDelayed = false;
                       if (isActualRow && planActuals.length > 0) {
                         const normStr = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+                        const stripCpSuffix = (v, cp) => {
+                          const s = normStr(v);
+                          if (!cp) return s;
+                          const suffix = ` (${normStr(cp)})`;
+                          return s.endsWith(suffix) ? s.slice(0, -suffix.length).trim() : s;
+                        };
+                        const getBaseCellVal = (addr) => {
+                          const found = Array.isArray(form?.cells) ? form.cells.find((c) => c?.[0] === addr) : null;
+                          return found ? found[1] : '';
+                        };
                         const planRowNum = rowIndex; // Plan row is directly above Actual row (1-indexed = rowIndex)
-                        const rowMfgModel = normStr(values[`B${planRowNum}`] ?? form?.rows?.[rowIndex - 1]?.[1]?.value ?? '');
-                        const rowCp = normStr(values[`C${planRowNum}`] ?? form?.rows?.[rowIndex - 1]?.[2]?.value ?? '');
-                        const rowAuditor = normStr(values[`E${planRowNum}`] ?? form?.rows?.[rowIndex - 1]?.[4]?.value ?? '');
+                        const rowMfgModel = normStr(values[`B${planRowNum}`] ?? getBaseCellVal(`B${planRowNum}`));
+                        const rowCp = normStr(values[`C${planRowNum}`] ?? getBaseCellVal(`C${planRowNum}`));
+                        const rowAuditor = normStr(values[`E${planRowNum}`] ?? getBaseCellVal(`E${planRowNum}`));
                         const matched = planActuals.find((act) => {
-                          const actModel = normStr(act.manufacturingProcessModel);
                           const actCp = normStr(act.controlPlan);
+                          const actModel = stripCpSuffix(act.manufacturingProcessModel, actCp);
                           const actAuditor = normStr(act.auditorName);
                           if (!actModel || !actCp || !actAuditor) return false;
                           const modelMatch = rowMfgModel && (actModel === rowMfgModel || actModel.includes(rowMfgModel) || rowMfgModel.includes(actModel));
@@ -1317,6 +1399,17 @@ export default function EditableSheet({
                               }
                             }
                           }
+                        }
+                      }
+                      if (isActualRow && effectiveStarValue !== 'green' && effectiveStarValue !== 'blue') {
+                        const planRowNum = rowIndex;
+                        const plannedHere = String(values[`${colLetter}${planRowNum}`] || '').trim() === 'yellow';
+                        const plannedDateStr = String(values[`${colLetter}${planRowNum}__date`] || '').trim();
+                        const nowLocal = new Date();
+                        const todayIso = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
+                        if (plannedHere && plannedDateStr && plannedDateStr < todayIso) {
+                          effectiveStarValue = 'blue';
+                          isAutoDelayed = true;
                         }
                       }
                       const getWeekLabel = (col) => {
@@ -1386,9 +1479,11 @@ export default function EditableSheet({
                                 title={
                                   !isWeeklyLayout && isPlanRow && effectiveStarValue === 'yellow' && onOpenMonthlyPlanFromStar
                                     ? 'Click star to open Monthly Sheet'
-                                    : isActualRow
-                                      ? `Submitted on ${effectiveDateValue || ''}`
-                                      : undefined
+                                    : isAutoDelayed
+                                      ? `Delayed (Planned date ${values[`${colLetter}${rowIndex}__date`] || ''} passed)`
+                                      : isActualRow
+                                        ? `Submitted on ${effectiveDateValue || ''}`
+                                        : undefined
                                 }
                                 className="inline-flex items-center justify-center"
                               >
@@ -2499,6 +2594,10 @@ export default function EditableSheet({
         {name === 'Procedure' && procOverlays.map((ov) => {
           const isSelected = selectedOverlayId === ov.id;
           const isTextCapable = ['textbox', 'square', 'rectangle', 'rounded', 'circle', 'diamond'].includes(ov.type);
+          const resolvedTop =
+            ov.anchorRowKey && procRowTops[ov.anchorRowKey] !== undefined
+              ? procRowTops[ov.anchorRowKey] + (ov.anchorOffsetY || 0)
+              : ov.y;
           const renderShapeSvg = () => {
             if (ov.type === 'diamond') {
             return (
@@ -2544,7 +2643,7 @@ export default function EditableSheet({
               style={{
                 position: 'absolute',
                 left: ov.x,
-                top: ov.y,
+                top: resolvedTop,
                 width: ov.width,
                 height: ov.height,
                 zIndex: canEditProcOverlays && isSelected ? 55 : 40,
@@ -2581,7 +2680,7 @@ export default function EditableSheet({
                       startX: pt.x,
                       startY: pt.y,
                       origX: ov.x,
-                      origY: ov.y,
+                      origY: resolvedTop,
                       origW: ov.width,
                       origH: ov.height,
                     };
@@ -2620,7 +2719,7 @@ export default function EditableSheet({
                         startX: pt.x,
                         startY: pt.y,
                         origX: ov.x,
-                        origY: ov.y,
+                        origY: resolvedTop,
                         origW: ov.width,
                         origH: ov.height,
                       };

@@ -1,4 +1,5 @@
 import FormZoomControls from '../../shared/FormZoomControls';
+import processAuditApi from '../shared/processAuditApi';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Calendar,
@@ -52,96 +53,103 @@ function storageKeyPlanMonthly(unit, year, monthIdx) {
   return `auditor_plan_monthly_${unit || 'All'}_${year}_${monthIdx}`;
 }
 
+const _auditorPlanMemStore = {
+  indexByUnit: {},
+  monthlyByKey: {},
+  revisions: [],
+  yearlyStatusesByUnit: {},
+  todayStatusesByKey: {},
+};
+
 function storageKeyPlanIndex(unit) {
   return `auditor_plan_index_${unit || 'All'}`;
 }
 
 function loadPlanIndex(unit) {
-  try {
-    const raw = localStorage.getItem(storageKeyPlanIndex(unit));
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  return _auditorPlanMemStore.indexByUnit[storageKeyPlanIndex(unit)] || null;
 }
 
 function savePlanIndex(unit, idx) {
-  try {
-    localStorage.setItem(storageKeyPlanIndex(unit), JSON.stringify(idx));
-  } catch {}
+  _auditorPlanMemStore.indexByUnit[storageKeyPlanIndex(unit)] = idx;
+  processAuditApi.upsertAuditorPlanEntry(storageKeyPlanIndex(unit), {
+    unit: unit || 'Bawal',
+    scope: 'index',
+    title: 'Auditor Plan Index',
+    rowsData: idx,
+  }).catch(() => {});
 }
 
 function loadPlanMonthRows(unit, year, monthIdx) {
-  try {
-    const raw = localStorage.getItem(storageKeyPlanMonthly(unit, year, monthIdx));
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
+  return _auditorPlanMemStore.monthlyByKey[storageKeyPlanMonthly(unit, year, monthIdx)] || null;
 }
 
 function savePlanMonthRows(unit, year, monthIdx, rows) {
-  try {
-    localStorage.setItem(storageKeyPlanMonthly(unit, year, monthIdx), JSON.stringify(rows));
-  } catch {}
+  const key = storageKeyPlanMonthly(unit, year, monthIdx);
+  _auditorPlanMemStore.monthlyByKey[key] = rows;
+  processAuditApi.upsertAuditorPlanEntry(key, {
+    unit: unit || 'Bawal',
+    scope: 'monthly_rows',
+    year,
+    monthIdx,
+    title: `Monthly Rows ${year}-${monthIdx}`,
+    rowsData: rows,
+  }).catch(() => {});
 }
 
-const AUDITOR_PLAN_REVISIONS_KEY = 'auditor_plan_revisions_v1';
-
 export function loadAuditorPlanRevisions() {
-  try {
-    const raw = localStorage.getItem(AUDITOR_PLAN_REVISIONS_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
+  return _auditorPlanMemStore.revisions;
 }
 
 export function saveAuditorPlanRevisions(revs) {
-  try {
-    localStorage.setItem(AUDITOR_PLAN_REVISIONS_KEY, JSON.stringify(revs));
-  } catch {}
+  _auditorPlanMemStore.revisions = revs;
 }
 
 export function pushAuditorPlanRevision(revEntry) {
   const prev = loadAuditorPlanRevisions();
   const next = [revEntry, ...prev];
   saveAuditorPlanRevisions(next);
+  processAuditApi.submitRevision({
+    revUid: revEntry.id,
+    pageType: 'auditor_plan',
+    unit: revEntry.unit || 'Bawal',
+    sourceDocKey: revEntry.docSnapshot?.id || revEntry.code || 'auditor_plan',
+    title: revEntry.title || 'Auditor Plan Revision',
+    code: revEntry.code || '',
+    snapshotValues: revEntry.docSnapshot?.valuesSnapshot || {},
+    snapshotMeta: revEntry,
+  }).catch(() => {});
   return next;
 }
 
 function loadYearlyStatuses(unit) {
-  try {
-    const raw = localStorage.getItem(`auditor_plan_yearly_status_${unit || 'All'}`);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
+  return _auditorPlanMemStore.yearlyStatusesByUnit[unit || 'All'] || {};
 }
 
 function saveYearlyStatuses(unit, map) {
-  try {
-    localStorage.setItem(`auditor_plan_yearly_status_${unit || 'All'}`, JSON.stringify(map));
-  } catch {}
+  const uKey = unit || 'All';
+  _auditorPlanMemStore.yearlyStatusesByUnit[uKey] = map;
+  processAuditApi.upsertAuditorPlanEntry(`auditor_plan_yearly_status_${uKey}`, {
+    unit: unit || 'Bawal',
+    scope: 'yearly_status',
+    title: 'Yearly Statuses',
+    sheetValues: map,
+  }).catch(() => {});
 }
 
 function loadTodayStatus(unit, dateStr) {
-  try {
-    const raw = localStorage.getItem(`auditor_plan_today_status_${unit || 'All'}_${dateStr}`);
-    return raw ? JSON.parse(raw) : { status: 'Pending' };
-  } catch {
-    return { status: 'Pending' };
-  }
+  return _auditorPlanMemStore.todayStatusesByKey[`${unit || 'All'}_${dateStr}`] || { status: 'Pending' };
 }
 
 function saveTodayStatus(unit, dateStr, obj) {
-  try {
-    localStorage.setItem(`auditor_plan_today_status_${unit || 'All'}_${dateStr}`, JSON.stringify(obj));
-  } catch {}
+  const k = `${unit || 'All'}_${dateStr}`;
+  _auditorPlanMemStore.todayStatusesByKey[k] = obj;
+  processAuditApi.upsertAuditorPlanEntry(`auditor_plan_today_status_${k}`, {
+    unit: unit || 'Bawal',
+    scope: 'today_status',
+    planDate: dateStr,
+    title: `Today Status ${dateStr}`,
+    sheetValues: obj,
+  }).catch(() => {});
 }
 
 function PlanSheetStatusCell({ status = 'Pending', isAdmin = false, onApprove, onReject }) {
@@ -658,7 +666,7 @@ function MonthPlanDetailView({ unit, year, monthIdx, onBack, onOpenMainForm, onV
         <div className="flex items-center gap-2">
           <PlanSheetStatusCell
             status={sheetStatus}
-            isAdmin={isAdmin}
+            isAdmin={false}
             onApprove={onApprove}
             onReject={onReject}
           />
@@ -1162,7 +1170,7 @@ function TodayPlanView({ unit, onOpenDoc, documents = [], isAdmin = false, onCre
           </h2>
           <PlanSheetStatusCell
             status={todaySheetState?.status || 'Pending'}
-            isAdmin={isAdmin}
+            isAdmin={false}
             onApprove={() => handleUpdateTodaySheetStatus('Approved')}
             onReject={() => handleUpdateTodaySheetStatus('Rejected')}
           />
@@ -1856,13 +1864,6 @@ export default function AuditorPlan({
 
   const handleOpenRevisionItem = (rev) => {
     if (rev.scope === 'yearly' && rev.docSnapshot && onOpenDoc) {
-      try {
-        const revKey = `process_audit_doc_v3_${rev.id}`;
-        if (!localStorage.getItem(revKey)) {
-          const srcRaw = localStorage.getItem(`process_audit_doc_v3_${rev.docSnapshot.id}`);
-          if (srcRaw) localStorage.setItem(revKey, srcRaw);
-        }
-      } catch {}
       onOpenDoc({
         ...rev.docSnapshot,
         id: rev.id,
@@ -1895,14 +1896,6 @@ export default function AuditorPlan({
         periodLabel = `${MONTHS[mIdx]?.slice(0, 3) || 'Mon'}-${String(y).slice(-2)}`;
         title = rev.title || `WEEKLY PROCESS AUDIT PLAN (${dateCode})`;
       }
-
-      try {
-        const revKey = `process_audit_doc_v3_${rev.id}`;
-        if (!localStorage.getItem(revKey) && sourceDocId) {
-          const srcRaw = localStorage.getItem(`process_audit_doc_v3_${sourceDocId}`);
-          if (srcRaw) localStorage.setItem(revKey, srcRaw);
-        }
-      } catch {}
 
       onOpenDoc({
         ...basePlanDoc,

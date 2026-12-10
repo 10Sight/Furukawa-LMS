@@ -117,23 +117,15 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   const [procedureSubView, setProcedureSubView] = useState('live'); // 'live' | 'old'
   const [revisionStatusTab, setRevisionStatusTab] = useState('approved'); // 'approved' | 'pending' | 'rejected'
   const [procedureLiveMenuOpen, setProcedureLiveMenuOpen] = useState(false);
-  const [procedureRevisions, setProcedureRevisions] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(PROC_REVISIONS_KEY)) || []; }
-    catch { return []; }
-  });
-  const [oldProcedures, setOldProcedures] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(PROC_OLD_KEY)) || []; }
-    catch { return []; }
-  });
+  const [procedureRevisions, setProcedureRevisions] = useState([]);
+  const [oldProcedures, setOldProcedures] = useState([]);
   const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
   const [rejectReasonText, setRejectReasonText] = useState('');
   const [procRejectTargetRev, setProcRejectTargetRev] = useState(null);
   const [isProcEditOpen, setIsProcEditOpen] = useState(false);
   const [hodOptions, setHodOptions] = useState([]);
-  const [procDynamicRevisionsByUnit, setProcDynamicRevisionsByUnit] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('process_audit_proc_dyn_revs_v1')) || {}; }
-    catch { return {}; }
-  });
+  const [procDynamicRevisionsByUnit, setProcDynamicRevisionsByUnit] = useState({});
+  const [liveDocumentsByKey, setLiveDocumentsByKey] = useState({});
   const [procPendingRevision, setProcPendingRevision] = useState(null);
   const [sendMailModalState, setSendMailModalState] = useState({ isOpen: false, sheetMeta: null, title: '' });
   const [yearlyMonthlyPopup, setYearlyMonthlyPopup] = useState({
@@ -157,12 +149,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     const docId = `doc_auditer_plan_monthly_${unit}_${year}_${monthIdx}`;
     const periodLabel = `${MONTH_SHORT[monthIdx] || 'Mon'}-${String(year).slice(-2)}`;
     const title = `PROCESS AUDIT PLAN - ${MONTH_NAMES[monthIdx] || ''} ${year}`;
-    let savedValues = {};
-    try {
-      savedValues = JSON.parse(localStorage.getItem(`process_audit_doc_v3_${docId}`) || '{}');
-    } catch {
-      savedValues = {};
-    }
+    const savedValues = liveDocumentsByKey[docId]?.sheetValues || {};
     setYearlyMonthlyPopup({
       isOpen: true,
       monthIdx,
@@ -178,9 +165,18 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   const handleMonthlyPopupCellChange = (address, value) => {
     setYearlyMonthlyPopup((prev) => {
       const nextValues = { ...prev.values, [address]: value };
-      try {
-        localStorage.setItem(`process_audit_doc_v3_${prev.docId}`, JSON.stringify(nextValues));
-      } catch {}
+      setLiveDocumentsByKey((cur) => ({
+        ...cur,
+        [prev.docId]: { ...(cur[prev.docId] || {}), sheetValues: nextValues },
+      }));
+      processAuditApi.upsertAuditorPlanEntry(prev.docId, {
+        unit: prev.unit,
+        scope: 'monthly',
+        year: prev.year,
+        monthIdx: prev.monthIdx,
+        title: prev.title,
+        sheetValues: nextValues,
+      }).catch((err) => console.warn('Monthly popup save error:', err));
       return { ...prev, values: nextValues };
     });
   };
@@ -189,19 +185,10 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   const [auditorSubView, setAuditorSubView] = useState('live'); // 'live' | 'old'
   const [auditorRevisionStatusTab, setAuditorRevisionStatusTab] = useState('approved'); // 'approved' | 'pending' | 'rejected'
   const [auditorLiveMenuOpen, setAuditorLiveMenuOpen] = useState(false);
-  const [auditorRevisions, setAuditorRevisions] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(AUDITOR_REVISIONS_KEY)) || []; }
-    catch { return []; }
-  });
-  const [oldAuditorLists, setOldAuditorLists] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(AUDITOR_OLD_KEY)) || []; }
-    catch { return []; }
-  });
+  const [auditorRevisions, setAuditorRevisions] = useState([]);
+  const [oldAuditorLists, setOldAuditorLists] = useState([]);
   const [isAuditorEditOpen, setIsAuditorEditOpen] = useState(false);
-  const [auditorDynamicRevisionsByUnit, setAuditorDynamicRevisionsByUnit] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(AUDITOR_DYN_REVS_KEY)) || {}; }
-    catch { return {}; }
-  });
+  const [auditorDynamicRevisionsByUnit, setAuditorDynamicRevisionsByUnit] = useState({});
   const [auditorPendingRevision, setAuditorPendingRevision] = useState(null);
   const auditorBaselineValuesRef = useRef(null);
   const auditorBaselineExtraRowsRef = useRef(null);
@@ -274,30 +261,6 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     return () => { mounted = false; };
   }, []);
 
-  useEffect(() => {
-    try { localStorage.setItem('process_audit_proc_dyn_revs_v1', JSON.stringify(procDynamicRevisionsByUnit)); } catch { }
-  }, [procDynamicRevisionsByUnit]);
-
-  useEffect(() => {
-    try { localStorage.setItem(PROC_REVISIONS_KEY, JSON.stringify(procedureRevisions)); } catch { }
-  }, [procedureRevisions]);
-
-  useEffect(() => {
-    try { localStorage.setItem(PROC_OLD_KEY, JSON.stringify(oldProcedures)); } catch { }
-  }, [oldProcedures]);
-
-  useEffect(() => {
-    try { localStorage.setItem(AUDITOR_DYN_REVS_KEY, JSON.stringify(auditorDynamicRevisionsByUnit)); } catch { }
-  }, [auditorDynamicRevisionsByUnit]);
-
-  useEffect(() => {
-    try { localStorage.setItem(AUDITOR_REVISIONS_KEY, JSON.stringify(auditorRevisions)); } catch { }
-  }, [auditorRevisions]);
-
-  useEffect(() => {
-    try { localStorage.setItem(AUDITOR_OLD_KEY, JSON.stringify(oldAuditorLists)); } catch { }
-  }, [oldAuditorLists]);
-
   // Hydrate Procedure, Auditor List, and Check Sheet data from MSSQL backend
   useEffect(() => {
     let active = true;
@@ -308,8 +271,9 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       processAuditApi.getRevisions({ pageType: 'auditor_list', unit }).catch(() => null),
       processAuditApi.getDocuments({ pageType: 'auditor_list', unit }).catch(() => null),
       processAuditApi.getRevisions({ pageType: 'check_sheet', unit }).catch(() => null),
+      processAuditApi.getDocuments({ pageType: 'check_sheet', unit }).catch(() => null),
       processAuditApi.getCheckSheets({ unit }).catch(() => null),
-    ]).then(([procRevs, procDocs, audRevs, audDocs, chkRevs, chkSheets]) => {
+    ]).then(([procRevs, procDocs, audRevs, audDocs, chkRevs, chkDocs, chkSheets]) => {
       if (!active) return;
       if (Array.isArray(procRevs)) {
         setProcedureRevisions(
@@ -332,6 +296,29 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
             overlaysSnapshot: r.snapshot_overlays || [],
           }))
         );
+      }
+      if (procDocs?.liveDocs?.length > 0) {
+        const liveProc = procDocs.liveDocs.find((d) => d.doc_key === `proc_live_${unit}`) || procDocs.liveDocs[0];
+        if (liveProc?.sheet_values && Object.keys(liveProc.sheet_values).length > 0) {
+          const vals = { ...liveProc.sheet_values };
+          if (vals.__procOverlays === undefined && Array.isArray(liveProc.overlays) && liveProc.overlays.length > 0) {
+            vals.__procOverlays = JSON.stringify(liveProc.overlays);
+          }
+          setLiveDocumentsByKey((prev) => ({
+            ...prev,
+            [`proc_live_${unit}`]: {
+              sheetValues: vals,
+              overlays: Array.isArray(liveProc.overlays) ? liveProc.overlays : [],
+              extraConfig: liveProc.extra_config || {},
+            },
+          }));
+        }
+        if (Array.isArray(liveProc?.extra_config?.dynamicRevisionsSnapshot)) {
+          setProcDynamicRevisionsByUnit((prev) => ({
+            ...prev,
+            [unit]: liveProc.extra_config.dynamicRevisionsSnapshot,
+          }));
+        }
       }
       if (procDocs?.oldArchives) {
         setOldProcedures(
@@ -369,6 +356,23 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
           }))
         );
       }
+      if (audDocs?.liveDocs?.length > 0) {
+        const liveAud = audDocs.liveDocs.find((d) => d.doc_key === `auditer_live_${unit}`) || audDocs.liveDocs[0];
+        setLiveDocumentsByKey((prev) => ({
+          ...prev,
+          [`auditer_live_${unit}`]: {
+            sheetValues: liveAud?.sheet_values || {},
+            overlays: [],
+            extraConfig: liveAud?.extra_config || {},
+          },
+        }));
+        if (Array.isArray(liveAud?.extra_config?.dynamicRevisionsSnapshot)) {
+          setAuditorDynamicRevisionsByUnit((prev) => ({
+            ...prev,
+            [unit]: liveAud.extra_config.dynamicRevisionsSnapshot,
+          }));
+        }
+      }
       if (audDocs?.oldArchives) {
         setOldAuditorLists(
           audDocs.oldArchives.map((a) => ({
@@ -402,7 +406,22 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
           snapshotMeta: r.snapshot_meta || {},
         }));
         setCheckSheetRevisions(mapped);
-        try { localStorage.setItem('process_audit_checksheet_revisions_v1', JSON.stringify(mapped)); } catch {}
+      }
+      if (chkDocs?.oldArchives) {
+        setOldCheckSheets(
+          chkDocs.oldArchives.map((a) => ({
+            id: a.archive_uid || String(a.id),
+            unit: a.unit,
+            docId: a.source_doc_key,
+            title: a.title,
+            code: a.code,
+            revNo: a.rev_no,
+            approvedBy: a.archived_by || '',
+            archivedAt: a.archived_at ? new Date(a.archived_at).toLocaleString('en-GB') : '',
+            snapshotValues: a.snapshot_values || {},
+            snapshotMeta: a.snapshot_meta || {},
+          }))
+        );
       }
       if (Array.isArray(chkSheets) && chkSheets.length > 0) {
         const mappedSheets = chkSheets.map((s) => ({
@@ -416,6 +435,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
           department: s.department,
           revNo: s.rev_no,
           checkpoints: s.sheetData?.checkpoints || [],
+          sheetData: s.sheetData || {},
           sourceTemplateId: s.template_id,
           approvalStatus: s.approval_status,
           submittedAt: s.submitted_at,
@@ -433,14 +453,9 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   const [checkSheetMainPage, setCheckSheetMainPage] = useState('summary'); // 'summary' | 'all-sheets'
   const [allSheetsSubPage, setAllSheetsSubPage] = useState('process-wise'); // 'process-wise' | 'revision'
   const [checkSheetRevisionStatusTab, setCheckSheetRevisionStatusTab] = useState('approved'); // 'approved' | 'pending' | 'rejected'
-  const [checkSheetRevisions, setCheckSheetRevisions] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('process_audit_checksheet_revisions_v1') || '[]'); }
-    catch { return []; }
-  });
-  const [customAuditSummarySheets, setCustomAuditSummarySheets] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('process_audit_summary_custom_sheets_v1') || '[]'); }
-    catch { return []; }
-  });
+  const [checkSheetRevisions, setCheckSheetRevisions] = useState([]);
+  const [oldCheckSheets, setOldCheckSheets] = useState([]);
+  const [customAuditSummarySheets, setCustomAuditSummarySheets] = useState([]);
   const [isCreateSummaryModalOpen, setIsCreateSummaryModalOpen] = useState(false);
   const [isProcessWiseDropdownOpen, setIsProcessWiseDropdownOpen] = useState(false);
   const [processWiseDropdownSearch, setProcessWiseDropdownSearch] = useState('');
@@ -471,6 +486,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       title,
       processName: title,
       manufacturingProcessModel: title,
+      controlPlan: String(newSummaryForm.controlPlan || '').trim(),
       code: String(newSummaryForm.code || selectedTemplate.code || '').trim() || `CHK-${Date.now().toString().slice(-4)}`,
       department: String(newSummaryForm.department || userLoginDepartment || selectedTemplate.department || '').trim(),
       revNo: String(newSummaryForm.revNo || selectedTemplate.revNo || '').trim() || 'Rev.No 01',
@@ -488,16 +504,14 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       revNo: newSheet.revNo,
       department: newSheet.department,
       manufacturingProcessModel: title,
-      sheetData: { checkpoints: clonedCheckpoints },
+      controlPlan: newSheet.controlPlan || '',
+      sheetData: { checkpoints: clonedCheckpoints, controlPlan: newSheet.controlPlan || '' },
     }).catch((err) => console.warn('Check sheet DB create warning:', err));
-    setCustomAuditSummarySheets((prev) => {
-      const next = [newSheet, ...prev];
-      try { localStorage.setItem('process_audit_summary_custom_sheets_v1', JSON.stringify(next)); } catch {}
-      return next;
-    });
+    setCustomAuditSummarySheets((prev) => [newSheet, ...prev]);
     setNewSummaryForm({
       selectedTemplateId: '',
       title: '',
+      controlPlan: '',
       code: '',
       department: userLoginDepartment || '',
       revNo: 'Rev.No 01',
@@ -647,7 +661,12 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     setIsAuditorEditOpen(false);
     setAuditorPendingRevision(null);
     if (activeDoc) {
-      const loaded = readDocValues(activeDoc);
+      const liveEntry = liveDocumentsByKey[activeDoc.id];
+      const loaded = activeDoc.valuesSnapshot
+        ? activeDoc.valuesSnapshot
+        : (liveEntry?.sheetValues && Object.keys(liveEntry.sheetValues).length > 0
+          ? liveEntry.sheetValues
+          : readDocValues(activeDoc));
       if (activeDoc.formKey === 'Procedure' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure) {
         const rawName = String(currentAuditUser.name || '').trim();
         const empId = String(currentAuditUser.employeeId || '').trim();
@@ -670,11 +689,8 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
           ? { ...loaded, A50: preparedText }
           : loaded;
         auditorBaselineValuesRef.current = { ...withPreparedBy };
-        try {
-          auditorBaselineExtraRowsRef.current = JSON.parse(localStorage.getItem(`process_audit_extra_auditors_${activeDoc.id}`)) || { active: [], left: [] };
-        } catch {
-          auditorBaselineExtraRowsRef.current = { active: [], left: [] };
-        }
+        auditorBaselineExtraRowsRef.current =
+          liveDocumentsByKey[activeDoc.id]?.extraConfig?.extraRowsSnapshot || { active: [], left: [] };
         procBaselineValuesRef.current = null;
         setDocValues(withPreparedBy);
       } else if (activeDoc.formKey === 'Auditer Plan' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure) {
@@ -752,14 +768,18 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     }
     setDocValues((current) => {
       const next = { ...current, [address]: value };
-      // Procedure sheet has no auto-save: edits stay in memory until Submit & Mail -> Approved
-      if (targetDoc.formKey !== 'Procedure') {
-        try {
-          localStorage.setItem(`process_audit_doc_v3_${targetDoc.id}`, JSON.stringify(next));
-          if (targetDoc.isDefault) {
-            localStorage.setItem(`process_audit_${targetDoc.formKey}`, JSON.stringify(next));
-          }
-        } catch (e) { }
+      if (targetDoc.formKey === 'Auditer Plan' && !targetDoc.isRevisionSnapshot && !targetDoc.isOldProcedure) {
+        setLiveDocumentsByKey((prev) => ({
+          ...prev,
+          [targetDoc.id]: { ...(prev[targetDoc.id] || {}), sheetValues: next },
+        }));
+        processAuditApi.upsertAuditorPlanEntry(String(targetDoc.id), {
+          unit: targetDoc.unit || selectedUnit || 'Bawal',
+          scope: targetDoc.planLayout || 'yearly',
+          title: targetDoc.title || 'PROCESS AUDIT PLAN',
+          code: targetDoc.code || '',
+          sheetValues: next,
+        }).catch((err) => console.warn('Auditor plan DB save warning:', err));
       }
       return next;
     });
@@ -897,7 +917,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       const nextSnapValues = { ...(targetRev?.valuesSnapshot || docValues), [addr]: stampValue };
       setDocValues(nextSnapValues);
       if (targetRev?.id) {
-        try { localStorage.setItem(`process_audit_doc_v3_${targetRev.id}`, JSON.stringify(nextSnapValues)); } catch {}
+        processAuditApi.updateRevisionStep(targetRev.id, { snapshotValues: nextSnapValues }).catch(() => {});
       }
       setProcedureRevisions((prev) =>
         prev.map((r) =>
@@ -968,10 +988,17 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       approvedBaseValues.J3 = `REVISION DATE: ${targetRev.pendingRevisionRecord.revDate}`;
     }
     setProcDynamicRevisionsByUnit((prev) => ({ ...prev, [unit]: nextDynRevs }));
-    try {
-      localStorage.setItem(`process_audit_doc_v3_${liveDoc.id}`, JSON.stringify(approvedBaseValues));
-      localStorage.setItem(`process_audit_${liveDoc.formKey}`, JSON.stringify(approvedBaseValues));
-    } catch { }
+    setLiveDocumentsByKey((prev) => ({
+      ...prev,
+      [liveDoc.id]: {
+        ...(prev[liveDoc.id] || {}),
+        sheetValues: approvedBaseValues,
+        overlays: (() => {
+          try { return JSON.parse(approvedBaseValues.__procOverlays || '[]'); } catch { return []; }
+        })(),
+        extraConfig: { dynamicRevisionsSnapshot: nextDynRevs },
+      },
+    }));
     procBaselineValuesRef.current = { ...approvedBaseValues };
     setDocValues(approvedBaseValues);
 
@@ -1122,9 +1149,13 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     String(auditorPendingRevision.changeDetails || '').trim()
   );
 
+  const auditorDraftExtraRowsRef = useRef(null);
   const readExtraAuditorRows = (docId) => {
-    try { return JSON.parse(localStorage.getItem(`process_audit_extra_auditors_${docId}`)) || { active: [], left: [] }; }
-    catch { return { active: [], left: [] }; }
+    return (
+      auditorDraftExtraRowsRef.current ||
+      liveDocumentsByKey[docId]?.extraConfig?.extraRowsSnapshot ||
+      { active: [], left: [] }
+    );
   };
 
   const handleAuditorDirectSubmitAndMail = () => {
@@ -1160,10 +1191,8 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       valuesSnapshot: { ...docValues },
       extraRowsSnapshot: currentExtraRows,
     };
-    try {
-      localStorage.setItem(`process_audit_extra_auditors_${revId}`, JSON.stringify(currentExtraRows));
-    } catch { }
     setAuditorRevisions((prev) => [revEntry, ...prev]);
+    auditorDraftExtraRowsRef.current = null;
     processAuditApi.submitRevision({
       revUid: revEntry.id,
       pageType: 'auditor_list',
@@ -1183,11 +1212,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     if (auditorBaselineValuesRef.current) {
       setDocValues({ ...auditorBaselineValuesRef.current });
     }
-    if (auditorBaselineExtraRowsRef.current) {
-      try {
-        localStorage.setItem(`process_audit_extra_auditors_${doc.id}`, JSON.stringify(auditorBaselineExtraRowsRef.current));
-      } catch { }
-    }
+    auditorDraftExtraRowsRef.current = auditorBaselineExtraRowsRef.current || null;
     showToast?.(`âœ“ Auditor List submitted & forwarded to ${assignedApprover} (Pending)`);
     setSendMailModalState({
       isOpen: true,
@@ -1221,7 +1246,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       const nextSnapValues = { ...(targetRev?.valuesSnapshot || docValues), [addr]: stampValue };
       setDocValues(nextSnapValues);
       if (targetRev?.id) {
-        try { localStorage.setItem(`process_audit_doc_v3_${targetRev.id}`, JSON.stringify(nextSnapValues)); } catch {}
+        processAuditApi.updateRevisionStep(targetRev.id, { snapshotValues: nextSnapValues }).catch(() => {});
       }
       setAuditorRevisions((prev) =>
         prev.map((r) =>
@@ -1291,11 +1316,14 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     }
     setAuditorDynamicRevisionsByUnit((prev) => ({ ...prev, [unit]: nextDynRevs }));
     const approvedExtraRows = targetRev?.extraRowsSnapshot || currentLiveExtraRows;
-    try {
-      localStorage.setItem(`process_audit_doc_v3_${liveDoc.id}`, JSON.stringify(approvedBaseValues));
-      localStorage.setItem(`process_audit_${liveDoc.formKey}`, JSON.stringify(approvedBaseValues));
-      localStorage.setItem(`process_audit_extra_auditors_${liveDoc.id}`, JSON.stringify(approvedExtraRows));
-    } catch { }
+    setLiveDocumentsByKey((prev) => ({
+      ...prev,
+      [liveDoc.id]: {
+        ...(prev[liveDoc.id] || {}),
+        sheetValues: approvedBaseValues,
+        extraConfig: { dynamicRevisionsSnapshot: nextDynRevs, extraRowsSnapshot: approvedExtraRows },
+      },
+    }));
     auditorBaselineValuesRef.current = { ...approvedBaseValues };
     auditorBaselineExtraRowsRef.current = approvedExtraRows;
     setDocValues(approvedBaseValues);
@@ -1411,73 +1439,167 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     showToast?.(`Rejected by ${rejectorName}`);
   };
 
+  const refreshCheckSheetRevisions = async (unitOverride) => {
+    const unit = unitOverride || selectedUnit || 'Bawal';
+    try {
+      const chkRevs = await processAuditApi.getRevisions({ pageType: 'check_sheet', unit });
+      if (Array.isArray(chkRevs)) {
+        const mapped = chkRevs.map((r) => ({
+          id: r.rev_uid || String(r.id),
+          dbId: r.id,
+          unit: r.unit,
+          docId: r.source_doc_key,
+          title: r.title,
+          code: r.code,
+          submittedBy: r.submitted_by,
+          submittedAt: r.submitted_at ? new Date(r.submitted_at).toLocaleString('en-GB') : '',
+          status: r.status,
+          approvedByName: r.reviewed_by || '',
+          reviewedAt: r.reviewed_at ? new Date(r.reviewed_at).toLocaleString('en-GB') : '',
+          rejectionReason: r.rejection_reason || '',
+          snapshotValues: r.snapshot_values || {},
+          snapshotMeta: r.snapshot_meta || {},
+        }));
+        setCheckSheetRevisions(mapped);
+      }
+      if (chkDocs?.oldArchives) {
+        setOldCheckSheets(
+          chkDocs.oldArchives.map((a) => ({
+            id: a.archive_uid || String(a.id),
+            unit: a.unit,
+            docId: a.source_doc_key,
+            title: a.title,
+            code: a.code,
+            revNo: a.rev_no,
+            approvedBy: a.archived_by || '',
+            archivedAt: a.archived_at ? new Date(a.archived_at).toLocaleString('en-GB') : '',
+            snapshotValues: a.snapshot_values || {},
+            snapshotMeta: a.snapshot_meta || {},
+          }))
+        );
+      }
+    } catch {}
+  };
+
   const handleCheckSheetSubmitted = async (payload) => {
     const unit = payload?.unit || selectedUnit || 'Bawal';
+    const revUid = payload?.revUid || `chk_rev_${Date.now()}`;
+    const createdRev = await processAuditApi.submitRevision({
+      revUid,
+      pageType: 'check_sheet',
+      unit,
+      sourceDocKey: payload?.docId || '',
+      title: payload?.title || 'Process Audit Check Sheet',
+      code: payload?.code || '',
+      revNo: payload?.revNo || '',
+      revDate: payload?.revDate || '',
+      snapshotValues: payload?.snapshotValues || {},
+      snapshotOverlays: [],
+      snapshotMeta: payload?.snapshotMeta || {},
+    });
     const revEntry = {
-      id: payload?.revUid || `chk_rev_${Date.now()}`,
+      id: createdRev?.rev_uid || revUid,
+      dbId: createdRev?.id,
       unit,
       docId: payload?.docId || '',
       title: payload?.title || 'Process Audit Check Sheet',
       code: payload?.code || '',
-      submittedBy: payload?.submittedBy || currentAuditUser.name,
-      submittedAt: new Date().toLocaleString('en-GB'),
-      status: 'Pending',
+      submittedBy: createdRev?.submitted_by || payload?.submittedBy || currentAuditUser.name,
+      submittedAt: createdRev?.submitted_at ? new Date(createdRev.submitted_at).toLocaleString('en-GB') : new Date().toLocaleString('en-GB'),
+      status: createdRev?.status || 'Pending',
       snapshotValues: payload?.snapshotValues || {},
       snapshotMeta: payload?.snapshotMeta || {},
     };
-    await processAuditApi.submitRevision({
-      revUid: revEntry.id,
-      pageType: 'check_sheet',
-      unit,
-      sourceDocKey: revEntry.docId,
-      title: revEntry.title,
-      code: revEntry.code,
-      revNo: payload?.revNo || '',
-      revDate: payload?.revDate || '',
-      snapshotValues: revEntry.snapshotValues,
-      snapshotOverlays: [],
-      snapshotMeta: revEntry.snapshotMeta,
-    });
-    setCheckSheetRevisions((prev) => {
-      const next = [revEntry, ...prev];
-      try { localStorage.setItem('process_audit_checksheet_revisions_v1', JSON.stringify(next)); } catch {}
-      return next;
-    });
+    setCheckSheetRevisions((prev) => [revEntry, ...prev.filter((r) => r.id !== revEntry.id)]);
     return revEntry;
   };
 
   const handleApproveCheckSheetRevision = async (rev) => {
-    if (!currentAuditUser.isAdmin || !rev) return;
+    if (!currentAuditUser.isAdmin || !rev) return false;
+    const revKey = rev.id || rev.dbId;
+    if (!revKey) return false;
     const approverName = getLoggedInActorLabel();
     const actionDateTime = new Date().toLocaleString('en-GB');
-    await processAuditApi.approveRevision(rev.id);
-    setCheckSheetRevisions((prev) => {
-      const next = prev.map((r) =>
-        r.id === rev.id ? { ...r, status: 'Approved', approvedByName: approverName, reviewedAt: actionDateTime } : r
+    try {
+      await processAuditApi.approveRevision(revKey);
+      // Archive previous live check sheet & replace live check sheet in local state
+      const existingLive = customAuditSummarySheets.find((s) => s.id === rev.docId);
+      if (existingLive) {
+        setOldCheckSheets((prev) => [
+          {
+            id: `old_chk_${Date.now()}`,
+            unit: rev.unit || selectedUnit || 'Bawal',
+            docId: existingLive.id,
+            title: existingLive.title,
+            code: existingLive.code,
+            revNo: existingLive.revNo,
+            approvedBy: approverName,
+            archivedAt: actionDateTime,
+            snapshotValues: existingLive,
+            snapshotMeta: {
+              manufacturingProcessModel: existingLive.manufacturingProcessModel || '',
+              controlPlan: existingLive.controlPlan || '',
+            },
+          },
+          ...prev,
+        ]);
+      }
+      setCustomAuditSummarySheets((prev) =>
+        prev.map((s) =>
+          s.id === rev.docId
+            ? {
+                ...s,
+                title: rev.title || s.title,
+                code: rev.code || s.code,
+                revNo: rev.snapshotValues?.revNo || s.revNo,
+                checkpoints: rev.snapshotValues?.checkpoints || s.checkpoints,
+                approvalStatus: 'Approved',
+              }
+            : s
+        )
       );
-      try { localStorage.setItem('process_audit_checksheet_revisions_v1', JSON.stringify(next)); } catch {}
-      return next;
-    });
-    setCheckSheetRevisionStatusTab('approved');
-    showToast?.(`✓ Check Sheet Revision Approved by ${approverName}`);
+      setCheckSheetRevisions((prev) =>
+        prev.map((r) =>
+          r.id === rev.id ? { ...r, status: 'Approved', approvedByName: approverName, reviewedAt: actionDateTime } : r
+        )
+      );
+      setCheckSheetRevisionStatusTab('approved');
+      showToast?.(`✓ Check Sheet Revision Approved by ${approverName} — Live sheet updated & previous moved to Old Procedures`);
+      return true;
+    } catch (err) {
+      if (err?.status === 404) {
+        await refreshCheckSheetRevisions(rev.unit);
+      }
+      showToast?.(err?.message || 'Failed to approve Check Sheet revision');
+      return false;
+    }
   };
 
   const handleRejectCheckSheetRevision = async (rev, reason) => {
-    if (!currentAuditUser.isAdmin || !rev || !String(reason || '').trim()) return;
+    if (!currentAuditUser.isAdmin || !rev || !String(reason || '').trim()) return false;
+    const revKey = rev.id || rev.dbId;
+    if (!revKey) return false;
     const rejectorName = getLoggedInActorLabel();
     const actionDateTime = new Date().toLocaleString('en-GB');
-    await processAuditApi.rejectRevision(rev.id, reason);
-    setCheckSheetRevisions((prev) => {
-      const next = prev.map((r) =>
-        r.id === rev.id
-          ? { ...r, status: 'Rejected', approvedByName: rejectorName, reviewedAt: actionDateTime, rejectionReason: reason }
-          : r
+    try {
+      await processAuditApi.rejectRevision(revKey, reason);
+      setCheckSheetRevisions((prev) =>
+        prev.map((r) =>
+          r.id === rev.id
+            ? { ...r, status: 'Rejected', approvedByName: rejectorName, reviewedAt: actionDateTime, rejectionReason: reason }
+            : r
+        )
       );
-      try { localStorage.setItem('process_audit_checksheet_revisions_v1', JSON.stringify(next)); } catch {}
-      return next;
-    });
-    setCheckSheetRevisionStatusTab('rejected');
-    showToast?.(`Check Sheet Revision Rejected by ${rejectorName}`);
+      setCheckSheetRevisionStatusTab('rejected');
+      showToast?.(`Check Sheet Revision Rejected by ${rejectorName}`);
+      return true;
+    } catch (err) {
+      if (err?.status === 404) {
+        await refreshCheckSheetRevisions(rev.unit);
+      }
+      showToast?.(err?.message || 'Failed to reject Check Sheet revision');
+      return false;
+    }
   };
 
   const getAuditorPlanDocStatus = (doc) => {
@@ -2394,6 +2516,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
             canApprovePendingRevision={
               activeDoc.formKey === 'Auditer Plan'
                 ? (() => {
+                    if (!activeDoc.isRevisionSnapshot || activeDoc.revisionStatus !== 'Pending') return false;
                     const cAddr = activeDoc.planLayout === 'weekly' ? 'F58' : 'F57';
                     const aAddr = activeDoc.planLayout === 'weekly' ? 'L58' : 'P57';
                     return Boolean(
@@ -2440,8 +2563,19 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                 ? setAuditorPendingRevision((prev) => (prev ? { ...prev, [field]: val } : prev))
                 : setProcPendingRevision((prev) => (prev ? { ...prev, [field]: val } : prev))
             }
-            onExtraRowsChange={() => {
+            initialExtraRows={
+              activeDoc.extraRowsSnapshot ||
+              liveDocumentsByKey[activeDoc.id]?.extraConfig?.extraRowsSnapshot ||
+              null
+            }
+            initialOverlays={
+              activeDoc.overlaysSnapshot ||
+              liveDocumentsByKey[activeDoc.id]?.overlays ||
+              null
+            }
+            onExtraRowsChange={(nextExtra) => {
               if (activeDoc.formKey === 'Auditer List' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure) {
+                auditorDraftExtraRowsRef.current = nextExtra;
                 setAuditorPendingRevision((prev) => prev || getNextAuditorRevMeta(activeDoc.unit || selectedUnit || 'Bawal'));
               }
             }}
@@ -2717,6 +2851,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
           checkSheetRevisionStatusTab={checkSheetRevisionStatusTab}
           setCheckSheetRevisionStatusTab={setCheckSheetRevisionStatusTab}
           checkSheetRevisions={checkSheetRevisions}
+          oldCheckSheets={oldCheckSheets}
           currentAuditUser={currentAuditUser}
           onApproveCheckSheetRevision={handleApproveCheckSheetRevision}
           onRejectCheckSheetRevision={handleRejectCheckSheetRevision}

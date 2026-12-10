@@ -150,8 +150,8 @@ export function getCurrentAuditUser() {
           ? String(rawDept.name || rawDept.title || '').trim()
           : String(rawDept || '').trim();
       return {
-        name: u.name || u.fullName || u.username || 'Approver',
-        employeeId: u.employeeId || u.code || '',
+        name: u.name || u.fullName || u.username || 'User',
+        employeeId: u.employeeId || u.empId || u.code || '',
         role,
         department,
         isAdmin,
@@ -159,7 +159,12 @@ export function getCurrentAuditUser() {
       };
     }
   } catch { }
-  return { name: 'Admin', employeeId: '', role: 'ADMIN', department: '', isAdmin: true, canApprove: true };
+  return { name: 'User', employeeId: '', role: 'EMPLOYEE', department: '', isAdmin: false, canApprove: false };
+}
+
+export function canUserApproveProcessAudit(user) {
+  // Currently restricted to Admin; ready for future Roles & Permissions integration via user.canApprove
+  return Boolean(user?.isAdmin || user?.canApprove);
 }
 
 export const FORM_ASSETS = {
@@ -392,15 +397,8 @@ export const DEFAULT_DOCUMENTS = [];
 
 export function readDocValues(doc) {
   if (!doc) return {};
-  try {
-    const docKey = `process_audit_doc_v3_${doc.id}`;
-    const saved = localStorage.getItem(docKey);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (parsed && typeof parsed === 'object') return parsed;
-    }
-  } catch (e) {
-    console.error(e);
+  if (doc.valuesSnapshot && typeof doc.valuesSnapshot === 'object') {
+    return doc.valuesSnapshot;
   }
 
   const initial = {};

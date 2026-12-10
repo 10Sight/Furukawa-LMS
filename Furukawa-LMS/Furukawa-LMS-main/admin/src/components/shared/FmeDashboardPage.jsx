@@ -1,3 +1,4 @@
+import { authSession } from "../../utils/authSession.js";
 import { MAN_MACHINE_INTERLINK_URL } from '../man-machine-interlink/integration';
 import React, { useEffect, useRef } from 'react';
 import { useSelector } from 'react-redux';
@@ -13,8 +14,10 @@ export default function FmeDashboardPage({ page, viewContext, lpaSource }) {
     const sectionId = user?.sectionId?.id || user?.sectionId?._id || user?.sectionId || user?.sections?.[0]?.id || user?.sections?.[0]?._id || user?.sections?.[0];
     const section = (Array.isArray(sections) ? sections : []).find(item => String(item.id || item._id) === String(sectionId));
     const contextRef = useRef(null);
+    const authToken = authSession.getItem('token') || sessionStorage.getItem('token') || localStorage.getItem('token') || '';
     contextRef.current = {
         lpaSource: lpaSource || null,
+        token: authToken,
         user: {
             ...user,
             id: user?.id || user?._id || '',
@@ -37,7 +40,7 @@ export default function FmeDashboardPage({ page, viewContext, lpaSource }) {
         error: false,
     };
     const publishUserContext = () => {
-        if (page === 'pdca' || page === 'ptm') frameRef.current?.contentWindow?.postMessage({ type: 'fme-cms-user-context', ...contextRef.current }, window.location.origin);
+        if (page === 'pdca' || page === 'ptm' || page === 'process-audit') frameRef.current?.contentWindow?.postMessage({ type: 'fme-cms-user-context', ...contextRef.current }, window.location.origin);
     };
     useEffect(publishUserContext, [page, lpaSource, user]);
     const outletContext = useOutletContext();

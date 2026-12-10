@@ -10,6 +10,7 @@ import {
   ChevronDown,
   Search,
   Send,
+  Loader2,
   X,
 } from 'lucide-react';
 import { employeeApi } from '../../../pages/ptm/services/api';
@@ -670,17 +671,9 @@ export default function ProcessAuditCheckSheet({
   showToast,
   onCheckSheetSubmitted,
 }) {
-  const storageKey = `process_audit_checksheet_v4_${doc?.id || 'default'}`;
-
   const [data, setData] = useState(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && Array.isArray(parsed.checkPoints)) return parsed;
-      }
-    } catch (e) {
-      console.error(e);
+    if (doc?.sheetData && Array.isArray(doc.sheetData.checkPoints)) {
+      return doc.sheetData;
     }
     return doc?.blankCheckSheet ? getBlankCheckSheetData() : getDefaultCheckSheetData(doc);
   });
@@ -738,12 +731,12 @@ export default function ProcessAuditCheckSheet({
   }, [pfmeaPicker.isOpen]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(data));
-    } catch (e) {
-      console.error(e);
+    if (doc?.sheetData && Array.isArray(doc.sheetData.checkPoints)) {
+      setData(doc.sheetData);
+    } else {
+      setData(doc?.blankCheckSheet ? getBlankCheckSheetData() : getDefaultCheckSheetData(doc));
     }
-  }, [data, storageKey]);
+  }, [doc?.id]);
 
   const updateField = (field, val) => {
     setData((prev) => ({ ...prev, [field]: val }));
@@ -755,6 +748,7 @@ export default function ProcessAuditCheckSheet({
     sheetMeta: null,
     title: '',
   });
+  const [isSubmittingMail, setIsSubmittingMail] = useState(false);
   const [rejectModal, setRejectModal] = useState({ isOpen: false, reason: '' });
 
   const getActorLabel = () => {
@@ -776,6 +770,8 @@ export default function ProcessAuditCheckSheet({
     });
 
   const handleOpenSubmitAndMail = async () => {
+    if (isSubmittingMail) return;
+
     // Validate 4 mandatory points before submitting
     const requiredPoints = [
       { key: 'sustenanceCheck', label: '1. Sustenance Check Of Previous Audit NC / C/measures' },
@@ -793,6 +789,7 @@ export default function ProcessAuditCheckSheet({
     const mfgModel = doc?.manufacturingProcessModel || doc?.title || data.processName || '';
     const cpTitle = data.controlPlanLink?.title || data.controlPlan || '';
 
+    setIsSubmittingMail(true);
     try {
       await processAuditApi.updateCheckSheet(doc?.id || 'checksheet', {
         title: doc?.title || data.processName || 'Process Audit Check Sheet',
@@ -803,7 +800,9 @@ export default function ProcessAuditCheckSheet({
         controlPlan: cpTitle,
         auditorName: data.auditor || '',
         sheetData: data,
-      }).catch(() => {});
+      }).catch((err) => {
+        console.warn('Check sheet DB save warning:', err);
+      });
 
       if (onCheckSheetSubmitted) {
         await onCheckSheetSubmitted({
@@ -833,6 +832,8 @@ export default function ProcessAuditCheckSheet({
     } catch (err) {
       showToast?.(err?.message || 'Failed to submit Check Sheet');
       return;
+    } finally {
+      setIsSubmittingMail(false);
     }
 
     setSendMailModalState({
@@ -976,25 +977,38 @@ export default function ProcessAuditCheckSheet({
             <span className="hidden sm:inline">Add Item</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleResetToStandard}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 transition cursor-pointer"
-            title="Reset to standard defaults"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Reset</span>
-          </button>
+          {Boolean(doc?.isRevisionSnapshot || doc?.isOldProcedure || doc?.readOnly) ? (
+            <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">
+              View Only
+            </span>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={handleResetToStandard}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 transition cursor-pointer"
+                title="Reset to standard defaults"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Reset</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={handleOpenSubmitAndMail}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition active:scale-95 cursor-pointer"
-            title="Submit Check Sheet & Send Mail"
-          >
-            <Send className="h-3.5 w-3.5" />
-            <span>Submit &amp; Mail</span>
-          </button>
+              <button
+                type="button"
+                onClick={handleOpenSubmitAndMail}
+                disabled={isSubmittingMail}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs transition active:scale-95 cursor-pointer"
+                title="Submit Check Sheet & Send Mail"
+              >
+                {isSubmittingMail ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" />
+                )}
+                <span>{isSubmittingMail ? 'Submitting...' : 'Submit & Mail'}</span>
+              </button>
+            </>
+          )}
 
           <button
             type="button"
@@ -1011,7 +1025,13 @@ export default function ProcessAuditCheckSheet({
       {/* Main Viewport: Block container that allows natural vertical flow without clipping child height */}
       <div className="w-full flex-1 overflow-x-auto overflow-y-auto p-2 sm:p-3 pb-6">
         {/* Table wrapper centered horizontally */}
-        <div className="mx-auto w-full min-w-[900px] shadow-lg bg-white mb-4">
+        <div
+          className={`mx-auto w-full min-w-[900px] shadow-lg bg-white mb-4 ${
+            Boolean(doc?.isRevisionSnapshot || doc?.isOldProcedure || doc?.readOnly)
+              ? 'pointer-events-none'
+              : ''
+          }`}
+        >
           
           {/* Entire form is ONE single table with borderCollapse and outer border on all 4 sides */}
           <table

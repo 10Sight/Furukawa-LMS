@@ -29,7 +29,29 @@ import {
   getYy8ImageUrl,
 } from '../../../services/machineStatusService';
 
-const YY8_PROCESSES = ['Ferruel Crimping'];
+const YY8_PROCESSES = [
+  'Power strip',
+  'Part Insertion',
+  'PVC Sheath Removing Station',
+  'Core and Braid wire Cut & Seperation',
+  'Striping Core wire & Folding Braid wire',
+  'Shield Ring Crimping',
+  'Manual Crimping',
+  'Ferruel Crimping',
+  'Enlarge Terminal Check machine',
+  'Joint Crimping',
+  'Joint Taping',
+  'Heat Shrinking',
+  'Dummy Seal Insertion',
+  'HV Station No.1',
+  'Final Assembly Board',
+  'Torque',
+  'Dimension Inspection',
+  'ECT Inspection',
+  'With Stand Voltage tester',
+  'Visual Inspection',
+  '200% Voltage',
+];
 
 const FERRUEL_COLUMNS = [
   { label: 'DATE', filterKey: 'recordDate' },
@@ -416,17 +438,17 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
       ) : (
         <>
           {/* Process Filter Pill Tabs */}
-          <div className="inline-flex items-center gap-1.5 bg-slate-100 p-1.5 rounded-full max-w-full overflow-x-auto whitespace-nowrap w-max">
+          <div className="bg-slate-100/80 border border-slate-200 rounded-2xl p-1.5 flex flex-wrap items-center gap-1.5">
             {YY8_PROCESSES.map((tabName) => {
               const isActive = activeProcess === tabName;
               return (
                 <button
                   key={tabName}
                   type="button"
-                  className={`border-none py-2 px-4 rounded-full text-xs font-semibold cursor-pointer inline-flex items-center gap-2 whitespace-nowrap transition-all ${
+                  className={`py-2 px-3.5 rounded-xl text-xs cursor-pointer inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-all ${
                     isActive
-                      ? 'bg-white text-slate-900 shadow-sm font-bold'
-                      : 'bg-transparent text-slate-500 hover:text-slate-900'
+                      ? 'bg-white text-slate-900 shadow-sm font-bold border border-slate-200/70'
+                      : 'bg-transparent text-slate-600 font-medium hover:text-slate-900 hover:bg-white/50 border border-transparent'
                   }`}
                   onClick={() => setActiveProcess(tabName)}
                 >
@@ -436,6 +458,8 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
             })}
           </div>
 
+          {activeProcess === 'Ferruel Crimping' ? (
+            <>
           {/* Top Banner + Filters */}
           <div className="bg-white border border-slate-200 rounded-2xl p-4 px-5 shadow-sm flex flex-col gap-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -776,6 +800,48 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
               </div>
             </div>
           </div>
+            </>
+          ) : (
+            <div className="flex flex-col gap-4">
+              <div className="bg-white border border-slate-200 rounded-2xl px-6 py-4 shadow-sm flex flex-wrap items-center justify-between gap-4">
+                <div className="flex flex-col gap-0.5">
+                  <h2 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight m-0">
+                    {activeProcess} Process Overview
+                  </h2>
+                  <p className="text-xs text-slate-500 m-0">
+                    Real-time status, health, and operational logs for {activeProcess} ({currentUnit} Plant)
+                  </p>
+                </div>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200/80">
+                    <span className="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+                    0 Active Machines
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200/80">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                    Setup Pending
+                  </span>
+                </div>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-3xl p-10 sm:p-16 shadow-sm flex flex-col items-center justify-center text-center min-h-[340px]">
+                <div className="w-14 h-14 rounded-2xl bg-slate-100 border border-slate-200/80 flex items-center justify-center text-slate-400 mb-4">
+                  <FileQuestion size={26} />
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200/80 mb-3">
+                  {activeProcess} Process
+                </span>
+                <h3 className="text-xl font-extrabold text-slate-900 tracking-tight m-0 mb-2">
+                  Checksheets are not added
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-500 m-0 max-w-md leading-relaxed">
+                  The operational checksheets and machines for{' '}
+                  <strong className="text-slate-700 font-semibold">{activeProcess}</strong> have not been
+                  configured for the {currentUnit} Plant yet.
+                </p>
+              </div>
+            </div>
+          )}
         </>
       )}
 

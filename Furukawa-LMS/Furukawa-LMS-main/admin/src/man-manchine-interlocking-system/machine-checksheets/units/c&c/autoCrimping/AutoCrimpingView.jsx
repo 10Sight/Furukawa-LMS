@@ -7,7 +7,7 @@ import {
   subscribeMachineStatusStream,
 } from '../../../../services/machineStatusService';
 
-const CONNECTED_MODEL = 'TRD_411F';
+const CONNECTED_MODELS = new Set(['TRD_411F', 'G_448']);
 
 const CARD_THEMES = {
   RUNNING: {
@@ -101,7 +101,7 @@ export default function AutoCrimpingView({
       .filter((num) => num !== 13)
       .map((num) => {
         const model = getMachineModel(num);
-        const isConnectedModel = model === CONNECTED_MODEL;
+        const isConnectedModel = CONNECTED_MODELS.has(model);
         const live = isConnectedModel ? liveStatusMap.get(num) : null;
 
         let statusKey = 'POWER_OFF';

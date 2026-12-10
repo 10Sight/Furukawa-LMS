@@ -9,6 +9,7 @@ import {
   subscribeMachineStatusStream,
 } from '../../services/machineStatusService';
 
+const CONNECTED_MODELS = new Set(['TRD_411F', 'G_448']);
 const DEFAULT_TARGET_JPH = 1350;
 
 const DEFAULT_SHIFTS = [
@@ -69,7 +70,7 @@ export default function OperatorMachineSummary({
   activeSession,
   onClose,
 }) {
-  const isConnectedModel = machine?.model === 'TRD_411F';
+  const isConnectedModel = CONNECTED_MODELS.has(machine?.model);
   const currentProdDate = useMemo(() => getCurrentProductionDate(), []);
   const currentShiftId = useMemo(() => getCurrentShiftId(), []);
 
@@ -302,7 +303,7 @@ export default function OperatorMachineSummary({
 
       {!isConnectedModel && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-800">
-          Live machine telemetry is currently connected only for <strong>TRD_411F</strong> machines. This machine ({machine?.model || 'Unknown'}) is not connected to the agent yet.
+          Live machine telemetry is currently connected for <strong>TRD_411F</strong> and <strong>G_448</strong> machines. This machine ({machine?.model || 'Unknown'}) is not connected to the agent yet.
         </div>
       )}
 

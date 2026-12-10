@@ -3,6 +3,7 @@ import { useParams, Navigate } from 'react-router-dom';
 import CnCLayout from './units/c&c/c&cLayout';
 import AssemblyLayout from './units/assembly/assemblyLayout';
 import SrcLayout from './units/src/srcLayout';
+import Y2vLayout from './units/y2v/y2vLayout';
 import Yy8Layout from './units/yy8/yy8Layout';
 
 export default function OperationalUnitRouter() {
@@ -22,6 +23,13 @@ export default function OperationalUnitRouter() {
       return <Navigate to={`/cms/man-machine-interlink/${unit}`} replace />;
     }
     return <SrcLayout />;
+  }
+
+  if (normalized === 'Y2V' || normalized === 'Y2V-LINE' || normalized === 'Y2V LINE') {
+    if (String(unit || '').toLowerCase() !== 'gujrat') {
+      return <Navigate to={`/cms/man-machine-interlink/${unit}`} replace />;
+    }
+    return <Y2vLayout />;
   }
 
   if (normalized === 'YY8' || normalized === 'YY8-LINE' || normalized === 'YY8 LINE') {

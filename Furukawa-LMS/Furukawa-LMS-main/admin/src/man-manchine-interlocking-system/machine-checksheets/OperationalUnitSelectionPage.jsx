@@ -9,7 +9,8 @@ import {
   ChevronRight,
   ArrowLeft,
   Factory,
-  Wrench
+  Wrench,
+  GitBranch
 } from 'lucide-react';
 
 const SUB_SIDEBAR_ITEMS = [
@@ -39,6 +40,15 @@ const SUB_SIDEBAR_ITEMS = [
     icon: Building2,
     color: '#8b5cf6',
     bg: '#ede9fe'
+  },
+  {
+    id: 'Y2V',
+    label: 'Y2V Line',
+    fullName: 'Y2V Line Section',
+    description: 'Wire cutting, crimping, sub-assembly & operational checksheets',
+    icon: GitBranch,
+    color: '#2563eb',
+    bg: '#dbeafe'
   },
   {
     id: 'YY8',
@@ -101,7 +111,7 @@ export default function OperationalUnitSelectionPage() {
         <div className="flex flex-col gap-2">
           {SUB_SIDEBAR_ITEMS.filter((item) => {
             const isGujratUnit = selectedUnitLocation.toLowerCase() === 'gujrat';
-            if (item.id === 'YY8' && !isGujratUnit) return false;
+            if ((item.id === 'Y2V' || item.id === 'YY8') && !isGujratUnit) return false;
             if (item.id === 'SRC' && isGujratUnit) return false;
             return true;
           }).map((item) => {
@@ -168,7 +178,7 @@ export default function OperationalUnitSelectionPage() {
             <p className="text-xs text-slate-500 leading-relaxed m-0">
               Select an operational section (
               {selectedUnitLocation.toLowerCase() === 'gujrat'
-                ? 'CNC, Assembly, or YY8 Line'
+                ? 'CNC, Assembly, Y2V Line, or YY8 Line'
                 : 'CNC, Assembly, or SRC'}
               ) below to view its machine checksheets and real-time telemetry.
             </p>

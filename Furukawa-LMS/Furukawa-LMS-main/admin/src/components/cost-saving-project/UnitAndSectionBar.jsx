@@ -25,9 +25,9 @@ export default function UnitAndSectionBar({
             <button
               type="button"
               onClick={() => onTabChange?.("targets")}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 cursor-pointer transition-all"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 cursor-pointer transition-all"
             >
-              <ArrowLeft size={14} />
+              <ArrowLeft size={16} />
               <span>Back</span>
             </button>
             <div className="h-6 w-px bg-slate-200 hidden sm:block" />
@@ -36,14 +36,14 @@ export default function UnitAndSectionBar({
 
         {/* Unit Selector */}
         <div className="flex items-center gap-2.5">
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 uppercase tracking-wider">
-            <MapPin size={14} className="text-blue-600" />
+          <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-500 uppercase tracking-wider">
+            <MapPin size={16} className="text-blue-600" />
             Unit
           </span>
           <select
             value={selectedUnit}
             onChange={(e) => onUnitChange(e.target.value)}
-            className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-sm font-bold text-slate-800 outline-none cursor-pointer hover:border-blue-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 transition-all"
+            className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-base font-bold text-slate-800 outline-none cursor-pointer hover:border-blue-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 transition-all"
           >
             {UNITS.map((unit) => (
               <option key={unit} value={unit}>
@@ -65,13 +65,13 @@ export default function UnitAndSectionBar({
                 key={tab.id}
                 type="button"
                 onClick={() => onTabChange?.(tab.id)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all border ${
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold cursor-pointer transition-all border ${
                   isActive
                     ? "bg-slate-900 text-white border-slate-900 shadow-sm"
                     : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
                 }`}
               >
-                <Icon size={14} />
+                <Icon size={16} />
                 <span>{tab.label}</span>
               </button>
             );
@@ -79,7 +79,7 @@ export default function UnitAndSectionBar({
         </div>
       </div>
 
-      <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-3 py-1 rounded-full">
+      <span className="text-sm font-semibold text-slate-500 bg-slate-100 px-3.5 py-1.5 rounded-full">
         {selectedUnit} Plant
       </span>
     </div>

@@ -52,26 +52,26 @@ export default function TargetsTab({ selectedUnit }) {
             <Target size={20} />
           </div>
           <div>
-            <h3 className="text-base font-extrabold text-slate-900 m-0">
+            <h3 className="text-xl font-extrabold text-slate-900 m-0">
               Cost Saving Targets — {selectedUnit} Unit
             </h3>
-            <p className="text-xs text-slate-500 m-0">
+            <p className="text-sm text-slate-500 m-0">
               Read-only yearly target vs. actual cost saving overview (MINR)
             </p>
           </div>
         </div>
-        <span className="text-xs font-bold text-slate-500 bg-slate-100 border border-slate-200 px-3 py-1 rounded-full">
+        <span className="text-sm font-bold text-slate-500 bg-slate-100 border border-slate-200 px-3.5 py-1.5 rounded-full">
           Read Only
         </span>
       </div>
 
       {/* Yearly Targets vs Actual Chart */}
       <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50">
-        <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-3 m-0">
+        <h4 className="text-sm font-extrabold text-slate-700 uppercase tracking-wider mb-3 m-0">
           Target (MINR) vs. Actual Saving (MINR)
         </h4>
         <div
-          className="w-full h-80 mx-auto"
+          className="w-full h-80"
           style={{
             maxWidth:
               chartData.length === 1
@@ -93,25 +93,25 @@ export default function TargetsTab({ selectedUnit }) {
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                 <XAxis
                   dataKey="name"
-                  tick={{ fontSize: 15, fontWeight: 800, fill: "#0f172a" }}
+                  tick={{ fontSize: 16, fontWeight: 800, fill: "#0f172a" }}
                   axisLine={{ stroke: "#cbd5e1" }}
                   tickLine={false}
                 />
-                <YAxis tick={{ fontSize: 12, fill: "#475569" }} unit=" M" />
+                <YAxis tick={{ fontSize: 13, fill: "#475569" }} unit=" M" />
                 <Tooltip />
-                <Legend wrapperStyle={{ fontSize: 12, fontWeight: 700, paddingTop: 8 }} />
+                <Legend wrapperStyle={{ fontSize: 13, fontWeight: 700, paddingTop: 8 }} />
                 <Bar dataKey="Target (MINR)" fill="#4F46E5" maxBarSize={54} radius={[6, 6, 0, 0]} isAnimationActive={false}>
                   <LabelList
                     dataKey="Target (MINR)"
                     position="top"
-                    style={{ fontSize: 12, fontWeight: 800, fill: "#3730a3" }}
+                    style={{ fontSize: 14, fontWeight: 800, fill: "#3730a3" }}
                   />
                 </Bar>
                 <Bar dataKey="Actual Saving (MINR)" fill="#059669" maxBarSize={54} radius={[6, 6, 0, 0]} isAnimationActive={false}>
                   <LabelList
                     dataKey="Actual Saving (MINR)"
                     position="top"
-                    style={{ fontSize: 12, fontWeight: 800, fill: "#065f46" }}
+                    style={{ fontSize: 14, fontWeight: 800, fill: "#065f46" }}
                   />
                 </Bar>
               </BarChart>
@@ -120,29 +120,29 @@ export default function TargetsTab({ selectedUnit }) {
         </div>
       </div>
 
-      <div className="border border-slate-300 rounded-xl overflow-hidden max-w-3xl w-full">
+      <div className="border border-slate-300 rounded-xl overflow-hidden max-w-4xl w-full">
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
+          <table className="w-full border-collapse text-base">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-300">
-                <th className="px-3 py-2 text-center font-extrabold text-slate-900 border-r border-slate-300">
+                <th className="px-3.5 py-2.5 text-center font-extrabold text-slate-900 border-r border-slate-300">
                   Year
                 </th>
-                <th className="px-3 py-2 text-center font-extrabold text-slate-900 border-r border-slate-300">
+                <th className="px-3.5 py-2.5 text-center font-extrabold text-slate-900 border-r border-slate-300">
                   Target
-                  <div className="text-xs font-bold">(MINR)</div>
+                  <div className="text-sm font-bold">(MINR)</div>
                 </th>
-                <th className="px-3 py-2 text-center font-extrabold text-slate-900 border-r border-slate-300">
+                <th className="px-3.5 py-2.5 text-center font-extrabold text-slate-900 border-r border-slate-300">
                   Saving from Projects
-                  <div className="text-xs font-bold">(MINR)</div>
+                  <div className="text-sm font-bold">(MINR)</div>
                 </th>
-                <th className="px-3 py-2 text-center font-extrabold text-slate-900 border-r border-slate-300">
+                <th className="px-3.5 py-2.5 text-center font-extrabold text-slate-900 border-r border-slate-300">
                   Carry Forward Projects Saving
-                  <div className="text-xs font-bold">(MINR)</div>
+                  <div className="text-sm font-bold">(MINR)</div>
                 </th>
-                <th className="px-3 py-2 text-center font-extrabold text-emerald-600">
+                <th className="px-3.5 py-2.5 text-center font-extrabold text-emerald-600">
                   Actual Saving
-                  <div className="text-xs font-bold">(MINR)</div>
+                  <div className="text-sm font-bold">(MINR)</div>
                 </th>
               </tr>
             </thead>

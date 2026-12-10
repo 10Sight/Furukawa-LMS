@@ -135,10 +135,10 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
       {/* Header Bar */}
       <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h3 className="text-base font-black text-slate-900 m-0">
+          <h3 className="text-xl font-black text-slate-900 m-0">
             Yearly Cost Saving Plan ({selectedUnit} Unit)
           </h3>
-          <p className="text-xs text-slate-500 m-0">
+          <p className="text-sm text-slate-500 m-0">
             Showing {visiblePlans.length} project plan(s)
             {filterYear !== "ALL" ? ` for ${filterYear}` : ""}
           </p>
@@ -148,7 +148,7 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
           <select
             value={filterYear}
             onChange={(e) => setFilterYear(e.target.value)}
-            className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 outline-none cursor-pointer"
+            className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm font-bold text-slate-700 outline-none cursor-pointer"
           >
             <option value="ALL">All Years</option>
             {availableYears.map((yr) => (
@@ -161,9 +161,9 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
           <button
             type="button"
             onClick={handleOpenCreate}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold border-none cursor-pointer shadow-sm transition-all"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold border-none cursor-pointer shadow-sm transition-all"
           >
-            <Plus size={15} />
+            <Plus size={16} />
             <span>Create Yearly Plan</span>
           </button>
         </div>
@@ -172,7 +172,7 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
       {/* Table List View */}
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm text-left">
+          <table className="w-full border-collapse text-base text-left">
             <thead className="bg-slate-100 text-slate-600 font-bold border-b border-slate-200">
               <tr>
                 <th className="p-3.5">#</th>
@@ -212,7 +212,7 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
                     <td className="p-3.5 font-bold text-slate-900">{plan.projectName}</td>
                     <td className="p-3.5 font-semibold text-slate-700">{plan.ownerName}</td>
                     <td className="p-3.5">
-                      <span className="bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full font-bold text-xs hover:bg-amber-100">
+                      <span className="bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1 rounded-full font-bold text-sm hover:bg-amber-100">
                         {plan.year}
                       </span>
                     </td>
@@ -225,9 +225,9 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
                           setPlanToDelete(plan);
                         }}
                         title="Delete plan"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-bold cursor-pointer transition-colors"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-sm font-bold cursor-pointer transition-colors"
                       >
-                        <Trash2 size={13} />
+                        <Trash2 size={14} />
                         <span>Delete</span>
                       </button>
                     </td>

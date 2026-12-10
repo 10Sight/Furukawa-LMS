@@ -301,7 +301,7 @@ export default function YearlyCostSavingDetailTable({
   };
 
   return (
-    <div className="flex flex-col gap-5 text-sm">
+    <div className="flex flex-col gap-5 text-base">
       {/* Top Action Bar */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 px-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -309,17 +309,17 @@ export default function YearlyCostSavingDetailTable({
             <button
               type="button"
               onClick={onBack}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 text-xs font-bold text-slate-700 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 text-sm font-bold text-slate-700 cursor-pointer"
             >
-              <ArrowLeft size={15} />
+              <ArrowLeft size={16} />
               <span>Back to List</span>
             </button>
           )}
           <div>
-            <h3 className="text-lg font-black text-slate-900 m-0">
+            <h3 className="text-xl font-black text-slate-900 m-0">
               {plan?.projectName || `Cost Saving - ${yearLabel}`} ({yearLabel})
             </h3>
-            <p className="text-xs text-slate-500 m-0">
+            <p className="text-sm text-slate-500 m-0">
               {selectedUnit} Unit | Owner: <strong>{plan?.ownerName || "—"}</strong> |{" "}
               {sheet?.permissions?.fullAccess
                 ? "Full Access (All Departments Editable)"
@@ -399,9 +399,9 @@ export default function YearlyCostSavingDetailTable({
             <button
               type="button"
               onClick={handleOpenAddProject}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold border-none cursor-pointer shadow-sm"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold border-none cursor-pointer shadow-sm"
             >
-              <Plus size={15} />
+              <Plus size={17} />
               <span>Add Project</span>
             </button>
           )}
@@ -419,7 +419,7 @@ export default function YearlyCostSavingDetailTable({
           </div>
         ) : (
           <div className="overflow-y-auto overflow-x-auto max-h-[75vh]">
-            <table className="w-full border-collapse text-xs">
+            <table className="w-full border-collapse text-base">
               <thead className="sticky top-0 z-20 bg-slate-100 shadow-sm">
                 <tr className="bg-slate-100 text-slate-900 font-bold border-b border-slate-300">
                   {isCarryForward && (
@@ -558,7 +558,7 @@ export default function YearlyCostSavingDetailTable({
                                     defaultValue={row.itemName}
                                     onBlur={(e) => handleSaveRowField(row, "itemName", e.target.value)}
                                     placeholder="Enter project item..."
-                                    className="w-full bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-500 focus:bg-white rounded px-1.5 py-1 text-xs outline-none resize-none overflow-hidden whitespace-pre-wrap break-words leading-snug block"
+                                    className="w-full bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-500 focus:bg-white rounded px-1.5 py-1 text-base outline-none resize-none overflow-hidden whitespace-pre-wrap break-words leading-snug block"
                                   />
                                 ) : (
                                   <span className="leading-snug whitespace-pre-wrap break-words block">{row.itemName || "—"}</span>
@@ -578,7 +578,7 @@ export default function YearlyCostSavingDetailTable({
                                     type="text"
                                     defaultValue={row.investmentMinr}
                                     onBlur={(e) => handleSaveRowField(row, "investmentMinr", e.target.value)}
-                                    className="w-full text-center bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-500 focus:bg-white rounded px-1 py-1 text-[13px] text-blue-700 outline-none tabular-nums"
+                                    className="w-full text-center bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-500 focus:bg-white rounded px-1 py-1 text-base text-blue-700 outline-none tabular-nums"
                                   />
                                 ) : (
                                   <span className="text-blue-700 tabular-nums">{row.investmentMinr}</span>
@@ -591,7 +591,7 @@ export default function YearlyCostSavingDetailTable({
                                     type="text"
                                     defaultValue={row.investmentActualMinr}
                                     onBlur={(e) => handleSaveRowField(row, "investmentActualMinr", e.target.value)}
-                                    className="w-full text-center bg-transparent border border-transparent hover:border-slate-300 focus:border-emerald-500 focus:bg-white rounded px-1 py-1 text-[13px] text-emerald-700 outline-none tabular-nums"
+                                    className="w-full text-center bg-transparent border border-transparent hover:border-slate-300 focus:border-emerald-500 focus:bg-white rounded px-1 py-1 text-base text-emerald-700 outline-none tabular-nums"
                                   />
                                 ) : (
                                   <span className="text-emerald-700 tabular-nums">{row.investmentActualMinr}</span>
@@ -604,7 +604,7 @@ export default function YearlyCostSavingDetailTable({
                                     type="text"
                                     defaultValue={row.totalPlanSaving}
                                     onBlur={(e) => handleSaveRowField(row, "totalPlanSaving", e.target.value)}
-                                    className="w-full text-center bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-500 focus:bg-white rounded px-1 py-1 text-[13px] font-bold text-blue-700 outline-none tabular-nums"
+                                    className="w-full text-center bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-500 focus:bg-white rounded px-1 py-1 text-base font-bold text-blue-700 outline-none tabular-nums"
                                   />
                                 ) : (
                                   <span>{row.totalPlanSaving}</span>
@@ -622,7 +622,7 @@ export default function YearlyCostSavingDetailTable({
                                       type="text"
                                       defaultValue={row.planValues?.[mIdx] ?? ""}
                                       onBlur={(e) => handleSaveRowField(row, "planValues", e.target.value, mIdx)}
-                                      className="w-full text-right bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-500 focus:bg-white rounded px-1 py-0.5 text-[13px] text-blue-700 outline-none tabular-nums"
+                                      className="w-full text-right bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-500 focus:bg-white rounded px-1 py-0.5 text-[15px] text-blue-700 outline-none tabular-nums"
                                     />
                                   ) : (
                                     <span>{row.planValues?.[mIdx] || ""}</span>
@@ -646,7 +646,7 @@ export default function YearlyCostSavingDetailTable({
                                       type="text"
                                       defaultValue={row.actualValues?.[mIdx] ?? ""}
                                       onBlur={(e) => handleSaveRowField(row, "actualValues", e.target.value, mIdx)}
-                                      className="w-full text-right bg-transparent border border-transparent hover:border-slate-300 focus:border-emerald-500 focus:bg-white rounded px-1 py-0.5 text-[13px] text-emerald-700 outline-none tabular-nums"
+                                      className="w-full text-right bg-transparent border border-transparent hover:border-slate-300 focus:border-emerald-500 focus:bg-white rounded px-1 py-0.5 text-[15px] text-emerald-700 outline-none tabular-nums"
                                     />
                                   ) : (
                                     <span>{row.actualValues?.[mIdx] || ""}</span>

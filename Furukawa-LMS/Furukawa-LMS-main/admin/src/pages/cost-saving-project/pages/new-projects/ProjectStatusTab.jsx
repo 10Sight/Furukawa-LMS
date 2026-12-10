@@ -176,10 +176,10 @@ export default function ProjectStatusTab({ selectedUnit }) {
             <Activity size={20} />
           </div>
           <div>
-            <h3 className="text-base font-extrabold text-slate-900 m-0">
+            <h3 className="text-xl font-extrabold text-slate-900 m-0">
               Project Status — {selectedUnit} Unit
             </h3>
-            <p className="text-xs text-slate-500 m-0">
+            <p className="text-sm text-slate-500 m-0">
               Department-wise {currentYear} project status and monthly cost saving tracking (read-only).
             </p>
           </div>
@@ -190,7 +190,7 @@ export default function ProjectStatusTab({ selectedUnit }) {
           <button
             type="button"
             onClick={() => setActiveGraph("cost-saving")}
-            className={`px-4 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
+            className={`px-4 py-2 rounded-xl text-sm font-bold border cursor-pointer transition-all ${
               activeGraph === "cost-saving"
                 ? "bg-slate-900 text-white border-slate-900 shadow-sm"
                 : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
@@ -201,7 +201,7 @@ export default function ProjectStatusTab({ selectedUnit }) {
           <button
             type="button"
             onClick={() => setActiveGraph("department-projects")}
-            className={`px-4 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
+            className={`px-4 py-2 rounded-xl text-sm font-bold border cursor-pointer transition-all ${
               activeGraph === "department-projects"
                 ? "bg-slate-900 text-white border-slate-900 shadow-sm"
                 : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
@@ -229,7 +229,7 @@ export default function ProjectStatusTab({ selectedUnit }) {
                     <CartesianGrid stroke="#e2e8f0" vertical={false} />
                     <XAxis
                       dataKey="department"
-                      tick={{ fontSize: 12, fontWeight: 600, fill: "#1e293b" }}
+                      tick={{ fontSize: 14, fontWeight: 700, fill: "#1e293b" }}
                       axisLine={{ stroke: "#1e293b" }}
                       tickLine={false}
                       interval={0}
@@ -237,17 +237,17 @@ export default function ProjectStatusTab({ selectedUnit }) {
                       textAnchor="end"
                     />
                     <YAxis
-                      tick={{ fontSize: 11, fill: "#1e293b" }}
+                      tick={{ fontSize: 13, fill: "#1e293b" }}
                       axisLine={{ stroke: "#1e293b" }}
                       label={{
                         value: "Projects",
                         angle: -90,
                         position: "insideLeft",
-                        style: { textAnchor: "middle", fontSize: 12, fontWeight: 700, fill: "#1e293b" },
+                        style: { textAnchor: "middle", fontSize: 14, fontWeight: 700, fill: "#1e293b" },
                       }}
                     />
                     <Tooltip />
-                    <Legend wrapperStyle={{ fontSize: 12, fontWeight: 600, paddingTop: 10 }} />
+                    <Legend wrapperStyle={{ fontSize: 14, fontWeight: 700, paddingTop: 10 }} />
                     <Bar dataKey="Complete" stackId="status" fill="#16a34a" maxBarSize={40} isAnimationActive={false} />
                     <Bar dataKey="On-Going" stackId="status" fill="#f97316" maxBarSize={40} radius={[2, 2, 0, 0]} isAnimationActive={false} />
                   </BarChart>
@@ -273,24 +273,24 @@ export default function ProjectStatusTab({ selectedUnit }) {
                   <CartesianGrid stroke="#e2e8f0" vertical={false} />
                   <XAxis
                     dataKey="month"
-                    tick={{ fontSize: 11, fontWeight: 600, fill: "#1e293b" }}
+                    tick={{ fontSize: 13, fontWeight: 700, fill: "#1e293b" }}
                     axisLine={{ stroke: "#1e293b" }}
                     tickLine={false}
                   />
                   <YAxis
                     domain={[0, "auto"]}
                     tickFormatter={(v) => Number(v).toFixed(2)}
-                    tick={{ fontSize: 11, fill: "#1e293b" }}
+                    tick={{ fontSize: 13, fill: "#1e293b" }}
                     axisLine={{ stroke: "#1e293b" }}
                     label={{
                       value: "MINR",
                       angle: -90,
                       position: "insideLeft",
-                      style: { textAnchor: "middle", fontSize: 12, fontWeight: 700, fill: "#1e293b" },
+                      style: { textAnchor: "middle", fontSize: 14, fontWeight: 700, fill: "#1e293b" },
                     }}
                   />
                   <Tooltip />
-                  <Legend wrapperStyle={{ fontSize: 11, fontWeight: 600, paddingTop: 10 }} />
+                  <Legend wrapperStyle={{ fontSize: 13, fontWeight: 700, paddingTop: 10 }} />
                   <ReferenceLine y={37} stroke="#dc2626" strokeDasharray="8 6" strokeWidth={2} />
                   <Bar
                     dataKey="Actual -(Carry Forward + New Projects)"
@@ -310,8 +310,8 @@ export default function ProjectStatusTab({ selectedUnit }) {
                             y={labelY}
                             textAnchor="middle"
                             fill="#0f172a"
-                            fontSize={12}
-                            fontWeight={700}
+                            fontSize={13}
+                            fontWeight={800}
                           >
                             {Number(value).toFixed(2)}
                           </text>
@@ -346,8 +346,8 @@ export default function ProjectStatusTab({ selectedUnit }) {
                             y={y + yOffset}
                             textAnchor="middle"
                             fill="#0000CC"
-                            fontSize={12}
-                            fontWeight={700}
+                            fontSize={13}
+                            fontWeight={800}
                           >
                             {Number(value).toFixed(2)}
                           </text>
@@ -368,7 +368,7 @@ export default function ProjectStatusTab({ selectedUnit }) {
                       position="top"
                       dy={-10}
                       formatter={(v) => (v != null ? Number(v).toFixed(2) : "")}
-                      style={{ fontSize: 12, fontWeight: 700, fill: "#92400e" }}
+                      style={{ fontSize: 13, fontWeight: 800, fill: "#92400e" }}
                     />
                   </Line>
                 </ComposedChart>
@@ -380,7 +380,7 @@ export default function ProjectStatusTab({ selectedUnit }) {
 
         {/* Table 1: Monthly Cost Saving Summary */}
         <div className="overflow-x-auto mb-8">
-          <table className="w-full border-collapse text-xs sm:text-sm min-w-[960px]">
+          <table className="w-full border-collapse text-sm sm:text-base min-w-[960px]">
             <thead>
               <tr>
                 <th className="border border-slate-800 px-3 py-2 text-left font-bold text-slate-900 bg-white min-w-[200px]">
@@ -441,7 +441,7 @@ export default function ProjectStatusTab({ selectedUnit }) {
 
         {/* Table 2: Department-wise 2026 Project Status */}
         <div className="overflow-x-auto">
-          <table className="w-full max-w-2xl border-collapse border border-slate-800 text-xs sm:text-sm">
+          <table className="w-full max-w-4xl border-collapse border border-slate-800 text-base sm:text-lg">
             <thead>
               <tr>
                 <th

@@ -9,6 +9,8 @@ import {
   subscribeMachineStatusStream,
 } from '../../services/machineStatusService';
 
+const DEFAULT_TARGET_JPH = 1350;
+
 const DEFAULT_SHIFTS = [
   { id: 'A', label: 'Shift A (06:00 - 14:30)', defaultWorkingHours: 7.67 },
   { id: 'B', label: 'Shift B (14:30 - 23:00)', defaultWorkingHours: 7.67 },
@@ -55,7 +57,7 @@ function buildEmptyShifts(defaultWorkingMap = {}) {
     totalProduction: 0,
     breakdownMin: 0,
     workingHours: defaultWorkingMap[def.id] ?? def.defaultWorkingHours,
-    targetJph: 0,
+    targetJph: DEFAULT_TARGET_JPH,
     actualJph: 0,
     efficiency: 0,
   }));
@@ -105,7 +107,9 @@ export default function OperatorMachineSummary({
                 : row.inspectorName || (isCurrent && activeSession?.inspectorCardNo ? activeSession.inspectorCardNo : ''),
               breakdownMin: isDirty && prevRow ? prevRow.breakdownMin : row.breakdownMin,
               workingHours: isDirty && prevRow ? prevRow.workingHours : row.workingHours,
-              targetJph: isDirty && prevRow ? prevRow.targetJph : row.targetJph,
+              targetJph: isDirty && prevRow
+                ? prevRow.targetJph
+                : (Number(row.targetJph) > 0 ? row.targetJph : DEFAULT_TARGET_JPH),
             };
           })
         );

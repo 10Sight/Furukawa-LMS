@@ -4,6 +4,7 @@ import logger from "../../logger/winston.logger.js";
 import { getProductionDayAndShift, SHIFT_DEFINITIONS } from "../utils/shiftWindow.util.js";
 
 const SHIFT_ORDER = { A: 1, B: 2, C: 3 };
+const DEFAULT_TARGET_JPH = 1350;
 
 class MachineShiftLog {
     static async init() {
@@ -23,7 +24,7 @@ class MachineShiftLog {
                         totalProduction INT NOT NULL DEFAULT 0,
                         breakdownMin FLOAT NOT NULL DEFAULT 0,
                         workingHours FLOAT NOT NULL DEFAULT 7.67,
-                        targetJph FLOAT NOT NULL DEFAULT 0,
+                        targetJph FLOAT NOT NULL DEFAULT 1350,
                         updatedAt DATETIME DEFAULT GETDATE(),
                         CONSTRAINT UQ_mmi_machine_shift UNIQUE (machineId, prodDate, shiftId)
                     )
@@ -72,7 +73,7 @@ class MachineShiftLog {
                 VALUES (
                     src.machineId, src.prodDate, src.shiftId,
                     ?, ?, ?, ?,
-                    0, ?, 0, GETDATE()
+                    0, ?, ${DEFAULT_TARGET_JPH}, GETDATE()
                 );
         `;
         await executeQuery(query, [
@@ -117,7 +118,7 @@ class MachineShiftLog {
                     VALUES (
                         src.machineId, src.prodDate, src.shiftId,
                         ?, ?, ?, ?,
-                        0, ?, 0, GETDATE()
+                        0, ?, ${DEFAULT_TARGET_JPH}, GETDATE()
                     );
             `
             : `
@@ -140,7 +141,7 @@ class MachineShiftLog {
                     VALUES (
                         src.machineId, src.prodDate, src.shiftId,
                         0, 0, ?, ?,
-                        0, ?, 0, GETDATE()
+                        0, ?, ${DEFAULT_TARGET_JPH}, GETDATE()
                     );
             `;
         const params = updateCfm
@@ -235,7 +236,11 @@ class MachineShiftLog {
             const workingHours = r?.workingHours !== undefined && r?.workingHours !== null
                 ? Number(r.workingHours)
                 : def.defaultWorkingHours;
-            const targetJph = Number(r?.targetJph || 0);
+            const rawTargetJph = r?.targetJph;
+            const targetJph =
+                rawTargetJph !== undefined && rawTargetJph !== null && Number(rawTargetJph) > 0
+                    ? Number(rawTargetJph)
+                    : DEFAULT_TARGET_JPH;
             const breakdownMin = Number(r?.breakdownMin || 0);
             const cfmErrorR = Number(r?.cfmErrorR || 0);
             const cfmErrorF = Number(r?.cfmErrorF || 0);
@@ -277,7 +282,7 @@ class MachineShiftLog {
         inspectorName = "",
         breakdownMin = 0,
         workingHours = 8.5,
-        targetJph = 0,
+        targetJph = DEFAULT_TARGET_JPH,
     }) {
         const query = `
             MERGE mmi_machine_shift_logs AS target

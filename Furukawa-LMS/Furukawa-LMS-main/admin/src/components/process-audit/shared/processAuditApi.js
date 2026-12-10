@@ -46,13 +46,20 @@ function waitForParentTokenIfEmbedded() {
       };
       const onMsg = (event) => {
         if (event.origin !== window.location.origin) return;
-        if (event.data?.type === 'fme-cms-user-context' && event.data?.token) {
-          try {
-            window.__FME_CMS_TOKEN__ = event.data.token;
-            sessionStorage.setItem('token', event.data.token);
-            sessionStorage.setItem('ptm_auth_token', event.data.token);
-          } catch {}
-          done();
+        if (event.data?.type === 'fme-cms-user-context') {
+          if (event.data?.user) {
+            try {
+              localStorage.setItem('ptm_auth_user', JSON.stringify(event.data.user));
+            } catch {}
+          }
+          if (event.data?.token) {
+            try {
+              window.__FME_CMS_TOKEN__ = event.data.token;
+              sessionStorage.setItem('token', event.data.token);
+              sessionStorage.setItem('ptm_auth_token', event.data.token);
+            } catch {}
+            done();
+          }
         }
       };
       const timer = setTimeout(done, 450);
@@ -124,6 +131,11 @@ export const processAuditApi = {
     request(`/revisions/${encodeURIComponent(id)}/approve`, {
       method: 'POST',
     }),
+  updateRevisionStep: (id, payload) =>
+    request(`/revisions/${encodeURIComponent(id)}/step`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
   rejectRevision: (id, reason) =>
     request(`/revisions/${encodeURIComponent(id)}/reject`, {
       method: 'POST',
@@ -158,6 +170,15 @@ export const processAuditApi = {
     request('/nc-sheets', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+  updateNcSheet: (sheetUid, payload) =>
+    request(`/nc-sheets/${encodeURIComponent(sheetUid)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteNcSheet: (sheetUid) =>
+    request(`/nc-sheets/${encodeURIComponent(sheetUid)}`, {
+      method: 'DELETE',
     }),
   getNcRows: (params) => request(`/nc-rows${qs(params)}`),
   createNcRow: (payload) =>

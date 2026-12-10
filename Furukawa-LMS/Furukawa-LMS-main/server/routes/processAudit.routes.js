@@ -6,6 +6,7 @@ import {
   getRevisions,
   submitRevision,
   approveRevision,
+  updateRevisionStep,
   rejectRevision,
   getCheckSheets,
   createCheckSheet,
@@ -15,6 +16,8 @@ import {
   getAuditorPlanActuals,
   getNcSheets,
   createNcSheet,
+  updateNcSheet,
+  deleteNcSheet,
   getNcRows,
   createNcRow,
   updateNcRow,
@@ -32,6 +35,7 @@ router.put("/documents/:docKey", upsertDocument);
 // Revisions (Procedure Audit, Auditor List, Auditor Plan, Process Audit Check Sheet)
 router.get("/revisions", getRevisions);
 router.post("/revisions/submit", submitRevision);
+router.patch("/revisions/:id/step", updateRevisionStep);
 router.post("/revisions/:id/approve", approveRevision);
 router.post("/revisions/:id/reject", rejectRevision);
 
@@ -48,6 +52,8 @@ router.get("/auditor-plan/actuals", getAuditorPlanActuals);
 // NC-List
 router.get("/nc-sheets", getNcSheets);
 router.post("/nc-sheets", createNcSheet);
+router.put("/nc-sheets/:sheetUid", updateNcSheet);
+router.delete("/nc-sheets/:sheetUid", deleteNcSheet);
 router.get("/nc-rows", getNcRows);
 router.post("/nc-rows", createNcRow);
 router.patch("/nc-rows/:rowUid", updateNcRow);

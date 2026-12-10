@@ -223,13 +223,9 @@ export default function AuditorListPage({
                               title: item.title,
                               isOldProcedure: true,
                               dynamicRevisionsSnapshot: item.dynamicRevisionsSnapshot || [],
+                              valuesSnapshot: item.valuesSnapshot || {},
+                              extraRowsSnapshot: item.extraRowsSnapshot || null,
                             };
-                            try {
-                              localStorage.setItem(`process_audit_doc_v3_${snapDoc.id}`, JSON.stringify(item.valuesSnapshot || {}));
-                              if (item.extraRowsSnapshot) {
-                                localStorage.setItem(`process_audit_extra_auditors_${snapDoc.id}`, JSON.stringify(item.extraRowsSnapshot));
-                              }
-                            } catch { }
                             setActiveDoc(snapDoc);
                           };
                           return (
@@ -306,13 +302,9 @@ export default function AuditorListPage({
                               revisionStatus: rev.status,
                               revisionRecord: rev,
                               dynamicRevisionsSnapshot: combinedDynRevs,
+                              valuesSnapshot: rev.valuesSnapshot || {},
+                              extraRowsSnapshot: rev.extraRowsSnapshot || null,
                             };
-                            try {
-                              localStorage.setItem(`process_audit_doc_v3_${snapDoc.id}`, JSON.stringify(rev.valuesSnapshot || {}));
-                              if (rev.extraRowsSnapshot) {
-                                localStorage.setItem(`process_audit_extra_auditors_${snapDoc.id}`, JSON.stringify(rev.extraRowsSnapshot));
-                              }
-                            } catch { }
                             setActiveDoc(snapDoc);
                           };
                           return (

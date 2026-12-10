@@ -12,7 +12,7 @@ const readGraphVisibility = (topic) => {
   } catch {
     // Ignore localStorage access errors
   }
-  return false;
+  return true;
 };
 
 /**

@@ -232,8 +232,9 @@ export default function ProcedureAuditPage({
                               title: item.title,
                               isOldProcedure: true,
                               dynamicRevisionsSnapshot: item.dynamicRevisionsSnapshot || [],
+                              valuesSnapshot: item.valuesSnapshot || {},
+                              overlaysSnapshot: item.overlaysSnapshot || [],
                             };
-                            try { localStorage.setItem(`process_audit_doc_v3_${snapDoc.id}`, JSON.stringify(item.valuesSnapshot || {})); } catch { }
                             setActiveDoc(snapDoc);
                           };
                           return (
@@ -302,6 +303,10 @@ export default function ProcedureAuditPage({
                               ...(rev.dynamicRevisionsSnapshot || []),
                               ...(rev.status === 'Pending' && rev.pendingRevisionRecord ? [rev.pendingRevisionRecord] : []),
                             ];
+                            const snapValues = { ...(rev.valuesSnapshot || {}) };
+                            if (snapValues.__procOverlays === undefined && Array.isArray(rev.overlaysSnapshot) && rev.overlaysSnapshot.length > 0) {
+                              snapValues.__procOverlays = JSON.stringify(rev.overlaysSnapshot);
+                            }
                             const snapDoc = {
                               ...getSingleProcedureDoc(),
                               id: rev.id,
@@ -310,8 +315,9 @@ export default function ProcedureAuditPage({
                               revisionStatus: rev.status,
                               revisionRecord: rev,
                               dynamicRevisionsSnapshot: combinedDynRevs,
+                              valuesSnapshot: snapValues,
+                              overlaysSnapshot: rev.overlaysSnapshot || [],
                             };
-                            try { localStorage.setItem(`process_audit_doc_v3_${snapDoc.id}`, JSON.stringify(rev.valuesSnapshot || {})); } catch { }
                             setActiveDoc(snapDoc);
                           };
                           return (

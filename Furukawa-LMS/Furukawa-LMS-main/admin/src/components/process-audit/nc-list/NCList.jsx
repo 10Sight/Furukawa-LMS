@@ -65,14 +65,15 @@ function loadPeModelsByPage(pageId) {
   }
 }
 
-function NcCheckboxMultiSelect({ value = [], options = [], onChange, placeholder = 'Select...', disabled = false }) {
+function NcCheckboxMultiSelect({ value = [], options = [], onChange, placeholder = 'Select...', disabled = false, displayLabel = null }) {
   const [open, setOpen] = useState(false);
   const [menuPosition, setMenuPosition] = useState(null);
   const buttonRef = useRef(null);
   const menuRef = useRef(null);
   const selected = Array.isArray(value) ? value.map(String) : (value ? String(value).split(',').map((s) => s.trim()).filter(Boolean) : []);
   const selectedLabels = selected.map((item) => options.find((o) => String(o.value) === item)?.label || item);
-  const label = selectedLabels.length ? selectedLabels.join(', ') : placeholder;
+  const label = displayLabel || (selectedLabels.length ? selectedLabels.join(', ') : placeholder);
+  const showSingleButton = Boolean(displayLabel) || selectedLabels.length <= 1;
 
   const updateMenuPosition = () => {
     const rect = buttonRef.current?.getBoundingClientRect();
@@ -115,7 +116,7 @@ function NcCheckboxMultiSelect({ value = [], options = [], onChange, placeholder
 
   return (
     <div className="w-full min-w-0">
-      {selectedLabels.length > 1 ? (
+      {!showSingleButton ? (
         <button
           ref={buttonRef}
           type="button"
@@ -126,7 +127,7 @@ function NcCheckboxMultiSelect({ value = [], options = [], onChange, placeholder
         >
           {selectedLabels.map((lbl, idx) => (
             <div key={idx} className="flex items-center justify-between gap-1 px-1.5 py-1 text-[11px] font-medium text-slate-800 min-h-[24px]">
-              <span className="min-w-0 flex-1 truncate">{lbl}</span>
+              <span className="min-w-0 flex-1 whitespace-normal break-words">{lbl}</span>
               {idx === 0 && (
                 <span className="flex items-center gap-0.5 shrink-0 ml-1">
                   <span className="rounded-full bg-blue-100 px-1 text-[9px] font-semibold text-blue-700">({selectedLabels.length})</span>
@@ -145,7 +146,7 @@ function NcCheckboxMultiSelect({ value = [], options = [], onChange, placeholder
           title={label}
           className={`flex w-full min-h-[30px] items-center justify-between gap-1 rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight transition-colors ${disabled ? 'cursor-default opacity-80' : 'cursor-pointer'} ${selected.length ? 'border-blue-200 bg-blue-50/60 text-slate-800' : 'border-slate-200 bg-white text-slate-400'} ${open ? 'border-blue-400 ring-1 ring-blue-100' : disabled ? '' : 'hover:border-blue-300'}`}
         >
-          <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
+          <span className="min-w-0 flex-1 whitespace-normal break-words font-medium">{label}</span>
           <ChevronDown className={`h-3 w-3 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180 text-blue-600' : ''}`} />
         </button>
       )}
@@ -194,38 +195,26 @@ function storageKeyIndex(unit) {
   return `nc_list_index_${unit || 'All'}`;
 }
 
+const _ncMemStore = {
+  indexByUnit: {},
+  monthlyByKey: {},
+  weeklyByUnit: {},
+};
+
 function loadIndex(unit) {
-  try {
-    const raw = localStorage.getItem(storageKeyIndex(unit));
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  return _ncMemStore.indexByUnit[storageKeyIndex(unit)] || null;
 }
 
 function saveIndex(unit, idx) {
-  try {
-    localStorage.setItem(storageKeyIndex(unit), JSON.stringify(idx));
-  } catch {}
+  _ncMemStore.indexByUnit[storageKeyIndex(unit)] = idx;
 }
 
 function loadMonthRows(unit, year, monthIdx) {
-  try {
-    const raw = localStorage.getItem(storageKeyMonthly(unit, year, monthIdx));
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
+  return _ncMemStore.monthlyByKey[storageKeyMonthly(unit, year, monthIdx)] || null;
 }
 
 function saveMonthRows(unit, year, monthIdx, rows) {
-  try {
-    localStorage.setItem(storageKeyMonthly(unit, year, monthIdx), JSON.stringify(rows));
-  } catch {}
+  _ncMemStore.monthlyByKey[storageKeyMonthly(unit, year, monthIdx)] = rows;
 }
 
 function buildInitialIndex(unit) {
@@ -237,19 +226,11 @@ function storageKeyWeeklySheets(unit) {
 }
 
 function loadWeeklySheets(unit) {
-  try {
-    const raw = localStorage.getItem(storageKeyWeeklySheets(unit));
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  return _ncMemStore.weeklyByUnit[storageKeyWeeklySheets(unit)] || [];
 }
 
 function saveWeeklySheets(unit, sheets) {
-  try {
-    localStorage.setItem(storageKeyWeeklySheets(unit), JSON.stringify(sheets));
-  } catch {}
+  _ncMemStore.weeklyByUnit[storageKeyWeeklySheets(unit)] = sheets;
 }
 
 function getYearMonthFromDateStr(dateStr) {
@@ -571,15 +552,33 @@ function EvidenceCell({ value, images = [], files = [], onValueChange, onImagesC
 }
 
 function TextCell({ value, onChange, placeholder = '', centered = false, disabled = false }) {
+  const textareaRef = useRef(null);
+
+  const adjustHeight = () => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(28, el.scrollHeight)}px`;
+  };
+
+  useLayoutEffect(() => {
+    adjustHeight();
+  }, [value]);
+
   return (
     <textarea
+      ref={textareaRef}
       value={value || ''}
       disabled={disabled}
-      onChange={(e) => onChange(e.target.value)}
+      onChange={(e) => {
+        onChange(e.target.value);
+        adjustHeight();
+      }}
+      onInput={adjustHeight}
       placeholder={disabled ? '' : placeholder}
-      rows={centered ? 1 : 3}
-      style={centered ? { textAlign: 'center' } : undefined}
-      className="w-full resize-none rounded-md border border-transparent bg-transparent px-1 py-1 text-[11px] text-slate-800 focus:border-blue-300 focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-300 transition placeholder-slate-300 disabled:cursor-default"
+      rows={1}
+      style={{ ...(centered ? { textAlign: 'center' } : {}), overflow: 'hidden' }}
+      className="w-full resize-none overflow-hidden rounded-md border border-transparent bg-transparent px-1 py-1 text-[11px] leading-snug text-slate-800 whitespace-pre-wrap break-words focus:border-blue-300 focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-300 transition placeholder-slate-300 disabled:cursor-default"
     />
   );
 }
@@ -635,14 +634,21 @@ function computeEffectiveNcStatus(auditDate, targetDate, currentStatus) {
 
 function isUserRowResponsible(user, row) {
   if (!user || !row) return false;
-  const userNames = [user.name, user.fullName, user.employeeId]
+  const userIds = [user.id, user._id, user.employeeId, user.code]
+    .filter(Boolean)
+    .map((v) => String(v).trim().toLowerCase());
+  const respIds = Array.isArray(row.responsibleUserIds) ? row.responsibleUserIds : [];
+  if (respIds.some((id) => userIds.includes(String(id).trim().toLowerCase()))) {
+    return true;
+  }
+  const userNames = [user.name, user.fullName, user.username, user.employeeId]
     .filter(Boolean)
     .map((v) => String(v).trim().toLowerCase());
   const staffMap = row.respStaffByUnit || {};
   const allStaff = Object.values(staffMap).flat().filter(Boolean);
   return allStaff.some((s) => {
     const sn = String(s).trim().toLowerCase();
-    return userNames.some((un) => sn === un || sn.includes(un) || un.includes(sn));
+    return userNames.some((un) => sn === un || (un.length >= 4 && (sn.includes(un) || un.includes(sn))));
   });
 }
 
@@ -730,33 +736,96 @@ function NCDataTable({
   const dc = 'border border-slate-200 px-1.5 py-1 align-top text-center';
   const totalCols = showMonthColumn ? 21 : 20;
 
+  const colWidths = useMemo(() => {
+    const maxLineLen = (vals) =>
+      vals.reduce((max, v) => {
+        const lines = String(v || '').split(/\r?\n/);
+        const longest = lines.reduce((m, l) => Math.max(m, l.length), 0);
+        return Math.max(max, longest);
+      }, 0);
+    const fit = (vals, minPx, maxPx, charPx = 6.5, padPx = 26) =>
+      Math.min(maxPx, Math.max(minPx, Math.ceil(maxLineLen(vals) * charPx + padPx)));
+
+    const list = Array.isArray(rows) ? rows : [];
+    const respUnitVals = list.flatMap((r) => (Array.isArray(r.respUnits) ? r.respUnits : []));
+    const respDeptVals = list.flatMap((r) => Object.values(r.respDeptsByUnit || {}).flat());
+    const respStaffVals = list.flatMap((r) => [...Object.values(r.respStaffByUnit || {}).flat(), r.resp || '']);
+
+    return {
+      sNo: 44,
+      month: fit(list.map((r) => r._monthLabel), 95, 140),
+      auditDate: 124,
+      dept: fit(list.map((r) => (r.departments || []).join(', ')), 145, 220),
+      section: fit(list.map((r) => (r.sections || []).join(', ')), 155, 240),
+      lineArea: fit(list.map((r) => (r.lineAreas || []).join(', ') || r.lineAreaName), 150, 240),
+      controlPlan: fit(list.map((r) => r.controlPlanLink ? `${r.controlPlanLink.title} (${r.controlPlanLink.line || ''})` : r.controlPlan), 155, 250),
+      pfmea: fit(list.map((r) => r.pfmeaLink ? `${r.pfmeaLink.title} (${r.pfmeaLink.line || ''})` : r.pfmea), 155, 250),
+      processName: fit(list.map((r) => r.processName), 140, 260),
+      observations: fit(list.map((r) => r.observations), 185, 320),
+      evidence1: fit(list.map((r) => r.evidence1Value), 140, 210),
+      preventiveActions: fit(list.map((r) => r.preventiveActions), 185, 320),
+      evidence2: fit(list.map((r) => r.evidence2Value), 140, 210),
+      targetCA: 124,
+      targetPA: 124,
+      respUnit: fit(respUnitVals, 115, 165),
+      respDept: fit(respDeptVals, 130, 210),
+      respStaff: fit(respStaffVals, 165, 260),
+      statusCA: 96,
+      statusPA: 96,
+      verification: fit(list.map((r) => r.verification), 130, 230),
+    };
+  }, [rows]);
+
+  const totalTableWidth =
+    colWidths.sNo +
+    (showMonthColumn ? colWidths.month : 0) +
+    colWidths.auditDate +
+    colWidths.dept +
+    colWidths.section +
+    colWidths.lineArea +
+    colWidths.controlPlan +
+    colWidths.pfmea +
+    colWidths.processName +
+    colWidths.observations +
+    colWidths.evidence1 +
+    colWidths.preventiveActions +
+    colWidths.evidence2 +
+    colWidths.targetCA +
+    colWidths.targetPA +
+    colWidths.respUnit +
+    colWidths.respDept +
+    colWidths.respStaff +
+    colWidths.statusCA +
+    colWidths.statusPA +
+    colWidths.verification;
+
   return (
     <>
       <div className="h-full overflow-auto rounded-xl border border-slate-300 bg-white shadow-sm">
-        <div className="min-w-[2160px]">
+        <div style={{ minWidth: `${totalTableWidth}px` }}>
           <table className="w-full border-collapse table-fixed text-[11px]">
             <colgroup>
-              <col style={{ width: '40px' }} />
-              {showMonthColumn && <col style={{ width: '95px' }} />}
-              <col style={{ width: '95px' }} />
-              <col style={{ width: '135px' }} />
-              <col style={{ width: '155px' }} />
-              <col style={{ width: '145px' }} />
-              <col style={{ width: '145px' }} />
-              <col style={{ width: '145px' }} />
-              <col style={{ width: '115px' }} />
-              <col style={{ width: '155px' }} />
-              <col style={{ width: '135px' }} />
-              <col style={{ width: '155px' }} />
-              <col style={{ width: '135px' }} />
-              <col style={{ width: '90px' }} />
-              <col style={{ width: '90px' }} />
-              <col style={{ width: '110px' }} />
-              <col style={{ width: '115px' }} />
-              <col style={{ width: '155px' }} />
-              <col style={{ width: '80px' }} />
-              <col style={{ width: '80px' }} />
-              <col style={{ width: '90px' }} />
+              <col style={{ width: `${colWidths.sNo}px` }} />
+              {showMonthColumn && <col style={{ width: `${colWidths.month}px` }} />}
+              <col style={{ width: `${colWidths.auditDate}px` }} />
+              <col style={{ width: `${colWidths.dept}px` }} />
+              <col style={{ width: `${colWidths.section}px` }} />
+              <col style={{ width: `${colWidths.lineArea}px` }} />
+              <col style={{ width: `${colWidths.controlPlan}px` }} />
+              <col style={{ width: `${colWidths.pfmea}px` }} />
+              <col style={{ width: `${colWidths.processName}px` }} />
+              <col style={{ width: `${colWidths.observations}px` }} />
+              <col style={{ width: `${colWidths.evidence1}px` }} />
+              <col style={{ width: `${colWidths.preventiveActions}px` }} />
+              <col style={{ width: `${colWidths.evidence2}px` }} />
+              <col style={{ width: `${colWidths.targetCA}px` }} />
+              <col style={{ width: `${colWidths.targetPA}px` }} />
+              <col style={{ width: `${colWidths.respUnit}px` }} />
+              <col style={{ width: `${colWidths.respDept}px` }} />
+              <col style={{ width: `${colWidths.respStaff}px` }} />
+              <col style={{ width: `${colWidths.statusCA}px` }} />
+              <col style={{ width: `${colWidths.statusPA}px` }} />
+              <col style={{ width: `${colWidths.verification}px` }} />
             </colgroup>
             <thead>
               <tr>
@@ -789,7 +858,12 @@ function NCDataTable({
               </tr>
             </thead>
             <tbody>
-              {rows.map((row, idx) => {
+              {(() => {
+                const isSheetAdminOrCreator = isUserSheetCreatorOrAdmin(currentUser, sheet, null);
+                const visibleRows = isSheetAdminOrCreator
+                  ? rows
+                  : rows.filter((r) => isUserSheetCreatorOrAdmin(currentUser, sheet, r) || isUserRowResponsible(currentUser, r));
+                return visibleRows.map((row, idx) => {
                 const respUnits = Array.isArray(row.respUnits) ? row.respUnits : [];
                 const unitKeys = respUnits.length > 0 ? respUnits : ['__default__'];
                 const deptsByUnit = row.respDeptsByUnit || {};
@@ -997,7 +1071,11 @@ function NCDataTable({
                           const rowDepts = Array.isArray(deptsByUnit[uKey]) ? deptsByUnit[uKey] : [];
                           const rowStaff = Array.isArray(staffByUnit[uKey]) ? staffByUnit[uKey] : [];
                           return (
-                            <div key={`${uKey}-${uIdx}`} className="grid grid-cols-[110px_115px_155px] divide-x divide-slate-200">
+                            <div
+                              key={`${uKey}-${uIdx}`}
+                              className="grid divide-x divide-slate-200"
+                              style={{ gridTemplateColumns: `${colWidths.respUnit}px ${colWidths.respDept}px ${colWidths.respStaff}px` }}
+                            >
                               {/* Unit */}
                               <div className="p-1 flex items-center">
                                 {uIdx === 0 || isDefaultSlot ? (
@@ -1006,6 +1084,7 @@ function NCDataTable({
                                     value={respUnits}
                                     options={unitOptions}
                                     placeholder="Unit..."
+                                    displayLabel={respUnits.length > 0 && !isDefaultSlot ? uKey : null}
                                     onChange={(nextUnits) => {
                                       const prevUnits = respUnits;
                                       const nextDeptsByUnit = { ...deptsByUnit };
@@ -1031,6 +1110,7 @@ function NCDataTable({
                                     value={respUnits}
                                     options={unitOptions}
                                     placeholder="Unit..."
+                                    displayLabel={uKey}
                                     onChange={(nextUnits) => onUpdateRowFields?.(row.id, { respUnits: nextUnits })}
                                   />
                                 )}
@@ -1055,7 +1135,7 @@ function NCDataTable({
                                   <div className="space-y-0.5">
                                     {rowStaff.map((stName) => (
                                       <div key={stName} className="flex items-center justify-between gap-1 text-[11px] font-bold text-slate-800 uppercase">
-                                        <span className="truncate flex-1 text-left" title={stName}>{stName}</span>
+                                        <span className="whitespace-normal break-words flex-1 text-left" title={stName}>{stName}</span>
                                         {canEditGeneral && (
                                           <button
                                             type="button"
@@ -1128,7 +1208,8 @@ function NCDataTable({
                     </td>
                   </tr>
                 );
-              })}
+              });
+              })()}
               {rows.length === 0 && (
                 <tr>
                   <td colSpan={totalCols} className="py-10 text-center text-xs text-slate-400 font-semibold">
@@ -1340,13 +1421,24 @@ function NCDataTable({
             .filter(Boolean)
             .some((v) => String(v).toLowerCase().includes(q));
         });
-        const toggleStaff = (empName) => {
+        const toggleStaff = (emp) => {
+          const empName = typeof emp === 'string' ? emp : emp.name;
           const exists = selectedStaff.some((s) => s.toLowerCase() === empName.toLowerCase());
           const nextStaff = exists
             ? selectedStaff.filter((s) => s.toLowerCase() !== empName.toLowerCase())
             : [...selectedStaff, empName];
+          const nextStaffByUnit = { ...staffMap, [staffPicker.unitKey]: nextStaff };
+          const allSelectedNames = new Set(Object.values(nextStaffByUnit).flat().map((n) => String(n).trim().toLowerCase()));
+          const nextResponsibleIds = Array.from(
+            new Set(
+              employees
+                .filter((e) => allSelectedNames.has(String(e.name).trim().toLowerCase()))
+                .flatMap((e) => [e.id, e.code].filter(Boolean).map(String))
+            )
+          );
           onUpdateRowFields?.(staffPicker.rowId, {
-            respStaffByUnit: { ...staffMap, [staffPicker.unitKey]: nextStaff },
+            respStaffByUnit: nextStaffByUnit,
+            responsibleUserIds: nextResponsibleIds,
           });
         };
         return (
@@ -1412,7 +1504,7 @@ function NCDataTable({
                           <input
                             type="checkbox"
                             checked={isChecked}
-                            onChange={() => toggleStaff(emp.name)}
+                            onChange={() => toggleStaff(emp)}
                             className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
                           />
                           <span className="text-xs font-bold text-slate-800 uppercase truncate flex-1 min-w-0">
@@ -1749,8 +1841,8 @@ function MonthlyFolderView({ unit, index, onBack, onOpenMonth, onCreateMonth }) 
           <tbody className="divide-y divide-slate-100">
             {(index || []).map((entry) => {
               const rows = loadMonthRows(unit, entry.year, entry.monthIdx) || [];
-              const closed = rows.filter((row) => row.statusCA === 'Closed').length;
-              const open = rows.filter((row) => row.statusCA === 'Open').length;
+              const closed = rows.filter((row) => computeEffectiveNcStatus(row.auditDate, row.targetDateCA, row.statusCA) === 'Closed').length;
+              const open = rows.filter((row) => computeEffectiveNcStatus(row.auditDate, row.targetDateCA, row.statusCA) === 'Open').length;
               const openMonth = () => onOpenMonth(entry.year, entry.monthIdx);
               return <tr key={`${entry.year}-${entry.monthIdx}`} tabIndex={0} role="button" onClick={openMonth} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openMonth(); } }} className="group cursor-pointer transition hover:bg-blue-50/60 focus:bg-blue-50/60 focus:outline-none">
                 <td className="px-4 py-3"><div className="flex items-center gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600"><Calendar className="h-4 w-4" /></span><span className="font-semibold text-slate-800 group-hover:text-blue-700">{entry.label}</span></div></td>
@@ -2171,13 +2263,29 @@ function TodayNCView({ unit, sheet, onBack, onViewChange, employees = [], onUpda
 
   useEffect(() => {
     setRows(Array.isArray(sheet?.rows) ? sheet.rows : []);
-  }, [sheet?.id, sheet?.rows]);
+    if (!sheet?.id) return;
+    let active = true;
+    processAuditApi
+      .getNcRows({ sheetUid: String(sheet.id), unit })
+      .then((dbRows) => {
+        if (!active || !Array.isArray(dbRows)) return;
+        setRows(dbRows);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [sheet?.id, unit]);
 
   const persistRows = (next) => {
     onUpdateSheetRows?.(sheet.id, next);
   };
 
+  const currentAuditUser = getCurrentAuditUser();
+  const closingPersonName = String(
+    currentAuditUser?.name || currentAuditUser?.fullName || currentAuditUser?.username || ''
+  ).trim();
+
   const updateRow = (id, field, value) => {
+    let verificationPatch = null;
     setRows((prev) => {
       const next = prev.map((r) => {
         if (r.id !== id) return r;
@@ -2188,35 +2296,61 @@ function TodayNCView({ unit, sheet, onBack, onViewChange, employees = [], onUpda
         }
         updated.statusCA = computeEffectiveNcStatus(updated.auditDate, updated.targetDateCA, updated.statusCA);
         updated.statusPA = computeEffectiveNcStatus(updated.auditDate, updated.targetDatePA, updated.statusPA);
+        if (
+          (field === 'statusCA' || field === 'statusPA') &&
+          updated.statusCA === 'Closed' &&
+          updated.statusPA === 'Closed' &&
+          closingPersonName
+        ) {
+          updated.verification = closingPersonName;
+          verificationPatch = closingPersonName;
+        }
         return updated;
       });
       persistRows(next);
       return next;
     });
-    processAuditApi.updateNcRow(String(id), { [field]: value }).catch((err) => {
+    const dbPatch = { [field]: value };
+    if (verificationPatch !== null) {
+      dbPatch.verification = verificationPatch;
+    }
+    processAuditApi.updateNcRow(String(id), dbPatch).catch((err) => {
       console.warn('NC row update DB error:', err);
     });
   };
 
   const updateRowFields = (id, patch) => {
+    let verificationPatch = null;
     setRows((prev) => {
-      const next = prev.map((r) => (r.id === id ? { ...r, ...patch } : r));
+      const next = prev.map((r) => {
+        if (r.id !== id) return r;
+        const updated = { ...r, ...patch };
+        if (patch.auditDate && (!updated.statusCA || updated.statusCA === '-')) updated.statusCA = 'Open';
+        if (patch.auditDate && (!updated.statusPA || updated.statusPA === '-')) updated.statusPA = 'Open';
+        updated.statusCA = computeEffectiveNcStatus(updated.auditDate, updated.targetDateCA, updated.statusCA);
+        updated.statusPA = computeEffectiveNcStatus(updated.auditDate, updated.targetDatePA, updated.statusPA);
+        if (
+          (patch.statusCA !== undefined || patch.statusPA !== undefined) &&
+          updated.statusCA === 'Closed' &&
+          updated.statusPA === 'Closed' &&
+          closingPersonName
+        ) {
+          updated.verification = closingPersonName;
+          verificationPatch = closingPersonName;
+        }
+        return updated;
+      });
       persistRows(next);
       return next;
     });
-    processAuditApi.updateNcRow(String(id), patch).catch((err) => {
+    const dbPatch = verificationPatch !== null ? { ...patch, verification: verificationPatch } : patch;
+    processAuditApi.updateNcRow(String(id), dbPatch).catch((err) => {
       console.warn('NC row fields update DB error:', err);
     });
   };
 
   const addRow = () => {
-    const newRow = {
-      ...emptyRow(Date.now()),
-      auditDate: sheetDateStr,
-      statusCA: 'Open',
-      statusPA: 'Open',
-      targetDateCA: sheetDateStr,
-    };
+    const newRow = emptyRow(Date.now());
     setRows((prev) => {
       const next = [newRow, ...prev];
       persistRows(next);
@@ -2272,14 +2406,16 @@ function TodayNCView({ unit, sheet, onBack, onViewChange, employees = [], onUpda
           <div className="hidden lg:flex items-center gap-1 text-[11px] font-medium text-emerald-600 bg-emerald-50 px-2 py-1 rounded-md border border-emerald-200">
             <span>✓ Auto-synced to Monthly &amp; Yearly</span>
           </div>
-          <button
-            type="button"
-            onClick={addRow}
-            className="flex items-center gap-1.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white px-3.5 py-1.5 text-xs font-bold shadow-md shadow-orange-500/25 transition active:scale-95 cursor-pointer"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Log NC</span>
-          </button>
+          {isUserSheetCreatorOrAdmin(getCurrentAuditUser(), sheet, null) && (
+            <button
+              type="button"
+              onClick={addRow}
+              className="flex items-center gap-1.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white px-3.5 py-1.5 text-xs font-bold shadow-md shadow-orange-500/25 transition active:scale-95 cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Log NC</span>
+            </button>
+          )}
         </div>
         <SubNavTabs currentView="today" onViewChange={onViewChange} />
         <FormZoomControls />
@@ -2354,16 +2490,63 @@ export default function NCList({
   }, []);
 
   useEffect(() => {
-    if (unit) {
-      const saved = loadIndex(unit);
-      if (saved && saved.length > 0) {
-        setIndex(saved);
-      } else {
-        setIndex(buildInitialIndex(unit));
-      }
-      setWeeklySheets(loadWeeklySheets(unit));
-      setActiveWeeklySheetId(null);
+    if (!unit) return;
+    const saved = loadIndex(unit);
+    if (saved && saved.length > 0) {
+      setIndex(saved);
+    } else {
+      setIndex(buildInitialIndex(unit));
     }
+    const localSheets = loadWeeklySheets(unit);
+    setWeeklySheets(localSheets);
+    setActiveWeeklySheetId(null);
+
+    let active = true;
+    Promise.all([
+      processAuditApi.getNcSheets({ unit }).catch(() => null),
+      processAuditApi.getNcRows({ unit }).catch(() => null),
+    ]).then(([dbSheets, dbRows]) => {
+      if (!active || !Array.isArray(dbSheets)) return;
+      const rowsBySheet = new Map();
+      if (Array.isArray(dbRows)) {
+        dbRows.forEach((r) => {
+          const key = String(r.sheetUid || '');
+          if (!rowsBySheet.has(key)) rowsBySheet.set(key, []);
+          rowsBySheet.get(key).push(r);
+        });
+      }
+      const localMap = new Map(localSheets.map((s) => [String(s.id), s]));
+      const merged = dbSheets.map((s) => {
+        const uid = String(s.sheet_uid || s.id);
+        const existing = localMap.get(uid);
+        const creatorName = String(s.created_by || existing?.createdBy?.name || 'User').trim();
+        const initials = creatorName.split(/\s+/).filter(Boolean).map((w) => w[0].toUpperCase()).slice(0, 2).join('') || 'NA';
+        return {
+          ...(existing || {}),
+          id: uid,
+          topic: s.title || existing?.topic || 'NC Sheet',
+          description: existing?.description || '',
+          department: existing?.department || '',
+          date: s.sheet_date || existing?.date || '',
+          time: existing?.time || '',
+          section: existing?.section || '',
+          sectionId: existing?.sectionId || '',
+          createdBy: existing?.createdBy || {
+            name: creatorName,
+            code: s.created_by_id || '',
+            initials,
+            avatarBg: 'bg-amber-100 text-amber-700',
+          },
+          createdAt: s.created_at || existing?.createdAt || new Date().toISOString(),
+          rows: rowsBySheet.has(uid) ? rowsBySheet.get(uid) : (existing?.rows || []),
+        };
+      });
+      const mergedIds = new Set(merged.map((s) => String(s.id)));
+      const combined = [...merged, ...localSheets.filter((s) => !mergedIds.has(String(s.id)))];
+      setWeeklySheets(combined);
+      saveWeeklySheets(unit, combined);
+    });
+    return () => { active = false; };
   }, [unit]);
 
   useEffect(() => {
@@ -2430,6 +2613,10 @@ export default function NCList({
       );
       setWeeklySheets(next);
       saveWeeklySheets(unit, next);
+      processAuditApi.updateNcSheet(String(editingWeeklySheet.id), {
+        title: formData.topic.trim(),
+        sheetDate: formData.date,
+      }).catch((err) => console.warn('NC sheet update DB error:', err));
       setEditingWeeklySheet(null);
       setWeeklyModalOpen(false);
       return;
@@ -2498,24 +2685,26 @@ export default function NCList({
     const next = weeklySheets.filter((s) => s.id !== sheetId);
     setWeeklySheets(next);
     saveWeeklySheets(unit, next);
+    processAuditApi.deleteNcSheet(String(sheetId)).catch((err) => console.warn('NC sheet delete DB error:', err));
     if (activeWeeklySheetId === sheetId) setActiveWeeklySheetId(null);
   };
 
   const handleDownloadWeeklySheet = (sheet) => {
-    const headers = ['S.No', 'Audit Date', 'Line / Process', 'NC Description', 'Containment Action', 'Root Cause', 'Corrective Action', 'Status (CA)', 'Target Date'];
+    const headers = ['S.No', 'Audit Date', 'Process Name', 'Observations', 'Evidence', 'Preventive Actions', 'Status (CA)', 'Target Date (CA)', 'Status (PA)', 'Target Date (PA)'];
     const csvRows = [
       headers.join(','),
       ...(sheet.rows || []).map((r, i) =>
         [
           i + 1,
           r.auditDate || '',
-          r.lineProcess || '',
-          r.ncDescription || '',
-          r.containmentAction || '',
-          r.rootCause || '',
-          r.correctiveAction || '',
-          r.statusCA || '',
+          r.processName || '',
+          r.observations || '',
+          r.evidence1Value || '',
+          r.preventiveActions || '',
+          computeEffectiveNcStatus(r.auditDate, r.targetDateCA, r.statusCA) || '',
           r.targetDateCA || '',
+          computeEffectiveNcStatus(r.auditDate, r.targetDatePA, r.statusPA) || '',
+          r.targetDatePA || '',
         ]
           .map((v) => `"${String(v).replace(/"/g, '""')}"`)
           .join(',')

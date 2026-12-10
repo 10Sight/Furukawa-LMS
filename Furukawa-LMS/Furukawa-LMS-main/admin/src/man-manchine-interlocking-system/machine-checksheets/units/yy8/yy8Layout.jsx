@@ -194,6 +194,13 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
     };
   }, [openFilterCol?.filterKey, filterSearch, excelFilters]);
 
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('cms-sidebar-hide', { detail: true }));
+    return () => {
+      window.dispatchEvent(new CustomEvent('cms-sidebar-hide', { detail: false }));
+    };
+  }, []);
+
   const handleOpenExcelFilter = (col, e) => {
     e.stopPropagation();
     if (openFilterCol?.filterKey === col.filterKey) {
@@ -316,8 +323,20 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
   const startIndex = (currentPage - 1) * PAGE_SIZE;
 
   const monthlyChartData = useMemo(() => {
+    const formatDayMonthLabel = (dateStr, fallbackDay) => {
+      if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+        const [yr, mo, dy] = dateStr.split('-').map(Number);
+        const mon = new Date(yr, mo - 1, 1).toLocaleString('en-US', { month: 'short' });
+        return `${String(dy).padStart(2, '0')}/${mon}`;
+      }
+      return String(fallbackDay || '');
+    };
+
     if (Array.isArray(monthlyDailySeries) && monthlyDailySeries.length > 0) {
-      return monthlyDailySeries;
+      return monthlyDailySeries.map((item) => ({
+        ...item,
+        displayLabel: formatDayMonthLabel(item.date, item.label),
+      }));
     }
     const [yr, mo] = (monthFilter && /^\d{4}-\d{2}$/.test(monthFilter) ? monthFilter : defaultMonth)
       .split('-')
@@ -325,9 +344,11 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
     const days = new Date(yr, mo, 0).getDate();
     return Array.from({ length: days }, (_, idx) => {
       const d = String(idx + 1).padStart(2, '0');
+      const dateStr = `${yr}-${String(mo).padStart(2, '0')}-${d}`;
       return {
-        date: `${yr}-${String(mo).padStart(2, '0')}-${d}`,
+        date: dateStr,
         label: d,
+        displayLabel: formatDayMonthLabel(dateStr, d),
         total: 0,
         ok: 0,
         ng: 0,
@@ -560,18 +581,18 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
             <div className="overflow-x-auto overflow-y-hidden min-w-0 border border-slate-200 rounded-xl p-3 bg-slate-50/40">
               <div
                 className="h-72"
-                style={{ minWidth: `${Math.max(1100, monthlyChartData.length * 95)}px` }}
+                style={{ minWidth: `${Math.max(1400, monthlyChartData.length * 175)}px` }}
               >
                 <ResponsiveContainer width="100%" height={280} debounce={50}>
                   <BarChart
                     data={monthlyChartData}
                     barGap={4}
-                    barCategoryGap="18%"
-                    margin={{ top: 26, right: 16, left: 0, bottom: 8 }}
+                    barCategoryGap="28%"
+                    margin={{ top: 26, right: 20, left: 0, bottom: 8 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                     <XAxis
-                      dataKey="label"
+                      dataKey="displayLabel"
                       tick={{ fontSize: 13, fontWeight: 700, fill: "#1e293b" }}
                       axisLine={{ stroke: "#cbd5e1" }}
                       tickLine={false}
@@ -579,11 +600,9 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
                     />
                     <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: "#475569" }} />
                     <Tooltip
-                      labelFormatter={(lbl) =>
-                        dailySummary.month ? `Date: ${dailySummary.month}-${lbl}` : `Day ${lbl}`
-                      }
+                      labelFormatter={(lbl) => `Date: ${lbl}`}
                     />
-                    <Bar dataKey="total" name="Total Process" fill="#2563eb" barSize={24} maxBarSize={28} radius={[4, 4, 0, 0]} isAnimationActive={false}>
+                    <Bar dataKey="total" name="Total Process" fill="#2563eb" barSize={38} maxBarSize={44} radius={[4, 4, 0, 0]} isAnimationActive={false}>
                       <LabelList
                         dataKey="total"
                         position="top"
@@ -591,7 +610,7 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
                         style={{ fontSize: 12, fontWeight: 800, fill: "#1d4ed8" }}
                       />
                     </Bar>
-                    <Bar dataKey="ok" name="OK" fill="#10b981" barSize={24} maxBarSize={28} radius={[4, 4, 0, 0]} isAnimationActive={false}>
+                    <Bar dataKey="ok" name="OK" fill="#10b981" barSize={38} maxBarSize={44} radius={[4, 4, 0, 0]} isAnimationActive={false}>
                       <LabelList
                         dataKey="ok"
                         position="top"
@@ -599,7 +618,7 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
                         style={{ fontSize: 12, fontWeight: 800, fill: "#047857" }}
                       />
                     </Bar>
-                    <Bar dataKey="ng" name="NG" fill="#ef4444" barSize={24} maxBarSize={28} radius={[4, 4, 0, 0]} isAnimationActive={false}>
+                    <Bar dataKey="ng" name="NG" fill="#ef4444" barSize={38} maxBarSize={44} radius={[4, 4, 0, 0]} isAnimationActive={false}>
                       <LabelList
                         dataKey="ng"
                         position="top"

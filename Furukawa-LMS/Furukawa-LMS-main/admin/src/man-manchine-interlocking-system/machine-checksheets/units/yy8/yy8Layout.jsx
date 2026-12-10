@@ -349,7 +349,7 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
       if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
         const [yr, mo, dy] = dateStr.split('-').map(Number);
         const mon = new Date(yr, mo - 1, 1).toLocaleString('en-US', { month: 'short' });
-        return `${String(dy).padStart(2, '0')}/${mon}`;
+        return `${String(dy).padStart(2, '0')}-${mon}`;
       }
       return String(fallbackDay || '');
     };

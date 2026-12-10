@@ -10,6 +10,7 @@ import {
 import {
     ingestYy8Records,
     getYy8Records,
+    getYy8FilterOptions,
     YY8_UPLOADS_DIR,
 } from "../controllers/yy8Ferruel.controller.js";
 
@@ -27,6 +28,7 @@ router.put("/summary", updateMachineSummary);
 
 router.post("/yy8/ingest", ingestYy8Records);
 router.get("/yy8/records", getYy8Records);
+router.get("/yy8/filter-options", getYy8FilterOptions);
 router.use("/yy8/uploads", express.static(YY8_UPLOADS_DIR, { maxAge: "7d" }));
 
 export default router;

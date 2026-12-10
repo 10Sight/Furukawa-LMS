@@ -122,6 +122,9 @@ export async function fetchYy8FerruelRecords({
   visualCheck1 = "",
   visualCheck2 = "",
   remark = "",
+  columnFilters = null,
+  sortBy = "",
+  sortDir = "DESC",
 } = {}) {
   const params = new URLSearchParams({
     page: String(page),
@@ -140,12 +143,31 @@ export async function fetchYy8FerruelRecords({
   if (visualCheck1) params.set("visualCheck1", visualCheck1);
   if (visualCheck2) params.set("visualCheck2", visualCheck2);
   if (remark) params.set("remark", remark);
+  if (columnFilters && Object.keys(columnFilters).length > 0) {
+    params.set("columnFilters", JSON.stringify(columnFilters));
+  }
+  if (sortBy) {
+    params.set("sortBy", sortBy);
+    params.set("sortDir", sortDir || "DESC");
+  }
 
   const res = await fetch(`${MMI_API_BASE}/yy8/records?${params.toString()}`, {
     cache: "no-store",
   });
   if (!res.ok) {
     throw new Error(`Failed to fetch YY8 Ferruel records (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function fetchYy8FilterOptions({ column, q = "" }) {
+  const params = new URLSearchParams({ column });
+  if (q) params.set("q", q);
+  const res = await fetch(`${MMI_API_BASE}/yy8/filter-options?${params.toString()}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch filter options (${res.status})`);
   }
   return res.json();
 }

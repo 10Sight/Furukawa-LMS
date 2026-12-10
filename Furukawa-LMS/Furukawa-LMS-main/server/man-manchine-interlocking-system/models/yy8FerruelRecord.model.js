@@ -4,6 +4,29 @@ import logger from "../../logger/winston.logger.js";
 
 const MIN_RECORD_DATE = "2026-12-01";
 
+const FILTERABLE_COL_MAP = {
+    recordDate: "CONVERT(VARCHAR(10), recordDate, 23)",
+    shift: "shift",
+    recordTime: "recordTime",
+    partNumber: "partNumber",
+    lotNo: "lotNo",
+    circuitNo: "circuitNo",
+    wireType: "wireType",
+    innerFerruel: "innerFerruel",
+    outerFerruel: "outerFerruel",
+    innerPresence: "innerPresence",
+    outerPresence: "outerPresence",
+    crimpHeightMin: "crimpHeightMin",
+    crimpHeightMax: "crimpHeightMax",
+    crimpHeightObserved: "crimpHeightObserved",
+    pullForceMin: "pullForceMin",
+    pullForceMax: "pullForceMax",
+    pullForceObserve: "pullForceObserve",
+    visualCheck1: "visualCheck1",
+    visualCheck2: "visualCheck2",
+    remark: "remark",
+};
+
 export function computeShiftFromTime(timeStr) {
     if (!timeStr) return "";
     const parts = String(timeStr).trim().split(":");
@@ -202,6 +225,9 @@ class Yy8FerruelRecord {
         visualCheck1 = "",
         visualCheck2 = "",
         remark = "",
+        columnFilters = null,
+        sortBy = "",
+        sortDir = "DESC",
     } = {}) {
         const safePage = Math.max(1, Number.parseInt(page, 10) || 1);
         const safeLimit = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 20));
@@ -270,7 +296,33 @@ class Yy8FerruelRecord {
             params.push(like, like, like, like);
         }
 
+        // Excel-style multi-select column filters
+        let parsedColFilters = columnFilters;
+        if (typeof columnFilters === "string" && columnFilters.trim()) {
+            try {
+                parsedColFilters = JSON.parse(columnFilters);
+            } catch {
+                parsedColFilters = null;
+            }
+        }
+        if (parsedColFilters && typeof parsedColFilters === "object") {
+            for (const [colKey, values] of Object.entries(parsedColFilters)) {
+                const colExpr = FILTERABLE_COL_MAP[colKey];
+                if (!colExpr || !Array.isArray(values) || values.length === 0) continue;
+                const cleaned = values.map((v) => String(v ?? ""));
+                const placeholders = cleaned.map(() => "?").join(",");
+                whereParts.push(`${colExpr} IN (${placeholders})`);
+                params.push(...cleaned);
+            }
+        }
+
         const whereSql = whereParts.join(" AND ");
+
+        const sortColExpr = FILTERABLE_COL_MAP[sortBy];
+        const safeSortDir = String(sortDir || "").toUpperCase() === "ASC" ? "ASC" : "DESC";
+        const orderBySql = sortColExpr
+            ? `${sortColExpr} ${safeSortDir}, id DESC`
+            : `recordDate DESC, recordTime DESC, id DESC`;
 
         const [countRows] = await executeQuery(
             `SELECT COUNT(*) AS total FROM mmi_yy8_ferruel_records WHERE ${whereSql}`,
@@ -283,6 +335,23 @@ class Yy8FerruelRecord {
             [todayIso]
         );
         const todayCount = Number(todayRows?.[0]?.todayCount || 0);
+
+        const summaryDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : todayIso;
+        const [summaryRows] = await executeQuery(
+            `SELECT
+                COUNT(*) AS totalCount,
+                SUM(CASE WHEN (visualCheck1 = 'OK' AND (visualCheck2 = 'OK' OR visualCheck2 = '')) THEN 1 ELSE 0 END) AS okCount,
+                SUM(CASE WHEN (visualCheck1 = 'NG' OR visualCheck2 = 'NG') THEN 1 ELSE 0 END) AS ngCount
+             FROM mmi_yy8_ferruel_records
+             WHERE recordDate = CAST(? AS DATE)`,
+            [summaryDate]
+        );
+        const dailySummary = {
+            date: summaryDate,
+            total: Number(summaryRows?.[0]?.totalCount || 0),
+            ok: Number(summaryRows?.[0]?.okCount || 0),
+            ng: Number(summaryRows?.[0]?.ngCount || 0),
+        };
 
         const [rows] = await executeQuery(
             `SELECT
@@ -314,7 +383,7 @@ class Yy8FerruelRecord {
                 sourceFile
              FROM mmi_yy8_ferruel_records
              WHERE ${whereSql}
-             ORDER BY recordDate DESC, recordTime DESC, id DESC
+             ORDER BY ${orderBySql}
              OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`,
             [...params, offset, safeLimit]
         );
@@ -323,10 +392,33 @@ class Yy8FerruelRecord {
             records: rows || [],
             total,
             todayCount,
+            dailySummary,
             page: safePage,
             limit: safeLimit,
             totalPages: Math.max(1, Math.ceil(total / safeLimit)),
         };
+    }
+
+    static async getDistinctColumnValues({ column, q = "" }) {
+        const colExpr = FILTERABLE_COL_MAP[column];
+        if (!colExpr) return [];
+
+        const whereParts = ["recordDate >= CAST(? AS DATE)"];
+        const params = [MIN_RECORD_DATE];
+
+        if (q && q.trim()) {
+            whereParts.push(`CAST(${colExpr} AS NVARCHAR(255)) LIKE ?`);
+            params.push(`%${q.trim()}%`);
+        }
+
+        const [rows] = await executeQuery(
+            `SELECT DISTINCT TOP 200 ${colExpr} AS val
+             FROM mmi_yy8_ferruel_records
+             WHERE ${whereParts.join(" AND ")}
+             ORDER BY ${colExpr} ASC`,
+            params
+        );
+        return (rows || []).map((r) => (r.val === null || r.val === undefined ? "" : String(r.val)));
     }
 }
 

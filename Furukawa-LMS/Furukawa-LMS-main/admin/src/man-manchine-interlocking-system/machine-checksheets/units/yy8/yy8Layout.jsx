@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -7,36 +7,53 @@ import {
   RefreshCw,
   Image as ImageIcon,
   X,
+  BarChart3,
+  Filter,
+  ArrowUpAZ,
+  ArrowDownZA,
+  Check,
 } from 'lucide-react';
 import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  Cell,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  LabelList,
+} from 'recharts';
+import {
   fetchYy8FerruelRecords,
+  fetchYy8FilterOptions,
   getYy8ImageUrl,
 } from '../../../services/machineStatusService';
 
 const YY8_PROCESSES = ['Ferruel Crimping'];
 
 const FERRUEL_COLUMNS = [
-  'DATE',
-  'Shift',
-  'TIME',
-  'Part Number',
-  'Lot No.',
-  'Circuit No.',
-  'Wire Type',
-  'Inner Ferruel',
-  'Outer Ferruel',
-  'Inner Ferruel Presence',
-  'Outer Ferruel Presence',
-  'Crimp Height Min.',
-  'Crimp Height Max.',
-  'Crimp Height Observed',
-  'Pull Force Min.',
-  'Pull Force Max.',
-  'Pull Force Observe',
-  'Crimping VIisual Check-1',
-  'Crimping VIisual Check-2',
-  'REMARK',
-  'image',
+  { label: 'DATE', filterKey: 'recordDate' },
+  { label: 'Shift', filterKey: 'shift' },
+  { label: 'TIME', filterKey: 'recordTime' },
+  { label: 'Part Number', filterKey: 'partNumber' },
+  { label: 'Lot No.', filterKey: 'lotNo' },
+  { label: 'Circuit No.', filterKey: 'circuitNo' },
+  { label: 'Wire Type', filterKey: 'wireType' },
+  { label: 'Inner Ferruel', filterKey: 'innerFerruel' },
+  { label: 'Outer Ferruel', filterKey: 'outerFerruel' },
+  { label: 'Inner Ferruel Presence', filterKey: 'innerPresence' },
+  { label: 'Outer Ferruel Presence', filterKey: 'outerPresence' },
+  { label: 'Crimp Height Min.', filterKey: 'crimpHeightMin' },
+  { label: 'Crimp Height Max.', filterKey: 'crimpHeightMax' },
+  { label: 'Crimp Height Observed', filterKey: 'crimpHeightObserved' },
+  { label: 'Pull Force Min.', filterKey: 'pullForceMin' },
+  { label: 'Pull Force Max.', filterKey: 'pullForceMax' },
+  { label: 'Pull Force Observe', filterKey: 'pullForceObserve' },
+  { label: 'Crimping VIisual Check-1', filterKey: 'visualCheck1' },
+  { label: 'Crimping VIisual Check-2', filterKey: 'visualCheck2' },
+  { label: 'REMARK', filterKey: 'remark' },
+  { label: 'image', filterKey: null },
 ];
 
 const PAGE_SIZE = 20;
@@ -93,29 +110,30 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
   const [records, setRecords] = useState([]);
   const [totalRecords, setTotalRecords] = useState(0);
   const [todayCount, setTodayCount] = useState(0);
+  const [dailySummary, setDailySummary] = useState({ date: '', total: 0, ok: 0, ng: 0 });
   const [totalPages, setTotalPages] = useState(1);
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Top + Column Header Filters
+  // Top + Excel-style Column Filters
   const [dateFilter, setDateFilter] = useState('');
   const [shiftFilter, setShiftFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [colFilters, setColFilters] = useState({
-    partNumber: '',
-    lotNo: '',
-    circuitNo: '',
-    wireType: '',
-    innerPresence: '',
-    outerPresence: '',
-    visualCheck1: '',
-    visualCheck2: '',
-    remark: '',
-  });
-  const [debouncedColFilters, setDebouncedColFilters] = useState(colFilters);
+  const [excelFilters, setExcelFilters] = useState({});
+  const [sortBy, setSortBy] = useState('');
+  const [sortDir, setSortDir] = useState('DESC');
+
+  // Active Excel Popover state
+  const [openFilterCol, setOpenFilterCol] = useState(null); // { filterKey, label, top, left }
+  const [filterOptions, setFilterOptions] = useState([]);
+  const [filterOptionsLoading, setFilterOptionsLoading] = useState(false);
+  const [filterSearch, setFilterSearch] = useState('');
+  const [pendingSelected, setPendingSelected] = useState(new Set());
+  const [selectAllMode, setSelectAllMode] = useState(true);
+  const popoverRef = useRef(null);
 
   // Image modal
   const [previewRecord, setPreviewRecord] = useState(null);
@@ -123,11 +141,121 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchInput.trim());
-      setDebouncedColFilters(colFilters);
       setCurrentPage(1);
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchInput, colFilters]);
+  }, [searchInput]);
+
+  useEffect(() => {
+    if (!openFilterCol) return undefined;
+    const onDocClick = (e) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target)) {
+        setOpenFilterCol(null);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [openFilterCol]);
+
+  useEffect(() => {
+    if (!openFilterCol?.filterKey) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setFilterOptionsLoading(true);
+      try {
+        const res = await fetchYy8FilterOptions({
+          column: openFilterCol.filterKey,
+          q: filterSearch.trim(),
+        });
+        if (cancelled) return;
+        const vals = Array.isArray(res?.values) ? res.values : [];
+        setFilterOptions(vals);
+        const activeArr = excelFilters[openFilterCol.filterKey];
+        if (Array.isArray(activeArr) && activeArr.length > 0) {
+          setSelectAllMode(false);
+          setPendingSelected(new Set(activeArr));
+        } else {
+          setSelectAllMode(true);
+          setPendingSelected(new Set(vals));
+        }
+      } catch {
+        if (!cancelled) setFilterOptions([]);
+      } finally {
+        if (!cancelled) setFilterOptionsLoading(false);
+      }
+    }, filterSearch ? 250 : 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [openFilterCol?.filterKey, filterSearch, excelFilters]);
+
+  const handleOpenExcelFilter = (col, e) => {
+    e.stopPropagation();
+    if (openFilterCol?.filterKey === col.filterKey) {
+      setOpenFilterCol(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const popWidth = 250;
+    const left = Math.min(Math.max(8, rect.left), window.innerWidth - popWidth - 12);
+    const top = Math.min(rect.bottom + 6, window.innerHeight - 360);
+    setFilterSearch('');
+    setOpenFilterCol({ filterKey: col.filterKey, label: col.label, top, left });
+  };
+
+  const handleToggleOption = (val) => {
+    setSelectAllMode(false);
+    setPendingSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(val)) next.delete(val);
+      else next.add(val);
+      return next;
+    });
+  };
+
+  const handleToggleSelectAll = () => {
+    if (selectAllMode || pendingSelected.size === filterOptions.length) {
+      setSelectAllMode(false);
+      setPendingSelected(new Set());
+    } else {
+      setSelectAllMode(true);
+      setPendingSelected(new Set(filterOptions));
+    }
+  };
+
+  const handleApplyExcelFilter = () => {
+    if (!openFilterCol?.filterKey) return;
+    const key = openFilterCol.filterKey;
+    setExcelFilters((prev) => {
+      const next = { ...prev };
+      if (selectAllMode || pendingSelected.size === filterOptions.length) {
+        delete next[key];
+      } else if (pendingSelected.size === 0) {
+        next[key] = ['__NONE__'];
+      } else {
+        next[key] = Array.from(pendingSelected);
+      }
+      return next;
+    });
+    setCurrentPage(1);
+    setOpenFilterCol(null);
+  };
+
+  const handleClearColumnFilter = () => {
+    if (!openFilterCol?.filterKey) return;
+    const key = openFilterCol.filterKey;
+    setExcelFilters((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    if (sortBy === key) {
+      setSortBy('');
+    }
+    setCurrentPage(1);
+    setOpenFilterCol(null);
+  };
 
   const loadRecords = useCallback(
     async (silent = false) => {
@@ -141,11 +269,21 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
           shift: shiftFilter,
           status: statusFilter,
           search: debouncedSearch,
-          ...debouncedColFilters,
+          columnFilters: excelFilters,
+          sortBy,
+          sortDir,
         });
         setRecords(Array.isArray(data?.records) ? data.records : []);
         setTotalRecords(Number(data?.total || 0));
         setTodayCount(Number(data?.todayCount || 0));
+        if (data?.dailySummary) {
+          setDailySummary({
+            date: data.dailySummary.date || '',
+            total: Number(data.dailySummary.total || 0),
+            ok: Number(data.dailySummary.ok || 0),
+            ng: Number(data.dailySummary.ng || 0),
+          });
+        }
         setTotalPages(Math.max(1, Number(data?.totalPages || 1)));
         setErrorMsg('');
       } catch (err) {
@@ -154,7 +292,7 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
         if (!silent) setLoading(false);
       }
     },
-    [isGujrat, currentPage, dateFilter, shiftFilter, statusFilter, debouncedSearch, debouncedColFilters]
+    [isGujrat, currentPage, dateFilter, shiftFilter, statusFilter, debouncedSearch, excelFilters, sortBy, sortDir]
   );
 
   useEffect(() => {
@@ -169,6 +307,15 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
   }, [isGujrat, loadRecords]);
 
   const startIndex = (currentPage - 1) * PAGE_SIZE;
+
+  const dailyChartData = useMemo(
+    () => [
+      { name: 'Total Process', count: dailySummary.total, color: '#2563eb' },
+      { name: 'OK', count: dailySummary.ok, color: '#10b981' },
+      { name: 'NG', count: dailySummary.ng, color: '#ef4444' },
+    ],
+    [dailySummary]
+  );
 
   return (
     <div className="flex flex-col gap-5 w-full">
@@ -321,7 +468,7 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
                 <option value="NG">NG Only</option>
               </select>
 
-              {(dateFilter || shiftFilter || statusFilter || searchInput || Object.values(colFilters).some(Boolean)) && (
+              {(dateFilter || shiftFilter || statusFilter || searchInput || Object.keys(excelFilters).length > 0 || sortBy) && (
                 <button
                   type="button"
                   onClick={() => {
@@ -329,22 +476,14 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
                     setShiftFilter('');
                     setStatusFilter('');
                     setSearchInput('');
-                    setColFilters({
-                      partNumber: '',
-                      lotNo: '',
-                      circuitNo: '',
-                      wireType: '',
-                      innerPresence: '',
-                      outerPresence: '',
-                      visualCheck1: '',
-                      visualCheck2: '',
-                      remark: '',
-                    });
+                    setExcelFilters({});
+                    setSortBy('');
+                    setSortDir('DESC');
                     setCurrentPage(1);
                   }}
                   className="px-2.5 py-1.5 text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-lg cursor-pointer hover:bg-rose-100"
                 >
-                  Clear Filters
+                  Clear All Filters
                 </button>
               )}
             </div>
@@ -356,148 +495,102 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
             </div>
           )}
 
+          {/* Daily Process Graph (Total in Blue, OK in Green, NG in Red) */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 px-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                  <BarChart3 size={17} />
+                </div>
+                <div>
+                  <h4 className="text-sm font-extrabold text-slate-900 m-0">
+                    Daily Ferruel Crimping Summary {dailySummary.date ? `(${dailySummary.date})` : ''}
+                  </h4>
+                  <p className="text-xs text-slate-500 m-0">
+                    Total Process vs. OK &amp; NG inspection counts
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 text-xs font-bold">
+                <span className="inline-flex items-center gap-1.5 text-blue-700">
+                  <span className="w-3 h-3 rounded-sm bg-[#2563eb] inline-block" />
+                  Total Process ({dailySummary.total.toLocaleString()})
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-emerald-700">
+                  <span className="w-3 h-3 rounded-sm bg-[#10b981] inline-block" />
+                  OK ({dailySummary.ok.toLocaleString()})
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-rose-600">
+                  <span className="w-3 h-3 rounded-sm bg-[#ef4444] inline-block" />
+                  NG ({dailySummary.ng.toLocaleString()})
+                </span>
+              </div>
+            </div>
+
+            <div className="w-full max-w-xl h-56">
+              <ResponsiveContainer width="100%" height={224} debounce={50}>
+                <BarChart data={dailyChartData} barCategoryGap="30%" margin={{ top: 24, right: 20, left: 0, bottom: 6 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                  <XAxis
+                    dataKey="name"
+                    tick={{ fontSize: 13, fontWeight: 700, fill: "#1e293b" }}
+                    axisLine={{ stroke: "#cbd5e1" }}
+                    tickLine={false}
+                  />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: "#475569" }} />
+                  <Tooltip />
+                  <Bar dataKey="count" maxBarSize={64} radius={[6, 6, 0, 0]} isAnimationActive={false}>
+                    {dailyChartData.map((entry) => (
+                      <Cell key={entry.name} fill={entry.color} />
+                    ))}
+                    <LabelList
+                      dataKey="count"
+                      position="top"
+                      formatter={(v) => Number(v || 0).toLocaleString()}
+                      style={{ fontSize: 13, fontWeight: 800, fill: "#0f172a" }}
+                    />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
           {/* Ferruel Crimping Data Table */}
           <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-xs text-left">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-700">
-                    {FERRUEL_COLUMNS.map((col) => (
-                      <th
-                        key={col}
-                        className="px-2 py-2 font-bold border-r border-slate-200 last:border-r-0 whitespace-normal leading-tight align-bottom max-w-[92px]"
-                      >
-                        {col}
-                      </th>
-                    ))}
-                  </tr>
-                  <tr className="bg-slate-100/70 border-b border-slate-200">
-                    <th className="p-1 border-r border-slate-200">
-                      <input
-                        type="date"
-                        min="2026-12-01"
-                        value={dateFilter}
-                        onChange={(e) => {
-                          setDateFilter(e.target.value);
-                          setCurrentPage(1);
-                        }}
-                        className="w-[105px] px-1 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none"
-                      />
-                    </th>
-                    <th className="p-1 border-r border-slate-200">
-                      <select
-                        value={shiftFilter}
-                        onChange={(e) => {
-                          setShiftFilter(e.target.value);
-                          setCurrentPage(1);
-                        }}
-                        className="w-12 px-1 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none"
-                      >
-                        <option value="">All</option>
-                        <option value="A">A</option>
-                        <option value="B">B</option>
-                        <option value="C">C</option>
-                      </select>
-                    </th>
-                    <th className="p-1 border-r border-slate-200" />
-                    <th className="p-1 border-r border-slate-200">
-                      <input
-                        type="text"
-                        value={colFilters.partNumber}
-                        onChange={(e) => setColFilters((p) => ({ ...p, partNumber: e.target.value }))}
-                        placeholder="Filter..."
-                        className="w-24 px-1.5 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none font-normal"
-                      />
-                    </th>
-                    <th className="p-1 border-r border-slate-200">
-                      <input
-                        type="text"
-                        value={colFilters.lotNo}
-                        onChange={(e) => setColFilters((p) => ({ ...p, lotNo: e.target.value }))}
-                        placeholder="Filter..."
-                        className="w-16 px-1.5 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none font-normal"
-                      />
-                    </th>
-                    <th className="p-1 border-r border-slate-200">
-                      <input
-                        type="text"
-                        value={colFilters.circuitNo}
-                        onChange={(e) => setColFilters((p) => ({ ...p, circuitNo: e.target.value }))}
-                        placeholder="Filter..."
-                        className="w-16 px-1.5 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none font-normal"
-                      />
-                    </th>
-                    <th className="p-1 border-r border-slate-200">
-                      <input
-                        type="text"
-                        value={colFilters.wireType}
-                        onChange={(e) => setColFilters((p) => ({ ...p, wireType: e.target.value }))}
-                        placeholder="Filter..."
-                        className="w-14 px-1.5 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none font-normal"
-                      />
-                    </th>
-                    <th className="p-1 border-r border-slate-200" />
-                    <th className="p-1 border-r border-slate-200" />
-                    <th className="p-1 border-r border-slate-200">
-                      <select
-                        value={colFilters.innerPresence}
-                        onChange={(e) => setColFilters((p) => ({ ...p, innerPresence: e.target.value }))}
-                        className="w-14 px-1 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none"
-                      >
-                        <option value="">All</option>
-                        <option value="OK">OK</option>
-                        <option value="NG">NG</option>
-                      </select>
-                    </th>
-                    <th className="p-1 border-r border-slate-200">
-                      <select
-                        value={colFilters.outerPresence}
-                        onChange={(e) => setColFilters((p) => ({ ...p, outerPresence: e.target.value }))}
-                        className="w-14 px-1 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none"
-                      >
-                        <option value="">All</option>
-                        <option value="OK">OK</option>
-                        <option value="NG">NG</option>
-                      </select>
-                    </th>
-                    <th className="p-1 border-r border-slate-200" />
-                    <th className="p-1 border-r border-slate-200" />
-                    <th className="p-1 border-r border-slate-200" />
-                    <th className="p-1 border-r border-slate-200" />
-                    <th className="p-1 border-r border-slate-200" />
-                    <th className="p-1 border-r border-slate-200" />
-                    <th className="p-1 border-r border-slate-200">
-                      <select
-                        value={colFilters.visualCheck1}
-                        onChange={(e) => setColFilters((p) => ({ ...p, visualCheck1: e.target.value }))}
-                        className="w-14 px-1 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none"
-                      >
-                        <option value="">All</option>
-                        <option value="OK">OK</option>
-                        <option value="NG">NG</option>
-                      </select>
-                    </th>
-                    <th className="p-1 border-r border-slate-200">
-                      <select
-                        value={colFilters.visualCheck2}
-                        onChange={(e) => setColFilters((p) => ({ ...p, visualCheck2: e.target.value }))}
-                        className="w-14 px-1 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none"
-                      >
-                        <option value="">All</option>
-                        <option value="OK">OK</option>
-                        <option value="NG">NG</option>
-                      </select>
-                    </th>
-                    <th className="p-1 border-r border-slate-200">
-                      <input
-                        type="text"
-                        value={colFilters.remark}
-                        onChange={(e) => setColFilters((p) => ({ ...p, remark: e.target.value }))}
-                        placeholder="Filter..."
-                        className="w-16 px-1.5 py-0.5 text-[11px] border border-slate-200 rounded bg-white outline-none font-normal"
-                      />
-                    </th>
-                    <th className="p-1" />
+                    {FERRUEL_COLUMNS.map((col) => {
+                      const isFiltered = col.filterKey && Array.isArray(excelFilters[col.filterKey]) && excelFilters[col.filterKey].length > 0;
+                      const isSorted = col.filterKey && sortBy === col.filterKey;
+                      const isOpen = col.filterKey && openFilterCol?.filterKey === col.filterKey;
+                      return (
+                        <th
+                          key={col.label}
+                          className="px-2 py-2.5 font-bold border-r border-slate-200 last:border-r-0 whitespace-normal leading-tight align-middle max-w-[115px]"
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span>{col.label}</span>
+                            {col.filterKey && (
+                              <button
+                                type="button"
+                                onClick={(e) => handleOpenExcelFilter(col, e)}
+                                title={`Filter ${col.label}`}
+                                className={`inline-flex items-center justify-center w-5 h-5 rounded border shrink-0 cursor-pointer transition-colors ${
+                                  isFiltered || isSorted || isOpen
+                                    ? 'bg-blue-600 text-white border-blue-600'
+                                    : 'bg-white text-slate-500 border-slate-300 hover:bg-slate-100 hover:text-slate-800'
+                                }`}
+                              >
+                                <Filter size={11} />
+                              </button>
+                            )}
+                          </div>
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-slate-800 whitespace-nowrap">
@@ -674,6 +767,145 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
                   </div>
                 )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Excel-style Column Filter Popover */}
+      {openFilterCol && (
+        <div
+          ref={popoverRef}
+          style={{ top: openFilterCol.top, left: openFilterCol.left }}
+          className="fixed z-50 w-[250px] bg-white border border-slate-300 rounded-xl shadow-2xl p-2.5 flex flex-col gap-2 text-xs"
+        >
+          <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
+            <span className="font-extrabold text-slate-800 truncate">{openFilterCol.label}</span>
+            <button
+              type="button"
+              onClick={() => setOpenFilterCol(null)}
+              className="p-0.5 rounded text-slate-400 hover:text-slate-700 bg-transparent border-none cursor-pointer"
+            >
+              <X size={14} />
+            </button>
+          </div>
+
+          {/* Sort A->Z / Z->A */}
+          <div className="flex flex-col gap-1 pb-1.5 border-b border-slate-100">
+            <button
+              type="button"
+              onClick={() => {
+                setSortBy(openFilterCol.filterKey);
+                setSortDir('ASC');
+                setCurrentPage(1);
+                setOpenFilterCol(null);
+              }}
+              className={`flex items-center gap-2 px-2 py-1 rounded text-left cursor-pointer border-none ${
+                sortBy === openFilterCol.filterKey && sortDir === 'ASC'
+                  ? 'bg-blue-50 text-blue-700 font-bold'
+                  : 'bg-transparent text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <ArrowUpAZ size={14} />
+              <span>Sort A to Z (Ascending)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSortBy(openFilterCol.filterKey);
+                setSortDir('DESC');
+                setCurrentPage(1);
+                setOpenFilterCol(null);
+              }}
+              className={`flex items-center gap-2 px-2 py-1 rounded text-left cursor-pointer border-none ${
+                sortBy === openFilterCol.filterKey && sortDir === 'DESC'
+                  ? 'bg-blue-50 text-blue-700 font-bold'
+                  : 'bg-transparent text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <ArrowDownZA size={14} />
+              <span>Sort Z to A (Descending)</span>
+            </button>
+          </div>
+
+          {/* Search box */}
+          <div className="relative flex items-center">
+            <Search size={12} className="absolute left-2 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              value={filterSearch}
+              onChange={(e) => setFilterSearch(e.target.value)}
+              placeholder="Search..."
+              autoFocus
+              className="w-full pl-6 pr-2 py-1 text-xs border border-slate-200 rounded-md bg-slate-50 focus:bg-white focus:border-blue-500 outline-none"
+            />
+          </div>
+
+          {/* Select All + Checkboxes */}
+          <div className="border border-slate-200 rounded-lg max-h-44 overflow-y-auto p-1.5 flex flex-col gap-1 bg-slate-50/40">
+            <label className="flex items-center gap-2 px-1 py-0.5 rounded hover:bg-slate-100 cursor-pointer font-bold text-slate-800 border-b border-slate-100 pb-1">
+              <input
+                type="checkbox"
+                checked={
+                  filterOptions.length > 0 &&
+                  (selectAllMode || pendingSelected.size === filterOptions.length)
+                }
+                onChange={handleToggleSelectAll}
+                className="accent-blue-600 cursor-pointer"
+              />
+              <span>(Select All)</span>
+            </label>
+
+            {filterOptionsLoading ? (
+              <div className="py-4 text-center text-slate-400">Loading values...</div>
+            ) : filterOptions.length === 0 ? (
+              <div className="py-4 text-center text-slate-400">No matching values</div>
+            ) : (
+              filterOptions.map((val) => {
+                const checked = selectAllMode || pendingSelected.has(val);
+                return (
+                  <label
+                    key={val || '__BLANK__'}
+                    className="flex items-center gap-2 px-1 py-0.5 rounded hover:bg-slate-100 cursor-pointer text-slate-700"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => handleToggleOption(val)}
+                      className="accent-blue-600 cursor-pointer shrink-0"
+                    />
+                    <span className="truncate">{val === '' ? '(Blanks)' : val}</span>
+                  </label>
+                );
+              })
+            )}
+          </div>
+
+          {/* Footer Buttons */}
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              onClick={handleClearColumnFilter}
+              className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer"
+            >
+              Clear
+            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setOpenFilterCol(null)}
+                className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleApplyExcelFilter}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-lg border-none bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer"
+              >
+                <Check size={12} />
+                <span>OK</span>
+              </button>
             </div>
           </div>
         </div>

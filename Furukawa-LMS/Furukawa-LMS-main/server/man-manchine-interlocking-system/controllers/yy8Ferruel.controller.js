@@ -127,9 +127,23 @@ export const getYy8Records = async (req, res) => {
             visualCheck1: req.query.visualCheck1,
             visualCheck2: req.query.visualCheck2,
             remark: req.query.remark,
+            columnFilters: req.query.columnFilters,
+            sortBy: req.query.sortBy,
+            sortDir: req.query.sortDir,
         });
         return res.status(200).json(result);
     } catch (error) {
         return res.status(500).json({ error: error.message || "Failed to fetch YY8 records" });
+    }
+};
+
+export const getYy8FilterOptions = async (req, res) => {
+    try {
+        const column = String(req.query.column || "").trim();
+        const q = String(req.query.q || "").trim();
+        const values = await Yy8FerruelRecord.getDistinctColumnValues({ column, q });
+        return res.status(200).json({ column, values });
+    } catch (error) {
+        return res.status(500).json({ error: error.message || "Failed to fetch filter options" });
     }
 };

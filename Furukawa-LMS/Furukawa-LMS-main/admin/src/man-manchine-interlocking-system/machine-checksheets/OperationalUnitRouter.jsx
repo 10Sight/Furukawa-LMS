@@ -18,6 +18,9 @@ export default function OperationalUnitRouter() {
   }
 
   if (normalized === 'SRC') {
+    if (String(unit || '').toLowerCase() === 'gujrat') {
+      return <Navigate to={`/cms/man-machine-interlink/${unit}`} replace />;
+    }
     return <SrcLayout />;
   }
 

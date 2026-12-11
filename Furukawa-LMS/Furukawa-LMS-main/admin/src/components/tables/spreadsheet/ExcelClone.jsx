@@ -78,6 +78,7 @@ import {
     buildMediaClipboardPayload, cloneMediaSnapshot, mediaWithin, removeMediaByIds, pasteRangeMedia, placeStandaloneMedia, MEDIA_PASTE_NUDGE,
 } from "../../../utils/spreadsheets/clipboardInterop.js";
 import { normalizeAngle, snapAngle, pointerAngle, toLocalDelta, resizeRotatedBox, rotatedBounds } from "../../../utils/spreadsheets/mediaGeometry.js";
+import { GRID_Z, mediaPane, mediaPaneZ, mediaPaneStyle, mediaDropPoint, unprojectViewportPoint } from "../../../utils/spreadsheets/mediaFreezePanes.js";
 import { cn } from "@/utils/classNames.js";
 import FullScreenFrame from "./FullScreenFrame.jsx";
 import { useStickyHScroll } from "./useStickyHScroll.js";
@@ -971,7 +972,14 @@ const shapeDataUrl = (item, width = SHAPE_DEFAULT_SIZE, height = SHAPE_DEFAULT_S
 // A shape's text is edited in place (`isEditingText`, which ExcelClone holds so
 // the keyboard can start an edit as well as a double-click). Like a drag, the
 // typing stays local and reaches the sheet once, when the edit ends.
-const DraggableMedia = ({ item, colOffsets, rowOffsets, columnCount, rowCount, onUpdate, onDelete, readOnly, zoom, isSelected, isCut = false, onSelect, isEditingText, onEditText, onOpenFormat }) => {
+//
+// With panes frozen, the item lives in the pane of its anchor cell (see
+// mediaFreezePanes.js): it moves the way that pane does and is clipped to it,
+// so it never paints over the frozen rows, columns or headers. While it is being
+// dragged, resized or turned it is lifted over everything and unclipped, so it
+// can cross the freeze line; where it is dropped is worked out from what the
+// user saw, so a drop on a frozen pane lands there and not a scroll's width away.
+const DraggableMedia = ({ item, colOffsets, rowOffsets, columnCount, rowCount, onUpdate, onDelete, readOnly, zoom, isSelected, isCut = false, onSelect, isEditingText, onEditText, onOpenFormat, freezeRows = 0, freezeCols = 0, gridRef }) => {
     const [textDraft, setTextDraft] = useState(null); // the text being typed; null until the first keystroke of an edit
     const textInset = shapeTextInset(item);
     const draftText = textDraft ?? item.text ?? "";
@@ -1018,6 +1026,10 @@ const DraggableMedia = ({ item, colOffsets, rowOffsets, columnCount, rowCount, o
         return { row, col, offsetX: Math.max(0, newLeft - colOffsets[col]), offsetY: Math.max(0, newTop - rowOffsets[row]) };
     }, [colOffsets, rowOffsets, columnCount, rowCount]);
 
+    const { rows: paneRows, cols: paneCols } = mediaPane(item, freezeRows, freezeCols);
+    const pane = useMemo(() => ({ rows: paneRows, cols: paneCols }), [paneRows, paneCols]);
+    const isLifted = !!dragOffset || !!resizeDelta || rotateDraft != null;
+
     const startDrag = useCallback((e) => {
         e.stopPropagation();
         onSelect?.();
@@ -1036,11 +1048,18 @@ const DraggableMedia = ({ item, colOffsets, rowOffsets, columnCount, rowCount, o
             gestureRef.current = null;
             setDragOffset(null);
             if (dx === 0 && dy === 0) return;
-            onUpdate(anchorAt(baseLeft + dx, baseTop + dy));
+            const el = gridRef?.current;
+            const drop = mediaDropPoint(baseLeft + dx, baseTop + dy, pane, {
+                scrollLeft: el?.scrollLeft || 0,
+                scrollTop: el?.scrollTop || 0,
+                freezeX: freezeCols > 0 ? colOffsets[freezeCols] : null,
+                freezeY: freezeRows > 0 ? rowOffsets[freezeRows] : null,
+            });
+            onUpdate(anchorAt(drop.left, drop.top));
         };
         window.addEventListener("mousemove", onMove);
         window.addEventListener("mouseup", onUp);
-    }, [readOnly, baseLeft, baseTop, anchorAt, onUpdate, zoom, onSelect]);
+    }, [readOnly, baseLeft, baseTop, anchorAt, onUpdate, zoom, onSelect, gridRef, pane, freezeRows, freezeCols, colOffsets, rowOffsets]);
 
     const startResize = useCallback((e) => {
         if (readOnly) return;
@@ -1156,12 +1175,24 @@ const DraggableMedia = ({ item, colOffsets, rowOffsets, columnCount, rowCount, o
     }, [cropDraft, baseWidth, baseHeight, zoom, savedRotation]);
 
     return (
+        // The pane it lives in, sized to the whole sheet so a sticky pane can
+        // stay put however far the sheet is scrolled. Its z-index makes it a
+        // stacking context, so the handles and the crop overlay inside stay in
+        // the pane's layer too.
+        <div
+            className="absolute left-0 top-0 pointer-events-none"
+            style={{ width: colOffsets[columnCount], height: rowOffsets[rowCount], zIndex: mediaPaneZ(pane, { lifted: isLifted, raised: isSelected || isCropping || isEditingText }) }}
+        >
+        <div
+            className="pointer-events-none"
+            style={mediaPaneStyle(pane, colOffsets[freezeCols], rowOffsets[freezeRows], { lifted: isLifted }) || undefined}
+        >
         <div
             ref={boxRef}
             // The box itself takes no clicks: once the picture is turned, its
             // corners are empty and the cells under them must stay reachable.
             className="absolute group pointer-events-none"
-            style={{ left, top, width, height, zIndex: isCropping ? 50 : 15 }}
+            style={{ left, top, width, height }}
         >
             {/* Everything that turns with the picture. The buttons further down sit
                 outside this layer, so they stay upright and in the same place
@@ -1368,6 +1399,8 @@ const DraggableMedia = ({ item, colOffsets, rowOffsets, columnCount, rowCount, o
                     </button>
                 </div>
             )}
+        </div>
+        </div>
         </div>
     );
 };
@@ -4105,7 +4138,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
     // drawn grid keeps going past the selection or the fill (see rowCount), and
     // nothing is saved until the fill or whatever acts on the selection writes.
     const dragScrollState = useRef(null);
-    dragScrollState.current = { rowOffsets, colOffsets, rowCount, columnCount, zoom };
+    dragScrollState.current = { rowOffsets, colOffsets, rowCount, columnCount, zoom, freezeRows, freezeCols };
     useEffect(() => {
         let pointer = null, timer = null;
         const stop = () => { clearInterval(timer); timer = null; };
@@ -4123,11 +4156,18 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
             el.scrollLeft += dx * DRAG_SCROLL_STEP_X;
             el.scrollTop += dy * DRAG_SCROLL_STEP_Y;
 
-            // The cell under the pointer, held just inside the visible grid.
+            // The cell under the pointer, held just inside the visible grid. Over
+            // a frozen pane that is the frozen cell itself: the scroll doesn't move it.
             const x = clamp(pointer.x, headerRight + 1, rect.right - DRAG_SCROLL_EDGE);
             const y = clamp(pointer.y, headerBottom + 1, rect.bottom - DRAG_SCROLL_EDGE);
-            const col = clamp(bandIndexForPixel(state.colOffsets, (x - rect.left) / state.zoom + el.scrollLeft), 0, state.columnCount - 1);
-            const row = clamp(bandIndexForPixel(state.rowOffsets, (y - rect.top) / state.zoom + el.scrollTop), 0, state.rowCount - 1);
+            const { sheetX, sheetY } = unprojectViewportPoint((x - rect.left) / state.zoom, (y - rect.top) / state.zoom, {
+                scrollLeft: el.scrollLeft,
+                scrollTop: el.scrollTop,
+                freezeX: state.freezeCols > 0 ? state.colOffsets[state.freezeCols] : null,
+                freezeY: state.freezeRows > 0 ? state.rowOffsets[state.freezeRows] : null,
+            });
+            const col = clamp(bandIndexForPixel(state.colOffsets, sheetX), 0, state.columnCount - 1);
+            const row = clamp(bandIndexForPixel(state.rowOffsets, sheetY), 0, state.rowCount - 1);
             if (isFilling.current) {
                 const src = fillSourceRange.current;
                 if (!src) return;
@@ -6835,8 +6875,14 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
             position: "sticky",
             ...(inRows && { top: rowOffsets[rowIdx] }),
             ...(inCols && { left: colOffsets[colIdx] }),
-            zIndex: isEditing ? 9 : inRows && inCols ? 8 : 7,
-            backgroundColor: bg || "#ffffff",
+            // See GRID_Z: above the body's media, below the frozen panes' own media.
+            zIndex: inRows && inCols
+                ? (isEditing ? GRID_Z.FROZEN_CORNER_EDIT : GRID_Z.FROZEN_CORNER)
+                : (isEditing ? GRID_Z.FROZEN_CELL_EDIT : GRID_Z.FROZEN_CELL),
+            // White underneath the fill, so even a see-through fill hides the
+            // media scrolling under the pane.
+            backgroundColor: "#ffffff",
+            backgroundImage: bg ? `linear-gradient(${bg}, ${bg})` : undefined,
             boxShadow: shadows.join(", ") || undefined,
         };
     };
@@ -6967,7 +7013,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                             onMouseDown={(e) => e.stopPropagation()}
                             onClick={(e) => { e.stopPropagation(); rowHandlers.current.openColumnFilter(filterTable, colIdx, e.currentTarget); }}
                             className={cn(
-                                // z-[4]: above the cell's own overlays, below frozen panes (7–8) scrolling over it.
+                                // z-[4]: above the cell's own overlays, below frozen panes and media (GRID_Z) scrolling over it.
                                 "absolute right-0.5 top-1/2 -translate-y-1/2 w-[18px] h-[18px] flex items-center justify-center rounded z-[4] cursor-pointer",
                                 // The header may be any colour — a styled table's dark band or a
                                 // plain AutoFilter range's own cell styling — so the button brings
@@ -6986,7 +7032,8 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                         // Sized by fitCellEditor: it grows past the cell (over its
                         // neighbours) as the text does, so the backdrop is its own.
                         <div
-                            className="absolute left-0 top-0 z-[5] outline outline-2 outline-indigo-500 -outline-offset-2"
+                            // GRID_Z.CELL_EDITOR: above pictures in the body, below the frozen panes.
+                            className="absolute left-0 top-0 z-[8] outline outline-2 outline-indigo-500 -outline-offset-2"
                             style={{ backgroundColor: cell?.bg || "#ffffff" }}
                         >
                             {isEditingFormula && <FormulaTextOverlay ref={cellEditOverlayRef} text={editValue} className="px-1.5 py-[6px] text-xs leading-4" style={cellEditorFontStyle(cell)} />}
@@ -7030,7 +7077,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                     {isFillCorner && !isEditing && !readOnly && (
                         <div
                             onMouseDown={(e) => rowHandlers.current.handleFillHandleMouseDown(e)}
-                            className="absolute -right-[3px] -bottom-[3px] w-[7px] h-[7px] bg-indigo-600 border border-white cursor-crosshair z-20"
+                            className="absolute -right-[3px] -bottom-[3px] w-[7px] h-[7px] bg-indigo-600 border border-white cursor-crosshair z-[8]"
                             title="Drag to fill"
                         />
                     )}
@@ -7043,7 +7090,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                     onMouseDown={(e) => rowHandlers.current.handleRowHeaderMouseDown(rowIdx, e)}
                     onMouseEnter={() => rowHandlers.current.handleRowHeaderMouseEnter(rowIdx)}
                     className={cn(
-                        "sticky left-0 z-10 border border-slate-200 text-[11px] font-semibold text-center cursor-pointer hover:bg-slate-200 select-none",
+                        "sticky left-0 z-[30] border border-slate-200 text-[11px] font-semibold text-center cursor-pointer hover:bg-slate-200 select-none",
                         (hoveredCell?.row === rowIdx || allSelectionBounds.some((b) => rowIdx >= b.minRow && rowIdx <= b.maxRow))
                             ? "bg-indigo-100 text-indigo-700"
                             : "bg-slate-100 text-slate-500",
@@ -7052,7 +7099,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                     style={{
                         width: ROW_HEADER_WIDTH, height: heightForRow(rowIdx),
                         // A frozen row's number stays at the top with it, over the ones scrolling under.
-                        ...(rowIdx < freezeRows && { top: rowOffsets[rowIdx], zIndex: 15 }),
+                        ...(rowIdx < freezeRows && { top: rowOffsets[rowIdx], zIndex: GRID_Z.ROW_HEADER_FROZEN }),
                     }}
                     title={manualHiddenRowSet.has(rowIdx - 1) ? "Hidden row(s) above — select across them and press Ctrl+Shift+9 to unhide" : undefined}
                 >
@@ -8002,14 +8049,16 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                 <div
                     ref={gridContainerRef}
                     className="overflow-auto outline-none select-none"
-                    style={{ maxHeight: gridMaxHeight / zoom, zoom, overflowAnchor: "none" }}
+                    // isolation: the grid's z-indexes (GRID_Z) stay among themselves
+                    // and never compete with the sheet tabs or toolbar outside it.
+                    style={{ maxHeight: gridMaxHeight / zoom, zoom, overflowAnchor: "none", isolation: "isolate" }}
                     tabIndex={0}
                     onMouseLeave={() => setHoveredCell(null)}
                 >
                 <div className="relative">
                 {/* Where the other people editing this meeting are (live co-editing):
                     their selection outlined in their colour, with their name. Below
-                    the sticky headers (z-10 and up), and never in the way of the mouse. */}
+                    the media, frozen panes and headers (GRID_Z), and never in the way of the mouse. */}
                 {livePeers.map((peer) => {
                     if (peer.sheet !== activeSheetName) return null;
                     const bounds = rangeBounds({ start: peer.start, end: peer.end });
@@ -8049,6 +8098,9 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                         readOnly={readOnly}
                         zoom={zoom}
                         isSelected={selectedMediaId === item.id}
+                        freezeRows={freezeRows}
+                        freezeCols={freezeCols}
+                        gridRef={gridContainerRef}
                         isCut={clipboard?.kind === "media" && clipboard.type === "cut" && clipboard.sourceSheetName === activeSheetName && clipboard.sourceId === item.id}
                         onSelect={() => {
                             setSelectedMediaId(item.id);
@@ -8077,7 +8129,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                             <th
                                 onClick={selectAllCells}
                                 onMouseDown={(e) => { if (e.button === 2) selectAllCells(); }}
-                                className="sticky top-0 left-0 z-30 bg-slate-100 border border-slate-200 h-7 cursor-pointer hover:bg-slate-200 select-none"
+                                className="sticky top-0 left-0 z-[50] bg-slate-100 border border-slate-200 h-7 cursor-pointer hover:bg-slate-200 select-none"
                                 style={{ width: ROW_HEADER_WIDTH }}
                                 title="Select all cells"
                             />
@@ -8093,7 +8145,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                                     onMouseDown={(e) => handleColHeaderMouseDown(colIdx, e)}
                                     onMouseEnter={() => handleColHeaderMouseEnter(colIdx)}
                                     className={cn(
-                                        "sticky top-0 z-20 border border-slate-200 text-[11px] font-semibold h-7 cursor-pointer hover:bg-slate-200 select-none",
+                                        "sticky top-0 z-[40] border border-slate-200 text-[11px] font-semibold h-7 cursor-pointer hover:bg-slate-200 select-none",
                                         (hoveredCell?.col === colIdx || allSelectionBounds.some((b) => colIdx >= b.minCol && colIdx <= b.maxCol))
                                             ? "bg-indigo-100 text-indigo-700"
                                             : "bg-slate-100 text-slate-600",
@@ -8103,7 +8155,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                                     style={{
                                         width: widthForCol(colIdx),
                                         // A frozen column's letter stays at the left with it, over the ones scrolling under.
-                                        ...(colIdx < freezeCols && { left: colOffsets[colIdx], zIndex: 25 }),
+                                        ...(colIdx < freezeCols && { left: colOffsets[colIdx], zIndex: GRID_Z.COL_HEADER_FROZEN }),
                                     }}
                                     title={hiddenColSet.has(colIdx - 1) ? "Hidden column(s) to the left — select across them and press Ctrl+Shift+0 to unhide" : undefined}
                                 >

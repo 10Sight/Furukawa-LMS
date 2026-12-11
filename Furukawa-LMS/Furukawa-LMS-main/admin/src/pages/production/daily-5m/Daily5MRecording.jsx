@@ -28,6 +28,7 @@ import {
     getRowDimensionCheckState, getStageIndexForField, countCompletedDimChecks, getRowDimCheckLockedCount,
     isLegacyDimLockStatus, findDimCheckSequenceError, findChangedLockedRows, findUnlockableCheckRows, DIM_CHECK_COUNT
 } from "../../../../../shared/daily5mDimensionCheck.js";
+import { validateMandatoryRows, formatMandatoryErrors, isVisualQtyRequired, VISUAL_QTY_FIELDS } from "../../../../../shared/daily5mMandatory.js";
 import RejectReasonDialog from "./components/RejectReasonDialog.jsx";
 import RejectReasonRow from "./components/RejectReasonRow.jsx";
 import RejectedReasonsCell from "./components/RejectedReasonsCell.jsx";
@@ -1184,7 +1185,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
             {/* Row 1: Common fields and first parameter */}
             <tr className="hover:bg-slate-50">
                 <td rowSpan="5" className="border border-black py-0.5 px-0 text-center w-10 min-w-[36px] max-w-[48px]"><RowNumberCell recIndex={recIndex} onDeleteRow={onDeleteRow} dim={dim} /></td>
-                <td rowSpan="5" className="border border-black py-0.5 px-0"><input type="date" disabled={isDateLocked} className="w-full text-center bg-transparent h-7 text-[16px]" placeholder="Date" value={formData[`rec_${recIndex}_Date`] || ""} onChange={(e) => handleInputChange(recIndex, 'Date', e.target.value)} min={dateMin} max={dateMax} /></td>
+                <td rowSpan="5" className="border border-black py-0.5 px-0"><input data-fields={`rec_${recIndex}_Date`} type="date" disabled={isDateLocked} className="w-full text-center bg-transparent h-7 text-[16px]" placeholder="Date" value={formData[`rec_${recIndex}_Date`] || ""} onChange={(e) => handleInputChange(recIndex, 'Date', e.target.value)} min={dateMin} max={dateMax} /></td>
                 <td rowSpan="5" className="border border-black py-0.5 px-0 text-center align-middle">
                     <SubSectionSelect
                         recIndex={recIndex}
@@ -1196,7 +1197,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                     />
                 </td>
                 <td rowSpan="5" className="border border-black py-0.5 px-0">
-                    <select
+                    <select data-fields={`rec_${recIndex}_Shift`}
                         className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[16px]"
                         value={formData[`rec_${recIndex}_Shift`] || ""}
                         onChange={(e) => handleInputChange(recIndex, 'Shift', e.target.value)}
@@ -1210,7 +1211,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                     </select>
                 </td>
                 <td rowSpan="5" className="border border-black py-0.5 px-0">
-                    <select
+                    <select data-fields={`rec_${recIndex}_Type`}
                         className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[16px]"
                         value={formData[`rec_${recIndex}_Type`] || ""}
                         onChange={(e) => handleInputChange(recIndex, 'Type', e.target.value)}
@@ -1221,7 +1222,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                         <option value="Un-Planned">Un-Planned</option>
                     </select>
                 </td>
-                <td rowSpan="5" className="border border-black py-0.5 px-0">
+                <td data-fields={`rec_${recIndex}_Problem`} rowSpan="5" className="border border-black py-0.5 px-0">
                     <ProblemSelect
                         recIndex={recIndex}
                         value={formData[`rec_${recIndex}_Problem`] || ""}
@@ -1229,7 +1230,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                         disabled={isLocked}
                     />
                 </td>
-                <td rowSpan="5" className="border border-black py-0.5 px-0">
+                <td data-fields={`rec_${recIndex}_StationMC rec_${recIndex}_Process`} rowSpan="5" className="border border-black py-0.5 px-0">
                     <StationSelect
                         recIndex={recIndex}
                         selectedSubSectionDisplayName={formData[`rec_${recIndex}_StationMC`]}
@@ -1242,7 +1243,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                 </td>
 
                 {/* Auth Person (Operator/Inspector Name, ID, Current Skill Level) */}
-                <td rowSpan="5" className="border border-black p-0.5 min-w-[100px]">
+                <td data-fields={`rec_${recIndex}_OperatorName`} rowSpan="5" className="border border-black p-0.5 min-w-[100px]">
                     <UserAutocomplete
                         compact
                         departmentId={departmentId}
@@ -1260,7 +1261,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                     {formData[`rec_${recIndex}_OperatorId`] || ""}
                 </td>
                 <td rowSpan="5" className="border border-black py-0.5 px-0 text-center">
-                    <AutoResizeTextarea
+                    <AutoResizeTextarea data-fields={`rec_${recIndex}_CSL`}
                         className="text-center"
                         placeholder="CSL"
                         value={formData[`rec_${recIndex}_CSL`] || ""}
@@ -1269,7 +1270,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                     />
                 </td>
                 <td rowSpan="5" className="border border-black py-0.5 px-0 text-center">
-                    <input
+                    <input data-fields={`rec_${recIndex}_ReqSkill`}
                         type="text"
                         className="w-full text-center bg-transparent outline-none h-7 text-[16px]"
                         value={formData[`rec_${recIndex}_ReqSkill`] || ""}
@@ -1278,7 +1279,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                     />
                 </td>
 
-                <td rowSpan="5" className="border border-black p-0.5 min-w-[100px]">
+                <td data-fields={`rec_${recIndex}_DeputedPerson`} rowSpan="5" className="border border-black p-0.5 min-w-[100px]">
                     <UserAutocomplete
                         value={formData[`rec_${recIndex}_DeputedPerson`] || ""}
                         onChange={({ fullName, empId, departmentId, deptName, lineName, subSectionName, currentLevel }) => {
@@ -1297,7 +1298,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                     />
                 </td>
                 <td rowSpan="5" className="border border-black py-0.5 px-0 text-center">
-                    <AutoResizeTextarea
+                    <AutoResizeTextarea data-fields={`rec_${recIndex}_EmpCode`}
                         className="text-center"
                         placeholder="Emp Code"
                         value={formData[`rec_${recIndex}_EmpCode`] || ""}
@@ -1306,7 +1307,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                     />
                 </td>
                 <td rowSpan="5" className="border border-black py-0.5 px-0">
-                    <select
+                    <select data-fields={`rec_${recIndex}_ActSkill`}
                         className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[16px]"
                         value={formData[`rec_${recIndex}_ActSkill`] || ""}
                         onChange={(e) => handleInputChange(recIndex, 'ActSkill', e.target.value)}
@@ -1319,7 +1320,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                         ))}
                     </select>
                 </td>
-                <td rowSpan="5" className="border border-black py-0.5 px-0">
+                <td data-fields={`rec_${recIndex}_From`} rowSpan="5" className="border border-black py-0.5 px-0">
                     <LineSelect
                         recIndex={recIndex}
                         formData={formData}
@@ -1327,7 +1328,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                         disabled={isLocked}
                     />
                 </td>
-                <td rowSpan="5" className="border border-black py-0.5 px-0">
+                <td data-fields={`rec_${recIndex}_DeputedOnPlan`} rowSpan="5" className="border border-black py-0.5 px-0">
                     <DaysInput
                         value={formData[`rec_${recIndex}_DeputedOnPlan`] || ""}
                         onChange={(e) => handleInputChange(recIndex, 'DeputedOnPlan', e.target.value)}
@@ -1336,7 +1337,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                     />
                 </td>
                 <td rowSpan="5" className="border border-black py-0.5 px-0">
-                    <select
+                    <select data-fields={`rec_${recIndex}_OJT`}
                         className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[16px]"
                         value={formData[`rec_${recIndex}_OJT`] || ""}
                         onChange={(e) => handleInputChange(recIndex, 'OJT', e.target.value)}
@@ -1349,14 +1350,14 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                 </td>
 
                 {/* Retro Parameters (First of 5) */}
-                <td className="border border-black p-0.5 text-center font-bold bg-gray-50"><AutoResizeTextarea className="text-center font-bold bg-transparent" value={formData[`rec_${recIndex}_Param_${params[0]}`] !== undefined ? formData[`rec_${recIndex}_Param_${params[0]}`] : params[0]} onChange={(e) => handleInputChange(recIndex, `Param_${params[0]}`, e.target.value)} disabled={isRetroLocked} /></td>
-                <td className="border border-black py-0.5 px-0"><AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Retro_${params[0]}_F`] || ""} onChange={(e) => handleInputChange(recIndex, `Retro_${params[0]}_F`, e.target.value)} disabled={isRetroLocked} /></td>
-                <td className="border border-black py-0.5 px-0"><AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Retro_${params[0]}_R`] || ""} onChange={(e) => handleInputChange(recIndex, `Retro_${params[0]}_R`, e.target.value)} disabled={isRetroLocked} /></td>
-                <td className="border border-black py-0.5 px-0"><AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Result_${params[0]}_F`] || ""} onChange={(e) => handleInputChange(recIndex, `Result_${params[0]}_F`, e.target.value)} disabled={isRetroLocked} /></td>
-                <td className="border border-black py-0.5 px-0"><AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Result_${params[0]}_R`] || ""} onChange={(e) => handleInputChange(recIndex, `Result_${params[0]}_R`, e.target.value)} disabled={isRetroLocked} /></td>
+                <td className="border border-black p-0.5 text-center font-bold bg-gray-50"><AutoResizeTextarea data-fields={`rec_${recIndex}_Param_${params[0]}`} className="text-center font-bold bg-transparent" value={formData[`rec_${recIndex}_Param_${params[0]}`] !== undefined ? formData[`rec_${recIndex}_Param_${params[0]}`] : params[0]} onChange={(e) => handleInputChange(recIndex, `Param_${params[0]}`, e.target.value)} disabled={isRetroLocked} /></td>
+                <td className="border border-black py-0.5 px-0"><AutoResizeTextarea data-fields={`rec_${recIndex}_Retro_${params[0]}_F`} className="text-center" value={formData[`rec_${recIndex}_Retro_${params[0]}_F`] || ""} onChange={(e) => handleInputChange(recIndex, `Retro_${params[0]}_F`, e.target.value)} disabled={isRetroLocked} /></td>
+                <td className="border border-black py-0.5 px-0"><AutoResizeTextarea data-fields={`rec_${recIndex}_Retro_${params[0]}_R`} className="text-center" value={formData[`rec_${recIndex}_Retro_${params[0]}_R`] || ""} onChange={(e) => handleInputChange(recIndex, `Retro_${params[0]}_R`, e.target.value)} disabled={isRetroLocked} /></td>
+                <td className="border border-black py-0.5 px-0"><AutoResizeTextarea data-fields={`rec_${recIndex}_Result_${params[0]}_F`} className="text-center" value={formData[`rec_${recIndex}_Result_${params[0]}_F`] || ""} onChange={(e) => handleInputChange(recIndex, `Result_${params[0]}_F`, e.target.value)} disabled={isRetroLocked} /></td>
+                <td className="border border-black py-0.5 px-0"><AutoResizeTextarea data-fields={`rec_${recIndex}_Result_${params[0]}_R`} className="text-center" value={formData[`rec_${recIndex}_Result_${params[0]}_R`] || ""} onChange={(e) => handleInputChange(recIndex, `Result_${params[0]}_R`, e.target.value)} disabled={isRetroLocked} /></td>
                 <td rowSpan="2" className="border border-black p-0.5 text-center align-middle">
                     <div className="flex flex-col h-full items-center justify-center gap-1">
-                        <select
+                        <select data-fields={`rec_${recIndex}_Retro_Status_Top`}
                             className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[16px]"
                             value={formData[`rec_${recIndex}_Retro_Status_Top`] !== undefined ? formData[`rec_${recIndex}_Retro_Status_Top`] : "OK"}
                             onChange={(e) => handleInputChange(recIndex, 'Retro_Status_Top', e.target.value)}
@@ -1371,10 +1372,10 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                 </td>
 
                 {/* Setup Part Info */}
-                <td rowSpan="5" className="border border-black py-0.5 px-0"><AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_InspectorName`] || ""} onChange={(e) => handleInputChange(recIndex, 'InspectorName', e.target.value)} disabled={isLocked} /></td>
-                <td rowSpan="5" className="border border-black py-0.5 px-0 w-16 min-w-[60px] max-w-[110px]"><AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_PartNo`] || ""} onChange={(e) => handleInputChange(recIndex, 'PartNo', e.target.value)} disabled={isLocked} /></td>
-                <td rowSpan="5" className="border border-black py-0.5 px-0 w-14 min-w-[50px] max-w-[95px]"><AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_LotNo`] || ""} onChange={(e) => handleInputChange(recIndex, 'LotNo', e.target.value)} disabled={isLocked} /></td>
-                <td rowSpan="5" className="border border-black py-0.5 px-0 w-16 min-w-[60px] max-w-[100px]"><AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_CircuitNo`] || ""} onChange={(e) => handleInputChange(recIndex, 'CircuitNo', e.target.value)} disabled={isLocked} /></td>
+                <td rowSpan="5" className="border border-black py-0.5 px-0"><AutoResizeTextarea data-fields={`rec_${recIndex}_InspectorName`} className="text-center" value={formData[`rec_${recIndex}_InspectorName`] || ""} onChange={(e) => handleInputChange(recIndex, 'InspectorName', e.target.value)} disabled={isLocked} /></td>
+                <td rowSpan="5" className="border border-black py-0.5 px-0 w-16 min-w-[60px] max-w-[110px]"><AutoResizeTextarea data-fields={`rec_${recIndex}_PartNo`} className="text-center" value={formData[`rec_${recIndex}_PartNo`] || ""} onChange={(e) => handleInputChange(recIndex, 'PartNo', e.target.value)} disabled={isLocked} /></td>
+                <td rowSpan="5" className="border border-black py-0.5 px-0 w-14 min-w-[50px] max-w-[95px]"><AutoResizeTextarea data-fields={`rec_${recIndex}_LotNo`} className="text-center" value={formData[`rec_${recIndex}_LotNo`] || ""} onChange={(e) => handleInputChange(recIndex, 'LotNo', e.target.value)} disabled={isLocked} /></td>
+                <td rowSpan="5" className="border border-black py-0.5 px-0 w-16 min-w-[60px] max-w-[100px]"><AutoResizeTextarea data-fields={`rec_${recIndex}_CircuitNo`} className="text-center" value={formData[`rec_${recIndex}_CircuitNo`] || ""} onChange={(e) => handleInputChange(recIndex, 'CircuitNo', e.target.value)} disabled={isLocked} /></td>
 
                 {/* Setup Verification sub-row */}
                 <td className="border border-black p-0.5 text-center font-bold bg-gray-50">
@@ -1384,13 +1385,13 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                     </div>
                 </td>
                 <td className="border border-black py-0.5 px-0">
-                    <AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Setup_${params[0]}_F`] || ""} onChange={(e) => handleInputChange(recIndex, `Setup_${params[0]}_F`, e.target.value)} disabled={isLocked} />
+                    <AutoResizeTextarea data-fields={`rec_${recIndex}_Setup_${params[0]}_F`} className="text-center" value={formData[`rec_${recIndex}_Setup_${params[0]}_F`] || ""} onChange={(e) => handleInputChange(recIndex, `Setup_${params[0]}_F`, e.target.value)} disabled={isLocked} />
                 </td>
                 <td className="border border-black py-0.5 px-0">
-                    <AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Setup_${params[0]}_R`] || ""} onChange={(e) => handleInputChange(recIndex, `Setup_${params[0]}_R`, e.target.value)} disabled={isLocked} />
+                    <AutoResizeTextarea data-fields={`rec_${recIndex}_Setup_${params[0]}_R`} className="text-center" value={formData[`rec_${recIndex}_Setup_${params[0]}_R`] || ""} onChange={(e) => handleInputChange(recIndex, `Setup_${params[0]}_R`, e.target.value)} disabled={isLocked} />
                 </td>
 
-                <td rowSpan="5" className="border border-black p-0.5 text-[16px]">
+                <td data-fields={`rec_${recIndex}_QA_Incharge`} rowSpan="5" className="border border-black p-0.5 text-[16px]">
                     <AssignmentSelect
                         departmentId={departmentId}
                         role="QA_SHIFT_INCHARGE"
@@ -1401,10 +1402,10 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                         disabled={isLocked}
                     />
                 </td>
-                <td rowSpan="5" className="border border-black py-0.5 px-0"><AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Result_Status`] || ""} onChange={(e) => handleInputChange(recIndex, 'Result_Status', e.target.value)} disabled={isLocked} /></td>
+                <td rowSpan="5" className="border border-black py-0.5 px-0"><AutoResizeTextarea data-fields={`rec_${recIndex}_Result_Status`} className="text-center" value={formData[`rec_${recIndex}_Result_Status`] || ""} onChange={(e) => handleInputChange(recIndex, 'Result_Status', e.target.value)} disabled={isLocked} /></td>
 
                 {/* Containment */}
-                <td rowSpan="5" className="border border-black py-0.5 px-0">
+                <td data-fields={`rec_${recIndex}_Cont_SupportPerson`} rowSpan="5" className="border border-black py-0.5 px-0">
                     <UserAutocomplete
                         value={formData[`rec_${recIndex}_Cont_SupportPerson`] || ""}
                         onChange={({ fullName }) => handleInputChange(recIndex, 'Cont_SupportPerson', fullName)}
@@ -1413,16 +1414,16 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                         disabled={isContainmentLocked}
                     />
                 </td>
-                <td rowSpan="5" className="border border-black py-0.5 px-0 w-12 min-w-[42px] max-w-[65px]"><AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Cont_ProdQty`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_ProdQty', e.target.value)} disabled={isContainmentLocked} /></td>
-                <td rowSpan="5" className="border border-black py-0.5 px-0 w-12 min-w-[42px] max-w-[65px]"><AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Cont_NGQty`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_NGQty', e.target.value)} disabled={isContainmentLocked} /></td>
+                <td rowSpan="5" className="border border-black py-0.5 px-0 w-12 min-w-[42px] max-w-[65px]"><AutoResizeTextarea data-fields={`rec_${recIndex}_Cont_ProdQty`} className="text-center" value={formData[`rec_${recIndex}_Cont_ProdQty`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_ProdQty', e.target.value)} disabled={isContainmentLocked} /></td>
+                <td rowSpan="5" className="border border-black py-0.5 px-0 w-12 min-w-[42px] max-w-[65px]"><AutoResizeTextarea data-fields={`rec_${recIndex}_Cont_NGQty`} className="text-center" value={formData[`rec_${recIndex}_Cont_NGQty`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_NGQty', e.target.value)} disabled={isContainmentLocked} /></td>
 
                 {/* Dimension Check 1st */}
                 <td rowSpan="2" className="border border-black p-0.5 align-top">
                     <DimCheckGate stage={stage(0)}>
                     <div className="flex flex-col text-[16px] p-0.5 h-full">
                         <div className="font-semibold mb-1">C/H:</div>
-                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Std1`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Std1', e.target.value)} disabled={isCheckLocked(0)} /></label>
-                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Obs1`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Obs1', e.target.value)} disabled={isCheckLocked(0)} /></label>
+                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input data-fields={`rec_${recIndex}_Cont_CH_Std1`} className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Std1`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Std1', e.target.value)} disabled={isCheckLocked(0)} /></label>
+                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input data-fields={`rec_${recIndex}_Cont_CH_Obs1`} className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Obs1`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Obs1', e.target.value)} disabled={isCheckLocked(0)} /></label>
                     </div>
                     </DimCheckGate>
                 </td>
@@ -1431,8 +1432,8 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                     <DimCheckGate stage={stage(1)}>
                     <div className="flex flex-col text-[16px] p-0.5 h-full">
                         <div className="font-semibold mb-1">C/H:</div>
-                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Std2`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Std2', e.target.value)} disabled={isCheckLocked(1)} /></label>
-                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Obs2`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Obs2', e.target.value)} disabled={isCheckLocked(1)} /></label>
+                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input data-fields={`rec_${recIndex}_Cont_CH_Std2`} className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Std2`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Std2', e.target.value)} disabled={isCheckLocked(1)} /></label>
+                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input data-fields={`rec_${recIndex}_Cont_CH_Obs2`} className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Obs2`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Obs2', e.target.value)} disabled={isCheckLocked(1)} /></label>
                     </div>
                     </DimCheckGate>
                 </td>
@@ -1441,16 +1442,16 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                     <DimCheckGate stage={stage(2)}>
                     <div className="flex flex-col text-[16px] p-0.5 h-full">
                         <div className="font-semibold mb-1">C/H:</div>
-                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Std3`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Std3', e.target.value)} disabled={isCheckLocked(2)} /></label>
-                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Obs3`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Obs3', e.target.value)} disabled={isCheckLocked(2)} /></label>
+                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input data-fields={`rec_${recIndex}_Cont_CH_Std3`} className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Std3`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Std3', e.target.value)} disabled={isCheckLocked(2)} /></label>
+                        <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input data-fields={`rec_${recIndex}_Cont_CH_Obs3`} className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_CH_Obs3`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_CH_Obs3', e.target.value)} disabled={isCheckLocked(2)} /></label>
                     </div>
                     </DimCheckGate>
                 </td>
-                <td rowSpan="5" className="border border-black py-0.5 px-0 w-20 min-w-[70px] max-w-[130px]"><AutoResizeTextarea placeholder="Remarks" value={formData[`rec_${recIndex}_Remarks`] || ""} onChange={(e) => handleInputChange(recIndex, 'Remarks', e.target.value)} disabled={isContainmentLocked} /></td>
+                <td rowSpan="5" className="border border-black py-0.5 px-0 w-20 min-w-[70px] max-w-[130px]"><AutoResizeTextarea data-fields={`rec_${recIndex}_Remarks`} placeholder="Remarks" value={formData[`rec_${recIndex}_Remarks`] || ""} onChange={(e) => handleInputChange(recIndex, 'Remarks', e.target.value)} disabled={isContainmentLocked} /></td>
 
                 <td rowSpan="5" className="border border-black py-0.5 px-0">
                     <div className="flex flex-col gap-1">
-                        <AutoResizeTextarea
+                        <AutoResizeTextarea data-fields={`rec_${recIndex}_Process_Owner`}
                             className="text-center font-bold text-blue-700"
 
                             value={formData[`rec_${recIndex}_Process_Owner`] || ""}
@@ -1463,7 +1464,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
 
                 <td rowSpan="5" className="border border-black py-0.5 px-0">
                     <div className="flex flex-col gap-1">
-                        <AutoResizeTextarea
+                        <AutoResizeTextarea data-fields={`rec_${recIndex}_Approved_By`}
                             className="text-center font-bold text-blue-700"
                             value={formData[`rec_${recIndex}_Approved_By`] || ""}
                             onChange={(e) => handleInputChange(recIndex, 'Approved_By', e.target.value)}
@@ -1532,31 +1533,31 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
             {/* Remaining sub-rows for parameters */}
             {params.slice(1).map(p => (
                 <tr key={p} className="hover:bg-slate-50">
-                    <td className="border border-black p-0.5 text-center font-bold bg-gray-50"><AutoResizeTextarea className="text-center font-bold bg-transparent" value={formData[`rec_${recIndex}_Param_${p}`] !== undefined ? formData[`rec_${recIndex}_Param_${p}`] : p} onChange={(e) => handleInputChange(recIndex, `Param_${p}`, e.target.value)} disabled={isRetroLocked} /></td>
+                    <td className="border border-black p-0.5 text-center font-bold bg-gray-50"><AutoResizeTextarea data-fields={`rec_${recIndex}_Param_${p}`} className="text-center font-bold bg-transparent" value={formData[`rec_${recIndex}_Param_${p}`] !== undefined ? formData[`rec_${recIndex}_Param_${p}`] : p} onChange={(e) => handleInputChange(recIndex, `Param_${p}`, e.target.value)} disabled={isRetroLocked} /></td>
                     {p === 'Visual' ? (
                         <>
                             <td className="border border-black p-0.5 text-center text-[16px] bg-gray-50 font-bold">Total Qty</td>
-                            <td className="border border-black py-0.5 px-0"><input type="text" className="w-full text-center bg-transparent h-7 text-[16px]" value={formData[`rec_${recIndex}_Retro_${p}_TQ`] || ""} onChange={(e) => handleInputChange(recIndex, `Retro_${p}_TQ`, e.target.value)} disabled={isRetroLocked} /></td>
+                            <td className="border border-black py-0.5 px-0"><input data-fields={`rec_${recIndex}_Retro_${p}_TQ`} type="text" className="w-full text-center bg-transparent h-7 text-[16px]" value={formData[`rec_${recIndex}_Retro_${p}_TQ`] || ""} onChange={(e) => handleInputChange(recIndex, `Retro_${p}_TQ`, e.target.value)} disabled={isRetroLocked} /></td>
                             <td className="border border-black p-0.5 text-center text-[16px] bg-gray-50 font-bold">NG Qty</td>
-                            <td className="border border-black py-0.5 px-0"><input type="text" className="w-full text-center bg-transparent h-7 text-[16px]" value={formData[`rec_${recIndex}_Retro_${p}_NG`] || ""} onChange={(e) => handleInputChange(recIndex, `Retro_${p}_NG`, e.target.value)} disabled={isRetroLocked} /></td>
+                            <td className="border border-black py-0.5 px-0"><input data-fields={`rec_${recIndex}_Retro_${p}_NG`} type="text" className="w-full text-center bg-transparent h-7 text-[16px]" value={formData[`rec_${recIndex}_Retro_${p}_NG`] || ""} onChange={(e) => handleInputChange(recIndex, `Retro_${p}_NG`, e.target.value)} disabled={isRetroLocked} /></td>
                         </>
                     ) : p === 'Length' ? (
                         <>
-                            <td colSpan="2" className="border border-black py-0.5 px-0"><AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Retro_${p}_F`] || ""} onChange={(e) => handleInputChange(recIndex, `Retro_${p}_F`, e.target.value)} disabled={isRetroLocked} /></td>
-                            <td colSpan="2" className="border border-black py-0.5 px-0"><AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Result_${p}_F`] || ""} onChange={(e) => handleInputChange(recIndex, `Result_${p}_F`, e.target.value)} disabled={isRetroLocked} /></td>
+                            <td colSpan="2" className="border border-black py-0.5 px-0"><AutoResizeTextarea data-fields={`rec_${recIndex}_Retro_${p}_F`} className="text-center" value={formData[`rec_${recIndex}_Retro_${p}_F`] || ""} onChange={(e) => handleInputChange(recIndex, `Retro_${p}_F`, e.target.value)} disabled={isRetroLocked} /></td>
+                            <td colSpan="2" className="border border-black py-0.5 px-0"><AutoResizeTextarea data-fields={`rec_${recIndex}_Result_${p}_F`} className="text-center" value={formData[`rec_${recIndex}_Result_${p}_F`] || ""} onChange={(e) => handleInputChange(recIndex, `Result_${p}_F`, e.target.value)} disabled={isRetroLocked} /></td>
                         </>
                     ) : (
                         <>
-                            <td className="border border-black py-0.5 px-0"><AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Retro_${p}_F`] || ""} onChange={(e) => handleInputChange(recIndex, `Retro_${p}_F`, e.target.value)} disabled={isRetroLocked} /></td>
-                            <td className="border border-black py-0.5 px-0"><AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Retro_${p}_R`] || ""} onChange={(e) => handleInputChange(recIndex, `Retro_${p}_R`, e.target.value)} disabled={isRetroLocked} /></td>
-                            <td className="border border-black py-0.5 px-0"><AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Result_${p}_F`] || ""} onChange={(e) => handleInputChange(recIndex, `Result_${p}_F`, e.target.value)} disabled={isRetroLocked} /></td>
-                            <td className="border border-black py-0.5 px-0"><AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Result_${p}_R`] || ""} onChange={(e) => handleInputChange(recIndex, `Result_${p}_R`, e.target.value)} disabled={isRetroLocked} /></td>
+                            <td className="border border-black py-0.5 px-0"><AutoResizeTextarea data-fields={`rec_${recIndex}_Retro_${p}_F`} className="text-center" value={formData[`rec_${recIndex}_Retro_${p}_F`] || ""} onChange={(e) => handleInputChange(recIndex, `Retro_${p}_F`, e.target.value)} disabled={isRetroLocked} /></td>
+                            <td className="border border-black py-0.5 px-0"><AutoResizeTextarea data-fields={`rec_${recIndex}_Retro_${p}_R`} className="text-center" value={formData[`rec_${recIndex}_Retro_${p}_R`] || ""} onChange={(e) => handleInputChange(recIndex, `Retro_${p}_R`, e.target.value)} disabled={isRetroLocked} /></td>
+                            <td className="border border-black py-0.5 px-0"><AutoResizeTextarea data-fields={`rec_${recIndex}_Result_${p}_F`} className="text-center" value={formData[`rec_${recIndex}_Result_${p}_F`] || ""} onChange={(e) => handleInputChange(recIndex, `Result_${p}_F`, e.target.value)} disabled={isRetroLocked} /></td>
+                            <td className="border border-black py-0.5 px-0"><AutoResizeTextarea data-fields={`rec_${recIndex}_Result_${p}_R`} className="text-center" value={formData[`rec_${recIndex}_Result_${p}_R`] || ""} onChange={(e) => handleInputChange(recIndex, `Result_${p}_R`, e.target.value)} disabled={isRetroLocked} /></td>
                         </>
                     )}
 
                     {p === 'I/H' ? null : (
                         <td className="border border-black p-0.5 text-center align-middle">
-                            <select
+                            <select data-fields={`rec_${recIndex}_Retro_Status_${p}`}
                                 className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[16px]"
                                 value={formData[`rec_${recIndex}_Retro_Status_${p}`] || "OK"}
                                 onChange={(e) => handleInputChange(recIndex, `Retro_Status_${p}`, e.target.value)}
@@ -1577,7 +1578,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                     </td>
                     {p === 'Visual' ? (
                         <td colSpan="2" className="border border-black py-0.5 px-0">
-                            <select
+                            <select data-fields={`rec_${recIndex}_Setup_${p}_OK`}
                                 className="w-full text-center bg-transparent h-7 text-[16px]"
                                 value={formData[`rec_${recIndex}_Setup_${p}_OK`] || ""}
                                 onChange={(e) => handleInputChange(recIndex, `Setup_${p}_OK`, e.target.value)}
@@ -1591,10 +1592,10 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                     ) : (
                         <>
                             <td className="border border-black py-0.5 px-0">
-                                <AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Setup_${p}_F`] || ""} onChange={(e) => handleInputChange(recIndex, `Setup_${p}_F`, e.target.value)} disabled={isLocked} />
+                                <AutoResizeTextarea data-fields={`rec_${recIndex}_Setup_${p}_F`} className="text-center" value={formData[`rec_${recIndex}_Setup_${p}_F`] || ""} onChange={(e) => handleInputChange(recIndex, `Setup_${p}_F`, e.target.value)} disabled={isLocked} />
                             </td>
                             <td className="border border-black py-0.5 px-0">
-                                <AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_Setup_${p}_R`] || ""} onChange={(e) => handleInputChange(recIndex, `Setup_${p}_R`, e.target.value)} disabled={isLocked} />
+                                <AutoResizeTextarea data-fields={`rec_${recIndex}_Setup_${p}_R`} className="text-center" value={formData[`rec_${recIndex}_Setup_${p}_R`] || ""} onChange={(e) => handleInputChange(recIndex, `Setup_${p}_R`, e.target.value)} disabled={isLocked} />
                             </td>
                         </>
                     )}
@@ -1606,8 +1607,8 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                                 <DimCheckGate stage={stage(0)}>
                                 <div className="flex flex-col text-[16px] p-0.5 h-full">
                                     <div className="font-semibold mb-1">Length:</div>
-                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Std1`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Std1', e.target.value)} disabled={isCheckLocked(0)} /></label>
-                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Obs1`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Obs1', e.target.value)} disabled={isCheckLocked(0)} /></label>
+                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input data-fields={`rec_${recIndex}_Cont_Len_Std1`} className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Std1`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Std1', e.target.value)} disabled={isCheckLocked(0)} /></label>
+                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input data-fields={`rec_${recIndex}_Cont_Len_Obs1`} className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Obs1`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Obs1', e.target.value)} disabled={isCheckLocked(0)} /></label>
                                 </div>
                                 </DimCheckGate>
                             </td>
@@ -1615,8 +1616,8 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                                 <DimCheckGate stage={stage(1)}>
                                 <div className="flex flex-col text-[16px] p-0.5 h-full">
                                     <div className="font-semibold mb-1">Length:</div>
-                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Std2`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Std2', e.target.value)} disabled={isCheckLocked(1)} /></label>
-                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Obs2`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Obs2', e.target.value)} disabled={isCheckLocked(1)} /></label>
+                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input data-fields={`rec_${recIndex}_Cont_Len_Std2`} className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Std2`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Std2', e.target.value)} disabled={isCheckLocked(1)} /></label>
+                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input data-fields={`rec_${recIndex}_Cont_Len_Obs2`} className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Obs2`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Obs2', e.target.value)} disabled={isCheckLocked(1)} /></label>
                                 </div>
                                 </DimCheckGate>
                             </td>
@@ -1624,8 +1625,8 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                                 <DimCheckGate stage={stage(2)}>
                                 <div className="flex flex-col text-[16px] p-0.5 h-full">
                                     <div className="font-semibold mb-1">Length:</div>
-                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Std3`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Std3', e.target.value)} disabled={isCheckLocked(2)} /></label>
-                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Obs3`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Obs3', e.target.value)} disabled={isCheckLocked(2)} /></label>
+                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5"><span className="mr-0.5">Std.-</span><input data-fields={`rec_${recIndex}_Cont_Len_Std3`} className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Std3`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Std3', e.target.value)} disabled={isCheckLocked(2)} /></label>
+                                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full"><span className="mr-0.5">Obs.-</span><input data-fields={`rec_${recIndex}_Cont_Len_Obs3`} className="flex-1 bg-transparent outline-none min-w-0" value={formData[`rec_${recIndex}_Cont_Len_Obs3`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Len_Obs3', e.target.value)} disabled={isCheckLocked(2)} /></label>
                                 </div>
                                 </DimCheckGate>
                             </td>
@@ -1635,7 +1636,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                         <td colSpan="3" className="border border-black p-0.5 align-top">
                             <div className="flex items-center text-[16px] p-0.5 w-full">
                                 <span className="whitespace-nowrap mr-1">Detail if NG:</span>
-                                <input className="w-full min-w-0 bg-transparent outline-none text-black" value={formData[`rec_${recIndex}_Cont_NGDetail`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_NGDetail', e.target.value)} disabled={isContainmentLocked} />
+                                <input data-fields={`rec_${recIndex}_Cont_NGDetail`} className="w-full min-w-0 bg-transparent outline-none text-black" value={formData[`rec_${recIndex}_Cont_NGDetail`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont_NGDetail', e.target.value)} disabled={isContainmentLocked} />
                             </div>
                         </td>
                     )}
@@ -1711,7 +1712,7 @@ const Daily5MRecording = () => {
     const [addDialogDate, setAddDialogDate] = useState(new Date().toLocaleDateString('en-CA'));
     const [currentRecordId, setCurrentRecordId] = useState(null);
     // Set by handleSaveRecord just before it writes ?recordId= to the URL, so the record-loading
-    // effect doesn't re-fetch (and reset the form under the preview dialog) for a record already on screen.
+    // effect doesn't re-fetch (and reset the form) for a record already on screen.
     const justSavedRecordIdRef = React.useRef(null);
     const [sessionId, setSessionId] = useState(null);
     const [recordStatus, setRecordStatus] = useState('PENDING');
@@ -1722,9 +1723,12 @@ const Daily5MRecording = () => {
     const [viewOnlyAccess, setViewOnlyAccess] = useState(false);
     const isReadOnly = viewMode || viewOnlyAccess;
 
-    const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-    const [isSubmitting, setIsSubmitting] = useState(false);
     const [isSendingEmail, setIsSendingEmail] = useState(false);
+    // "Are you sure?" popup of the Save / Mail buttons: null, { kind: 'save' } or { kind: 'mail' }
+    const [confirmAction, setConfirmAction] = useState(null);
+    // Cells the last Save/Mail check flagged (empty, or a wrong value), as { key: rec_N_Field, value }:
+    // highlighted in red until the cell is changed from the flagged value
+    const [flaggedCells, setFlaggedCells] = useState([]);
 
     // Auth state for permissions
     const authUser = useSelector(state => state.auth.user);
@@ -1924,8 +1928,8 @@ const Daily5MRecording = () => {
             setConfigError(null);
         }
         // Layout config is department-wide, so a record change (e.g. ?recordId= written after a save)
-        // must not re-fetch it — that toggled loadingConfig and remounted the full-screen sheet on top
-        // of the preview dialog. The record ids are only read above to decide the section reset.
+        // must not re-fetch it — that toggled loadingConfig and remounted the full-screen sheet.
+        // The record ids are only read above to decide the section reset.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedDepartment, isRestricted, assignableSections.length]);
 
@@ -2153,7 +2157,6 @@ const Daily5MRecording = () => {
     const [formData, setFormData] = useState({});
     const [initialFormData, setInitialFormData] = useState({}); // Tracking which rows were already filled on load
     const [formType, setFormType] = useState('standard'); // 'standard' or 'crimping'
-    const isCrimping = formType === 'crimping'; // Derived variable for convenience
 
     // Play Mode state for automated workflows
     const [isPlayMode, setIsPlayMode] = useState(false);
@@ -2445,7 +2448,7 @@ const Daily5MRecording = () => {
     };
 
     // Dimension Check locks: read from the saved version (initialFormData) only, so typing a check
-    // never locks it; a check locks once the server stamps it on "Save Daily 5M" or submit.
+    // never locks it; a check locks once the server stamps it on Save (or Mail).
     // 1-2 locked checks lock those checks; 3 lock the whole row.
     const legacyDimLock = isLegacyDimLockStatus(recordStatus);
     const getDimLockedCount = (recIndex) => getRowDimCheckLockedCount(initialFormData, recIndex, formType, { legacyLock: legacyDimLock });
@@ -2454,7 +2457,7 @@ const Daily5MRecording = () => {
     // What one row shows: per check whether it is locked for this user, blurred (not reached yet) or
     // marked as saved-locked; and whether the whole row is locked for this user. Admins may change a
     // saved-locked check or row (with a remark), never a check that is not reached yet. No blur or
-    // badges in the preview or while exporting, so printed and exported sheets stay clean.
+    // badges in review mode or while exporting, so printed and exported sheets stay clean.
     const getDimView = (recIndex, isReview) => {
         const state = getRowDimensionCheckState(formData, recIndex, formType, {
             savedLockedCount: getDimLockedCount(recIndex),
@@ -2512,108 +2515,6 @@ const Daily5MRecording = () => {
     };
 
     const getOwnerField = (type) => type === 'crimping' ? 'Process_Owner' : 'Owner_Sign';
-
-    const getStandardMandatoryFields = (i) => [
-        { key: `rec_${i}_Date`, label: "Date" },
-        { key: `rec_${i}_Line`, label: "Line" },
-        { key: `rec_${i}_Shift`, label: "Shift" },
-        { key: `rec_${i}_Type`, label: "Planned/Un-Planned" },
-        { key: `rec_${i}_Process`, label: "Process" },
-        { key: `rec_${i}_Problem`, label: "Problem" },
-        { key: `rec_${i}_OpName`, label: "Operator Name" },
-        { key: `rec_${i}_CurSkill`, label: "Current Skill Level" },
-        { key: `rec_${i}_ReqSkill`, label: "Req. Min Skill Level" },
-        { key: `rec_${i}_Deputed`, label: "Deputy Person Name" },
-        { key: `rec_${i}_DeputedCode`, label: "Employee Code" },
-        { key: `rec_${i}_ActSkill`, label: "Actual Skill Level" },
-        { key: `rec_${i}_From`, label: "Deputed From" },
-        { key: `rec_${i}_Plan`, label: "Deputed on Plan" },
-        { key: `rec_${i}_OJT`, label: "OJT Status" },
-        { key: `rec_${i}_Retro1_NA`, label: "Visual Retro Result" },
-        { key: `rec_${i}_Retro2_NA`, label: "Dimension Retro Result" },
-        { key: `rec_${i}_Retro3_TQ`, label: "Total Qty (Retro)" },
-        { key: `rec_${i}_Retro3_NG`, label: "NG Qty (Retro)" },
-        { key: `rec_${i}_FP_Leader`, label: "Inspector Name" },
-        { key: `rec_${i}_FP_PartNo`, label: "Part No." },
-        { key: `rec_${i}_FP_LotNo`, label: "Lot No." },
-        { key: `rec_${i}_FP_SrNo_1`, label: "Circuit No. 1" },
-        { key: `rec_${i}_FP1_Chk1`, label: "Visual Check (Circuit 1)" },
-        { key: `rec_${i}_FP1_Chk2`, label: "Visual Check (Circuit 2)" },
-        { key: `rec_${i}_FP1_Chk3`, label: "Visual Check (Circuit 3)" },
-        { key: `rec_${i}_FP1_Chk4`, label: "Visual Check (Circuit 4)" },
-        { key: `rec_${i}_FP1_Chk5`, label: "Visual Check (Circuit 5)" },
-        { key: `rec_${i}_FP2_Chk1`, label: "Dimension Check (Circuit 1)" },
-        { key: `rec_${i}_FP2_Chk2`, label: "Dimension Check (Circuit 2)" },
-        { key: `rec_${i}_FP2_Chk3`, label: "Dimension Check (Circuit 3)" },
-        { key: `rec_${i}_FP2_Chk4`, label: "Dimension Check (Circuit 4)" },
-        { key: `rec_${i}_FP2_Chk5`, label: "Dimension Check (Circuit 5)" },
-        { key: `rec_${i}_Result_1`, label: "QA Shift In-charge" },
-        { key: `rec_${i}_Owner_Sign`, label: "Process Owner" },
-    ];
-
-    const getCrimpingMandatoryFields = (i) => {
-        const params = ['C/H', 'I/H', 'Strength', 'Length', 'Visual'];
-        const retroFields = [];
-        const setupFields = [];
-
-        params.forEach(p => {
-            if (p === 'Visual') {
-                retroFields.push(
-                    { key: `rec_${i}_Retro_Visual_TQ`, label: "Retro Visual Total Qty" },
-                    { key: `rec_${i}_Retro_Visual_NG`, label: "Retro Visual NG Qty" }
-                );
-                setupFields.push(
-                    { key: `rec_${i}_Setup_Visual_OK`, label: "Setup Verification Visual" }
-                );
-            } else if (p === 'Length') {
-                retroFields.push(
-                    { key: `rec_${i}_Retro_Length_F`, label: "Retro Standard Length (F)" },
-                    { key: `rec_${i}_Result_Length_F`, label: "Retro Result Length (F)" }
-                );
-                setupFields.push(
-                    { key: `rec_${i}_Setup_Length_F`, label: "Setup Verification Length (F)" },
-                    { key: `rec_${i}_Setup_Length_R`, label: "Setup Verification Length (R)" }
-                );
-            } else {
-                retroFields.push(
-                    { key: `rec_${i}_Retro_${p}_F`, label: `Retro Standard ${p} (F)` },
-                    { key: `rec_${i}_Retro_${p}_R`, label: `Retro Standard ${p} (R)` },
-                    { key: `rec_${i}_Result_${p}_F`, label: `Retro Result ${p} (F)` },
-                    { key: `rec_${i}_Result_${p}_R`, label: `Retro Result ${p} (R)` }
-                );
-                setupFields.push(
-                    { key: `rec_${i}_Setup_${p}_F`, label: `Setup Verification ${p} (F)` },
-                    { key: `rec_${i}_Setup_${p}_R`, label: `Setup Verification ${p} (R)` }
-                );
-            }
-        });
-
-        return [
-            { key: `rec_${i}_Date`, label: "Date" },
-            { key: `rec_${i}_StationMC`, label: "Station M/C No" },
-            { key: `rec_${i}_Shift`, label: "Shift" },
-            { key: `rec_${i}_Type`, label: "Planned/Un-Planned" },
-            { key: `rec_${i}_Problem`, label: "Problem" },
-            { key: `rec_${i}_Process`, label: "Process Name" },
-            { key: `rec_${i}_OperatorName`, label: "Operator Name" },
-            { key: `rec_${i}_CSL`, label: "Current Skill Level" },
-            { key: `rec_${i}_ReqSkill`, label: "Req. Min Skill Level" },
-            { key: `rec_${i}_DeputedPerson`, label: "Deputy Person Name" },
-            { key: `rec_${i}_EmpCode`, label: "Employee Code" },
-            { key: `rec_${i}_ActSkill`, label: "Actual Skill Level" },
-            { key: `rec_${i}_From`, label: "Deputed From" },
-            { key: `rec_${i}_DeputedOnPlan`, label: "Deputed on Plan" },
-            { key: `rec_${i}_OJT`, label: "OJT Status" },
-            ...retroFields,
-            { key: `rec_${i}_InspectorName`, label: "Inspector Name" },
-            { key: `rec_${i}_PartNo`, label: "Part No." },
-            { key: `rec_${i}_LotNo`, label: "Lot No." },
-            { key: `rec_${i}_CircuitNo`, label: "Circuit No." },
-            ...setupFields,
-            { key: `rec_${i}_QA_Incharge`, label: "QA Shift In-charge" },
-            { key: `rec_${i}_Process_Owner`, label: "Process Owner" },
-        ];
-    };
 
     const handleInputChange = (recIndex, field, value) => {
         setFormData(prev => {
@@ -2682,47 +2583,17 @@ const Daily5MRecording = () => {
             return;
         }
 
-        const skipNavigate = options?.skipNavigate || false;
-        const showPreview = options?.showPreview || false;
-
-        {
-            // Empty-row check always applies (including the plain "Save Daily 5M"
-            // button) so a completely blank sheet can never be persisted. The
-            // stricter per-field mandatory check only applies to the
-            // Submit & Mail (preview) flow, which requires complete rows.
-            let hasActiveRows = false;
-            const rowErrors = [];
-            for (let i = 0; i < rowCount; i++) {
-                const isActive = !!(
-                    dataToSave[`rec_${i}_Line`] ||
-                    dataToSave[`rec_${i}_StationMC`] ||
-                    dataToSave[`rec_${i}_OpName`] ||
-                    dataToSave[`rec_${i}_OperatorName`]
-                );
-                if (!isActive) continue;
-                hasActiveRows = true;
-                if (showPreview) {
-                    const mandatoryFields = isCrimping
-                        ? getCrimpingMandatoryFields(i)
-                        : getStandardMandatoryFields(i);
-                    const missingLabels = mandatoryFields
-                        .filter(f => !dataToSave[f.key]?.toString().trim())
-                        .map(f => f.label);
-                    if (missingLabels.length > 0) rowErrors.push({ row: i + 1, missing: missingLabels });
-                }
-            }
-            if (!hasActiveRows) {
-                toast.error("The form is empty. Please fill at least one row before saving.");
-                options.onAbort?.();
-                return;
-            }
-            if (rowErrors.length > 0) {
-                rowErrors.forEach(({ row, missing }) => {
-                    toast.error(`Row ${row}: Missing — ${missing.join(', ')}`, { duration: 7000 });
-                });
-                options.onAbort?.();
-                return;
-            }
+        // A completely blank sheet is never saved
+        const hasActiveRows = [...Array(rowCount)].some((_, i) => !!(
+            dataToSave[`rec_${i}_Line`] ||
+            dataToSave[`rec_${i}_StationMC`] ||
+            dataToSave[`rec_${i}_OpName`] ||
+            dataToSave[`rec_${i}_OperatorName`]
+        ));
+        if (!hasActiveRows) {
+            toast.error("The form is empty. Please fill at least one row before saving.");
+            options.onAbort?.();
+            return;
         }
 
         try {
@@ -2740,9 +2611,8 @@ const Daily5MRecording = () => {
                 // deletions to a newer version saved by someone else in the meantime.
                 baseRecordId: sessionId ? currentRecordId : null,
                 deletedRowIndices: sessionId ? deletedOrigins : [],
-                // "Save Daily 5M" locks rows whose 3rd Dimension Check is complete; the save before the
-                // submit preview does not, so "Back to Edit" still works (submitting locks them)
-                finalizeDimChecks: !showPreview
+                // Every save locks the complete Dimension Checks of active rows
+                finalizeDimChecks: true
             };
 
             setIsSavingRecord(true);
@@ -2767,27 +2637,18 @@ const Daily5MRecording = () => {
                 setRowMeta(prev => prev.map((meta, i) => ({ ...meta, origin: i })));
                 setSavedRevisionInfo({ docNo: saved.docNo, revNo: saved.revNo, revDate: saved.revDate });
                 if (String(urlRecordId) !== String(saved.id)) justSavedRecordIdRef.current = String(saved.id);
+                // Stay on the saved sheet (its URL now carries the saved record id)
                 navigate(`${location.pathname}?recordId=${saved.id}${activeTab !== "records" ? `&tab=${activeTab}` : ""}`, { replace: true });
             }
 
-            toast.success("Record saved successfully!");
+            toast.success("Daily 5M sheet saved successfully");
+            setFlaggedCells([]);
             // Checks only lock on a row the server counts as filled in
-            if (!showPreview) {
-                const unlockable = findUnlockableCheckRows(dataToSave, initialFormData, formType, rowCount, { legacyLock: legacyDimLock });
-                if (unlockable.length > 0) {
-                    toast.warning(`Row ${unlockable.join(', ')}: fill Date, Line, Station or Operator so the Dimension Check can be locked.`, { duration: 7000 });
-                }
+            const unlockable = findUnlockableCheckRows(dataToSave, initialFormData, formType, rowCount, { legacyLock: legacyDimLock });
+            if (unlockable.length > 0) {
+                toast.warning(`Row ${unlockable.join(', ')}: fill Date, Line, Station or Operator so the Dimension Check can be locked.`, { duration: 7000 });
             }
-
-            if (showPreview) {
-                setIsPreviewOpen(true);
-            } else if (!skipNavigate) {
-                navigate(listPath, { replace: true });
-                setShowFormList(true);
-                fetchTodayRecords(selectedDepartment, selectedSection, listDate);
-            } else {
-                fetchTodayRecords(selectedDepartment, selectedSection, listDate);
-            }
+            fetchTodayRecords(selectedDepartment, selectedSection, listDate);
         } catch (error) {
             console.error("Save error:", error);
             toast.error(error.response?.data?.message || "Failed to save record");
@@ -2795,74 +2656,102 @@ const Daily5MRecording = () => {
         }
     };
 
-    const handleSubmitSession = async () => {
-        if (!currentRecordId) {
-            toast.error("No record found to submit. Please save first.");
-            return;
-        }
+    const cellText = (value) => (value === undefined || value === null) ? '' : String(value).trim();
 
-        // --- VALIDATION: All active rows must have all mandatory (non-containment) fields filled ---
-        let hasActiveRows = false;
-        const rowErrors = [];
-
+    // Every column except Containment Action must be filled, plus Produced / NG Qty once the 1st
+    // Dimension Check is started (whole numbers, NG not more than Produced). When something is wrong:
+    // one toast per row naming the section and columns, the cells highlighted in red, and the first
+    // one scrolled into view (and focused when it is a field). Returns false when something is wrong.
+    const checkMandatoryColumns = (data) => {
+        const errors = validateMandatoryRows(data, formType, rowCount);
+        const keys = [...new Set(errors.flatMap(e => e.fields.flatMap(f =>
+            [f.field, ...(f.extraFields || [])].map(name => rowKey(e.rowIndex, name)))))];
+        setFlaggedCells(keys.map(key => ({ key, value: cellText(data[key]) })));
+        if (errors.length === 0) return true;
+        formatMandatoryErrors(errors).forEach(message => toast.error(message, { duration: 10000 }));
+        toast.info("The columns to fix are highlighted in red on the sheet.", { duration: 10000 });
+        requestAnimationFrame(() => {
+            const cell = document.querySelector(`[data-fields~="${keys[0]}"]`);
+            if (!cell) return;
+            cell.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+            const focusable = cell.matches('input, select, textarea') ? cell : cell.querySelector('input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])');
+            focusable?.focus({ preventScroll: true });
+        });
+        return false;
+    };
+    // Screen-only cell marks, as CSS on the cells' data-fields:
+    //  - red: flagged by the last Save/Mail check and not changed since, so a mark goes away as soon
+    //    as the cell is corrected;
+    //  - amber dashed: Produced / NG Qty still empty on a row whose 1st Dimension Check is started.
+    const cellMarksCss = React.useMemo(() => {
+        const selectorOf = (keys) => keys.map(key => `[data-fields~="${key}"]`).join(',\n');
+        const red = flaggedCells.filter(c => cellText(formData[c.key]) === c.value).map(c => c.key);
+        const qty = VISUAL_QTY_FIELDS[formType] || VISUAL_QTY_FIELDS.standard;
+        const amber = [];
         for (let i = 0; i < rowCount; i++) {
-            const isActive = !!(
-                formData[`rec_${i}_Line`] ||
-                formData[`rec_${i}_StationMC`] ||
-                formData[`rec_${i}_OpName`] ||
-                formData[`rec_${i}_OperatorName`]
-            );
-            if (!isActive) continue;
-
-            hasActiveRows = true;
-
-            const mandatoryFields = isCrimping
-                ? getCrimpingMandatoryFields(i)
-                : getStandardMandatoryFields(i);
-
-            const missingLabels = mandatoryFields
-                .filter(f => !formData[f.key]?.toString().trim())
-                .map(f => f.label);
-
-            if (missingLabels.length > 0) {
-                rowErrors.push({ row: i + 1, missing: missingLabels });
+            if (!isVisualQtyRequired(formData, i, formType)) continue;
+            for (const name of [qty.produced, qty.ng]) {
+                const key = rowKey(i, name);
+                if (cellText(formData[key]) === '' && !red.includes(key)) amber.push(key);
             }
         }
+        const rules = [];
+        if (red.length > 0) rules.push(`${selectorOf(red)} { outline: 2px solid #dc2626 !important; outline-offset: -2px; background-color: #fee2e2 !important; }`);
+        if (amber.length > 0) rules.push(`${selectorOf(amber)} { outline: 2px dashed #f59e0b !important; outline-offset: -2px; background-color: #fffbeb !important; }`);
+        return rules.length > 0 ? `@media screen { ${rules.join('\n')} }` : '';
+    }, [flaggedCells, formData, formType, rowCount]);
 
+    // Unsaved changes: anything on screen that differs from the saved version (values compared as
+    // trimmed text, a missing value equal to an empty one), or a row deleted but not saved yet.
+    const isDirty = React.useMemo(() => {
+        if (deletedOrigins.length > 0) return true;
+        const norm = (v) => (v === undefined || v === null) ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v).trim());
+        for (const key of new Set([...Object.keys(formData), ...Object.keys(initialFormData)])) {
+            if (norm(formData[key]) !== norm(initialFormData[key])) return true;
+        }
+        return false;
+    }, [formData, initialFormData, deletedOrigins]);
+    // Mail only sends a sheet as it is saved
+    const canMail = !!currentRecordId && !isDirty && !isSavingRecord && !isSendingEmail && hasEditPermission;
+
+    // "Save" button: checks the sheet, then asks "Are you sure?" before saving
+    const handleSaveClick = () => {
+        if (!selectedDepartment) {
+            toast.error("Please select a department");
+            return;
+        }
+        const hasActiveRows = [...Array(rowCount)].some((_, i) => !!(
+            formData[`rec_${i}_Line`] || formData[`rec_${i}_StationMC`] ||
+            formData[`rec_${i}_OpName`] || formData[`rec_${i}_OperatorName`]
+        ));
         if (!hasActiveRows) {
-            toast.error("The form is empty. Please fill at least one row before submitting.");
+            toast.error("The form is empty. Please fill at least one row before saving.");
             return;
         }
-
-        if (rowErrors.length > 0) {
-            rowErrors.forEach(({ row, missing }) => {
-                toast.error(
-                    `Row ${row}: Missing — ${missing.join(', ')}`,
-                    { duration: 7000 }
-                );
-            });
+        if (!checkMandatoryColumns(formData)) return;
+        const dimSequenceError = findDimCheckSequenceError(formData, initialFormData, formType);
+        if (dimSequenceError) {
+            toast.error(dimSequenceError.message, { duration: 7000 });
             return;
         }
-        // ----------------------------------------------------------------------
+        setConfirmAction({ kind: 'save' });
+    };
 
-        setIsSubmitting(true);
-        try {
-            const response = await axiosInstance.post(`/api/daily-5m/record/${currentRecordId}/submit`);
-            if (response.data.success) {
-                toast.success("Form submitted successfully!");
-                setRecordStatus('SUBMITTED'); // Update local state immediately
-                setIsPreviewOpen(false);
-                // Redirect back to list after successful submission
-                navigate(listPath, { replace: true });
-                setShowFormList(true);
-                fetchTodayRecords(selectedDepartment, selectedSection, selectedDate);
-            }
-        } catch (error) {
-            console.error("Submission error:", error);
-            toast.error(error.response?.data?.message || "Failed to submit form");
-        } finally {
-            setIsSubmitting(false);
+    // "Mail" button: enabled only on a saved sheet without unsaved changes
+    const handleMailClick = () => {
+        if (!canMail) {
+            toast.error("Save the sheet first, then mail it.");
+            return;
         }
+        if (!checkMandatoryColumns(initialFormData)) return;
+        setConfirmAction({ kind: 'mail' });
+    };
+
+    const handleConfirmAction = () => {
+        const kind = confirmAction?.kind;
+        setConfirmAction(null);
+        if (kind === 'save') handleSaveRecord(null);
+        else if (kind === 'mail') handleSendEmailNotification();
     };
 
     const handleSendEmailNotification = async () => {
@@ -2871,15 +2760,14 @@ const Daily5MRecording = () => {
         try {
             const response = await axiosInstance.post(`/api/daily-5m/record/${currentRecordId}/send-email`);
             if (response.data.success) {
-                toast.success("Email notification sent successfully!");
-                setIsPreviewOpen(false);
+                toast.success("Mail sent successfully");
                 // Return to list view
                 navigate(listPath, { replace: true });
                 setShowFormList(true);
                 fetchTodayRecords(selectedDepartment, selectedSection, selectedDate);
             }
         } catch (error) {
-            toast.error(error?.response?.data?.message || "Failed to send email notification");
+            toast.error(error?.response?.data?.message || "Failed to send mail");
         } finally {
             setIsSendingEmail(false);
         }
@@ -3021,8 +2909,8 @@ const Daily5MRecording = () => {
                                                     {/* Row 1 of Record */}
                                                     <tr className="hover:bg-slate-50">
                                                         <td rowSpan="3" className="border border-black py-0.5 px-0 text-center w-10 min-w-[36px] max-w-[48px]"><RowNumberCell recIndex={recIndex} dim={dim} onDeleteRow={!isReview && canDeleteRowAt(recIndex) ? handleDeleteRow : null} /></td>
-                                                        <td rowSpan="3" className="border border-black py-0.5 px-0"><input type="date" disabled={isDateLocked} className="w-full text-center bg-transparent h-7 text-[16px]" placeholder="Date" value={formData[`rec_${recIndex}_Date`] || ""} onChange={(e) => handleInputChange(recIndex, 'Date', e.target.value)} min={dateMin} max={todayStr} /></td>
-                                                        <td rowSpan="3" className="border border-black py-0.5 px-0 text-center align-middle">
+                                                        <td rowSpan="3" className="border border-black py-0.5 px-0"><input data-fields={`rec_${recIndex}_Date`} type="date" disabled={isDateLocked} className="w-full text-center bg-transparent h-7 text-[16px]" placeholder="Date" value={formData[`rec_${recIndex}_Date`] || ""} onChange={(e) => handleInputChange(recIndex, 'Date', e.target.value)} min={dateMin} max={todayStr} /></td>
+                                                        <td data-fields={`rec_${recIndex}_Line`} rowSpan="3" className="border border-black py-0.5 px-0 text-center align-middle">
                                                             <Daily5MLineSelect
                                                                 recIndex={recIndex}
                                                                 lines={lines}
@@ -3032,7 +2920,7 @@ const Daily5MRecording = () => {
                                                             />
                                                         </td>
                                                         <td rowSpan="3" className="border border-black py-0.5 px-0">
-                                                            <select
+                                                            <select data-fields={`rec_${recIndex}_Shift`}
                                                                 className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[16px]"
                                                                 value={formData[`rec_${recIndex}_Shift`] || ""}
                                                                 onChange={(e) => handleInputChange(recIndex, 'Shift', e.target.value)}
@@ -3046,7 +2934,7 @@ const Daily5MRecording = () => {
                                                             </select>
                                                         </td>
                                                         <td rowSpan="3" className="border border-black py-0.5 px-0">
-                                                            <select
+                                                            <select data-fields={`rec_${recIndex}_Type`}
                                                                 className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[16px]"
                                                                 value={formData[`rec_${recIndex}_Type`] || ""}
                                                                 onChange={(e) => handleInputChange(recIndex, 'Type', e.target.value)}
@@ -3057,7 +2945,7 @@ const Daily5MRecording = () => {
                                                                 <option value="Un-Planned">Un-Planned</option>
                                                             </select>
                                                         </td>
-                                                        <td rowSpan="3" className="border border-black py-0.5 px-0">
+                                                        <td data-fields={`rec_${recIndex}_Process`} rowSpan="3" className="border border-black py-0.5 px-0">
                                                             <ProcessSelect
                                                                 recIndex={recIndex}
                                                                 selectedLineName={formData[`rec_${recIndex}_Line`]}
@@ -3067,7 +2955,7 @@ const Daily5MRecording = () => {
                                                                 disabled={isLocked}
                                                             />
                                                         </td>
-                                                        <td rowSpan="3" className="border border-black py-0.5 px-0">
+                                                        <td data-fields={`rec_${recIndex}_Problem`} rowSpan="3" className="border border-black py-0.5 px-0">
                                                             <ProblemSelect
                                                                 recIndex={recIndex}
                                                                 value={formData[`rec_${recIndex}_Problem`] || ""}
@@ -3078,7 +2966,7 @@ const Daily5MRecording = () => {
                                                         <td rowSpan="3" className="border border-black p-0.5 text-center font-mono text-[16px]">
                                                             {formData[`rec_${recIndex}_OpCode`] || ""}
                                                         </td>
-                                                        <td rowSpan="3" className="border border-black py-0.5 px-0">
+                                                        <td data-fields={`rec_${recIndex}_OpName`} rowSpan="3" className="border border-black py-0.5 px-0">
                                                             <UserAutocomplete
                                                                 departmentId={selectedDepartment}
                                                                 value={formData[`rec_${recIndex}_OpName`] || ""}
@@ -3092,9 +2980,9 @@ const Daily5MRecording = () => {
                                                                 disabled={isLocked}
                                                             />
                                                         </td>
-                                                        <td rowSpan="3" className="border border-black py-0.5 px-0"><AutoResizeTextarea className="text-center" placeholder="Cur Skill" value={formData[`rec_${recIndex}_CurSkill`] || ""} onChange={(e) => handleInputChange(recIndex, 'CurSkill', e.target.value)} disabled={isLocked} /></td>
+                                                        <td rowSpan="3" className="border border-black py-0.5 px-0"><AutoResizeTextarea data-fields={`rec_${recIndex}_CurSkill`} className="text-center" placeholder="Cur Skill" value={formData[`rec_${recIndex}_CurSkill`] || ""} onChange={(e) => handleInputChange(recIndex, 'CurSkill', e.target.value)} disabled={isLocked} /></td>
                                                         <td rowSpan="3" className="border border-black py-0.5 px-0 text-center">
-                                                            <input
+                                                            <input data-fields={`rec_${recIndex}_ReqSkill`}
                                                                 type="text"
                                                                 className="w-full text-center bg-transparent outline-none h-7 text-[16px]"
                                                                 value={formData[`rec_${recIndex}_ReqSkill`] || ""}
@@ -3102,8 +2990,8 @@ const Daily5MRecording = () => {
                                                                 disabled
                                                             />
                                                         </td>
-                                                        <td rowSpan="3" className="border border-black py-0.5 px-0"><AutoResizeTextarea className="text-center" placeholder="Deputed" value={formData[`rec_${recIndex}_Deputed`] || ""} onChange={(e) => handleInputChange(recIndex, 'Deputed', e.target.value)} disabled={isLocked} /></td>
-                                                        <td rowSpan="3" className="border border-black py-0.5 px-0">
+                                                        <td rowSpan="3" className="border border-black py-0.5 px-0"><AutoResizeTextarea data-fields={`rec_${recIndex}_Deputed`} className="text-center" placeholder="Deputed" value={formData[`rec_${recIndex}_Deputed`] || ""} onChange={(e) => handleInputChange(recIndex, 'Deputed', e.target.value)} disabled={isLocked} /></td>
+                                                        <td data-fields={`rec_${recIndex}_DeputedCode`} rowSpan="3" className="border border-black py-0.5 px-0">
                                                             <UserAutocomplete
                                                                 value={formData[`rec_${recIndex}_DeputedCode`] || ""}
                                                                 onChange={({ fullName, empId, departmentId, deptName, lineName, subSectionName, currentLevel }) => {
@@ -3122,7 +3010,7 @@ const Daily5MRecording = () => {
                                                             />
                                                         </td>
                                                         <td rowSpan="3" className="border border-black py-0.5 px-0">
-                                                            <select
+                                                            <select data-fields={`rec_${recIndex}_ActSkill`}
                                                                 className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[16px]"
                                                                 value={formData[`rec_${recIndex}_ActSkill`] || ""}
                                                                 onChange={(e) => handleInputChange(recIndex, 'ActSkill', e.target.value)}
@@ -3134,7 +3022,7 @@ const Daily5MRecording = () => {
                                                                     <option key={level.id || level._id || idx} value={level.name}>{level.name}</option>
                                                                 ))}
                                                             </select></td>
-                                                        <td rowSpan="3" className="border border-black py-0.5 px-0">
+                                                        <td data-fields={`rec_${recIndex}_From`} rowSpan="3" className="border border-black py-0.5 px-0">
                                                             <div className="flex flex-col gap-1 items-center justify-center h-full">
                                                                 {formData[`rec_${recIndex}_DeputedDeptName`] && (
                                                                     <span className="text-[16px] text-gray-500 font-bold uppercase">{formData[`rec_${recIndex}_DeputedDeptName`]}</span>
@@ -3147,7 +3035,7 @@ const Daily5MRecording = () => {
                                                                 />
                                                             </div>
                                                         </td>
-                                                        <td rowSpan="3" className="border border-black py-0.5 px-0">
+                                                        <td data-fields={`rec_${recIndex}_Plan`} rowSpan="3" className="border border-black py-0.5 px-0">
                                                             <DaysInput
                                                                 value={formData[`rec_${recIndex}_Plan`] || ""}
                                                                 onChange={(e) => handleInputChange(recIndex, 'Plan', e.target.value)}
@@ -3156,7 +3044,7 @@ const Daily5MRecording = () => {
                                                             />
                                                         </td>
                                                         <td rowSpan="3" className="border border-black py-0.5 px-0">
-                                                            <select
+                                                            <select data-fields={`rec_${recIndex}_OJT`}
                                                                 className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[16px]"
                                                                 value={formData[`rec_${recIndex}_OJT`] || ""}
                                                                 onChange={(e) => handleInputChange(recIndex, 'OJT', e.target.value)}
@@ -3169,12 +3057,12 @@ const Daily5MRecording = () => {
                                                         </td>
 
                                                         {/* Retro Row 1 */}
-                                                        <td className="border border-black p-0.5 text-center font-semibold"><AutoResizeTextarea className="text-center font-semibold bg-transparent" value={formData[`rec_${recIndex}_Retro1_Visual`] !== undefined ? formData[`rec_${recIndex}_Retro1_Visual`] : "Visual"} onChange={(e) => handleInputChange(recIndex, 'Retro1_Visual', e.target.value)} disabled={isRetroLocked} /></td>
-                                                        <td colSpan="2" className="border border-black py-0.5 px-0 text-center"><AutoResizeTextarea className="text-center bg-transparent w-full" value={formData[`rec_${recIndex}_Retro1_VisualSOP`] !== undefined ? formData[`rec_${recIndex}_Retro1_VisualSOP`] : "Visual as per SOP"} onChange={(e) => handleInputChange(recIndex, 'Retro1_VisualSOP', e.target.value)} disabled={isRetroLocked} /></td>
-                                                        <td colSpan="2" className="border border-black p-0.5 text-center text-gray-400"><AutoResizeTextarea className="text-center text-gray-400 bg-transparent w-full" placeholder={"NA"} value={formData[`rec_${recIndex}_Retro1_NA`] !== undefined ? formData[`rec_${recIndex}_Retro1_NA`] : ""} onChange={(e) => handleInputChange(recIndex, 'Retro1_NA', e.target.value)} disabled={isRetroLocked} /></td>
+                                                        <td className="border border-black p-0.5 text-center font-semibold"><AutoResizeTextarea data-fields={`rec_${recIndex}_Retro1_Visual`} className="text-center font-semibold bg-transparent" value={formData[`rec_${recIndex}_Retro1_Visual`] !== undefined ? formData[`rec_${recIndex}_Retro1_Visual`] : "Visual"} onChange={(e) => handleInputChange(recIndex, 'Retro1_Visual', e.target.value)} disabled={isRetroLocked} /></td>
+                                                        <td colSpan="2" className="border border-black py-0.5 px-0 text-center"><AutoResizeTextarea data-fields={`rec_${recIndex}_Retro1_VisualSOP`} className="text-center bg-transparent w-full" value={formData[`rec_${recIndex}_Retro1_VisualSOP`] !== undefined ? formData[`rec_${recIndex}_Retro1_VisualSOP`] : "Visual as per SOP"} onChange={(e) => handleInputChange(recIndex, 'Retro1_VisualSOP', e.target.value)} disabled={isRetroLocked} /></td>
+                                                        <td colSpan="2" className="border border-black p-0.5 text-center text-gray-400"><AutoResizeTextarea data-fields={`rec_${recIndex}_Retro1_NA`} className="text-center text-gray-400 bg-transparent w-full" placeholder={"NA"} value={formData[`rec_${recIndex}_Retro1_NA`] !== undefined ? formData[`rec_${recIndex}_Retro1_NA`] : ""} onChange={(e) => handleInputChange(recIndex, 'Retro1_NA', e.target.value)} disabled={isRetroLocked} /></td>
                                                         <td rowSpan="3" className="border border-black p-0.5 text-center align-middle">
                                                             <div className="flex flex-col h-full items-center justify-center gap-1">
-                                                                <select
+                                                                <select data-fields={`rec_${recIndex}_Retro_Status`}
                                                                     className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[16px]"
                                                                     value={formData[`rec_${recIndex}_Retro_Status`] !== undefined ? formData[`rec_${recIndex}_Retro_Status`] : "OK"}
                                                                     onChange={(e) => handleInputChange(recIndex, 'Retro_Status', e.target.value)}
@@ -3189,7 +3077,7 @@ const Daily5MRecording = () => {
                                                         </td>
 
                                                         {/* FP Row 1 */}
-                                                        <td rowSpan="3" className="border border-black py-0.5 px-0">
+                                                        <td data-fields={`rec_${recIndex}_FP_Leader`} rowSpan="3" className="border border-black py-0.5 px-0">
                                                             <LeaderSelect
                                                                 recIndex={recIndex}
                                                                 value={formData[`rec_${recIndex}_FP_Leader`] || ""}
@@ -3199,28 +3087,28 @@ const Daily5MRecording = () => {
                                                                 disabled={isLocked}
                                                             />
                                                         </td>
-                                                        <td rowSpan="3" className="border border-black py-0.5 px-0 w-16 min-w-[60px] max-w-[110px]"><AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_FP_PartNo`] || ""} onChange={(e) => handleInputChange(recIndex, 'FP_PartNo', e.target.value)} disabled={isLocked} /></td>
-                                                        <td rowSpan="3" className="border border-black py-0.5 px-0 w-14 min-w-[50px] max-w-[95px]"><AutoResizeTextarea className="text-center" value={formData[`rec_${recIndex}_FP_LotNo`] || ""} onChange={(e) => handleInputChange(recIndex, 'FP_LotNo', e.target.value)} disabled={isLocked} /></td>
+                                                        <td rowSpan="3" className="border border-black py-0.5 px-0 w-16 min-w-[60px] max-w-[110px]"><AutoResizeTextarea data-fields={`rec_${recIndex}_FP_PartNo`} className="text-center" value={formData[`rec_${recIndex}_FP_PartNo`] || ""} onChange={(e) => handleInputChange(recIndex, 'FP_PartNo', e.target.value)} disabled={isLocked} /></td>
+                                                        <td rowSpan="3" className="border border-black py-0.5 px-0 w-14 min-w-[50px] max-w-[95px]"><AutoResizeTextarea data-fields={`rec_${recIndex}_FP_LotNo`} className="text-center" value={formData[`rec_${recIndex}_FP_LotNo`] || ""} onChange={(e) => handleInputChange(recIndex, 'FP_LotNo', e.target.value)} disabled={isLocked} /></td>
                                                         <td rowSpan="3" className="border border-black p-0.5 h-full p-0 w-12 min-w-[46px] max-w-[70px]">
                                                             <div className="flex flex-col h-full text-[8px] min-h-[60px]">
-                                                                <div className="flex-1 flex items-center justify-center border-b border-black"><AutoResizeTextarea className="text-center min-w-0 bg-transparent text-blue-600" value={formData[`rec_${recIndex}_FP_SrNo_1`] !== undefined ? formData[`rec_${recIndex}_FP_SrNo_1`] : ""} onChange={(e) => handleInputChange(recIndex, 'FP_SrNo_1', e.target.value)} disabled={isLocked} /></div>
-                                                                <div className="flex-1 flex items-center justify-center border-b border-black"><AutoResizeTextarea className="text-center min-w-0 bg-transparent text-blue-600" value={formData[`rec_${recIndex}_FP_SrNo_2`] !== undefined ? formData[`rec_${recIndex}_FP_SrNo_2`] : ""} onChange={(e) => handleInputChange(recIndex, 'FP_SrNo_2', e.target.value)} disabled={isLocked} /></div>
-                                                                <div className="flex-1 flex items-center justify-center border-b border-black"><AutoResizeTextarea className="text-center min-w-0 bg-transparent text-blue-600" value={formData[`rec_${recIndex}_FP_SrNo_3`] !== undefined ? formData[`rec_${recIndex}_FP_SrNo_3`] : ""} onChange={(e) => handleInputChange(recIndex, 'FP_SrNo_3', e.target.value)} disabled={isLocked} /></div>
-                                                                <div className="flex-1 flex items-center justify-center border-b border-black"><AutoResizeTextarea className="text-center min-w-0 bg-transparent text-blue-600" value={formData[`rec_${recIndex}_FP_SrNo_4`] !== undefined ? formData[`rec_${recIndex}_FP_SrNo_4`] : ""} onChange={(e) => handleInputChange(recIndex, 'FP_SrNo_4', e.target.value)} disabled={isLocked} /></div>
-                                                                <div className="flex-1 flex items-center justify-center"><AutoResizeTextarea className="text-center min-w-0 bg-transparent text-blue-600" value={formData[`rec_${recIndex}_FP_SrNo_5`] !== undefined ? formData[`rec_${recIndex}_FP_SrNo_5`] : ""} onChange={(e) => handleInputChange(recIndex, 'FP_SrNo_5', e.target.value)} disabled={isLocked} /></div>
+                                                                <div className="flex-1 flex items-center justify-center border-b border-black"><AutoResizeTextarea data-fields={`rec_${recIndex}_FP_SrNo_1`} className="text-center min-w-0 bg-transparent text-blue-600" value={formData[`rec_${recIndex}_FP_SrNo_1`] !== undefined ? formData[`rec_${recIndex}_FP_SrNo_1`] : ""} onChange={(e) => handleInputChange(recIndex, 'FP_SrNo_1', e.target.value)} disabled={isLocked} /></div>
+                                                                <div className="flex-1 flex items-center justify-center border-b border-black"><AutoResizeTextarea data-fields={`rec_${recIndex}_FP_SrNo_2`} className="text-center min-w-0 bg-transparent text-blue-600" value={formData[`rec_${recIndex}_FP_SrNo_2`] !== undefined ? formData[`rec_${recIndex}_FP_SrNo_2`] : ""} onChange={(e) => handleInputChange(recIndex, 'FP_SrNo_2', e.target.value)} disabled={isLocked} /></div>
+                                                                <div className="flex-1 flex items-center justify-center border-b border-black"><AutoResizeTextarea data-fields={`rec_${recIndex}_FP_SrNo_3`} className="text-center min-w-0 bg-transparent text-blue-600" value={formData[`rec_${recIndex}_FP_SrNo_3`] !== undefined ? formData[`rec_${recIndex}_FP_SrNo_3`] : ""} onChange={(e) => handleInputChange(recIndex, 'FP_SrNo_3', e.target.value)} disabled={isLocked} /></div>
+                                                                <div className="flex-1 flex items-center justify-center border-b border-black"><AutoResizeTextarea data-fields={`rec_${recIndex}_FP_SrNo_4`} className="text-center min-w-0 bg-transparent text-blue-600" value={formData[`rec_${recIndex}_FP_SrNo_4`] !== undefined ? formData[`rec_${recIndex}_FP_SrNo_4`] : ""} onChange={(e) => handleInputChange(recIndex, 'FP_SrNo_4', e.target.value)} disabled={isLocked} /></div>
+                                                                <div className="flex-1 flex items-center justify-center"><AutoResizeTextarea data-fields={`rec_${recIndex}_FP_SrNo_5`} className="text-center min-w-0 bg-transparent text-blue-600" value={formData[`rec_${recIndex}_FP_SrNo_5`] !== undefined ? formData[`rec_${recIndex}_FP_SrNo_5`] : ""} onChange={(e) => handleInputChange(recIndex, 'FP_SrNo_5', e.target.value)} disabled={isLocked} /></div>
                                                             </div>
                                                         </td>
-                                                        <td className="border border-black py-0.5 px-0 text-center"><AutoResizeTextarea className="text-center bg-transparent w-full text-[16px]" value={formData[`rec_${recIndex}_FP1_VisualSOP`] !== undefined ? formData[`rec_${recIndex}_FP1_VisualSOP`] : "Visual(As per SOP)"} onChange={(e) => handleInputChange(recIndex, 'FP1_VisualSOP', e.target.value)} disabled={isLocked} /></td>
+                                                        <td className="border border-black py-0.5 px-0 text-center"><AutoResizeTextarea data-fields={`rec_${recIndex}_FP1_VisualSOP`} className="text-center bg-transparent w-full text-[16px]" value={formData[`rec_${recIndex}_FP1_VisualSOP`] !== undefined ? formData[`rec_${recIndex}_FP1_VisualSOP`] : "Visual(As per SOP)"} onChange={(e) => handleInputChange(recIndex, 'FP1_VisualSOP', e.target.value)} disabled={isLocked} /></td>
                                                         {[1, 2, 3, 4, 5].map(num => (
                                                             <td key={`FP1_Chk${num}`} className="border border-black p-0.5 min-w-[60px]">
-                                                                <select className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[16px]" value={formData[`rec_${recIndex}_FP1_Chk${num}`] || ""} onChange={(e) => handleInputChange(recIndex, `FP1_Chk${num}`, e.target.value)} disabled={isLocked}>
+                                                                <select data-fields={`rec_${recIndex}_FP1_Chk${num}`} className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[16px]" value={formData[`rec_${recIndex}_FP1_Chk${num}`] || ""} onChange={(e) => handleInputChange(recIndex, `FP1_Chk${num}`, e.target.value)} disabled={isLocked}>
                                                                     <option value="">-</option>
                                                                     <option value="OK">OK</option>
                                                                     <option value="N/A">N/A</option>
                                                                 </select>
                                                             </td>
                                                         ))}
-                                                        <td rowSpan="3" className="border border-black p-0.5 text-[16px]">
+                                                        <td data-fields={`rec_${recIndex}_Result_1`} rowSpan="3" className="border border-black p-0.5 text-[16px]">
                                                             <AssignmentSelect
                                                                 departmentId={selectedDepartment}
                                                                 role="QA_SHIFT_INCHARGE"
@@ -3233,12 +3121,12 @@ const Daily5MRecording = () => {
                                                         </td>
                                                         <td rowSpan="3" className="border border-black py-0.5 px-0">
                                                             <div className="flex flex-col text-[16px] items-center justify-center p-1 font-semibold min-h-[40px]">
-                                                                NG Detail if<br />any: <input className="w-6 text-center border-none ml-1 bg-transparent" value={formData[`rec_${recIndex}_Result_2`] !== undefined ? formData[`rec_${recIndex}_Result_2`] : "0"} onChange={(e) => handleInputChange(recIndex, 'Result_2', e.target.value)} disabled={isLocked} />
+                                                                NG Detail if<br />any: <input data-fields={`rec_${recIndex}_Result_2`} className="w-6 text-center border-none ml-1 bg-transparent" value={formData[`rec_${recIndex}_Result_2`] !== undefined ? formData[`rec_${recIndex}_Result_2`] : "0"} onChange={(e) => handleInputChange(recIndex, 'Result_2', e.target.value)} disabled={isLocked} />
                                                             </div>
                                                         </td>
 
                                                         {/* Cont Row 1 */}
-                                                        <td rowSpan="2" className="border border-black py-0.5 px-0">
+                                                        <td data-fields={`rec_${recIndex}_Cont1_Shift`} rowSpan="2" className="border border-black py-0.5 px-0">
                                                             <UserAutocomplete
                                                                 value={formData[`rec_${recIndex}_Cont1_Shift`] || ""}
                                                                 onChange={({ fullName }) => handleInputChange(recIndex, 'Cont1_Shift', fullName)}
@@ -3247,14 +3135,14 @@ const Daily5MRecording = () => {
                                                                 disabled={isContainmentLocked}
                                                             />
                                                         </td>
-                                                        <td rowSpan="2" className="border border-black py-0.5 px-0 w-12 min-w-[42px] max-w-[65px]"><AutoResizeTextarea className="text-center text-blue-600 font-semibold" value={formData[`rec_${recIndex}_Cont1_Day_1`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont1_Day_1', e.target.value)} disabled={isContainmentLocked} /></td>
-                                                        <td rowSpan="2" className="border border-black py-0.5 px-0 w-12 min-w-[42px] max-w-[65px]"><AutoResizeTextarea className="text-center text-blue-600 font-semibold" value={formData[`rec_${recIndex}_Cont1_Day_2`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont1_Day_2', e.target.value)} disabled={isContainmentLocked} /></td>
+                                                        <td rowSpan="2" className="border border-black py-0.5 px-0 w-12 min-w-[42px] max-w-[65px]"><AutoResizeTextarea data-fields={`rec_${recIndex}_Cont1_Day_1`} className="text-center text-blue-600 font-semibold" value={formData[`rec_${recIndex}_Cont1_Day_1`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont1_Day_1', e.target.value)} disabled={isContainmentLocked} /></td>
+                                                        <td rowSpan="2" className="border border-black py-0.5 px-0 w-12 min-w-[42px] max-w-[65px]"><AutoResizeTextarea data-fields={`rec_${recIndex}_Cont1_Day_2`} className="text-center text-blue-600 font-semibold" value={formData[`rec_${recIndex}_Cont1_Day_2`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont1_Day_2', e.target.value)} disabled={isContainmentLocked} /></td>
 
                                                         <td rowSpan="2" className="border border-black p-0.5 align-top">
                                                             <DimCheckGate stage={dim.stages[0]}>
                                                             <div className="flex flex-col text-[16px] p-0.5 text-blue-600">
                                                                 <div className="font-semibold mb-1 text-center border-b border-gray-300 pb-0.5 border-dashed text-black">Dim.</div>
-                                                                <AutoResizeTextarea className="text-center leading-tight whitespace-pre-wrap mt-0.5 bg-transparent" value={formData[`rec_${recIndex}_Cont_Dim_1`] !== undefined ? formData[`rec_${recIndex}_Cont_Dim_1`] : ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Dim_1', e.target.value)} disabled={isCheckLocked(0)} />
+                                                                <AutoResizeTextarea data-fields={`rec_${recIndex}_Cont_Dim_1`} className="text-center leading-tight whitespace-pre-wrap mt-0.5 bg-transparent" value={formData[`rec_${recIndex}_Cont_Dim_1`] !== undefined ? formData[`rec_${recIndex}_Cont_Dim_1`] : ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Dim_1', e.target.value)} disabled={isCheckLocked(0)} />
                                                             </div>
                                                             </DimCheckGate>
                                                         </td>
@@ -3262,7 +3150,7 @@ const Daily5MRecording = () => {
                                                             <DimCheckGate stage={dim.stages[1]}>
                                                             <div className="flex flex-col text-[16px] p-0.5 text-blue-600">
                                                                 <div className="font-semibold mb-1 text-center border-b border-gray-300 pb-0.5 border-dashed text-black">Dim.</div>
-                                                                <AutoResizeTextarea className="text-center leading-tight whitespace-pre-wrap mt-0.5 bg-transparent" value={formData[`rec_${recIndex}_Cont_Dim_2`] !== undefined ? formData[`rec_${recIndex}_Cont_Dim_2`] : ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Dim_2', e.target.value)} disabled={isCheckLocked(1)} />
+                                                                <AutoResizeTextarea data-fields={`rec_${recIndex}_Cont_Dim_2`} className="text-center leading-tight whitespace-pre-wrap mt-0.5 bg-transparent" value={formData[`rec_${recIndex}_Cont_Dim_2`] !== undefined ? formData[`rec_${recIndex}_Cont_Dim_2`] : ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Dim_2', e.target.value)} disabled={isCheckLocked(1)} />
                                                             </div>
                                                             </DimCheckGate>
                                                         </td>
@@ -3270,21 +3158,21 @@ const Daily5MRecording = () => {
                                                             <DimCheckGate stage={dim.stages[2]}>
                                                             <div className="flex flex-col text-[16px] p-0.5 text-blue-600">
                                                                 <div className="font-semibold mb-1 text-center border-b border-gray-300 pb-0.5 border-dashed text-black">Dim.</div>
-                                                                <AutoResizeTextarea className="text-center leading-tight whitespace-pre-wrap mt-0.5 bg-transparent" value={formData[`rec_${recIndex}_Cont_Dim_3`] !== undefined ? formData[`rec_${recIndex}_Cont_Dim_3`] : ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Dim_3', e.target.value)} disabled={isCheckLocked(2)} />
+                                                                <AutoResizeTextarea data-fields={`rec_${recIndex}_Cont_Dim_3`} className="text-center leading-tight whitespace-pre-wrap mt-0.5 bg-transparent" value={formData[`rec_${recIndex}_Cont_Dim_3`] !== undefined ? formData[`rec_${recIndex}_Cont_Dim_3`] : ""} onChange={(e) => handleInputChange(recIndex, 'Cont_Dim_3', e.target.value)} disabled={isCheckLocked(2)} />
                                                             </div>
                                                             </DimCheckGate>
                                                         </td>
 
                                                         <td rowSpan="3" className="border border-black py-0.5 px-0">
                                                             <div className="flex flex-col h-full relative min-h-[40px] items-center justify-end pb-1 w-20 min-w-[70px] max-w-[130px]">
-                                                                <AutoResizeTextarea className="text-center text-blue-600 bg-transparent" value={formData[`rec_${recIndex}_Cont1_Remarks`] || "0"} onChange={(e) => handleInputChange(recIndex, 'Cont1_Remarks', e.target.value)} disabled={isContainmentLocked} />
+                                                                <AutoResizeTextarea data-fields={`rec_${recIndex}_Cont1_Remarks`} className="text-center text-blue-600 bg-transparent" value={formData[`rec_${recIndex}_Cont1_Remarks`] || "0"} onChange={(e) => handleInputChange(recIndex, 'Cont1_Remarks', e.target.value)} disabled={isContainmentLocked} />
                                                             </div>
                                                         </td>
 
                                                         {/* Process Owner/Incharge Selection */}
                                                         <td rowSpan="3" className="border border-black py-0.5 px-0">
                                                             <div className="flex flex-col gap-1">
-                                                                <AutoResizeTextarea
+                                                                <AutoResizeTextarea data-fields={`rec_${recIndex}_Owner_Sign`}
                                                                     className="text-center font-bold text-blue-700"
                                         
                                                                     value={formData[`rec_${recIndex}_Owner_Sign`] || ""}
@@ -3298,7 +3186,7 @@ const Daily5MRecording = () => {
                                                         {/* QA Approver Selection */}
                                                         <td rowSpan="3" className="border border-black py-0.5 px-0">
                                                             <div className="flex flex-col gap-1">
-                                                                <AutoResizeTextarea
+                                                                <AutoResizeTextarea data-fields={`rec_${recIndex}_Approved_By`}
                                                                     className="text-center font-bold text-blue-700"
                                                                     value={formData[`rec_${recIndex}_Approved_By`] || ""}
                                                                     onChange={(e) => handleInputChange(recIndex, 'Approved_By', e.target.value)}
@@ -3368,15 +3256,15 @@ const Daily5MRecording = () => {
                                                     {/* Row 2 of Record */}
                                                     <tr className="hover:bg-slate-50">
                                                         {/* Retro Row 2 */}
-                                                        <td className="border border-black py-0.5 px-0 text-center font-semibold"><AutoResizeTextarea className="text-center font-semibold bg-transparent" value={formData[`rec_${recIndex}_Retro2_Dim`] !== undefined ? formData[`rec_${recIndex}_Retro2_Dim`] : "Dimension"} onChange={(e) => handleInputChange(recIndex, 'Retro2_Dim', e.target.value)} disabled={isRetroLocked} /></td>
-                                                        <td colSpan="2" className="border border-black p-0.5 text-center text-[16px] leading-tight"><AutoResizeTextarea className="text-center text-[16px] bg-transparent w-full" value={formData[`rec_${recIndex}_Retro2_Desc`] !== undefined ? formData[`rec_${recIndex}_Retro2_Desc`] : "Dim as per Dim board\n(if change at F/A process)"} onChange={(e) => handleInputChange(recIndex, 'Retro2_Desc', e.target.value)} disabled={isRetroLocked} /></td>
-                                                        <td colSpan="2" className="border border-black p-0.5 text-center text-gray-400"><AutoResizeTextarea className="text-center text-gray-400 bg-transparent w-full text-blue-600" placeholder={"NA"} value={formData[`rec_${recIndex}_Retro2_NA`] !== undefined ? formData[`rec_${recIndex}_Retro2_NA`] : ""} onChange={(e) => handleInputChange(recIndex, 'Retro2_NA', e.target.value)} disabled={isRetroLocked} /></td>
+                                                        <td className="border border-black py-0.5 px-0 text-center font-semibold"><AutoResizeTextarea data-fields={`rec_${recIndex}_Retro2_Dim`} className="text-center font-semibold bg-transparent" value={formData[`rec_${recIndex}_Retro2_Dim`] !== undefined ? formData[`rec_${recIndex}_Retro2_Dim`] : "Dimension"} onChange={(e) => handleInputChange(recIndex, 'Retro2_Dim', e.target.value)} disabled={isRetroLocked} /></td>
+                                                        <td colSpan="2" className="border border-black p-0.5 text-center text-[16px] leading-tight"><AutoResizeTextarea data-fields={`rec_${recIndex}_Retro2_Desc`} className="text-center text-[16px] bg-transparent w-full" value={formData[`rec_${recIndex}_Retro2_Desc`] !== undefined ? formData[`rec_${recIndex}_Retro2_Desc`] : "Dim as per Dim board\n(if change at F/A process)"} onChange={(e) => handleInputChange(recIndex, 'Retro2_Desc', e.target.value)} disabled={isRetroLocked} /></td>
+                                                        <td colSpan="2" className="border border-black p-0.5 text-center text-gray-400"><AutoResizeTextarea data-fields={`rec_${recIndex}_Retro2_NA`} className="text-center text-gray-400 bg-transparent w-full text-blue-600" placeholder={"NA"} value={formData[`rec_${recIndex}_Retro2_NA`] !== undefined ? formData[`rec_${recIndex}_Retro2_NA`] : ""} onChange={(e) => handleInputChange(recIndex, 'Retro2_NA', e.target.value)} disabled={isRetroLocked} /></td>
 
                                                         {/* FP Row 2 */}
-                                                        <td rowSpan="2" className="border border-black p-0.5 text-center text-[8px] leading-tight"><AutoResizeTextarea className="text-center text-[16px] bg-transparent w-full" value={formData[`rec_${recIndex}_FP2_Desc`] !== undefined ? formData[`rec_${recIndex}_FP2_Desc`] : "Dim as per Dim board(If F/A)"} onChange={(e) => handleInputChange(recIndex, 'FP2_Desc', e.target.value)} disabled={isLocked} /></td>
+                                                        <td rowSpan="2" className="border border-black p-0.5 text-center text-[8px] leading-tight"><AutoResizeTextarea data-fields={`rec_${recIndex}_FP2_Desc`} className="text-center text-[16px] bg-transparent w-full" value={formData[`rec_${recIndex}_FP2_Desc`] !== undefined ? formData[`rec_${recIndex}_FP2_Desc`] : "Dim as per Dim board(If F/A)"} onChange={(e) => handleInputChange(recIndex, 'FP2_Desc', e.target.value)} disabled={isLocked} /></td>
                                                         {[1, 2, 3, 4, 5].map(num => (
                                                             <td rowSpan="2" key={`FP2_Chk${num}`} className="border border-black p-0.5 min-w-[60px]">
-                                                                <select className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[16px]" value={formData[`rec_${recIndex}_FP2_Chk${num}`] || ""} onChange={(e) => handleInputChange(recIndex, `FP2_Chk${num}`, e.target.value)} disabled={isLocked}>
+                                                                <select data-fields={`rec_${recIndex}_FP2_Chk${num}`} className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[16px]" value={formData[`rec_${recIndex}_FP2_Chk${num}`] || ""} onChange={(e) => handleInputChange(recIndex, `FP2_Chk${num}`, e.target.value)} disabled={isLocked}>
                                                                     <option value="">-</option>
                                                                     <option value="OK">OK</option>
                                                                     <option value="N/A">N/A</option>
@@ -3388,17 +3276,17 @@ const Daily5MRecording = () => {
                                                     {/* Row 3 of Record */}
                                                     <tr className="hover:bg-slate-50">
                                                         {/* Retro Row 3 */}
-                                                        <td className="border border-black py-0.5 px-0 text-center font-semibold"><AutoResizeTextarea className="text-center font-semibold bg-transparent" value={formData[`rec_${recIndex}_Retro3_Visual`] !== undefined ? formData[`rec_${recIndex}_Retro3_Visual`] : "Visual"} onChange={(e) => handleInputChange(recIndex, 'Retro3_Visual', e.target.value)} disabled={isRetroLocked} /></td>
+                                                        <td className="border border-black py-0.5 px-0 text-center font-semibold"><AutoResizeTextarea data-fields={`rec_${recIndex}_Retro3_Visual`} className="text-center font-semibold bg-transparent" value={formData[`rec_${recIndex}_Retro3_Visual`] !== undefined ? formData[`rec_${recIndex}_Retro3_Visual`] : "Visual"} onChange={(e) => handleInputChange(recIndex, 'Retro3_Visual', e.target.value)} disabled={isRetroLocked} /></td>
                                                         <td className="border border-black p-0.5 text-center text-[16px]">Total Qty</td>
-                                                        <td className="border border-black p-0.5 text-center text-blue-600"><AutoResizeTextarea className="text-center bg-transparent w-full text-blue-600" placeholder={"NA"} value={formData[`rec_${recIndex}_Retro3_TQ`] !== undefined ? formData[`rec_${recIndex}_Retro3_TQ`] : ""} onChange={(e) => handleInputChange(recIndex, 'Retro3_TQ', e.target.value)} disabled={isRetroLocked} /></td>
+                                                        <td className="border border-black p-0.5 text-center text-blue-600"><AutoResizeTextarea data-fields={`rec_${recIndex}_Retro3_TQ`} className="text-center bg-transparent w-full text-blue-600" placeholder={"NA"} value={formData[`rec_${recIndex}_Retro3_TQ`] !== undefined ? formData[`rec_${recIndex}_Retro3_TQ`] : ""} onChange={(e) => handleInputChange(recIndex, 'Retro3_TQ', e.target.value)} disabled={isRetroLocked} /></td>
                                                         <td className="border border-black p-0.5 text-center text-[16px]">NG Qty</td>
-                                                        <td className="border border-black p-0.5 text-center text-blue-600"><AutoResizeTextarea className="text-center bg-transparent w-full text-blue-600" placeholder={"NA"} value={formData[`rec_${recIndex}_Retro3_NG`] !== undefined ? formData[`rec_${recIndex}_Retro3_NG`] : ""} onChange={(e) => handleInputChange(recIndex, 'Retro3_NG', e.target.value)} disabled={isRetroLocked} /></td>
+                                                        <td className="border border-black p-0.5 text-center text-blue-600"><AutoResizeTextarea data-fields={`rec_${recIndex}_Retro3_NG`} className="text-center bg-transparent w-full text-blue-600" placeholder={"NA"} value={formData[`rec_${recIndex}_Retro3_NG`] !== undefined ? formData[`rec_${recIndex}_Retro3_NG`] : ""} onChange={(e) => handleInputChange(recIndex, 'Retro3_NG', e.target.value)} disabled={isRetroLocked} /></td>
 
                                                         {/* Cont Row 3 */}
                                                         <td colSpan="6" className="border border-black py-0.5 px-0">
                                                             <div className="flex flex-row items-center justify-end text-[16px] w-full pr-2 text-right">
                                                                 <span className="mr-1 text-gray-700">Detail if NG:</span>
-                                                                <input className="bg-transparent outline-none flex-1 text-blue-600 max-w-[50px] text-center mb-0 border-b border-black" value={formData[`rec_${recIndex}_Cont3_NGDetail`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont3_NGDetail', e.target.value)} disabled={isContainmentLocked} />
+                                                                <input data-fields={`rec_${recIndex}_Cont3_NGDetail`} className="bg-transparent outline-none flex-1 text-blue-600 max-w-[50px] text-center mb-0 border-b border-black" value={formData[`rec_${recIndex}_Cont3_NGDetail`] || ""} onChange={(e) => handleInputChange(recIndex, 'Cont3_NGDetail', e.target.value)} disabled={isContainmentLocked} />
                                                             </div>
                                                         </td>
                                                     </tr>
@@ -3595,21 +3483,22 @@ const Daily5MRecording = () => {
                     {!isReadOnly && (
                         <div className="flex gap-2">
                             <Button
-                                onClick={() => handleSaveRecord(null, { showPreview: false })}
-                                disabled={!selectedDepartment || loadingConfig || !hasEditPermission}
+                                onClick={handleSaveClick}
+                                disabled={!selectedDepartment || loadingConfig || !hasEditPermission || isSavingRecord}
                                 variant="outline"
                                 className="border-blue-200 text-blue-700 hover:bg-blue-50"
                             >
                                 <IconClipboardList className="w-5 h-5 mr-2" />
-                                Save Daily 5M
+                                Save
                             </Button>
                             <Button
-                                onClick={() => handleSaveRecord(null, { showPreview: true })}
-                                disabled={!selectedDepartment || loadingConfig || !hasEditPermission}
+                                onClick={handleMailClick}
+                                disabled={!selectedDepartment || loadingConfig || !canMail}
+                                title={canMail ? undefined : "Save the sheet first"}
                                 className="bg-blue-600 hover:bg-blue-700"
                             >
                                 <IconMail className="w-5 h-5 mr-2" />
-                                Submit & Mail Daily 5M
+                                Mail
                             </Button>
                         </div>
                     )}
@@ -3685,63 +3574,28 @@ const Daily5MRecording = () => {
                         </DialogContent>
                     </Dialog>
 
-                    {/* Preview & Submit Dialog */}
-                    <Dialog open={isPreviewOpen} onOpenChange={setIsPreviewOpen} className="max-w-[98vw] max-h-[98vh] flex flex-col overflow-hidden">
-                        <DialogContent className="flex-1 flex flex-col p-2 sm:p-4 min-h-0 overflow-hidden">
+                    {/* Red marks on the cells the last Save/Mail check flagged; amber on Visual Check Qty to fill */}
+                    {cellMarksCss && !isGeneratingPDF && <style>{cellMarksCss}</style>}
+                    {/* "Are you sure?" popup of the Save and Mail buttons */}
+                    <Dialog open={!!confirmAction} onOpenChange={(open) => { if (!open) setConfirmAction(null); }}>
+                        <DialogContent className="sm:max-w-[440px]">
                             <DialogHeader>
-                                <DialogTitle className="text-xl font-bold flex items-center justify-between">
-                                    <span>Review Recording & Submit</span>
-                                    <Badge variant="outline" className="ml-2 uppercase bg-blue-50 text-blue-700 border-blue-200">
-                                        Level: {formType === 'standard' ? 'Assembly' : formType === 'src' ? 'SRC' : 'Crimping'}
-                                    </Badge>
-                                </DialogTitle>
+                                <DialogTitle>{confirmAction?.kind === 'mail' ? 'Send Daily 5M mail?' : 'Save Daily 5M?'}</DialogTitle>
                             </DialogHeader>
-
-                            <div className="flex-1 overflow-auto py-4 px-2">
-                                <div className="space-y-4">
-                                    {/* Header Info */}
-                                    <div className="grid grid-cols-2 gap-4 p-4 bg-slate-50 rounded-lg border border-slate-200">
-                                        <div className="space-y-1">
-                                            <p className="text-xs text-slate-500 font-bold uppercase tracking-wider">Department / Section</p>
-                                            <p className="font-semibold text-sm">{selectedDeptName} / {selectedSectionName}</p>
-                                        </div>
-                                        <div className="space-y-1">
-                                            <p className="text-xs text-slate-500 font-bold uppercase tracking-wider">Recording Date</p>
-                                            <p className="font-semibold text-sm">{selectedDate}</p>
-                                        </div>
-                                    </div>
-
-                                    {/* Real-Form Preview */}
-                                    <div className="border rounded-lg overflow-x-auto border-slate-200 bg-white">
-                                        {renderRecordingTable(true)}
-                                    </div>
-
-                                    <div className="bg-amber-50 border border-amber-200 p-3 rounded-lg flex gap-3">
-                                        <IconClipboardList className="text-amber-600 shrink-0 mt-0.5" size={18} />
-                                        <p className="text-[13px] text-amber-800 leading-tight">
-                                            <strong>Safety Note:</strong> Submitting this record will send the final report (Excel format) to all configured supervisors and HODs. Please ensure all critical data is verified.
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <DialogFooter className="border-t border-slate-100 pt-4 gap-2 sm:gap-0">
-                                <Button variant="ghost" onClick={() => setIsPreviewOpen(false)} disabled={isSubmitting}>
-                                    Back to Edit
-                                </Button>
-                                <Button onClick={handleSubmitSession} disabled={isSubmitting || !hasEditPermission} className="bg-blue-600 hover:bg-blue-700 px-8">
-                                    {isSubmitting ? (
-                                        <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</>
-                                    ) : (
-                                        <><IconClipboardCheck className="w-5 h-5 mr-2" /> Save</>
-                                    )}
-                                </Button>
-                                <Button onClick={handleSendEmailNotification} disabled={isSendingEmail || !hasEditPermission} className="bg-emerald-600 hover:bg-emerald-700 px-8 text-white">
-                                    {isSendingEmail ? (
-                                        <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Sending...</>
-                                    ) : (
-                                        <><IconMail className="w-5 h-5 mr-2" /> Submit & Send Email Notification</>
-                                    )}
+                            <p className="text-sm text-slate-600 py-2">
+                                {confirmAction?.kind === 'mail'
+                                    ? 'Are you sure you want to send this Daily 5M sheet by mail to the configured supervisors and HODs?'
+                                    : 'Are you sure you want to save this Daily 5M sheet?'}
+                            </p>
+                            <DialogFooter className="gap-2">
+                                <Button variant="ghost" onClick={() => setConfirmAction(null)}>Cancel</Button>
+                                <Button
+                                    onClick={handleConfirmAction}
+                                    className={confirmAction?.kind === 'mail' ? "bg-emerald-600 hover:bg-emerald-700 text-white" : "bg-blue-600 hover:bg-blue-700"}
+                                >
+                                    {confirmAction?.kind === 'mail'
+                                        ? <><IconMail className="w-4 h-4 mr-2" /> Yes, Send Mail</>
+                                        : <><IconClipboardCheck className="w-4 h-4 mr-2" /> Yes, Save</>}
                                 </Button>
                             </DialogFooter>
                         </DialogContent>
@@ -4103,8 +3957,8 @@ const Daily5MRecording = () => {
             </>)}
 
             {/* Full-screen recording sheet — portaled to <body> so it escapes the layout's stacking
-                contexts and covers the sidebar and top navbar; Radix dialogs (print, preview,
-                admin remark) portal in after it and still sit on top. */}
+                contexts and covers the sidebar and top navbar; Radix dialogs (print, save/mail
+                confirmation, admin remark) portal in after it and still sit on top. */}
             {isFullScreenSheet && createPortal(
                 <div ref={setFullScreenScrollEl} className="sheet-fullscreen-portal print-visible fixed inset-0 z-50 bg-slate-100 overflow-auto w-screen h-screen animate-in fade-in duration-200 print:static print:w-auto print:h-auto print:overflow-visible print:bg-white">
                     {/* Grows to the widest sheet so the header bar spans the whole horizontal scroll */}
@@ -4195,21 +4049,22 @@ const Daily5MRecording = () => {
                                         ) : (
                                             <>
                                                 <Button
-                                                    onClick={() => handleSaveRecord(null, { showPreview: false })}
-                                                    disabled={loadingConfig || !hasEditPermission}
+                                                    onClick={handleSaveClick}
+                                                    disabled={loadingConfig || !hasEditPermission || isSavingRecord}
                                                     variant="outline"
                                                     className="h-9 border-blue-200 text-blue-700 hover:bg-blue-50"
                                                 >
                                                     <IconClipboardList className="w-4 h-4 mr-2" />
-                                                    Save Daily 5M
+                                                    Save
                                                 </Button>
                                                 <Button
-                                                    onClick={() => handleSaveRecord(null, { showPreview: true })}
-                                                    disabled={loadingConfig || !hasEditPermission}
+                                                    onClick={handleMailClick}
+                                                    disabled={loadingConfig || !canMail}
+                                                    title={canMail ? undefined : "Save the sheet first"}
                                                     className="h-9 bg-blue-600 hover:bg-blue-700"
                                                 >
                                                     <IconMail className="w-4 h-4 mr-2" />
-                                                    Submit & Mail Daily 5M
+                                                    Mail
                                                 </Button>
                                             </>
                                         )}

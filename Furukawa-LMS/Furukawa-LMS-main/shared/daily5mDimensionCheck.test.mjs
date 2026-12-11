@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
     getStageIndexForField, countCompletedDimChecks, isRowDimCheckFinalized, getRowDimensionCheckState,
     getRowDimCheckLockedCount, findDimCheckSequenceError, findChangedLockedRows, describeLockedChange,
-    applyDimCheckLocks, lockCompletedDimChecks, isLegacyDimLockStatus, findUnlockableCheckRows,
+    applyDimCheckLocks, lockCompletedDimChecks, isLegacyDimLockStatus, findUnlockableCheckRows, isDimCheckStarted,
 } from './daily5mDimensionCheck.js';
 import { removeRowsFromRecordData } from './daily5mRowStatus.js';
 
@@ -224,4 +224,36 @@ test('complete checks on a row without Date/Line/Station/Operator are reported',
     assert.deepEqual(findUnlockableCheckRows(data, {}, 'standard', 3), [2]);
     const result = save({ ...data }, null);
     assert.deepEqual(result.lockedChecks, [{ rowIndex: 0, check: 1 }]);
+});
+
+test('Visual Check quantities stay editable until the 3rd check is saved, then lock with the row', () => {
+    for (const [formType, produced, ng, checks] of [
+        ['standard', 'Cont1_Day_1', 'Cont1_Day_2', [{ rec_0_Cont_Dim_1: '1' }, { rec_0_Cont_Dim_2: '2' }, { rec_0_Cont_Dim_3: '3' }]],
+        ['crimping', 'Cont_ProdQty', 'Cont_NGQty', [crimpCheck(1), crimpCheck(2), crimpCheck(3)]],
+    ]) {
+        let saved = { rec_0_Line: 'L1', rec_0_OperatorName: 'Op', [`rec_0_${produced}`]: '10', [`rec_0_${ng}`]: '0' };
+        for (let n = 1; n <= 3; n++) {
+            const draft = { ...saved, ...checks[n - 1] };
+            applyDimCheckLocks({ recordData: draft, previousRecordData: { ...saved }, formType, finalize: true, user: USER, nowIso: NOW });
+            saved = draft;
+            assert.equal(getRowDimCheckLockedCount(saved, 0, formType), n);
+            const edited = { ...saved, [`rec_0_${produced}`]: String(10 * (n + 1)), [`rec_0_${ng}`]: '1' };
+            const changes = findChangedLockedRows(edited, saved, formType);
+            if (n < 3) {
+                assert.deepEqual(changes, [], `${formType}: Qty editable with ${n} check(s) saved`);
+            } else {
+                assert.equal(changes.length, 1);
+                assert.equal(changes[0].scope, 'row');
+                assert.deepEqual(changes[0].fields.sort(), [ng, produced].sort());
+            }
+        }
+    }
+});
+
+test('isDimCheckStarted: any value in a check, complete or not', () => {
+    assert.equal(isDimCheckStarted({}, 0, 'standard', 0), false);
+    assert.equal(isDimCheckStarted({ rec_0_Cont_Dim_1: ' ' }, 0, 'standard', 0), false);
+    assert.equal(isDimCheckStarted({ rec_0_Cont_Dim_1: '1.2' }, 0, 'src', 0), true);
+    assert.equal(isDimCheckStarted({ rec_0_Cont_Len_Std1: 'N/A' }, 0, 'crimping', 0), true);
+    assert.equal(isDimCheckStarted({ rec_0_Cont_Len_Std1: 'N/A' }, 0, 'crimping', 1), false);
 });

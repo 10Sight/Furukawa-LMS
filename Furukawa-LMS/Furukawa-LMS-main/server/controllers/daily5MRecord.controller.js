@@ -14,9 +14,13 @@ import {
     applyDimCheckLocks, findChangedLockedRows, findDimCheckSequenceError, getRowDimCheckLockedCount,
     isLegacyDimLockStatus, lockCompletedDimChecks, describeLockedChange, DIM_CHECK_COUNT
 } from "../../shared/daily5mDimensionCheck.js";
+import { validateMandatoryRows, formatMandatoryErrors, findRowsWithDataChanges } from "../../shared/daily5mMandatory.js";
 import { scope5MRequestFor, canView5MRecord, canViewAll5MRecords } from "../utils/daily5mScope.util.js";
 import { hasAnyPermission } from "../middlewares/roleAuth.middleware.js";
 import { formatLocalDate } from "../utils/istDate.util.js";
+
+// Get Approval status summary
+const APPROVAL_QUEUE_TABS = ['pending', 'approved', 'rejected'];
 
 // Rows whose saved decision (approved, or rejected/declined) this save changes - including clearing it
 // back to pending. Changing a decision needs admin or daily5m:change_row_status; approval routing and
@@ -346,6 +350,14 @@ export const create5MRecord = async (req, res, next) => {
         if (sequenceError) {
             return next(new ApiError(sequenceError.message, 400));
         }
+        // Every column except Containment Action is mandatory. Only rows whose data this save changes
+        // are checked, so an approve/reject save never fails on someone else's empty column.
+        const mandatoryErrors = validateMandatoryRows(recordData, formType, DAILY_5M_MAX_ROWS, {
+            onlyRows: findRowsWithDataChanges(recordData, alignedPreviousRecordData)
+        });
+        if (mandatoryErrors.length > 0) {
+            return next(new ApiError(formatMandatoryErrors(mandatoryErrors).join(' '), 400));
+        }
         const changedLockedRows = findChangedLockedRows(recordData, alignedPreviousRecordData, formType, { legacyLock: legacyDimLock });
         if (changedLockedRows.length > 0) {
             if (!is5MAdmin(req.user)) {
@@ -359,7 +371,7 @@ export const create5MRecord = async (req, res, next) => {
             recordData,
             previousRecordData: alignedPreviousRecordData,
             formType,
-            // "Save Daily 5M" locks completed rows; the save that only opens the submit preview does not
+            // Save locks the complete checks of active rows (the UI always finalizes; false is kept for old clients)
             finalize: finalizeDimChecks !== false,
             user: req.user,
             nowIso: new Date().toISOString(),
@@ -711,9 +723,8 @@ const logDimCheckLocks = (req, recordId, sessionId, dimLocks) => {
         .catch(err => console.error("logAudit(LOCK_DAILY_5M_ROW_DIM_CHECK) failed:", err.message));
 };
 
-// Submitting (Save or Submit & Send Email in the preview) locks every complete Dimension Check, the
-// same as "Save Daily 5M". Only the session's latest version can be submitted, so the lock lands on
-// what the sheet shows. Returns { recordData } or { error }.
+// Mailing (and the legacy submit endpoint) locks every complete Dimension Check, the same as Save.
+// Only the session's latest version can be mailed, so the lock lands on what the sheet shows. Returns { recordData } or { error }.
 const lockDimChecksOnSubmit = async (record, req) => {
     const [latest] = await executeQuery(
         `SELECT TOP 1 id FROM daily_5m_records WHERE sessionId = ? ORDER BY createdAt DESC, id DESC`,
@@ -764,6 +775,12 @@ export const send5MEmail = async (req, res, next) => {
         const loaded = await load5MRecordForWrite(req, next, "send5MEmail");
         if (!loaded) return;
         const { record } = loaded;
+
+        // Only a complete sheet is mailed: every column except Containment Action
+        const mandatoryErrors = validateMandatoryRows(record.recordData || {}, record.formType, DAILY_5M_MAX_ROWS);
+        if (mandatoryErrors.length > 0) {
+            return next(new ApiError(`Complete the sheet before mailing it. ${formatMandatoryErrors(mandatoryErrors).join(' ')}`, 400));
+        }
 
         const locked = await lockDimChecksOnSubmit(record, req);
         if (locked.error) return next(locked.error);
@@ -865,9 +882,6 @@ export const decline5MRecord = async (req, res, next) => {
         return next(new ApiError(error.message, 500));
     }
 };
-
-// Get Approval status summary
-const APPROVAL_QUEUE_TABS = ['pending', 'approved', 'rejected'];
 
 // Approval queue for the Pending / Approved / Rejected tabs of the recording page: the sheets
 // whose rows this user may approve (own departments, plus departments/sections routed to them

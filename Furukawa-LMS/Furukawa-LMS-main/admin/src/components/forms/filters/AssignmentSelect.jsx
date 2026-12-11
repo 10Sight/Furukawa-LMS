@@ -47,6 +47,10 @@ const AssignmentSelect = ({
         onChange={(e) => onChange(e.target.value)}
       >
         <option value="">{loading ? "Loading..." : placeholder}</option>
+        {/* A saved name stays shown after that person is unassigned or removed */}
+        {value && !assignments.some((assignment) => assignment.userName === value) && (
+          <option value={value}>{value}</option>
+        )}
         {assignments.map((assignment) => (
           <option key={assignment.id} value={assignment.userName}>
             {assignment.userName}

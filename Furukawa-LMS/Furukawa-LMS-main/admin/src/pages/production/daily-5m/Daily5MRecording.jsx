@@ -28,7 +28,7 @@ import {
     getRowDimensionCheckState, getStageIndexForField, countCompletedDimChecks, getRowDimCheckLockedCount,
     isLegacyDimLockStatus, findDimCheckSequenceError, findChangedLockedRows, findUnlockableCheckRows, DIM_CHECK_COUNT
 } from "../../../../../shared/daily5mDimensionCheck.js";
-import { validateMandatoryRows, formatMandatoryErrors, isVisualQtyRequired, VISUAL_QTY_FIELDS } from "../../../../../shared/daily5mMandatory.js";
+import { validateMandatoryRows, formatMandatoryErrors, isVisualQtyRequired, VISUAL_QTY_FIELDS, findSaveBlockers, formatBlockers } from "../../../../../shared/daily5mMandatory.js";
 import RejectReasonDialog from "./components/RejectReasonDialog.jsx";
 import RejectReasonRow from "./components/RejectReasonRow.jsx";
 import RejectedReasonsCell from "./components/RejectedReasonsCell.jsx";
@@ -378,6 +378,7 @@ const Daily5MLineSelect = ({ recIndex, lines, formData, handleInputChange, isLoc
                 title={displaySectionName ? `${displayLineName} (${displaySectionName})` : displayLineName}
             >
                 <option value="">-</option>
+                {currentLineVal && !selectedLine && <option value={currentLineVal}>{currentLineVal}</option>}
                 {lines.map((line, idx) => (
                     <option key={line._id || line.id || idx} value={line.name}>
                         {line.name} {line.sectionName ? `(${line.sectionName})` : ''}
@@ -573,6 +574,9 @@ const SubSectionSelect = ({ recIndex, departmentId, sectionId, formData, onInput
                 title={displaySectionName ? `${displayLineName} (${displaySectionName})` : displayLineName}
             >
                 <option value="">{isLoading ? "Loading..." : "Select Station M/C"}</option>
+                {currentVal && !subSections.some(ss => (ss.lineName ? `${ss.name} (${ss.lineName})` : ss.name) === currentVal) && (
+                    <option value={currentVal}>{currentVal}</option>
+                )}
                 {subSections.map((ss, idx) => {
                     const displayName = ss.lineName ? `${ss.name} (${ss.lineName})` : ss.name;
                     return (
@@ -586,7 +590,14 @@ const SubSectionSelect = ({ recIndex, departmentId, sectionId, formData, onInput
     );
 };
 
-const StationSelect = ({ recIndex, selectedSubSectionDisplayName, departmentId, sectionId, formData, onInputChange, disabled }) => {
+// Whether this row's Process is still the saved one: auto-fill (display name, Req. Skill) only runs
+// on a Process the user picked, so opening a saved sheet never changes what it stored.
+const isSavedProcess = (savedData, formData, recIndex) => {
+    const saved = savedData?.[`rec_${recIndex}_Process`];
+    return !!saved && saved === formData[`rec_${recIndex}_Process`];
+};
+
+const StationSelect = ({ recIndex, selectedSubSectionDisplayName, departmentId, sectionId, formData, savedData, onInputChange, disabled }) => {
     const { data: subSectionsData } = useGetSubSectionsQuery({ departmentId, sectionId }, { skip: !departmentId });
     const subSections = subSectionsData?.data || [];
 
@@ -600,8 +611,8 @@ const StationSelect = ({ recIndex, selectedSubSectionDisplayName, departmentId, 
     const machines = machinesData?.data || [];
 
     useEffect(() => {
-        // Never auto-fill a row the user cannot edit (e.g. a locked row)
-        if (disabled) return;
+        // Never auto-fill a row the user cannot edit (e.g. a locked row), nor a saved Process
+        if (disabled || isSavedProcess(savedData, formData, recIndex)) return;
         const currentProcess = formData[`rec_${recIndex}_Process`];
         const currentReqSkill = formData[`rec_${recIndex}_ReqSkill`];
         if (currentProcess && !currentReqSkill && machines.length > 0) {
@@ -611,7 +622,7 @@ const StationSelect = ({ recIndex, selectedSubSectionDisplayName, departmentId, 
                 onInputChange(recIndex, 'ReqSkill', machineLevel);
             }
         }
-    }, [machines, formData[`rec_${recIndex}_Process`], formData[`rec_${recIndex}_ReqSkill`], recIndex, onInputChange, disabled]);
+    }, [machines, formData[`rec_${recIndex}_Process`], formData[`rec_${recIndex}_ReqSkill`], recIndex, onInputChange, disabled, savedData]);
 
     const currentVal = formData[`rec_${recIndex}_Process`] || "";
     let displaySubSectionName = subSection?.name || "";
@@ -653,6 +664,7 @@ const StationSelect = ({ recIndex, selectedSubSectionDisplayName, departmentId, 
                 title={displaySubSectionName ? (displayLineName ? `${displaySubSectionName} (${displayLineName})` : displaySubSectionName) : "Select Process"}
             >
                 <option value="">{isLoading ? "Loading..." : "Select Process"}</option>
+                {currentVal && !machines.some(m => m.name === currentVal) && <option value={currentVal}>{currentVal}</option>}
                 {machines.map((m, idx) => (
                     <option key={m.id || m._id || idx} value={m.name}>
                         {m.name}
@@ -663,15 +675,15 @@ const StationSelect = ({ recIndex, selectedSubSectionDisplayName, departmentId, 
     );
 };
 
-const ProcessSelect = ({ recIndex, selectedLineName, allLines, formData, onInputChange, disabled }) => {
+const ProcessSelect = ({ recIndex, selectedLineName, allLines, formData, savedData, onInputChange, disabled }) => {
     const line = allLines.find(l => l.name === selectedLineName);
     const lineId = line?.id || line?._id;
     const { data: machinesData, isLoading } = useGetMachinesByLineQuery(lineId, { skip: !lineId });
     const machines = machinesData?.data || [];
 
     useEffect(() => {
-        // Never auto-fill a row the user cannot edit (e.g. a locked row)
-        if (disabled) return;
+        // Never auto-fill a row the user cannot edit (e.g. a locked row), nor a saved Process
+        if (disabled || isSavedProcess(savedData, formData, recIndex)) return;
         const currentValue = formData[`rec_${recIndex}_Process`];
         if (currentValue && machines.length > 0) {
             const machine = machines.find(m => m.name === currentValue);
@@ -686,10 +698,10 @@ const ProcessSelect = ({ recIndex, selectedLineName, allLines, formData, onInput
                 }
             }
         }
-    }, [machines, formData[`rec_${recIndex}_Process`], recIndex, onInputChange, disabled]);
+    }, [machines, formData[`rec_${recIndex}_Process`], recIndex, onInputChange, disabled, savedData]);
 
     useEffect(() => {
-        if (disabled) return;
+        if (disabled || isSavedProcess(savedData, formData, recIndex)) return;
         const currentProcess = formData[`rec_${recIndex}_Process`];
         const currentReqSkill = formData[`rec_${recIndex}_ReqSkill`];
         if (currentProcess && !currentReqSkill && machines.length > 0) {
@@ -702,7 +714,7 @@ const ProcessSelect = ({ recIndex, selectedLineName, allLines, formData, onInput
                 onInputChange(recIndex, 'ReqSkill', machineLevel);
             }
         }
-    }, [machines, formData[`rec_${recIndex}_Process`], formData[`rec_${recIndex}_ReqSkill`], recIndex, onInputChange, disabled]);
+    }, [machines, formData[`rec_${recIndex}_Process`], formData[`rec_${recIndex}_ReqSkill`], recIndex, onInputChange, disabled, savedData]);
 
     const currentVal = formData[`rec_${recIndex}_Process`] || "";
     let displaySubSectionName = "";
@@ -1237,6 +1249,7 @@ const CrimpingRecord = ({ recIndex, formData, initialFormData, handleInputChange
                         departmentId={departmentId}
                         sectionId={sectionId}
                         formData={formData}
+                        savedData={initialFormData}
                         onInputChange={handleInputChange}
                         disabled={isLocked}
                     />
@@ -2404,7 +2417,7 @@ const Daily5MRecording = () => {
                 setSelectedDate(record.date ? new Date(record.date).toLocaleDateString('en-CA') : new Date().toLocaleDateString('en-CA'));
                 setFormData(recordData);
                 setInitialFormData(recordData);
-                setSubmittedBy(record.submittedByName || "User");
+                setSubmittedBy(record.submittedByName || (record.submittedBy ? `Former user #${record.submittedBy}` : "—"));
                 setSubmittedById(record.submittedBy);
                 setCurrentRecordId(record.id);
                 setSessionId(record.sessionId);
@@ -2548,11 +2561,18 @@ const Daily5MRecording = () => {
         });
     };
 
-    // options.onAbort runs whenever this save ends without persisting (validation, cancelled remark, request error)
+    // Options:
+    //  - onAbort(reason): this save ended without persisting (validation, cancelled remark, request error);
+    //  - onSuccess(saved): saved, after the sheet shows the saved version;
+    //  - onRemarkNeeded(): the admin remark dialog opened (the save continues or aborts from there);
+    //  - quiet: no toasts of its own (the caller reports the outcome through the callbacks).
     const handleSaveRecord = async (currentData = null, options = {}) => {
+        const fail = (reason) => {
+            if (!options.quiet) toast.error(reason, { duration: 7000 });
+            options.onAbort?.(reason);
+        };
         if (!selectedDepartment) {
-            toast.error("Please select a department");
-            options.onAbort?.();
+            fail("Please select a department");
             return;
         }
 
@@ -2570,8 +2590,7 @@ const Daily5MRecording = () => {
         // Dimension Checks must be filled in order (the server checks this too)
         const dimSequenceError = findDimCheckSequenceError(dataToSave, initialFormData, formType);
         if (dimSequenceError) {
-            toast.error(dimSequenceError.message, { duration: 7000 });
-            options.onAbort?.();
+            fail(dimSequenceError.message);
             return;
         }
         // Changing a row locked after its 3rd Dimension Check needs an admin remark
@@ -2580,6 +2599,7 @@ const Daily5MRecording = () => {
             setPendingSaveParams({ currentData, options });
             setAdminRemarkText('');
             setIsAdminRemarkDialogOpen(true);
+            options.onRemarkNeeded?.();
             return;
         }
 
@@ -2591,8 +2611,7 @@ const Daily5MRecording = () => {
             dataToSave[`rec_${i}_OperatorName`]
         ));
         if (!hasActiveRows) {
-            toast.error("The form is empty. Please fill at least one row before saving.");
-            options.onAbort?.();
+            fail("The form is empty. Please fill at least one row before saving.");
             return;
         }
 
@@ -2641,18 +2660,20 @@ const Daily5MRecording = () => {
                 navigate(`${location.pathname}?recordId=${saved.id}${activeTab !== "records" ? `&tab=${activeTab}` : ""}`, { replace: true });
             }
 
-            toast.success("Daily 5M sheet saved successfully");
-            setFlaggedCells([]);
-            // Checks only lock on a row the server counts as filled in
-            const unlockable = findUnlockableCheckRows(dataToSave, initialFormData, formType, rowCount, { legacyLock: legacyDimLock });
-            if (unlockable.length > 0) {
-                toast.warning(`Row ${unlockable.join(', ')}: fill Date, Line, Station or Operator so the Dimension Check can be locked.`, { duration: 7000 });
+            if (!options.quiet) {
+                toast.success("Daily 5M sheet saved successfully");
+                setFlaggedCells([]);
+                // Checks only lock on a row the server counts as filled in
+                const unlockable = findUnlockableCheckRows(dataToSave, initialFormData, formType, rowCount, { legacyLock: legacyDimLock });
+                if (unlockable.length > 0) {
+                    toast.warning(`Row ${unlockable.join(', ')}: fill Date, Line, Station or Operator so the Dimension Check can be locked.`, { duration: 7000 });
+                }
             }
             fetchTodayRecords(selectedDepartment, selectedSection, listDate);
+            options.onSuccess?.(response.data?.data);
         } catch (error) {
             console.error("Save error:", error);
-            toast.error(error.response?.data?.message || "Failed to save record");
-            options.onAbort?.();
+            fail(error.response?.data?.message || "Failed to save record");
         }
     };
 
@@ -2664,12 +2685,20 @@ const Daily5MRecording = () => {
     // one scrolled into view (and focused when it is a field). Returns false when something is wrong.
     const checkMandatoryColumns = (data) => {
         const errors = validateMandatoryRows(data, formType, rowCount);
-        const keys = [...new Set(errors.flatMap(e => e.fields.flatMap(f =>
-            [f.field, ...(f.extraFields || [])].map(name => rowKey(e.rowIndex, name)))))];
-        setFlaggedCells(keys.map(key => ({ key, value: cellText(data[key]) })));
+        flagCells(errors, data);
         if (errors.length === 0) return true;
         formatMandatoryErrors(errors).forEach(message => toast.error(message, { duration: 10000 }));
         toast.info("The columns to fix are highlighted in red on the sheet.", { duration: 10000 });
+        return false;
+    };
+
+    // Marks the cells of validateMandatoryRows / findSaveBlockers errors in red (cleared when no
+    // errors) and scrolls to the first one, focusing it when it is a field.
+    const flagCells = (errors, data) => {
+        const keys = [...new Set(errors.flatMap(e => e.fields.flatMap(f =>
+            [f.field, ...(f.extraFields || [])].map(name => rowKey(e.rowIndex, name)))))];
+        setFlaggedCells(keys.map(key => ({ key, value: cellText(data[key]) })));
+        if (keys.length === 0) return;
         requestAnimationFrame(() => {
             const cell = document.querySelector(`[data-fields~="${keys[0]}"]`);
             if (!cell) return;
@@ -2677,7 +2706,6 @@ const Daily5MRecording = () => {
             const focusable = cell.matches('input, select, textarea') ? cell : cell.querySelector('input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])');
             focusable?.focus({ preventScroll: true });
         });
-        return false;
     };
     // Screen-only cell marks, as CSS on the cells' data-fields:
     //  - red: flagged by the last Save/Mail check and not changed since, so a mark goes away as soon
@@ -2785,18 +2813,25 @@ const Daily5MRecording = () => {
             return;
         }
 
-        // A rejection needs a reason first; RejectReasonDialog calls applyRowAction on confirm
+        if (isSavingRecord) {
+            toast.info("Please wait until the current save finishes.");
+            return;
+        }
+
+        // A rejection needs a reason first; RejectReasonDialog calls applyRowAction on confirm. Check
+        // before asking for the reason, so nobody types one only to be blocked afterwards.
         if (action === 'reject') {
+            if (findRowActionBlockers(recIndex, ROW_STATUS.REJECTED)) return;
             setRejectTargetRow(recIndex);
             return;
         }
         applyRowAction(recIndex, ROW_STATUS.APPROVED);
     };
 
-    const applyRowAction = (recIndex, status, reason = null) => {
-        const previousData = formData;
+    // The sheet as it would be saved with this row decision
+    const withRowDecision = (data, recIndex, status, reason = null) => {
         const updatedData = {
-            ...formData,
+            ...data,
             [rowKey(recIndex, 'RowStatus')]: status,
             [rowKey(recIndex, 'ActionBy')]: authUser.fullName,
             [rowKey(recIndex, 'ActionById')]: authUser.empId,
@@ -2805,16 +2840,41 @@ const Daily5MRecording = () => {
         };
         if (status === ROW_STATUS.REJECTED) updatedData[rowKey(recIndex, 'RejectReason')] = normalizeRejectReason(reason);
         else delete updatedData[rowKey(recIndex, 'RejectReason')];
+        return updatedData;
+    };
 
+    // The server's mandatory check for this decision, run before anything is sent: an approved row
+    // must be complete, and rows with unsaved edits must be complete. Shows one toast and marks the
+    // cells in red; returns true when the decision is blocked.
+    const findRowActionBlockers = (recIndex, status) => {
+        const updatedData = withRowDecision(formData, recIndex, status);
+        const blockers = findSaveBlockers(updatedData, initialFormData, formType, rowCount);
+        flagCells(blockers, updatedData);
+        if (blockers.length === 0) return false;
+        toast.error(formatBlockers(blockers, { action: status === ROW_STATUS.APPROVED ? 'approved' : 'rejected', targetRow: recIndex }), { duration: 10000 });
+        return true;
+    };
+
+    const applyRowAction = (recIndex, status, reason = null) => {
+        if (findRowActionBlockers(recIndex, status)) return;
+        const rowNo = recIndex + 1;
+        const done = status === ROW_STATUS.APPROVED ? 'approved' : 'rejected';
+        const previousData = formData;
+        const updatedData = withRowDecision(formData, recIndex, status, reason);
+
+        // One toast for the whole action: loading, then approved/rejected or why not
+        const toastId = toast.loading(`${status === ROW_STATUS.APPROVED ? 'Approving' : 'Rejecting'} row ${rowNo}…`);
         setFormData(updatedData);
-        toast.success(`Row ${recIndex + 1} ${status.toLowerCase()} successfully! Saving...`);
 
         // Save in the background; if it fails or is cancelled, put the row back as it was
         handleSaveRecord(updatedData, {
             skipNavigate: true,
-            onAbort: () => {
+            quiet: true,
+            onRemarkNeeded: () => toast.loading(`Row ${rowNo}: waiting for the admin remark…`, { id: toastId }),
+            onSuccess: () => toast.success(`Row ${rowNo} ${done}`, { id: toastId }),
+            onAbort: (why) => {
                 setFormData(previousData);
-                toast.error(`Row ${recIndex + 1} was not ${status.toLowerCase()} — the change was not saved.`);
+                toast.error(`Row ${rowNo} was not ${done}: ${why || 'the change was not saved.'}`, { id: toastId, duration: 10000 });
             }
         });
     };
@@ -2951,6 +3011,7 @@ const Daily5MRecording = () => {
                                                                 selectedLineName={formData[`rec_${recIndex}_Line`]}
                                                                 allLines={lines}
                                                                 formData={formData}
+                                                                savedData={initialFormData}
                                                                 onInputChange={handleInputChange}
                                                                 disabled={isLocked}
                                                             />
@@ -4143,7 +4204,7 @@ const Daily5MRecording = () => {
 
             {/* Admin Remark Dialog — required when editing an approved session */}
             <Dialog open={isAdminRemarkDialogOpen} onOpenChange={(open) => {
-                if (!open) { pendingSaveParams?.options?.onAbort?.(); setIsAdminRemarkDialogOpen(false); setPendingSaveParams(null); setAdminRemarkText(''); }
+                if (!open) { pendingSaveParams?.options?.onAbort?.('admin remark cancelled.'); setIsAdminRemarkDialogOpen(false); setPendingSaveParams(null); setAdminRemarkText(''); }
             }}>
                 <DialogContent className="sm:max-w-[480px]">
                     <DialogHeader>
@@ -4180,7 +4241,7 @@ const Daily5MRecording = () => {
                     <DialogFooter className="gap-2">
                         <Button
                             variant="ghost"
-                            onClick={() => { pendingSaveParams?.options?.onAbort?.(); setIsAdminRemarkDialogOpen(false); setPendingSaveParams(null); setAdminRemarkText(''); }}
+                            onClick={() => { pendingSaveParams?.options?.onAbort?.('admin remark cancelled.'); setIsAdminRemarkDialogOpen(false); setPendingSaveParams(null); setAdminRemarkText(''); }}
                         >
                             Cancel
                         </Button>

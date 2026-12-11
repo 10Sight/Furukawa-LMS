@@ -14,7 +14,7 @@ import {
     applyDimCheckLocks, findChangedLockedRows, findDimCheckSequenceError, getRowDimCheckLockedCount,
     isLegacyDimLockStatus, lockCompletedDimChecks, describeLockedChange, DIM_CHECK_COUNT
 } from "../../shared/daily5mDimensionCheck.js";
-import { validateMandatoryRows, formatMandatoryErrors, findRowsWithDataChanges } from "../../shared/daily5mMandatory.js";
+import { validateMandatoryRows, formatMandatoryErrors, findSaveBlockers } from "../../shared/daily5mMandatory.js";
 import { scope5MRequestFor, canView5MRecord, canViewAll5MRecords } from "../utils/daily5mScope.util.js";
 import { hasAnyPermission } from "../middlewares/roleAuth.middleware.js";
 import { formatLocalDate } from "../utils/istDate.util.js";
@@ -350,13 +350,14 @@ export const create5MRecord = async (req, res, next) => {
         if (sequenceError) {
             return next(new ApiError(sequenceError.message, 400));
         }
-        // Every column except Containment Action is mandatory. Only rows whose data this save changes
-        // are checked, so an approve/reject save never fails on someone else's empty column.
-        const mandatoryErrors = validateMandatoryRows(recordData, formType, DAILY_5M_MAX_ROWS, {
-            onlyRows: findRowsWithDataChanges(recordData, alignedPreviousRecordData)
-        });
+        // Every column except Containment Action is mandatory. Checked on the rows whose data this save
+        // changes and on rows being approved (an incomplete row can't be approved; it can be rejected),
+        // so a plain approve/reject save never fails on someone else's empty column.
+        const mandatoryErrors = findSaveBlockers(recordData, alignedPreviousRecordData, formType);
         if (mandatoryErrors.length > 0) {
-            return next(new ApiError(formatMandatoryErrors(mandatoryErrors).join(' '), 400));
+            const approving = mandatoryErrors.find(e => mandatoryErrors.approvedRows.has(e.rowIndex));
+            const prefix = approving ? `Row ${approving.rowNo} can't be approved until it is complete. ` : '';
+            return next(new ApiError(`${prefix}${formatMandatoryErrors(mandatoryErrors).join(' ')}`, 400));
         }
         const changedLockedRows = findChangedLockedRows(recordData, alignedPreviousRecordData, formType, { legacyLock: legacyDimLock });
         if (changedLockedRows.length > 0) {
@@ -388,7 +389,11 @@ export const create5MRecord = async (req, res, next) => {
             formType,
             sessionId,
             adminRemarks,
-            submittedBy: userId
+            submittedBy: userId,
+            // Names stored with the version, so the sheet keeps them after the user is removed
+            submitterName: req.user?.fullName || null,
+            savedBy: userId,
+            savedByName: req.user?.fullName || null
         });
 
         if (removedRows.length > 0 || clearedRows.length > 0) {
@@ -753,7 +758,7 @@ export const submit5MRecord = async (req, res, next) => {
         if (locked.error) return next(locked.error);
 
         // Update record status to 'SUBMITTED' in database
-        await Daily5MRecord.updateStatus(id, 'SUBMITTED', req.user.id);
+        await Daily5MRecord.updateStatus(id, 'SUBMITTED', req.user.id, req.user.fullName);
 
         logAudit(req.user.id, "SUBMIT_DAILY_5M_RECORD", { recordId: id }, { resourceType: "DAILY_5M_RECORD", resourceId: id, req })
             .catch(err => console.error("logAudit(SUBMIT_DAILY_5M_RECORD) failed:", err.message));
@@ -839,7 +844,7 @@ export const approve5MRecord = async (req, res, next) => {
 
         if (!await authorize5MRecordDecision(req, next, "approve5MRecord")) return;
 
-        const success = await Daily5MRecord.updateStatus(id, 'APPROVED', userId);
+        const success = await Daily5MRecord.updateStatus(id, 'APPROVED', userId, req.user.fullName);
 
         if (!success) {
             return next(new ApiError("Record not found", 404));
@@ -865,7 +870,7 @@ export const decline5MRecord = async (req, res, next) => {
 
         if (!await authorize5MRecordDecision(req, next, "decline5MRecord")) return;
 
-        const success = await Daily5MRecord.updateStatus(id, 'REJECTED', userId);
+        const success = await Daily5MRecord.updateStatus(id, 'REJECTED', userId, req.user.fullName);
 
         if (!success) {
             return next(new ApiError("Record not found", 404));

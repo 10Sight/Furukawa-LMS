@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     MANDATORY_FIELDS, classifyField, isContainmentField, validateMandatoryRows, formatMandatoryErrors,
-    findRowsWithDataChanges, isVisualQtyRequired,
+    findRowsWithDataChanges, isVisualQtyRequired, findSaveBlockers, findNewlyApprovedRows, formatBlockers,
 } from './daily5mMandatory.js';
 
 // A row with every mandatory column filled (defaulted ones left untouched) and no containment data
@@ -158,4 +158,41 @@ test('an approve/reject-only save does not re-check a row whose quantities are e
     const prev = { ...completeRow('standard'), rec_0_Cont_Dim_1: '1.25' };
     const next = { ...prev, rec_0_RowStatus: 'APPROVED', rec_0_ActionAt: 'now', rec_0_Approved_By: 'QA' };
     assert.deepEqual(validateMandatoryRows(next, 'standard', 20, { onlyRows: findRowsWithDataChanges(next, prev) }), []);
+});
+
+// --- Row approve / reject: the save check both sides run ---
+const decide = (data, row, status) => ({ ...data, [`rec_${row}_RowStatus`]: status, [`rec_${row}_ActionAt`]: 'now', [`rec_${row}_Approved_By`]: 'QA' });
+const incomplete = (row) => { const d = completeRow('standard', row); delete d[`rec_${row}_FP_SrNo_4`]; return d; };
+
+test('approving a complete saved row is not blocked', () => {
+    const saved = completeRow('standard');
+    assert.deepEqual([...findSaveBlockers(decide(saved, 0, 'APPROVED'), saved, 'standard')], []);
+});
+
+test('approving an incomplete saved row is blocked on that row only; rejecting it is not', () => {
+    const saved = { ...incomplete(0), ...incomplete(1) };
+    const approve = findSaveBlockers(decide(saved, 0, 'APPROVED'), saved, 'standard');
+    assert.deepEqual(approve.map(e => e.rowNo), [1]);
+    assert.deepEqual([...approve.approvedRows], [0]);
+    assert.equal(formatBlockers(approve, { action: 'approved', targetRow: 0 }), "Row 1 can't be approved yet: First Part Approval: Circuit No. 4");
+    assert.deepEqual([...findSaveBlockers(decide(saved, 0, 'REJECTED'), saved, 'standard')], []);
+});
+
+test('unsaved incomplete edits in another row block the action and are named', () => {
+    const saved = completeRow('standard', 0);
+    const onScreen = { ...saved, ...incomplete(2) };
+    const errors = findSaveBlockers(decide(onScreen, 0, 'APPROVED'), saved, 'standard');
+    assert.deepEqual(errors.map(e => e.rowNo), [3]);
+    assert.match(formatBlockers(errors, { action: 'approved', targetRow: 0 }), /^Save or complete the sheet first — Row 3 › First Part Approval: Circuit No. 4/);
+});
+
+test('an already approved incomplete row is not re-checked; containment empty never blocks approval', () => {
+    const legacy = { ...incomplete(0), rec_0_RowStatus: 'APPROVED' };
+    assert.deepEqual([...findNewlyApprovedRows(legacy, legacy)], []);
+    assert.deepEqual([...findSaveBlockers({ ...legacy, rec_0_ActionAt: 'later' }, legacy, 'standard')], []);
+    const saved = completeRow('standard');
+    assert.deepEqual([...findSaveBlockers(decide(saved, 0, 'APPROVED'), saved, 'standard')], []);
+    const started = { ...saved, rec_0_Cont_Dim_1: '1.25' };
+    const errors = findSaveBlockers(decide(started, 0, 'APPROVED'), started, 'standard');
+    assert.deepEqual(errors[0].missing, ['Produced Qty.', 'NG Qty.']);
 });

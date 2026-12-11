@@ -283,3 +283,41 @@ export function findRowsWithDataChanges(recordData, previousRecordData) {
     }
     return rows;
 }
+
+// Rows this version newly marks APPROVED (they were not approved in `previousRecordData`). O(rows).
+export function findNewlyApprovedRows(recordData, previousRecordData) {
+    const rows = new Set();
+    for (let i = 0; i < DAILY_5M_MAX_ROWS; i++) {
+        if (recordData?.[rowKey(i, 'RowStatus')] === 'APPROVED' && previousRecordData?.[rowKey(i, 'RowStatus')] !== 'APPROVED') {
+            rows.add(i);
+        }
+    }
+    return rows;
+}
+
+// What would stop saving `recordData` over `previousRecordData` (the saved version), the same check
+// on the admin UI and the server: rows whose data changes must be complete, and so must a row being
+// approved (a rejected row need not be). Returns the validateMandatoryRows result, plus
+// `approvedRows` (the newly approved row indexes) for messages.
+export function findSaveBlockers(recordData, previousRecordData, formType, rowCount = DAILY_5M_MAX_ROWS) {
+    const rows = findRowsWithDataChanges(recordData, previousRecordData);
+    const approvedRows = findNewlyApprovedRows(recordData, previousRecordData);
+    for (const i of approvedRows) rows.add(i);
+    const errors = validateMandatoryRows(recordData, formType, rowCount, { onlyRows: rows });
+    errors.approvedRows = approvedRows;
+    return errors;
+}
+
+// One message for findSaveBlockers errors of a row action ('approved' / 'rejected') on `targetRow`
+// (0-based): about that row when it is the problem, otherwise about the other rows' unsaved edits.
+export function formatBlockers(errors, { action = 'approved', targetRow = null } = {}) {
+    if (!errors || errors.length === 0) return '';
+    const verb = action === 'rejected' ? 'rejected' : 'approved';
+    const own = errors.find(e => e.rowIndex === targetRow);
+    if (own) {
+        const detail = describeRow(own).replace(/^Row \d+ › /, '');
+        const others = errors.length - 1;
+        return `Row ${own.rowNo} can't be ${verb} yet: ${detail}${others > 0 ? ` (and ${others} other row${others > 1 ? 's' : ''} with unsaved missing columns)` : ''}`;
+    }
+    return `Save or complete the sheet first — ${formatMandatoryErrors(errors).join(' ')}`;
+}

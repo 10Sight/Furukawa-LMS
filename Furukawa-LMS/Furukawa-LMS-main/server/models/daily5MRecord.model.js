@@ -328,7 +328,7 @@ class Daily5MRecord {
 
     // `rowStatus` ('approved' | 'rejected' | 'pending') keeps sheets having at least one row in that
     // state; the column name comes from the ROW_COUNT_COLUMNS whitelist, never from the request.
-    // SQL filter for an approval scope from resolveApprovableSources (shared/daily5mRouting.js).
+    // SQL filter for a queue scope from resolveQueueSources (shared/daily5mRouting.js).
     // 'ALL' adds nothing; callers handle 'NONE' themselves.
     static buildApprovalScopeClause(alias, approvalScope) {
         if (!approvalScope || approvalScope.mode === 'ALL') return { sql: "", params: [] };
@@ -359,7 +359,8 @@ class Daily5MRecord {
     });
 
     // Approval queue: the latest version of every sheet inside `approvalScope`, excluding the
-    // sheets `excludeSubmittedBy` submitted (no self-approval), filtered to one tab and paged.
+    // sheets `excludeSubmittedBy` submitted when it is given (the actionable-only list; the full
+    // list keeps them and the caller marks them view-only), filtered to one tab and paged.
     // Also returns how many sheets each tab holds under the same filters, and per source
     // department + section (countsBySource) under every filter except the department/section
     // ones, so the dropdowns' numbers don't change when a department or section is picked.
@@ -376,8 +377,12 @@ class Daily5MRecord {
         if (sectionId) { filterWhere += " AND r.sectionId = ?"; filterParams.push(String(sectionId)); }
 
         // Date range, self-submission and search are judged on each session's latest version
-        let latestWhere = " WHERE rn = 1 AND (submittedBy IS NULL OR submittedBy <> ?)";
-        const latestParams = [String(excludeSubmittedBy)];
+        let latestWhere = " WHERE rn = 1";
+        const latestParams = [];
+        if (excludeSubmittedBy !== null && excludeSubmittedBy !== undefined) {
+            latestWhere += " AND (submittedBy IS NULL OR submittedBy <> ?)";
+            latestParams.push(String(excludeSubmittedBy));
+        }
         if (startDate) { latestWhere += " AND date >= ?"; latestParams.push(startDate); }
         if (endDate) { latestWhere += " AND date <= ?"; latestParams.push(endDate); }
         if (search) {

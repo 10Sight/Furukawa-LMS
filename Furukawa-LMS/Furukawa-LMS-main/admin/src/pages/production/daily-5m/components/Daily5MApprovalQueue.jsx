@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { format } from "date-fns";
-import { Loader2, Search, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { Loader2, Search, ChevronLeft, ChevronRight, X, Eye, Info } from "lucide-react";
 import axiosInstance from "@/services/requests/axiosInstance.js";
 import { Button } from "@/components/common/ui/button.jsx";
 import { Badge } from "@/components/common/ui/badge.jsx";
 import { Input } from "@/components/forms/primitives/input.jsx";
 import { Label } from "@/components/forms/primitives/label.jsx";
+import { Switch } from "@/components/forms/primitives/switch.jsx";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@/components/forms/primitives/select.jsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/tables/primitives/table.jsx";
 import RowStatusCell from "./RowStatusCell.jsx";
@@ -14,14 +15,17 @@ import RejectedReasonsCell from "./RejectedReasonsCell.jsx";
 const FORM_TYPE_LABELS = { standard: 'Assembly', src: 'SRC', crimping: 'Cutting & Crimping' };
 const PAGE_SIZES = [10, 20, 50];
 const EMPTY_MESSAGES = {
-    pending: "No sheets are waiting for your approval.",
+    pending: "No pending sheets match these filters.",
     approved: "No approved sheets match these filters.",
     rejected: "No rejected sheets match these filters.",
 };
+const GROUP_ORDER = ['own', 'routed', 'viewOnly'];
 
-// Pending / Approved / Rejected list of the Daily 5M sheets this user may approve: their own
-// departments plus any routed to them (GET /api/daily-5m/approvals/queue). Filters reset the page;
-// `refreshKey` changes (e.g. after returning from a sheet) refetch the current page.
+// Pending / Approved / Rejected list of Daily 5M sheets (GET /api/daily-5m/approvals/queue).
+// Approvers get the sheets they may approve - their own departments plus any routed to them - and
+// can switch on the sheets they can only view. Everyone else gets a view-only list of the sheets in
+// their scope, their own submissions included. Filters reset the page; `refreshKey` changes (e.g.
+// after returning from a sheet) refetch the current page.
 const Daily5MApprovalQueue = ({ tab, refreshKey, onOpenRecord, onCounts }) => {
     const [records, setRecords] = useState([]);
     const [loading, setLoading] = useState(false);
@@ -29,6 +33,11 @@ const Daily5MApprovalQueue = ({ tab, refreshKey, onOpenRecord, onCounts }) => {
     const [approvableDepartments, setApprovableDepartments] = useState([]);
     const [groupTotals, setGroupTotals] = useState(null);
     const [scopeMode, setScopeMode] = useState(null);
+    // null until the first response; false = view-only list
+    const [canApproveAny, setCanApproveAny] = useState(null);
+    const [actionableOnly, setActionableOnly] = useState(true);
+    // Approvers only: also list the sheets they can only view (and their own submissions)
+    const [showViewOnly, setShowViewOnly] = useState(false);
     const [deptFilter, setDeptFilter] = useState('all');
     const [sectionFilter, setSectionFilter] = useState('all');
     const [startDate, setStartDate] = useState('');
@@ -47,7 +56,7 @@ const Daily5MApprovalQueue = ({ tab, refreshKey, onOpenRecord, onCounts }) => {
     }, [searchInput]);
 
     // Any filter or tab change starts again from page 1
-    useEffect(() => { setPage(1); }, [tab, deptFilter, sectionFilter, startDate, endDate, search, pageSize]);
+    useEffect(() => { setPage(1); }, [tab, deptFilter, sectionFilter, startDate, endDate, search, pageSize, showViewOnly]);
 
     useEffect(() => {
         const seq = ++requestSeq.current;
@@ -58,6 +67,7 @@ const Daily5MApprovalQueue = ({ tab, refreshKey, onOpenRecord, onCounts }) => {
         if (startDate) params.set('startDate', startDate);
         if (endDate) params.set('endDate', endDate);
         if (search) params.set('search', search);
+        if (showViewOnly) params.set('actionableOnly', 'false');
 
         setLoading(true);
         setError(null);
@@ -75,7 +85,11 @@ const Daily5MApprovalQueue = ({ tab, refreshKey, onOpenRecord, onCounts }) => {
                 setApprovableDepartments(body.approvableDepartments || []);
                 setGroupTotals(body.groupTotals || null);
                 setScopeMode(body.scopeMode || null);
-                if (body.counts) onCounts?.(body.counts);
+                setCanApproveAny(Boolean(body.canApproveAny));
+                setActionableOnly(Boolean(body.actionableOnly));
+                // Tab badges count what the user has to act on; the wider view-only list doesn't
+                // change them
+                if (body.counts && (body.actionableOnly || !body.canApproveAny)) onCounts?.(body.counts);
             })
             .catch((err) => {
                 if (seq !== requestSeq.current || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
@@ -89,29 +103,38 @@ const Daily5MApprovalQueue = ({ tab, refreshKey, onOpenRecord, onCounts }) => {
         return () => controller.abort();
         // onCounts is a parent callback; refetching when it changes identity isn't wanted
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [tab, deptFilter, sectionFilter, startDate, endDate, search, page, pageSize, refreshKey]);
+    }, [tab, deptFilter, sectionFilter, startDate, endDate, search, page, pageSize, refreshKey, showViewOnly]);
 
-    // One pass: split a list into the user's own items and the routed ones, keeping their order
-    const splitByRouting = (list) => {
-        const own = [];
-        const routed = [];
-        for (const item of list) (item.isRouted ? routed : own).push(item);
-        return { own, routed };
+    // One pass: split a list into the server's disjoint groups (own / routed / view only), keeping
+    // their order; entries without a group come from an older server and use isRouted
+    const splitByGroup = (list) => {
+        const groups = { own: [], routed: [], viewOnly: [] };
+        for (const item of list) (groups[item.group] || (item.isRouted ? groups.routed : groups.own)).push(item);
+        return groups;
     };
-    const { own: ownDepartments, routed: routedDepartments } = useMemo(
-        () => splitByRouting(approvableDepartments), [approvableDepartments]);
+    const departmentGroups = useMemo(() => splitByGroup(approvableDepartments), [approvableDepartments]);
     const countFor = (counts) => (counts ? ` (${counts[tab] ?? 0})` : '');
     const sumCounts = (list) => (list.some(item => item.counts)
         ? { [tab]: list.reduce((sum, item) => sum + (item.counts?.[tab] ?? 0), 0) }
         : null);
     // Full admins see every department: the ones they aren't assigned to aren't necessarily routed
-    const otherDeptLabel = scopeMode === 'ALL' ? 'Other Departments' : 'Routed to Me';
-    const otherSectionLabel = scopeMode === 'ALL' ? 'Other Sections' : 'Routed to Me';
+    const deptLabels = {
+        own: 'My Departments',
+        routed: scopeMode === 'ALL' ? 'Other Departments' : 'Routed to Me',
+        viewOnly: canApproveAny ? 'Other Departments (View Only)' : 'Other Departments',
+    };
+    const sectionLabels = {
+        own: 'My Sections',
+        routed: scopeMode === 'ALL' ? 'Other Sections' : 'Routed to Me',
+        viewOnly: canApproveAny ? 'Other Sections (View Only)' : 'Other Sections',
+    };
+    // In the approver's wider list, an own item they can't approve (e.g. routed elsewhere) says so
+    const viewOnlyNote = (item) => (canApproveAny && item.isViewOnly && item.group !== 'viewOnly' ? ' · view only' : '');
     const renderItems = (list) => list.map(item => (
-        <SelectItem key={item.id} value={item.id}>{item.name}{countFor(item.counts)}</SelectItem>
+        <SelectItem key={item.id} value={item.id}>{item.name}{viewOnlyNote(item)}{countFor(item.counts)}</SelectItem>
     ));
-    // Own and routed groups with their totals; a group with no items is left out
-    const renderGroups = (own, routed, ownLabel, routedLabel) => [[own, ownLabel], [routed, routedLabel]]
+    // The groups with their totals; a group with no items is left out
+    const renderGroups = (groups, labels) => GROUP_ORDER.map(key => [groups[key], labels[key]])
         .filter(([list]) => list.length > 0)
         .map(([list, label]) => (
             <React.Fragment key={label}>
@@ -124,8 +147,7 @@ const Daily5MApprovalQueue = ({ tab, refreshKey, onOpenRecord, onCounts }) => {
         ));
 
     const selectedDept = approvableDepartments.find(d => d.id === deptFilter);
-    const { own: ownSections, routed: routedSections } = useMemo(
-        () => splitByRouting(selectedDept?.sections || []), [selectedDept]);
+    const sectionGroups = useMemo(() => splitByGroup(selectedDept?.sections || []), [selectedDept]);
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
     const hasFilters = deptFilter !== 'all' || sectionFilter !== 'all' || startDate || endDate || searchInput;
     const clearFilters = () => {
@@ -136,8 +158,25 @@ const Daily5MApprovalQueue = ({ tab, refreshKey, onOpenRecord, onCounts }) => {
         setSearchInput('');
     };
 
+    const toggleViewOnly = (checked) => {
+        // The department lists differ between the two modes
+        setDeptFilter('all');
+        setSectionFilter('all');
+        setShowViewOnly(checked);
+    };
+    // Older servers don't send canApprove: every sheet they listed was approvable
+    const canAct = (record) => record.canApprove ?? true;
+    const reviewable = (record) => tab === 'pending' && canAct(record);
+    const emptyMessage = tab === 'pending' && actionableOnly ? "No sheets are waiting for your approval." : EMPTY_MESSAGES[tab];
+
     return (
         <div className="space-y-4">
+            {canApproveAny === false && (
+                <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-blue-200 bg-blue-50 text-sm text-blue-800">
+                    <Info className="w-4 h-4 shrink-0" />
+                    View only: you can follow the status of these sheets, but approving or rejecting them needs approval rights.
+                </div>
+            )}
             <div className="bg-white p-4 rounded-xl border-2 shadow-sm flex flex-wrap items-end gap-4">
                 <div className="space-y-2 flex-1 min-w-[180px]">
                     <Label className="text-xs uppercase font-bold text-slate-500 ml-1">Source Department</Label>
@@ -145,7 +184,7 @@ const Daily5MApprovalQueue = ({ tab, refreshKey, onOpenRecord, onCounts }) => {
                         <SelectTrigger className="h-10"><SelectValue placeholder="All departments" /></SelectTrigger>
                         <SelectContent>
                             <SelectItem value="all">All departments{countFor(groupTotals?.all)}</SelectItem>
-                            {renderGroups(ownDepartments, routedDepartments, 'My Departments', otherDeptLabel)}
+                            {renderGroups(departmentGroups, deptLabels)}
                         </SelectContent>
                     </Select>
                 </div>
@@ -155,7 +194,7 @@ const Daily5MApprovalQueue = ({ tab, refreshKey, onOpenRecord, onCounts }) => {
                         <SelectTrigger className="h-10"><SelectValue placeholder="All sections" /></SelectTrigger>
                         <SelectContent>
                             <SelectItem value="all">All sections{countFor(selectedDept?.counts)}</SelectItem>
-                            {renderGroups(ownSections, routedSections, 'My Sections', otherSectionLabel)}
+                            {renderGroups(sectionGroups, sectionLabels)}
                         </SelectContent>
                     </Select>
                 </div>
@@ -174,6 +213,12 @@ const Daily5MApprovalQueue = ({ tab, refreshKey, onOpenRecord, onCounts }) => {
                         <Input className="h-10 pl-9" placeholder="ID, line, department, section, submitter" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} />
                     </div>
                 </div>
+                {canApproveAny && (
+                    <div className="flex items-center gap-2 h-10">
+                        <Switch id="d5m-queue-view-only" checked={showViewOnly} onCheckedChange={toggleViewOnly} />
+                        <Label htmlFor="d5m-queue-view-only" className="text-sm text-slate-600 cursor-pointer">Include view-only sheets</Label>
+                    </div>
+                )}
                 {hasFilters && (
                     <Button type="button" variant="ghost" className="h-10" onClick={clearFilters}>
                         <X className="w-4 h-4 mr-1" /> Clear
@@ -202,7 +247,7 @@ const Daily5MApprovalQueue = ({ tab, refreshKey, onOpenRecord, onCounts }) => {
                         ) : error ? (
                             <TableRow><TableCell colSpan={9} className="py-12 text-center text-red-600">{error}</TableCell></TableRow>
                         ) : records.length === 0 ? (
-                            <TableRow><TableCell colSpan={9} className="py-12 text-center text-slate-500">{EMPTY_MESSAGES[tab]}</TableCell></TableRow>
+                            <TableRow><TableCell colSpan={9} className="py-12 text-center text-slate-500">{emptyMessage}</TableCell></TableRow>
                         ) : records.map(record => (
                             <TableRow key={record.id} className={`cursor-pointer hover:bg-slate-50 ${loading ? 'opacity-60' : ''}`} onClick={() => onOpenRecord(record)}>
                                 <TableCell className="font-mono text-xs text-slate-500">#{record.id}</TableCell>
@@ -212,6 +257,8 @@ const Daily5MApprovalQueue = ({ tab, refreshKey, onOpenRecord, onCounts }) => {
                                         <div className="flex items-center gap-1.5">
                                             <span className="font-semibold text-slate-700">{record.departmentName || 'Department'}</span>
                                             {record.isRouted && <Badge variant="outline" className="text-[10px] bg-purple-50 text-purple-700 border-purple-200">Routed</Badge>}
+                                            {record.isOwnSubmission && <Badge variant="outline" className="text-[10px] bg-sky-50 text-sky-700 border-sky-200">My Sheet</Badge>}
+                                            {canApproveAny && record.isViewOnly && <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-600 border-slate-200">View Only</Badge>}
                                         </div>
                                         <span className="text-xs text-slate-500">{record.sectionName || '—'}</span>
                                     </div>
@@ -225,11 +272,11 @@ const Daily5MApprovalQueue = ({ tab, refreshKey, onOpenRecord, onCounts }) => {
                                     <Button
                                         type="button"
                                         size="sm"
-                                        variant={tab === 'pending' ? 'default' : 'outline'}
-                                        className={tab === 'pending' ? 'bg-blue-600 hover:bg-blue-700' : ''}
+                                        variant={reviewable(record) ? 'default' : 'outline'}
+                                        className={reviewable(record) ? 'bg-blue-600 hover:bg-blue-700' : ''}
                                         onClick={(e) => { e.stopPropagation(); onOpenRecord(record); }}
                                     >
-                                        {tab === 'pending' ? 'Review & Approve' : 'Open'}
+                                        {reviewable(record) ? 'Review & Approve' : canAct(record) ? 'Open' : <><Eye className="w-4 h-4 mr-1" /> View</>}
                                     </Button>
                                 </TableCell>
                             </TableRow>

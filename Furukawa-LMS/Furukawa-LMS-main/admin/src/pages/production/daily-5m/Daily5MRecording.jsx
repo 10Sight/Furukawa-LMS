@@ -22,7 +22,7 @@ import { useLazyGetAllStudentsQuery } from "@/services/api/InstructorApi.js";
 import { useLazyGetAllUsersQuery } from "@/services/api/UserApi.js";
 import { useGetSubSectionsQuery } from "@/services/api/SubSectionApi.js";
 import { useLogActionMutation } from "@/services/api/AuditApi.js";
-import { canActOnRow as canActOnRowShared } from "../../../../../shared/daily5mRouting.js";
+import { canActOnRow as canActOnRowShared, extractUserIdSet, hasDaily5MApprovePermission, isDaily5MQueueAdmin } from "../../../../../shared/daily5mRouting.js";
 import { ROW_STATUS, rowKey, isRejectedStatus, normalizeRejectReason, removeRowsFromRecordData, DAILY_5M_MAX_ROWS } from "../../../../../shared/daily5mRowStatus.js";
 import {
     getRowDimensionCheckState, getStageIndexForField, countCompletedDimChecks, getRowDimCheckLockedCount,
@@ -1746,7 +1746,8 @@ const Daily5MRecording = () => {
     // Auth state for permissions
     const authUser = useSelector(state => state.auth.user);
     const isAdmin = authUser?.isAdmin;
-    const hasApprovalPermission = isAdmin || authUser?.customRole?.permissions?.includes('daily5m:approve');
+    // Same rule the server enforces (canActOnRow): a custom role's "admin" layout alone doesn't grant it
+    const hasApprovalPermission = hasDaily5MApprovePermission(authUser);
     const canView5M = isAdmin || authUser?.customRole?.permissions?.includes('daily5m:read');
     const canEdit5M = isAdmin || authUser?.customRole?.permissions?.includes('daily5m:update');
     const canEditSubmitted5M = isAdmin || authUser?.customRole?.permissions?.includes('daily5m:edit_submitted');
@@ -1799,11 +1800,16 @@ const Daily5MRecording = () => {
     const isFullAdmin = isAdmin || authUser?.role === 'ADMIN' || authUser?.role === 'SUPERADMIN';
     const canDeleteRows = isFullAdmin || authUser?.customRole?.permissions?.includes('daily5m:delete_row');
 
-    // Pending / Approved / Rejected approval tabs (?tab=), for approvers only. 'records' is the
-    // recording view. The tab stays in the URL while a sheet is open, so going back returns to it.
-    const canUseApprovalQueue = isFullAdmin || authUser?.customRole?.permissions?.includes('daily5m:approve');
+    // Pending / Approved / Rejected approval tabs (?tab=). 'records' is the recording view. The tab
+    // stays in the URL while a sheet is open, so going back returns to it. Approvers get the sheets
+    // they can act on; users who can read every department, or who are assigned to a department,
+    // get a view-only list to follow the status of their sheets (the server scopes both).
+    const authPermissions = authUser?.customRole?.permissions || [];
+    const canViewApprovalTabs = isDaily5MQueueAdmin(authUser) || hasApprovalPermission
+        || authPermissions.includes('daily5m:read') || authPermissions.includes('daily5m:dashboard_manage')
+        || extractUserIdSet(authUser?.departmentId, authUser?.departments).size > 0;
     const requestedTab = searchParams.get('tab');
-    const activeTab = canUseApprovalQueue && APPROVAL_TABS.includes(requestedTab) ? requestedTab : 'records';
+    const activeTab = canViewApprovalTabs && APPROVAL_TABS.includes(requestedTab) ? requestedTab : 'records';
     const listPath = activeTab === 'records' ? location.pathname : `${location.pathname}?tab=${activeTab}`;
     const [approvalCounts, setApprovalCounts] = useState(null);
     const [approvalRefreshKey, setApprovalRefreshKey] = useState(0);
@@ -1816,7 +1822,7 @@ const Daily5MRecording = () => {
     };
     // Tab badges: refreshed on load and whenever the list comes back into view
     const refreshApprovalCounts = () => {
-        if (!canUseApprovalQueue) return;
+        if (!canViewApprovalTabs) return;
         axiosInstance.get('/api/daily-5m/approvals/queue?tab=pending&limit=1')
             .then(response => { if (response.data?.counts) setApprovalCounts(response.data.counts); })
             .catch(() => { });
@@ -1907,11 +1913,11 @@ const Daily5MRecording = () => {
     // Approval queue and tab badges reload whenever the list is in view again (a sheet that was
     // just approved moves from Pending to Approved).
     useEffect(() => {
-        if (!showFormList || !canUseApprovalQueue) return;
+        if (!showFormList || !canViewApprovalTabs) return;
         refreshApprovalCounts();
         setApprovalRefreshKey(key => key + 1);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [showFormList, canUseApprovalQueue]);
+    }, [showFormList, canViewApprovalTabs]);
 
     // Back on the list after a routed (cross-department) sheet: the source department isn't one
     // this user can list records for, so return the filters to their own scope.
@@ -3664,9 +3670,9 @@ const Daily5MRecording = () => {
                 </div>
             </div>
 
-            {/* Recording / approval-queue tabs (approvers only). Above the department filters, so an
+            {/* Recording / approval-queue tabs. Above the department filters, so an
                 approver doesn't have to pick a department of their own to see sheets routed to them. */}
-            {canUseApprovalQueue && (
+            {canViewApprovalTabs && (
                 <div className="flex flex-wrap gap-2 bg-white p-1.5 rounded-xl border-2 shadow-sm w-fit print:hidden" role="tablist">
                     {[
                         { key: 'records', label: 'Recording', icon: IconClipboardList },

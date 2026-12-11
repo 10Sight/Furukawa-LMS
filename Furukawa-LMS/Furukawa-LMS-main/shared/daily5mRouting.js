@@ -26,18 +26,33 @@ export function resolveDaily5MRouting(department, section) {
     return null;
 }
 
+// Whether `user` may approve/reject Daily 5M rows at all: full admins (see isDaily5MQueueAdmin) and
+// holders of daily5m:approve. A custom role with an "admin" layout (isAdmin = 1, role 'CUSTOM') needs
+// the permission like any other custom role. Only custom roles carry daily5m:approve; no built-in
+// role grants it (server/controllers/rolesPermissions.controller.js DEFAULT_ROLES).
+export function hasDaily5MApprovePermission(user) {
+    if (isDaily5MQueueAdmin(user)) return true;
+    const permissions = user?.customRole?.permissions;
+    return Array.isArray(permissions) && permissions.includes('daily5m:approve');
+}
+
 // Segregation of Duties: can `actingUser` approve/reject a row filled by `rowSubmitterId`,
 // sourced from `department` / `section`? Self-approval is never allowed, even for admins.
-// Configured routing restricts approval to users in the resolved target dept/section/line,
-// unless the acting user is an admin (emergency override for routing only, not for self-approval).
+// The user needs the approve permission (hasDaily5MApprovePermission). Configured routing
+// restricts approval to users in the resolved target dept/section/line, unless the acting user
+// is a full admin (emergency override for routing only, not for self-approval).
 export function canActOnRow(actingUser, rowSubmitterId, department, section) {
     if (rowSubmitterId && String(actingUser.id) === String(rowSubmitterId)) {
         return { allowed: false, reason: "You cannot approve or reject your own submission" };
     }
 
+    if (!hasDaily5MApprovePermission(actingUser)) {
+        return { allowed: false, reason: "You do not have permission to approve or reject Daily 5M records" };
+    }
+
     const routing = resolveDaily5MRouting(department, section);
     if (routing) {
-        if (actingUser.isAdmin) return { allowed: true };
+        if (isDaily5MQueueAdmin(actingUser)) return { allowed: true };
 
         const reason = routingMismatchReason(actingUser, routing);
         if (reason) return { allowed: false, reason };
@@ -102,28 +117,38 @@ export function isDaily5MQueueAdmin(user) {
     return Boolean(user?.isAdmin) && role !== 'CUSTOM';
 }
 
-// Which source departments/sections `user` can approve sheets of, for the approval queue.
-// A source is approvable when the user could both open the sheet for editing and pass canActOnRow:
-//   - routing configured -> the user is in the routed target (admins, `user.isAdmin`, bypass routing
-//     exactly as canActOnRow does);
-//   - no routing         -> `ownScope(departmentId, sectionId)`, the caller's write-access rule
-//     (canView5MRecord on the server), since canActOnRow itself allows anyone then.
+// Departments/sections the approval queue (Pending / Approved / Rejected tabs) shows `user`, and
+// which of them they may approve. One pass over the org tree classifies every node twice:
+//   - approvable: the user holds the approve permission (`options.canApprove`) and could both open
+//     the sheet for editing and pass canActOnRow:
+//       routing configured -> the user is in the routed target (or `options.bypassRouting`);
+//       no routing         -> `ownScope(departmentId, sectionId)`, the caller's write-access rule
+//                             (canView5MRecord on the server), since canActOnRow allows anyone then.
+//   - visible: approvable, or `options.canReadAll` (daily5m:read / dashboard_manage), or the user's
+//     own scope, or routed to the user (they can open those sheets read-only even without approving).
 // Sheets whose section isn't in `sections` (e.g. deleted) follow the department-level answer,
-// like canActOnRow does when the section can't be loaded. Self-submitted sheets are filtered by
+// like canActOnRow does when the section can't be loaded. Self-submission is judged per record by
 // the caller.
 //
-// Returns { mode: 'ALL' | 'NONE' | 'SCOPED', wholeDeptIds, deptExclusions, deptInclusions,
-// approvableDepartments }: wholeDeptIds are departments approvable in full, deptExclusions
-// [{ deptId, sectionIds }] departments approvable except some sections, deptInclusions
-// [{ deptId, sectionIds }] departments where only those sections are approvable.
-// approvableDepartments [{ id, name, isRouted, sections: [{ id, name, isRouted }] }] feeds the filters;
-// isRouted is true for every department the user isn't assigned to, so own and routed never overlap.
-// A section is the user's own when its department is and they either have no section assignments
-// or are assigned to it (as canView5MRecord); any other approvable section was routed to them.
-// `options.bypassRouting` (default `user.isAdmin`, as canActOnRow) lets the user skip routing.
-export function resolveApprovableSources(user, departments, sections, ownScope, options = {}) {
+// Returns { visible, approvable, departments, approvableDepartments, classifySource }:
+//   visible / approvable: { mode: 'ALL' | 'NONE' | 'SCOPED', wholeDeptIds, deptExclusions,
+//     deptInclusions } SQL scope descriptors (Daily5MRecord.buildApprovalScopeClause): wholeDeptIds
+//     are departments included in full, deptExclusions [{ deptId, sectionIds }] departments except
+//     those sections, deptInclusions [{ deptId, sectionIds }] only those sections. Compressing the
+//     tree this way keeps the SQL parameter count at O(D + S) at worst, never O(D * S).
+//   departments: visible departments [{ id, name, group, isRouted, canApprove, isViewOnly,
+//     sections: [{ same fields }] }] for the filters; approvableDepartments: the same list cut down
+//     to approvable departments and sections.
+//   group: 'own' when the user is assigned to it (a section is theirs when its department is and they
+//     have no section assignments or are assigned to it, as canView5MRecord), else 'routed' when
+//     approvable, else 'viewOnly'. The three are disjoint. isRouted === (group === 'routed').
+//   classifySource(departmentId, sectionId) -> { group, canApprove } for one record's source, O(1).
+// O(U + D + S) time and space.
+export function resolveQueueSources(user, departments, sections, ownScope, options = {}) {
     const sets = userAssignmentSets(user);
-    const bypassRouting = options.bypassRouting ?? Boolean(user?.isAdmin);
+    const canApproveRole = Boolean(options.canApprove);
+    const canReadAll = Boolean(options.canReadAll);
+    const bypassRouting = Boolean(options.bypassRouting);
     const sectionsByDept = new Map();
     for (const section of sections || []) {
         const key = String(section.departmentId);
@@ -131,45 +156,85 @@ export function resolveApprovableSources(user, departments, sections, ownScope, 
         sectionsByDept.get(key).push(section);
     }
 
-    const isApprovable = (department, section) => {
+    const classify = (department, section) => {
+        const own = Boolean(ownScope(String(department.id), section ? String(section.id) : null));
         const routing = resolveDaily5MRouting(department, section);
-        if (routing) return bypassRouting || mismatchReasonForSets(sets, routing) === null;
-        return Boolean(ownScope(String(department.id), section ? String(section.id) : null));
+        const routedToUser = Boolean(routing) && mismatchReasonForSets(sets, routing) === null;
+        const canApprove = canApproveRole && (routing ? (bypassRouting || routedToUser) : own);
+        return { canApprove, canView: canApprove || canReadAll || own || routedToUser };
     };
 
-    const result = { mode: 'SCOPED', wholeDeptIds: [], deptExclusions: [], deptInclusions: [], approvableDepartments: [] };
-    let everything = true;
+    const newScope = () => ({ mode: 'SCOPED', wholeDeptIds: [], deptExclusions: [], deptInclusions: [], everything: true });
+    const addToScope = (scope, deptId, whole, allowed, denied) => {
+        if (whole && denied.length === 0) scope.wholeDeptIds.push(deptId);
+        else if (whole) scope.deptExclusions.push({ deptId, sectionIds: denied });
+        else if (allowed.length > 0) scope.deptInclusions.push({ deptId, sectionIds: allowed });
+        if (!whole || denied.length > 0) scope.everything = false;
+    };
+    const finishScope = ({ everything, ...scope }) => {
+        const empty = scope.wholeDeptIds.length + scope.deptExclusions.length + scope.deptInclusions.length === 0;
+        if (empty) return { ...scope, mode: 'NONE' };
+        // Every known source is in: no filter needed (also covers sheets of unknown departments)
+        if (everything) return { ...scope, mode: 'ALL' };
+        return scope;
+    };
+    const groupOf = (assigned, canApprove) => (assigned ? 'own' : canApprove ? 'routed' : 'viewOnly');
+    const node = (id, name, group, canApprove) => ({
+        id, name, group, isRouted: group === 'routed', canApprove, isViewOnly: !canApprove,
+    });
+
+    const visible = newScope();
+    const approvable = newScope();
+    const result = { departments: [], approvableDepartments: [] };
+    // deptId -> { assigned, canApprove (department level), sections: Map<sectionId, { group, canApprove }> }
+    const lookup = new Map();
     for (const department of departments || []) {
         const deptId = String(department.id);
-        const children = sectionsByDept.get(deptId) || [];
-        const wholeDept = isApprovable(department, null);
-        const allowed = [];
-        const denied = [];
-        for (const section of children) (isApprovable(department, section) ? allowed : denied).push(section);
+        const assigned = sets.depts.has(deptId);
+        const whole = classify(department, null);
+        const sectionInfo = new Map();
+        const view = { allowed: [], denied: [] };
+        const approve = { allowed: [], denied: [] };
+        const visibleSections = [];
+        for (const section of sectionsByDept.get(deptId) || []) {
+            const sectionId = String(section.id);
+            const { canApprove, canView } = classify(department, section);
+            const sectionAssigned = assigned && (sets.sections.size === 0 || sets.sections.has(sectionId));
+            const group = groupOf(sectionAssigned, canApprove);
+            sectionInfo.set(sectionId, { group, canApprove });
+            (canView ? view.allowed : view.denied).push(sectionId);
+            (canApprove ? approve.allowed : approve.denied).push(sectionId);
+            if (canView) visibleSections.push(node(sectionId, section.name, group, canApprove));
+        }
+        lookup.set(deptId, { assigned, canApprove: whole.canApprove, sections: sectionInfo });
+        addToScope(visible, deptId, whole.canView, view.allowed, view.denied);
+        addToScope(approvable, deptId, whole.canApprove, approve.allowed, approve.denied);
+        if (!whole.canView && visibleSections.length === 0) continue;
 
-        if (wholeDept && denied.length === 0) result.wholeDeptIds.push(deptId);
-        else if (wholeDept) result.deptExclusions.push({ deptId, sectionIds: denied.map(s => String(s.id)) });
-        else if (allowed.length > 0) result.deptInclusions.push({ deptId, sectionIds: allowed.map(s => String(s.id)) });
-        if (!wholeDept || denied.length > 0) everything = false;
-        if (!wholeDept && allowed.length === 0) continue;
-
-        const isRouted = !sets.depts.has(deptId);
-        result.approvableDepartments.push({
-            id: deptId,
-            name: department.name,
-            isRouted,
-            sections: allowed.map(s => ({
-                id: String(s.id),
-                name: s.name,
-                isRouted: isRouted || (sets.sections.size > 0 && !sets.sections.has(String(s.id))),
-            })),
-        });
+        const deptCanApprove = whole.canApprove || approve.allowed.length > 0;
+        const entry = { ...node(deptId, department.name, groupOf(assigned, deptCanApprove), deptCanApprove), sections: visibleSections };
+        result.departments.push(entry);
+        if (deptCanApprove) {
+            result.approvableDepartments.push({ ...entry, sections: visibleSections.filter(s => s.canApprove) });
+        }
     }
 
-    if (result.approvableDepartments.length === 0) return { ...result, mode: 'NONE' };
-    // Every known source is approvable: no filter needed (also covers sheets of unknown departments)
-    if (everything) return { ...result, mode: 'ALL' };
-    return result;
+    const approvableScope = finishScope(approvable);
+    const classifySource = (departmentId, sectionId) => {
+        const info = lookup.get(String(departmentId));
+        if (!info) {
+            // A department missing from the list: only an "everything" approver may act on it
+            const canApprove = approvableScope.mode === 'ALL';
+            return { group: canApprove ? 'routed' : 'viewOnly', canApprove };
+        }
+        const section = sectionId !== null && sectionId !== undefined && sectionId !== ''
+            ? info.sections.get(String(sectionId))
+            : undefined;
+        if (section) return section;
+        return { group: groupOf(info.assigned, info.canApprove), canApprove: info.canApprove };
+    };
+
+    return { ...result, visible: finishScope(visible), approvable: approvableScope, classifySource };
 }
 
 const APPROVAL_COUNT_KEYS = ['pending', 'approved', 'rejected'];
@@ -178,16 +243,17 @@ const zeroCounts = () => ({ pending: 0, approved: 0, rejected: 0 });
 const addCounts = (target, counts) => { for (const key of APPROVAL_COUNT_KEYS) target[key] += counts[key]; };
 const sourceKey = (departmentId, sectionId) => `${departmentId}|${sectionId ?? ''}`;
 
-// Adds per-tab sheet counts to each approvable department and section, and totals them per group.
+// Adds per-tab sheet counts to each listed department and section, and totals them per group.
 // `countsBySource` is [{ departmentId, sectionId, pending, approved, rejected }], one row per
 // source department + section (sectionId null for sheets without one); rows without sectionId
 // count for the department only.
 // Department counts include all their sheets, also those without a (known) section, so a
-// department's sections may add up to less than its own count. Own and routed departments are
-// disjoint (see isRouted), so own + routed = all of them; `all` also counts sheets of departments
-// missing from the list (full admins only).
+// department's sections may add up to less than its own count. The groups (`group` from
+// resolveQueueSources: own / routed / viewOnly; isRouted for entries without one) are disjoint, so
+// they add up to all listed departments; `all` also counts sheets of departments missing from the
+// list (full admins and all-department readers only).
 // O(D + S + R): two Maps built from the rows in one pass, one pass over departments and sections.
-export function summarizeApprovalGroups(approvableDepartments, countsBySource) {
+export function summarizeApprovalGroups(listedDepartments, countsBySource) {
     const byDept = new Map();
     const bySection = new Map();
     const all = zeroCounts();
@@ -204,10 +270,11 @@ export function summarizeApprovalGroups(approvableDepartments, countsBySource) {
             addCounts(bySection.get(key), counts);
         }
     }
-    const groupTotals = { own: zeroCounts(), routed: zeroCounts(), all };
-    const departments = (approvableDepartments || []).map((department) => {
+    const groupTotals = { own: zeroCounts(), routed: zeroCounts(), viewOnly: zeroCounts(), all };
+    const departments = (listedDepartments || []).map((department) => {
         const counts = byDept.get(String(department.id)) || zeroCounts();
-        addCounts(department.isRouted ? groupTotals.routed : groupTotals.own, counts);
+        const group = groupTotals[department.group] ? department.group : (department.isRouted ? 'routed' : 'own');
+        addCounts(groupTotals[group], counts);
         const sections = (department.sections || []).map((section) => ({
             ...section,
             counts: bySection.get(sourceKey(String(department.id), String(section.id))) || zeroCounts(),

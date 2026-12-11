@@ -1,6 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { BarChart3, Plus } from 'lucide-react';
 import ChecksheetHeaderNav from './ChecksheetHeaderNav';
+import { getCurrentShiftId } from '../../services/machineStatusService';
+
+const SHIFTS = [
+  { id: 'A', label: 'Shift A', timeRange: '06:00 - 14:30' },
+  { id: 'B', label: 'Shift B', timeRange: '14:30 - 23:00' },
+  { id: 'C', label: 'Shift C', timeRange: '23:00 - 06:00' },
+];
 
 const HOUR_KEYS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7', 'h8'];
 const HOUR_LABELS = ['1st Hr', '2nd Hr', '3rd Hr', '4th Hr', '5th Hr', '6th Hr', '7th Hr', '8th Hr'];
@@ -61,14 +68,10 @@ function sumColumn(rows, key) {
   return hasValue ? String(Number(sum.toFixed(2))) : '';
 }
 
-export default function CcProcessProductionSummary({
-  machine = { name: 'C&C 01' },
-  activeSession,
-  onClose,
-}) {
-  const [ccSheetData, setCcSheetData] = useState({
+function createInitialSheet(shiftId, activeSession) {
+  return {
     date: new Date().toISOString().split('T')[0],
-    shift: '',
+    shift: `Shift ${shiftId}`,
     operatorName: activeSession?.operatorCardNo || '',
     inspectorName: activeSession?.inspectorCardNo || '',
     workingTime: '',
@@ -98,27 +101,49 @@ export default function CcProcessProductionSummary({
     scrapCFM: '',
     filledBy: activeSession?.operatorCardNo || '',
     checkedBy: activeSession?.inspectorCardNo || '',
-  });
+  };
+}
+
+export default function CcProcessProductionSummary({
+  machine = { name: 'C&C 01' },
+  activeSession,
+  onClose,
+}) {
+  const [activeShift, setActiveShift] = useState(() => getCurrentShiftId() || 'A');
+  const [sheetsByShift, setSheetsByShift] = useState(() => ({
+    A: createInitialSheet('A', activeSession),
+    B: createInitialSheet('B', activeSession),
+    C: createInitialSheet('C', activeSession),
+  }));
+
+  const ccSheetData = sheetsByShift[activeShift];
+
+  const updateActiveSheet = (updater) => {
+    setSheetsByShift((prev) => ({
+      ...prev,
+      [activeShift]: updater(prev[activeShift]),
+    }));
+  };
 
   const handleMetaChange = (field, val) => {
-    setCcSheetData((prev) => ({ ...prev, [field]: val }));
+    updateActiveSheet((sheet) => ({ ...sheet, [field]: val }));
   };
 
   const handleHourlyCellChange = (rowIdx, field, val) => {
-    setCcSheetData((prev) => {
-      const hourlyRows = [...prev.hourlyRows];
+    updateActiveSheet((sheet) => {
+      const hourlyRows = [...sheet.hourlyRows];
       hourlyRows[rowIdx] = { ...hourlyRows[rowIdx], [field]: val };
-      return { ...prev, hourlyRows };
+      return { ...sheet, hourlyRows };
     });
   };
 
   const handleAddHourlyRow = () => {
-    setCcSheetData((prev) => ({
-      ...prev,
+    updateActiveSheet((sheet) => ({
+      ...sheet,
       hourlyRows: [
-        ...prev.hourlyRows,
+        ...sheet.hourlyRows,
         {
-          id: prev.hourlyRows.length + 1,
+          id: sheet.hourlyRows.length + 1,
           machineProcess: '',
           plan: '',
           startTime: '',
@@ -131,16 +156,16 @@ export default function CcProcessProductionSummary({
   };
 
   const handleDowntimeCellChange = (rowIdx, field, val) => {
-    setCcSheetData((prev) => {
-      const downtimeRows = [...prev.downtimeRows];
+    updateActiveSheet((sheet) => {
+      const downtimeRows = [...sheet.downtimeRows];
       downtimeRows[rowIdx] = { ...downtimeRows[rowIdx], [field]: val };
-      return { ...prev, downtimeRows };
+      return { ...sheet, downtimeRows };
     });
   };
 
   const handleChangeoverCellChange = (rowIdx, subType, field, val) => {
-    setCcSheetData((prev) => {
-      const changeoverRows = [...prev.changeoverRows];
+    updateActiveSheet((sheet) => {
+      const changeoverRows = [...sheet.changeoverRows];
       const current = changeoverRows[rowIdx];
       if (subType === 'noOfChanges') {
         changeoverRows[rowIdx] = { ...current, noOfChanges: val };
@@ -150,7 +175,7 @@ export default function CcProcessProductionSummary({
           [subType]: { ...current[subType], [field]: val },
         };
       }
-      return { ...prev, changeoverRows };
+      return { ...sheet, changeoverRows };
     });
   };
 
@@ -190,9 +215,40 @@ export default function CcProcessProductionSummary({
         icon={BarChart3}
         iconBgClass="bg-teal-100 text-teal-700"
         onClose={onClose}
-        onSave={() => alert(`C&C Production Status saved for ${machine?.name}!`)}
+        onSave={() => alert(`C&C Production Status (Shift ${activeShift}) saved for ${machine?.name}!`)}
         showReset={false}
       />
+
+      {/* Shift Toggle Bar (A, B, C) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs font-bold text-slate-600 uppercase tracking-wide mr-1">
+            Select Shift Sheet:
+          </span>
+          <div className="inline-flex items-center gap-1.5 bg-slate-200/70 p-1 rounded-xl">
+            {SHIFTS.map((s) => {
+              const isActive = activeShift === s.id;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setActiveShift(s.id)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border ${
+                    isActive
+                      ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
+                      : 'bg-transparent text-slate-600 border-transparent hover:text-slate-900 hover:bg-white/70'
+                  }`}
+                >
+                  {s.label} <span className={`font-medium ${isActive ? 'text-teal-100' : 'text-slate-400'}`}>({s.timeRange})</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <span className="text-xs font-semibold text-slate-500">
+          Viewing: <strong className="text-teal-700">Shift {activeShift}</strong> Sheet
+        </span>
+      </div>
 
       {/* Excel Sheet Outer Container */}
       <div className="bg-white border-[1.5px] border-black p-3 font-sans shadow-sm">

@@ -1,6 +1,6 @@
-import { executeQuery } from "../db/mssqlHelper.js";
-import migrationHelper from "../db/migrationHelper.js";
-import logger from "../logger/winston.logger.js";
+import { executeQuery } from "../../db/mssqlHelper.js";
+import migrationHelper from "../../db/migrationHelper.js";
+import logger from "../../logger/winston.logger.js";
 
 class ProcessAuditModel {
   static async init() {

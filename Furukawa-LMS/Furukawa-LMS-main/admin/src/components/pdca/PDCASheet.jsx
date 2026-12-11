@@ -6043,8 +6043,8 @@ export default function PDCASheet({
     usesCheckboxMultiSelects,
   ]);
 
-  // Paginate sheet rows (10 rows per page) so large 600-800 row sheets stay fast
-  const PDCA_ROWS_PER_PAGE = 10;
+  // Paginate sheet rows (50 rows per page) so large 600-800 row sheets stay fast
+  const PDCA_ROWS_PER_PAGE = 50;
   const [currentPage, setCurrentPage] = useState(1);
   const totalPages = Math.max(1, Math.ceil(visiblePdcaRows.length / PDCA_ROWS_PER_PAGE));
 
@@ -6194,6 +6194,31 @@ export default function PDCASheet({
                 <span>Add Row</span>
               </button>
             )}
+            <div className="flex items-center gap-1 bg-slate-50 border border-slate-300 rounded-lg px-1.5 py-0.5 flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={currentPage <= 1}
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-medium border border-slate-200 rounded shadow-2xs cursor-pointer text-[11px]"
+                title="Previous page"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>Previous</span>
+              </button>
+              <span className="px-1.5 text-[11px] font-semibold text-slate-700 whitespace-nowrap">
+                Page {currentPage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={currentPage >= totalPages}
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-medium border border-slate-200 rounded shadow-2xs cursor-pointer text-[11px]"
+                title="Next page"
+              >
+                <span>Next</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
             <FormZoomControls rootSelector=".pdca-form-root" />
           </div>
         </div>
@@ -8585,30 +8610,6 @@ export default function PDCASheet({
                     ? `Showing ${(currentPage - 1) * PDCA_ROWS_PER_PAGE + 1}–${Math.min(currentPage * PDCA_ROWS_PER_PAGE, visiblePdcaRows.length)} of ${visiblePdcaRows.length} rows`
                     : `0 visible rows (${rows.length} total)`}
                 </span>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  disabled={currentPage <= 1}
-                  className="inline-flex items-center gap-0.5 px-2 py-0.5 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-medium border border-slate-300 rounded shadow-2xs cursor-pointer text-[11px]"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                  <span>Previous</span>
-                </button>
-                <span className="px-2 font-semibold text-slate-700">
-                  Page {currentPage} of {totalPages}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  disabled={currentPage >= totalPages}
-                  className="inline-flex items-center gap-0.5 px-2 py-0.5 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-medium border border-slate-300 rounded shadow-2xs cursor-pointer text-[11px]"
-                >
-                  <span>Next</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
               </div>
 
               {canAddRow && (

@@ -20,6 +20,7 @@ import {
 import { apqpApi, employeeApi } from '../../services/api';
 import PTMDeliverableUploadModal from './PTMDeliverableUploadModal';
 import PTMDeliverablePreviewModal from './PTMDeliverablePreviewModal';
+import { copyDeliverableToClipboard } from '../../../utils/ptmDeliverableClipboard.js';
 
 const COLLAPSE_PREFS_STORAGE_KEY = 'ptm_table_collapse_prefs';
 
@@ -701,6 +702,7 @@ export default function PTMTable({
   }, [selectedHeaderPhase, isHeaderPhaseNotApplicable, phaseCollapsed]);
   const [colWidths, setColWidths] = useState({
     phaseName: 240,
+    apqpReq: 192,
     customerEvent: 120,
     activity: 260,
     deliverable: 220,
@@ -708,6 +710,39 @@ export default function PTMTable({
     remarks: 140,
     actions: DEFAULT_ACTION_COLUMN_WIDTH,
   });
+  const [copiedAttachmentKey, setCopiedAttachmentKey] = useState('');
+  const copyAttachmentTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyAttachmentTimerRef.current) {
+        clearTimeout(copyAttachmentTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopyDeliverableAttachment = async (e, row, fileItem, fileIdx) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const copyKey = `${row?.id || 'row'}-${fileItem?.id || fileIdx}`;
+    try {
+      await copyDeliverableToClipboard(fileItem, {
+        sheetKey,
+        rowId: row?.id || '',
+        fileIndex: fileIdx,
+      });
+      setCopiedAttachmentKey(copyKey);
+      if (copyAttachmentTimerRef.current) {
+        clearTimeout(copyAttachmentTimerRef.current);
+      }
+      copyAttachmentTimerRef.current = setTimeout(() => {
+        setCopiedAttachmentKey('');
+      }, 2000);
+    } catch (err) {
+      console.warn('Could not copy deliverable attachment:', err);
+      window.alert(err?.message || 'Unable to copy attachment to clipboard.');
+    }
+  };
   const [deliverableModal, setDeliverableModal] = useState({
     isOpen: false,
     rowIndex: null,
@@ -2565,10 +2600,29 @@ export default function PTMTable({
                 </th>
                 <th
                   rowSpan={2}
-                  className="sticky z-40 ptm-sticky-col-last py-2 px-2 min-w-[190px] w-48 bg-[#EEF4FA] text-[#2C5282] text-left whitespace-normal leading-tight"
-                  style={{ left: `${frozenApqpLeft}px` }}
+                  className="sticky z-40 ptm-sticky-col-last py-2 px-2 bg-[#EEF4FA] text-[#2C5282] text-left whitespace-normal leading-tight"
+                  style={{
+                    left: `${frozenApqpLeft}px`,
+                    width: `${colWidths.apqpReq}px`,
+                    minWidth: `${colWidths.apqpReq}px`,
+                  }}
                 >
-                  AIAG APQP Requirements
+                  <div className="flex items-center justify-between pr-2">
+                    <span>AIAG APQP Requirements</span>
+                  </div>
+
+                  <span
+                    role="separator"
+                    aria-label="Resize AIAG APQP Requirements column"
+                    title="Drag to resize AIAG APQP Requirements column"
+                    onPointerDown={(event) => startColResize(event, 'apqpReq')}
+                    onPointerMove={continueResize}
+                    onPointerUp={finishResize}
+                    onPointerCancel={finishResize}
+                    className="group absolute inset-y-0 right-0 z-20 flex w-2 cursor-col-resize touch-none items-center justify-center focus:outline-none"
+                  >
+                    <span className="h-4 w-0.5 rounded-full bg-slate-300 group-hover:bg-blue-500" />
+                  </span>
                 </th>
                 <th
                   rowSpan={2}
@@ -3080,8 +3134,12 @@ export default function PTMTable({
 
                         {/* 3. AIAG APQP Requirements — Manual input */}
                         <td
-                          className={`sticky z-20 ptm-sticky-col-last h-full min-w-[190px] w-48 p-0 align-top ${isChildRow(row) ? 'bg-[#F8FAFC]' : 'bg-white'} ${!canEditCell(row, 'reqName') ? 'pointer-events-none opacity-75' : ''}`}
-                          style={{ left: `${frozenApqpLeft}px` }}
+                          className={`sticky z-20 ptm-sticky-col-last h-full p-0 align-top ${isChildRow(row) ? 'bg-[#F8FAFC]' : 'bg-white'} ${!canEditCell(row, 'reqName') ? 'pointer-events-none opacity-75' : ''}`}
+                          style={{
+                            left: `${frozenApqpLeft}px`,
+                            width: `${colWidths.apqpReq}px`,
+                            minWidth: `${colWidths.apqpReq}px`,
+                          }}
                         >
                           <div
                             aria-hidden="true"
@@ -3359,6 +3417,26 @@ export default function PTMTable({
                                               </span>
                                             </button>
                                           )}
+                                          <button
+                                            type="button"
+                                            onClick={(e) => handleCopyDeliverableAttachment(e, row, fileItem, fileIdx)}
+                                            title={
+                                              copiedAttachmentKey === `${row?.id || 'row'}-${fileItem?.id || fileIdx}`
+                                                ? 'Copied! Ready to paste in mail'
+                                                : `Copy ${fileItem?.name || 'attachment'} to paste in mail`
+                                            }
+                                            className={`p-0.5 rounded cursor-pointer shrink-0 transition-colors ${
+                                              copiedAttachmentKey === `${row?.id || 'row'}-${fileItem?.id || fileIdx}`
+                                                ? 'text-emerald-600 bg-emerald-50'
+                                                : 'text-slate-400 hover:text-blue-600'
+                                            }`}
+                                          >
+                                            {copiedAttachmentKey === `${row?.id || 'row'}-${fileItem?.id || fileIdx}` ? (
+                                              <Check className="w-3 h-3 stroke-[2.5]" />
+                                            ) : (
+                                              <Copy className="w-3 h-3" />
+                                            )}
+                                          </button>
                                           <button
                                             type="button"
                                             onClick={() =>

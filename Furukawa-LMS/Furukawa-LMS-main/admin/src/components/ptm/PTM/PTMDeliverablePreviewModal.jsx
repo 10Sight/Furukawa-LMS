@@ -1,10 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
 import axiosInstance from '@/services/requests/axiosInstance.js';
+import { copyDeliverableToClipboard } from '@/utils/ptmDeliverableClipboard.js';
 import {
   X,
   Download,
+  Copy,
+  Check,
   FileSpreadsheet,
   FileText,
   Presentation,
@@ -58,6 +61,14 @@ export default function PTMDeliverablePreviewModal({
   const [zoom, setZoom] = useState(1);
   const [resolvedFile, setResolvedFile] = useState(file);
   const [loadingFile, setLoadingFile] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const activeFile = resolvedFile || file;
 
@@ -82,6 +93,7 @@ export default function PTMDeliverablePreviewModal({
     setExcelError('');
     setPdfBlobUrl('');
     setResolvedFile(file);
+    setCopied(false);
 
     if (!isOpen || !file) {
       setLoadingFile(false);
@@ -264,6 +276,23 @@ export default function PTMDeliverablePreviewModal({
     onClose?.();
   };
 
+  const handleCopyFile = async () => {
+    if (!activeFile) return;
+    try {
+      await copyDeliverableToClipboard(activeFile, {
+        sheetKey,
+        rowId,
+        fileIndex,
+      });
+      setCopied(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      console.warn('Could not copy deliverable from preview modal:', err);
+      window.alert(err?.message || 'Unable to copy attachment to clipboard.');
+    }
+  };
+
   const handleDownload = () => {
     let href = pdfBlobUrl || activeFile.url;
     let downloadName = activeFile.name || 'deliverable';
@@ -383,6 +412,20 @@ export default function PTMDeliverablePreviewModal({
                 </button>
               </div>
             )}
+            <button
+              type="button"
+              onClick={handleCopyFile}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer shadow-xs transition-colors ${isExcel
+                ? 'bg-white/15 hover:bg-white/25 text-white'
+                : copied
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-white border border-slate-200 hover:bg-slate-100 text-slate-700'
+                }`}
+              title="Copy attachment to paste in mail"
+            >
+              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copied ? 'Copied' : 'Copy'}</span>
+            </button>
             <button
               type="button"
               onClick={handleDownload}

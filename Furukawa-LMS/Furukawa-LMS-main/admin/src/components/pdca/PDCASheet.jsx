@@ -1,5 +1,5 @@
 import FormZoomControls from '@components/shared/FormZoomControls';
-import React, { useState, useRef, useLayoutEffect, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useRef, useLayoutEffect, useEffect, useMemo, useCallback, startTransition } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -288,6 +288,7 @@ const createEmptyRow = (customDefaults = {}) => ({
   confirmation: customDefaults.confirmation || '',
   confirmedBy: customDefaults.confirmedBy || '',
   instruction: customDefaults.instruction || '',
+  remarks: customDefaults.remarks || '',
   responsiblePersonConfirmation: customDefaults.responsiblePersonConfirmation || customDefaults.staffEmployee || ''
 });
 
@@ -305,7 +306,7 @@ function AutoResizeTextarea({
 }) {
   const localRef = useRef(null);
 
-  const resize = () => {
+  const resizeImmediate = useCallback(() => {
     const el = localRef.current;
     if (!el) return;
     if (!value) {
@@ -320,11 +321,38 @@ function AutoResizeTextarea({
     const estimatedHeight = 16 + (lines * 18);
     const targetHeight = Math.max(minHeight, el.scrollHeight, estimatedHeight);
     el.style.height = `${targetHeight}px`;
-  };
+  }, [value, minHeight]);
 
+  // Set an initial estimated height without forcing synchronous layout reflow on bulk mount,
+  // then refine with scrollHeight in the next animation frame if needed.
   useLayoutEffect(() => {
-    resize();
-  }, [value, colWidth]);
+    const el = localRef.current;
+    if (!el) return;
+    if (!value) {
+      const target = `${minHeight}px`;
+      if (el.style.height !== target) {
+        el.style.height = target;
+      }
+      return;
+    }
+    const str = String(value);
+    const lines = str.split('\n').length;
+    const approxCharsPerLine = colWidth ? Math.max(18, Math.floor((colWidth - 16) / 7.5)) : 28;
+    const wrappedLines = Math.max(lines, Math.ceil(str.length / approxCharsPerLine));
+    const estimatedHeight = Math.max(minHeight, 16 + (wrappedLines * 18));
+    if (el.style.height !== `${estimatedHeight}px`) {
+      el.style.height = `${estimatedHeight}px`;
+    }
+
+    const rafId = requestAnimationFrame(() => {
+      const node = localRef.current;
+      if (!node) return;
+      if (node.scrollHeight > node.clientHeight + 2) {
+        node.style.height = `${Math.max(minHeight, node.scrollHeight)}px`;
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [value, colWidth, minHeight]);
 
   return (
     <textarea
@@ -342,7 +370,7 @@ function AutoResizeTextarea({
       onChange={(e) => {
         if (readOnly) return;
         onChange(e);
-        resize();
+        resizeImmediate();
       }}
       onKeyDown={readOnly ? undefined : onKeyDown}
       placeholder={readOnly ? '' : placeholder}
@@ -374,6 +402,7 @@ const MemoizedPdcaRow = React.memo(
     prev.responsibleUnitSelected === next.responsibleUnitSelected &&
     prev.canEditActionCols === next.canEditActionCols &&
     prev.canConfirmThisRow === next.canConfirmThisRow &&
+    prev.canEditRemarks === next.canEditRemarks &&
     prev.observationWidth === next.observationWidth &&
     prev.rootCauseWidth === next.rootCauseWidth &&
     prev.actionTakenWidth === next.actionTakenWidth &&
@@ -1200,6 +1229,7 @@ export default function PDCASheet({
       confirmation,
       confirmedBy,
       instruction,
+      remarks: row.remarks || '',
       status,
       section: sections[0]?.section || section,
       sectionId: sections[0]?.sectionId ?? sectionId,
@@ -3965,6 +3995,9 @@ export default function PDCASheet({
         if (!EDITABLE_RESPONSIBLE_COLUMNS.includes(field)) return prev;
         if (!isUserInResponsibleDepartment(current, effectiveUser)) return prev;
       }
+      if (field === 'remarks' && isUserResponsibleForRow(current, effectiveUser)) {
+        return prev;
+      }
       if (field === 'stdDurationMin' && !current.responseDate?.trim() && value) {
         if (typeof showToast === 'function') {
           showToast(`Row ${rowIndex + 1}: Select Response Date first before entering Std. Duration.`);
@@ -5846,7 +5879,7 @@ export default function PDCASheet({
     return { total, inProgress, done, delay, notStarted };
   }, [rows]);
 
-  const totalCols = canShowRowActions ? 23 : 22;
+  const totalCols = canShowRowActions ? 24 : 23;
 
   const canUserEditActionColsForModalRow = Boolean(
     !readOnly && (
@@ -5863,7 +5896,6 @@ export default function PDCASheet({
   );
 
   const visiblePdcaRows = useMemo(() => {
-    let visibleSerialNo = 0;
     const result = [];
     for (let idx = 0; idx < rows.length; idx++) {
       const row = rows[idx];
@@ -5903,7 +5935,6 @@ export default function PDCASheet({
       }
       if (colFilterFailed) continue;
 
-      visibleSerialNo += 1;
       const isResponsiblePerson = isUserResponsibleForRow(row, effectiveUser);
       const isDeptMember = isUserInResponsibleDepartment(row, effectiveUser);
       const isRowResponsible = isResponsiblePerson || (isDeptMember && !isAssignedStaffAnywhere);
@@ -5916,16 +5947,19 @@ export default function PDCASheet({
         : ['Bawal', 'Gujrat'].includes(row.respUnit || row.responsiblePersonUnit);
       const canEditActionCols = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere) || isRowResponsible));
       const canConfirmThisRow = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere)) && !isResponsiblePerson);
+      const sNo = idx + 1;
+      const canEditRemarks = Boolean(canConfirmThisRow && !(isRowResponsible && !isAdmin && !isCreator));
 
       result.push({
         row,
         idx,
-        sNo: visibleSerialNo,
+        sNo,
         canEditEntireRow,
         unitSelected,
         responsibleUnitSelected,
         canEditActionCols,
         canConfirmThisRow,
+        canEditRemarks,
       });
     }
     return result;
@@ -5951,16 +5985,18 @@ export default function PDCASheet({
     usesCheckboxMultiSelects,
   ]);
 
-  // Progressive chunked rendering so large sheets open instantaneously without freezing the main thread
-  const [renderLimit, setRenderLimit] = useState(40);
+  // Progressive chunked rendering so large sheets open and toggle smoothly without freezing the main thread
+  const [renderLimit, setRenderLimit] = useState(25);
   useEffect(() => {
-    setRenderLimit(40);
-  }, [topic?.id]);
+    setRenderLimit(25);
+  }, [topic?.id, showDoneRows, statusFilters, respDeptFilters, colFilters]);
 
   useEffect(() => {
     if (renderLimit >= visiblePdcaRows.length) return undefined;
     const rafId = requestAnimationFrame(() => {
-      setRenderLimit((prev) => Math.min(visiblePdcaRows.length, prev + 50));
+      startTransition(() => {
+        setRenderLimit((prev) => Math.min(visiblePdcaRows.length, prev + 25));
+      });
     });
     return () => cancelAnimationFrame(rafId);
   }, [renderLimit, visiblePdcaRows.length]);
@@ -6048,7 +6084,7 @@ export default function PDCASheet({
             {liveCumulativeStats.done > 0 && (
               <button
                 type="button"
-                onClick={() => setShowDoneRows(prev => !prev)}
+                onClick={() => startTransition(() => setShowDoneRows(prev => !prev))}
                 className={`flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer flex-shrink-0 ${showDoneRows
                   ? 'bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100'
                   : 'bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200'
@@ -6161,6 +6197,7 @@ export default function PDCASheet({
                 <col style={{ width: '160px', minWidth: '150px' }} />
                 <col style={{ width: '120px', minWidth: '110px' }} />
                 <col style={{ width: '150px', minWidth: '140px' }} />
+                <col style={{ width: '180px', minWidth: '160px' }} />
                 {canShowRowActions && <col style={{ width: '55px', minWidth: '45px' }} />}
               </colgroup>
 
@@ -6733,6 +6770,12 @@ export default function PDCASheet({
                       <span>Confirmation</span>
                     </div>
                   </th>
+                  <th rowSpan={2} className="py-1.5 px-1.5 text-center border-r border-b-2 border-[#475569] bg-[#ECEFF1] text-[14px] font-bold text-slate-800 leading-tight select-none">
+                    <div className="flex items-center justify-center gap-1.5 text-[14px] font-bold text-slate-800 leading-tight">
+                      <Lock className="w-3.5 h-3.5 text-slate-700 flex-shrink-0" />
+                      <span>Remarks</span>
+                    </div>
+                  </th>
                   {canShowRowActions && (
                     <th rowSpan={2} className="py-1.5 px-1 text-center border-r border-b-2 border-[#475569] bg-[#ECEFF1] text-[14px] font-bold text-slate-800 select-none">
                       Actions
@@ -6875,6 +6918,7 @@ export default function PDCASheet({
                     responsibleUnitSelected,
                     canEditActionCols,
                     canConfirmThisRow,
+                    canEditRemarks,
                   }) => {
                     return (
                       <tr
@@ -8255,7 +8299,20 @@ export default function PDCASheet({
                           </div>
                         </td>
 
-                        {/* 16. Actions Column (Insert Row Above / Delete Row) */}
+                        {/* 16. Remarks Column (Optional, cannot be filled by Responsible) */}
+                        <td className="p-1.5 align-top border-r border-b border-[#64748B] w-[180px] min-w-[160px] bg-white group-hover/row:bg-[#F8FAFC] focus-within:bg-blue-50/30 text-left">
+                          <AutoResizeTextarea
+                            value={row.remarks || ''}
+                            readOnly={!canEditRemarks}
+                            onChange={(e) => handleCellChange(idx, 'remarks', e.target.value)}
+                            placeholder={canEditRemarks ? 'Optional remarks...' : ''}
+                            minHeight={44}
+                            colWidth={180}
+                            className={`w-full bg-transparent border-0 outline-none px-1 py-0.5 text-[13px] leading-snug text-slate-800 ${!canEditRemarks ? 'cursor-default text-slate-600' : 'focus:bg-white focus:ring-1 focus:ring-inset focus:ring-blue-600 rounded'}`}
+                          />
+                        </td>
+
+                        {/* 17. Actions Column (Insert Row Above / Delete Row) */}
                         {canShowRowActions && (
                           <td className="p-1 align-middle text-center border-r border-b border-[#64748B] w-[44px] min-w-[40px] bg-white group-hover/row:bg-[#F8FAFC]">
                             <div className="flex flex-col items-center justify-center gap-1">
@@ -8300,6 +8357,7 @@ export default function PDCASheet({
                       responsibleUnitSelected={item.responsibleUnitSelected}
                       canEditActionCols={item.canEditActionCols}
                       canConfirmThisRow={item.canConfirmThisRow}
+                      canEditRemarks={item.canEditRemarks}
                       observationWidth={observationWidth}
                       rootCauseWidth={rootCauseWidth}
                       actionTakenWidth={actionTakenWidth}

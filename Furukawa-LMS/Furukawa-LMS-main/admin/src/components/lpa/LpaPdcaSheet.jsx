@@ -12,6 +12,8 @@ import {
   Calendar,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
   Search,
   Filter,
   Eye,
@@ -1778,7 +1780,6 @@ export default function LpaPdcaSheet({
   // Add Row
   const handleAddRow = () => {
     const defaultDept = topic?.section === 'cc' ? 'C&C' : (topic?.section === 'assembly' ? 'Assembly' : '');
-    setRenderLimit((prev) => Math.max(prev, rows.length + 1));
     setRows((prev) => [
       ...prev,
       createEmptyRow({
@@ -1787,12 +1788,12 @@ export default function LpaPdcaSheet({
         department: defaultDept
       })
     ]);
+    setCurrentPage(Math.max(1, Math.ceil((filteredRows.length + 1) / LPA_ROWS_PER_PAGE)));
   };
 
   // Insert Row Above
   const handleInsertRowAbove = (idx) => {
     const defaultDept = topic?.section === 'cc' ? 'C&C' : (topic?.section === 'assembly' ? 'Assembly' : '');
-    setRenderLimit((prev) => Math.max(prev, rows.length + 1));
     setRows((prev) => {
       const updated = [...prev];
       updated.splice(
@@ -1923,19 +1924,23 @@ export default function LpaPdcaSheet({
       );
   }, [rows, sheetSearch]);
 
-  // Progressive chunked rendering so large sheets open instantaneously
-  const [renderLimit, setRenderLimit] = useState(40);
-  useEffect(() => {
-    setRenderLimit(40);
-  }, [topic?.id]);
+  // Paginate sheet rows (10 rows per page)
+  const LPA_ROWS_PER_PAGE = 10;
+  const [currentPage, setCurrentPage] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / LPA_ROWS_PER_PAGE));
 
   useEffect(() => {
-    if (renderLimit >= filteredRows.length) return undefined;
-    const rafId = requestAnimationFrame(() => {
-      setRenderLimit((prev) => Math.min(filteredRows.length, prev + 50));
-    });
-    return () => cancelAnimationFrame(rafId);
-  }, [renderLimit, filteredRows.length]);
+    setCurrentPage(1);
+  }, [topic?.id, sheetSearch]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
+  const pageStartIdx = (currentPage - 1) * LPA_ROWS_PER_PAGE;
+  const paginatedRows = filteredRows.slice(pageStartIdx, pageStartIdx + LPA_ROWS_PER_PAGE);
 
   const renderRowFnRef = useRef(null);
 
@@ -3161,7 +3166,7 @@ export default function LpaPdcaSheet({
                   );
                 };
 
-                return filteredRows.slice(0, renderLimit).map((row, visibleIdx) => (
+                return paginatedRows.map((row, visibleIdx) => (
                   <MemoizedLpaRow
                     key={row.originalIndex}
                     renderRowRef={renderRowFnRef}
@@ -3197,7 +3202,7 @@ export default function LpaPdcaSheet({
 
             <div style={{ height: Math.max(0, theadHeight - actionsHeaderHeight), boxSizing: 'border-box' }} aria-hidden="true" />
 
-            {filteredRows.slice(0, renderLimit).map((row) => {
+            {paginatedRows.map((row) => {
               const idx = row.originalIndex;
               return (
                 <div
@@ -3230,6 +3235,41 @@ export default function LpaPdcaSheet({
                 </div>
               );
             })}
+          </div>
+        </div>
+
+        {/* Pagination Strip */}
+        <div className="bg-[#F8FAFC] border-t border-[#CBD5E1] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+          <div className="flex items-center gap-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            <span>
+              {filteredRows.length > 0
+                ? `Showing ${pageStartIdx + 1}–${Math.min(pageStartIdx + LPA_ROWS_PER_PAGE, filteredRows.length)} of ${filteredRows.length} rows`
+                : `0 visible rows (${rows.length} total)`}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              disabled={currentPage <= 1}
+              className="inline-flex items-center gap-0.5 px-2 py-0.5 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-medium border border-slate-300 rounded shadow-2xs cursor-pointer text-[11px]"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              <span>Previous</span>
+            </button>
+            <span className="px-2 font-semibold text-slate-700">
+              Page {currentPage} of {totalPages}
+            </span>
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              disabled={currentPage >= totalPages}
+              className="inline-flex items-center gap-0.5 px-2 py-0.5 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-medium border border-slate-300 rounded shadow-2xs cursor-pointer text-[11px]"
+            >
+              <span>Next</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
       </div>

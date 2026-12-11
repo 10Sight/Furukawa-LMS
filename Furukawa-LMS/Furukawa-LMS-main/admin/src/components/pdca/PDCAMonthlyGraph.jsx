@@ -605,7 +605,9 @@ export default function PDCAMonthlyGraph({
                   >
                     <span className={`w-2.5 h-2.5 rounded-xs ${s.swatch}`} />
                     <span>{s.label}</span>
-                    <span className={`text-xs font-black font-mono px-1.5 py-0.5 rounded ${badgeClass}`}>{kpis[s.key]}</span>
+                    <span className={`text-xs font-black font-mono px-1.5 py-0.5 rounded ${badgeClass}`}>
+                      {s.key === 'total' ? activeItems.length : kpis[s.key]}
+                    </span>
                   </button>
                 );
               })}

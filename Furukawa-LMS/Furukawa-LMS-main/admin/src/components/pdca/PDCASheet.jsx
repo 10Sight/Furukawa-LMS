@@ -225,6 +225,10 @@ export const DEFAULT_LINE_AREA_WIDTH = 130;
 export const MIN_LINE_AREA_WIDTH = 85;
 export const MAX_LINE_AREA_WIDTH = 380;
 
+export const DEFAULT_REMARKS_WIDTH = 180;
+export const MIN_REMARKS_WIDTH = 120;
+export const MAX_REMARKS_WIDTH = 550;
+
 const createEmptyRow = (customDefaults = {}) => ({
   date: customDefaults.date || '',
   shift: customDefaults.shift || '',
@@ -410,6 +414,7 @@ const MemoizedPdcaRow = React.memo(
     prev.dateColWidth === next.dateColWidth &&
     prev.sectionColWidth === next.sectionColWidth &&
     prev.lineAreaColWidth === next.lineAreaColWidth &&
+    prev.remarksWidth === next.remarksWidth &&
     prev.usesCheckboxMultiSelects === next.usesCheckboxMultiSelects &&
     prev.isCftOpen === next.isCftOpen &&
     prev.isStaffOpen === next.isStaffOpen &&
@@ -2302,6 +2307,60 @@ export default function PDCASheet({
       }
     } catch { }
   }, [lineAreaWidth, colScope]);
+
+  // Remarks Column Resizable Width (default 180px, min 120px, max 550px)
+  const [remarksWidth, setRemarksWidth] = useState(() => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const saved = window.localStorage.getItem(getColWidthKey('remarks')) || window.localStorage.getItem('pdca_remarks_col_width');
+        if (saved) {
+          const parsed = parseInt(saved, 10);
+          if (!isNaN(parsed) && parsed >= MIN_REMARKS_WIDTH && parsed <= MAX_REMARKS_WIDTH) return parsed;
+        }
+      }
+    } catch { }
+    return DEFAULT_REMARKS_WIDTH;
+  });
+  const activeRemarksResizeRef = useRef(null);
+  const startRemarksResize = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    activeRemarksResizeRef.current = { pointerId: e.pointerId, startX: e.clientX, startWidth: remarksWidth };
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { }
+  };
+  const continueRemarksResize = (e) => {
+    const active = activeRemarksResizeRef.current;
+    if (!active || active.pointerId !== e.pointerId) return;
+    e.preventDefault();
+    setRemarksWidth(Math.min(MAX_REMARKS_WIDTH, Math.max(MIN_REMARKS_WIDTH, active.startWidth + (e.clientX - active.startX))));
+  };
+  const finishRemarksResize = (e) => {
+    const active = activeRemarksResizeRef.current;
+    if (!active || active.pointerId !== e.pointerId) return;
+    e.preventDefault();
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { }
+    activeRemarksResizeRef.current = null;
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(getColWidthKey('remarks'), String(remarksWidth));
+      }
+    } catch { }
+  };
+  const handleRemarksResizeKeyDown = (event) => {
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      setRemarksWidth((prev) => Math.max(MIN_REMARKS_WIDTH, prev - 10));
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      setRemarksWidth((prev) => Math.min(MAX_REMARKS_WIDTH, prev + 10));
+    }
+  };
+  useEffect(() => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(getColWidthKey('remarks'), String(remarksWidth));
+      }
+    } catch { }
+  }, [remarksWidth, colScope]);
 
   // Load saved sheet from backend on mount or when topic ID changes
   useEffect(() => {
@@ -5669,8 +5728,8 @@ export default function PDCASheet({
       if (typeof showToast === 'function') showToast('You do not have permission to add rows.');
       return;
     }
-    setRenderLimit((prev) => Math.max(prev, rows.length + 1));
     setRows((prev) => [...prev, createTopicDefaultRow()]);
+    setCurrentPage(Math.max(1, Math.ceil((visiblePdcaRows.length + 1) / PDCA_ROWS_PER_PAGE)));
   };
 
   const handleInsertRowAbove = (rowIndex) => {
@@ -5678,7 +5737,6 @@ export default function PDCASheet({
       if (typeof showToast === 'function') showToast('You do not have permission to add rows.');
       return;
     }
-    setRenderLimit((prev) => Math.max(prev, rows.length + 1));
     setRows((prev) => {
       const updated = [...prev];
       updated.splice(rowIndex, 0, createTopicDefaultRow());
@@ -5985,21 +6043,20 @@ export default function PDCASheet({
     usesCheckboxMultiSelects,
   ]);
 
-  // Progressive chunked rendering so large sheets open and toggle smoothly without freezing the main thread
-  const [renderLimit, setRenderLimit] = useState(25);
-  useEffect(() => {
-    setRenderLimit(25);
-  }, [topic?.id, showDoneRows, statusFilters, respDeptFilters, colFilters]);
+  // Paginate sheet rows (10 rows per page) so large 600-800 row sheets stay fast
+  const PDCA_ROWS_PER_PAGE = 10;
+  const [currentPage, setCurrentPage] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(visiblePdcaRows.length / PDCA_ROWS_PER_PAGE));
 
   useEffect(() => {
-    if (renderLimit >= visiblePdcaRows.length) return undefined;
-    const rafId = requestAnimationFrame(() => {
-      startTransition(() => {
-        setRenderLimit((prev) => Math.min(visiblePdcaRows.length, prev + 25));
-      });
-    });
-    return () => cancelAnimationFrame(rafId);
-  }, [renderLimit, visiblePdcaRows.length]);
+    setCurrentPage(1);
+  }, [topic?.id, showDoneRows, sheetSearch, statusFilters, respDeptFilters, colFilters]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
 
   const renderRowFnRef = useRef(null);
 
@@ -6770,11 +6827,38 @@ export default function PDCASheet({
                       <span>Confirmation</span>
                     </div>
                   </th>
-                  <th rowSpan={2} className="py-1.5 px-1.5 text-center border-r border-b-2 border-[#475569] bg-[#ECEFF1] text-[14px] font-bold text-slate-800 leading-tight select-none">
-                    <div className="flex items-center justify-center gap-1.5 text-[14px] font-bold text-slate-800 leading-tight">
+                  <th
+                    rowSpan={2}
+                    style={{
+                      width: `${remarksWidth}px`,
+                      minWidth: `${remarksWidth}px`,
+                      maxWidth: `${remarksWidth}px`
+                    }}
+                    className="relative py-1.5 px-1.5 text-center border-r border-b-2 border-[#475569] bg-[#ECEFF1] text-[14px] font-bold text-slate-800 leading-tight select-none transition-[width] duration-150"
+                  >
+                    <div className="flex items-center justify-center gap-1.5 text-[14px] font-bold text-slate-800 leading-tight pr-1">
                       <Lock className="w-3.5 h-3.5 text-slate-700 flex-shrink-0" />
                       <span>Remarks</span>
                     </div>
+                    <span
+                      role="separator"
+                      aria-label="Resize Remarks column width"
+                      aria-orientation="vertical"
+                      aria-valuemin={MIN_REMARKS_WIDTH}
+                      aria-valuemax={MAX_REMARKS_WIDTH}
+                      aria-valuenow={remarksWidth}
+                      tabIndex={0}
+                      title={`Drag horizontally or use arrow keys to adjust Remarks column width (${remarksWidth}px)`}
+                      onPointerDown={startRemarksResize}
+                      onPointerMove={continueRemarksResize}
+                      onPointerUp={finishRemarksResize}
+                      onPointerCancel={finishRemarksResize}
+                      onLostPointerCapture={finishRemarksResize}
+                      onKeyDown={handleRemarksResizeKeyDown}
+                      className="group absolute inset-y-0 right-0 z-20 flex w-3 cursor-col-resize touch-none items-center justify-center hover:bg-blue-100/70 active:bg-blue-200 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-blue-500 transition-colors"
+                    >
+                      <span className="h-4 w-0.5 rounded-full bg-slate-400 opacity-0 group-hover:opacity-100 group-focus:opacity-100 group-active:opacity-100 transition-opacity" />
+                    </span>
                   </th>
                   {canShowRowActions && (
                     <th rowSpan={2} className="py-1.5 px-1 text-center border-r border-b-2 border-[#475569] bg-[#ECEFF1] text-[14px] font-bold text-slate-800 select-none">
@@ -8300,14 +8384,21 @@ export default function PDCASheet({
                         </td>
 
                         {/* 16. Remarks Column (Optional, cannot be filled by Responsible) */}
-                        <td className="p-1.5 align-top border-r border-b border-[#64748B] w-[180px] min-w-[160px] bg-white group-hover/row:bg-[#F8FAFC] focus-within:bg-blue-50/30 text-left">
+                        <td
+                          style={{
+                            width: `${remarksWidth}px`,
+                            minWidth: `${remarksWidth}px`,
+                            maxWidth: `${remarksWidth}px`
+                          }}
+                          className="p-1.5 align-top border-r border-b border-[#64748B] bg-white group-hover/row:bg-[#F8FAFC] focus-within:bg-blue-50/30 text-left"
+                        >
                           <AutoResizeTextarea
                             value={row.remarks || ''}
                             readOnly={!canEditRemarks}
                             onChange={(e) => handleCellChange(idx, 'remarks', e.target.value)}
                             placeholder={canEditRemarks ? 'Optional remarks...' : ''}
                             minHeight={44}
-                            colWidth={180}
+                            colWidth={remarksWidth}
                             className={`w-full bg-transparent border-0 outline-none px-1 py-0.5 text-[13px] leading-snug text-slate-800 ${!canEditRemarks ? 'cursor-default text-slate-600' : 'focus:bg-white focus:ring-1 focus:ring-inset focus:ring-blue-600 rounded'}`}
                           />
                         </td>
@@ -8344,7 +8435,8 @@ export default function PDCASheet({
                     );
                   };
 
-                  const renderedRows = visiblePdcaRows.slice(0, renderLimit).map((item) => (
+                  const pageStartIdx = (currentPage - 1) * PDCA_ROWS_PER_PAGE;
+                  const renderedRows = visiblePdcaRows.slice(pageStartIdx, pageStartIdx + PDCA_ROWS_PER_PAGE).map((item) => (
                     <MemoizedPdcaRow
                       key={item.idx}
                       renderRowRef={renderRowFnRef}
@@ -8365,6 +8457,7 @@ export default function PDCASheet({
                       dateColWidth={dateColWidth}
                       sectionColWidth={sectionColWidth}
                       lineAreaColWidth={lineAreaColWidth}
+                      remarksWidth={remarksWidth}
                       usesCheckboxMultiSelects={usesCheckboxMultiSelects}
                       isCftOpen={openCFTDropdown?.rowIndex === item.idx}
                       isStaffOpen={openStaffDropdown?.rowIndex === item.idx}
@@ -8483,11 +8576,39 @@ export default function PDCASheet({
               </tbody>
             </table>
 
-            {/* Compact bottom strip */}
-            <div className="bg-[#F8FAFC] border-t border-[#CBD5E1] px-3 py-1 flex items-center justify-between text-[11px] text-slate-500 shrink-0">
-              <div className="flex items-center gap-1.5">
+            {/* Compact bottom strip with pagination */}
+            <div className="bg-[#F8FAFC] border-t border-[#CBD5E1] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 shrink-0">
+              <div className="flex items-center gap-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                <span>{rows.length} rows</span>
+                <span>
+                  {visiblePdcaRows.length > 0
+                    ? `Showing ${(currentPage - 1) * PDCA_ROWS_PER_PAGE + 1}–${Math.min(currentPage * PDCA_ROWS_PER_PAGE, visiblePdcaRows.length)} of ${visiblePdcaRows.length} rows`
+                    : `0 visible rows (${rows.length} total)`}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={currentPage <= 1}
+                  className="inline-flex items-center gap-0.5 px-2 py-0.5 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-medium border border-slate-300 rounded shadow-2xs cursor-pointer text-[11px]"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>Previous</span>
+                </button>
+                <span className="px-2 font-semibold text-slate-700">
+                  Page {currentPage} of {totalPages}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={currentPage >= totalPages}
+                  className="inline-flex items-center gap-0.5 px-2 py-0.5 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-medium border border-slate-300 rounded shadow-2xs cursor-pointer text-[11px]"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
               </div>
 
               {canAddRow && (

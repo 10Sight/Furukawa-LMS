@@ -20,6 +20,7 @@ import {
   Loader2,
   Maximize2,
   Minimize2,
+  GripVertical,
 } from 'lucide-react';
 
 function dataUrlToUint8Array(dataUrl) {
@@ -508,6 +509,23 @@ export default function PTMDeliverablePreviewModal({
                 </button>
               </div>
             )}
+            {!isExcel && activeFile?.url && (
+              <div
+                draggable
+                onDragStart={(e) => {
+                  const drag = getDeliverableDragData(activeFile);
+                  if (!drag) return;
+                  e.dataTransfer.setData('DownloadURL', drag.downloadUrl);
+                  e.dataTransfer.setData('text/plain', drag.fileName);
+                  e.dataTransfer.effectAllowed = 'copy';
+                }}
+                title="Drag this file into WhatsApp, Mail, or Desktop"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-grab active:cursor-grabbing shadow-xs select-none"
+              >
+                <GripVertical className="w-3.5 h-3.5 text-slate-400" />
+                <span>Drag File</span>
+              </div>
+            )}
             {!isExcel && (
               <button
                 type="button"
@@ -575,7 +593,15 @@ export default function PTMDeliverablePreviewModal({
         )}
 
         {/* Body */}
-        <div className={`flex-1 overflow-auto ${isExcel ? 'bg-white p-0 flex flex-col' : 'min-h-[380px] bg-slate-100/70 p-4'}`}>
+        <div
+          className={`flex-1 overflow-auto ${
+            isExcel
+              ? 'bg-white p-0 flex flex-col'
+              : isFullDisplay
+                ? 'bg-slate-100/70 p-0 flex flex-col min-h-0'
+                : 'min-h-[380px] bg-slate-100/70 p-4'
+          }`}
+        >
           {loadingFile ? (
             <div className="w-full h-full min-h-[340px] flex flex-col items-center justify-center gap-2 text-slate-500">
               <Loader2 className="w-7 h-7 animate-spin text-blue-600" />
@@ -584,12 +610,12 @@ export default function PTMDeliverablePreviewModal({
           ) : (
             <>
               {fileType === 'image' && (
-                <div className="w-full h-full flex items-center justify-center overflow-auto">
+                <div className={`w-full h-full flex items-center justify-center overflow-auto ${isFullDisplay ? 'p-2' : ''}`}>
                   <img
                     src={activeFile.url}
                     alt={activeFile.name || 'Uploaded deliverable'}
                     style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}
-                    className="max-w-full max-h-[72vh] object-contain rounded-lg shadow-md bg-white transition-transform duration-150"
+                    className={`max-w-full ${isFullDisplay ? 'max-h-full' : 'max-h-[72vh]'} object-contain rounded-lg shadow-md bg-white transition-transform duration-150`}
                   />
                 </div>
               )}
@@ -598,13 +624,13 @@ export default function PTMDeliverablePreviewModal({
                 <iframe
                   src={pdfBlobUrl || activeFile.url}
                   title={activeFile.name || 'PDF Preview'}
-                  className="w-full h-[72vh] rounded-lg border border-slate-200 bg-white"
+                  className={`w-full ${isFullDisplay ? 'flex-1 h-full rounded-none border-0' : 'h-[72vh] rounded-lg border border-slate-200'} bg-white`}
                 />
               )}
 
           {fileType === 'ppt' && (
             pptError || !pptBuffer ? (
-              <div className="w-full min-h-[340px] flex flex-col items-center justify-center rounded-xl border border-amber-200 bg-white p-8 text-center shadow-xs">
+              <div className={`w-full ${isFullDisplay ? 'flex-1 h-full rounded-none border-0' : 'min-h-[340px] rounded-xl border border-amber-200'} flex flex-col items-center justify-center bg-white p-8 text-center shadow-xs`}>
                 <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600 mb-4">
                   <Presentation className="w-8 h-8" />
                 </div>
@@ -626,7 +652,7 @@ export default function PTMDeliverablePreviewModal({
             ) : (
               <div
                 ref={pptContainerRef}
-                className="w-full h-[72vh] overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-3"
+                className={`w-full ${isFullDisplay ? 'flex-1 h-full rounded-none border-0' : 'h-[72vh] rounded-lg border border-slate-200'} overflow-auto bg-slate-50 p-3`}
               />
             )
           )}

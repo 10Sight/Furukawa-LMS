@@ -686,6 +686,7 @@ export default function PTMMonthlyGraph({
       if (d.cumulKind) return;
       SERIES.forEach(s => { totals[s.key] += d[s.key]; });
     });
+    totals.total = sheetCumulativeStats.total;
     return totals;
   }, [currentDataset, isStaffPct, sheetCumulativeStats]);
 

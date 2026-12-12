@@ -13,6 +13,10 @@ import {
     getYy8FilterOptions,
     YY8_UPLOADS_DIR,
 } from "../controllers/yy8Ferruel.controller.js";
+import {
+    getYy8VisualInspectionOptions,
+    getYy8VisualInspectionRecords,
+} from "../controllers/yy8VisualInspection.controller.js";
 
 if (!fs.existsSync(YY8_UPLOADS_DIR)) {
     fs.mkdirSync(YY8_UPLOADS_DIR, { recursive: true });
@@ -29,6 +33,8 @@ router.put("/summary", updateMachineSummary);
 router.post("/yy8/ingest", ingestYy8Records);
 router.get("/yy8/records", getYy8Records);
 router.get("/yy8/filter-options", getYy8FilterOptions);
+router.get("/yy8/visual-inspection/options", getYy8VisualInspectionOptions);
+router.get("/yy8/visual-inspection", getYy8VisualInspectionRecords);
 router.use("/yy8/uploads", express.static(YY8_UPLOADS_DIR, { maxAge: "7d" }));
 
 export default router;

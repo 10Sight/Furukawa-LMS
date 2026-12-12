@@ -179,3 +179,43 @@ export function getYy8ImageUrl(relPath) {
   const clean = String(relPath).replace(/^\/+/, "");
   return `${MMI_API_BASE}/yy8/uploads/${clean}`;
 }
+
+export async function fetchYy8VisualInspectionOptions() {
+  const res = await fetch(`${MMI_API_BASE}/yy8/visual-inspection/options`, {
+    cache: "no-store",
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    return { ok: false, error: data?.error || `Failed (${res.status})`, stations: [], lines: ["LK"] };
+  }
+  return data;
+}
+
+export async function fetchYy8VisualInspection({
+  dateFrom = "",
+  dateTo = "",
+  station = "VISUAL",
+  lineNo = "LK",
+  search = "",
+  page = 1,
+  limit = 50,
+} = {}) {
+  const params = new URLSearchParams({
+    page: String(page),
+    limit: String(limit),
+  });
+  if (dateFrom) params.set("dateFrom", dateFrom);
+  if (dateTo) params.set("dateTo", dateTo);
+  if (station) params.set("station", station);
+  if (lineNo) params.set("lineNo", lineNo);
+  if (search) params.set("search", search);
+
+  const res = await fetch(`${MMI_API_BASE}/yy8/visual-inspection?${params.toString()}`, {
+    cache: "no-store",
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || `Failed to fetch Visual Inspection data (${res.status})`);
+  }
+  return data;
+}

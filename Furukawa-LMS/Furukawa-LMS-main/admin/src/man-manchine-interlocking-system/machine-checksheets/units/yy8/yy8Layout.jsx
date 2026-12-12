@@ -28,6 +28,7 @@ import {
   fetchYy8FilterOptions,
   getYy8ImageUrl,
 } from '../../../services/machineStatusService';
+import Yy8VisualInspectionView from './Yy8VisualInspectionView';
 
 const YY8_PROCESSES = [
   'Power strip',
@@ -801,6 +802,11 @@ export default function Yy8Layout({ selectedUnitLocation = 'Gujrat' }) {
             </div>
           </div>
             </>
+          ) : activeProcess === 'Dimension Inspection' ||
+            activeProcess === 'ECT Inspection' ||
+            activeProcess === 'With Stand Voltage tester' ||
+            activeProcess === 'Visual Inspection' ? (
+            <Yy8VisualInspectionView currentUnit={currentUnit} processName={activeProcess} />
           ) : (
             <div className="flex flex-col gap-4">
               <div className="bg-white border border-slate-200 rounded-2xl px-6 py-4 shadow-sm flex flex-wrap items-center justify-between gap-4">

@@ -2,6 +2,7 @@ import machineStatusRouter from "./routers/machineStatus.router.js";
 import machineStatusRegistry from "./services/machineStatusRegistry.service.js";
 import MachineShiftLog from "./models/machineShiftLog.model.js";
 import Yy8FerruelRecord from "./models/yy8FerruelRecord.model.js";
+import Yy8MisRecord from "./models/yy8MisRecord.model.js";
 import { poolPromise } from "../db/connectDB.js";
 
 machineStatusRegistry.startWatchdog();
@@ -12,6 +13,7 @@ const hydrationPromise = poolPromise
         if (!pool) return;
         await MachineShiftLog.init();
         await Yy8FerruelRecord.init();
+        await Yy8MisRecord.init();
         await machineStatusRegistry.hydrateProdDayTotals();
     })
     .catch(() => {});
@@ -19,4 +21,4 @@ const hydrationPromise = poolPromise
 machineStatusRegistry.setHydrationPromise(hydrationPromise);
 
 export default machineStatusRouter;
-export { machineStatusRegistry, MachineShiftLog, Yy8FerruelRecord };
+export { machineStatusRegistry, MachineShiftLog, Yy8FerruelRecord, Yy8MisRecord };

@@ -24,7 +24,7 @@ class Yy8MisRecord {
                         id INT IDENTITY(1,1) PRIMARY KEY,
                         recordDate DATETIME NOT NULL,
                         itemName NVARCHAR(100) NULL,
-                        lineNo NVARCHAR(30) NOT NULL,
+                        [lineNo] NVARCHAR(30) NOT NULL,
                         harnessTag NVARCHAR(150) NOT NULL,
                         binNo NVARCHAR(150) NULL,
                         pkdYn NVARCHAR(255) NULL,
@@ -35,13 +35,13 @@ class Yy8MisRecord {
                         hVoltage NVARCHAR(255) NULL,
                         visual NVARCHAR(255) NULL,
                         syncedAt DATETIME NOT NULL DEFAULT GETDATE(),
-                        CONSTRAINT UQ_mmi_yy8_mis UNIQUE (harnessTag, recordDate, lineNo)
+                        CONSTRAINT UQ_mmi_yy8_mis UNIQUE (harnessTag, recordDate, [lineNo])
                     )
                 `);
                 await migrationHelper.ensureIndexExists(
                     "mmi_yy8_mis_records",
                     "IX_mmi_yy8_mis_date_line",
-                    "CREATE INDEX IX_mmi_yy8_mis_date_line ON mmi_yy8_mis_records(recordDate DESC, lineNo)"
+                    "CREATE INDEX IX_mmi_yy8_mis_date_line ON mmi_yy8_mis_records(recordDate DESC, [lineNo])"
                 );
             }
             logger.info("mmi_yy8_mis_records table verified/created in MSSQL.");
@@ -102,12 +102,12 @@ class Yy8MisRecord {
                 USING (
                     VALUES ${valuePlaceholders}
                 ) AS src (
-                    recordDate, itemName, lineNo, harnessTag, binNo, pkdYn,
+                    recordDate, itemName, [lineNo], harnessTag, binNo, pkdYn,
                     routing, torque, dimension, ect, hVoltage, visual
                 )
                 ON target.harnessTag = src.harnessTag
                    AND target.recordDate = src.recordDate
-                   AND target.lineNo = src.lineNo
+                   AND target.[lineNo] = src.[lineNo]
                 WHEN MATCHED THEN
                     UPDATE SET
                         itemName = src.itemName,
@@ -122,11 +122,11 @@ class Yy8MisRecord {
                         syncedAt = GETDATE()
                 WHEN NOT MATCHED THEN
                     INSERT (
-                        recordDate, itemName, lineNo, harnessTag, binNo, pkdYn,
+                        recordDate, itemName, [lineNo], harnessTag, binNo, pkdYn,
                         routing, torque, dimension, ect, hVoltage, visual, syncedAt
                     )
                     VALUES (
-                        src.recordDate, src.itemName, src.lineNo, src.harnessTag, src.binNo, src.pkdYn,
+                        src.recordDate, src.itemName, src.[lineNo], src.harnessTag, src.binNo, src.pkdYn,
                         src.routing, src.torque, src.dimension, src.ect, src.hVoltage, src.visual, GETDATE()
                     );
                 `,
@@ -152,7 +152,7 @@ class Yy8MisRecord {
         const params = [dateFrom, dateToExclusive];
 
         if (lineNo && lineNo.toUpperCase() !== "ALL") {
-            whereClauses.push("UPPER(LTRIM(RTRIM(lineNo))) = UPPER(?)");
+            whereClauses.push("UPPER(LTRIM(RTRIM([lineNo]))) = UPPER(?)");
             params.push(lineNo);
         }
 
@@ -186,7 +186,7 @@ class Yy8MisRecord {
             SELECT
                 CONVERT(VARCHAR(19), recordDate, 120) AS Date,
                 itemName    AS ITEMNAME,
-                lineNo      AS LNO,
+                [lineNo]    AS LNO,
                 harnessTag  AS HarnessTag,
                 binNo       AS Bin_No,
                 pkdYn       AS pkd_yn,

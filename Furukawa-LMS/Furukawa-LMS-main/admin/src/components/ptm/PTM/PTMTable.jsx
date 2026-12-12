@@ -21,7 +21,11 @@ import { apqpApi, employeeApi } from '../../services/api';
 import PTMDeliverableUploadModal from './PTMDeliverableUploadModal';
 import PTMDeliverablePreviewModal from './PTMDeliverablePreviewModal';
 import { parsePtmDate } from './PTMMonthlyGraph';
-import { copyDeliverableToClipboard } from '../../../utils/ptmDeliverableClipboard.js';
+import {
+  copyDeliverableToClipboard,
+  getDeliverableDragData,
+  readCopiedDeliverableFromAppClipboard,
+} from '../../../utils/ptmDeliverableClipboard.js';
 
 const COLLAPSE_PREFS_STORAGE_KEY = 'ptm_table_collapse_prefs';
 
@@ -54,6 +58,7 @@ import {
   Plus,
   Trash2,
   Copy,
+  ClipboardPaste,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -714,10 +719,18 @@ export default function PTMTable({
     actions: DEFAULT_ACTION_COLUMN_WIDTH,
   });
   const [copiedAttachmentKey, setCopiedAttachmentKey] = useState('');
+  const [copiedDeliverable, setCopiedDeliverable] = useState(() => readCopiedDeliverableFromAppClipboard());
   const copyAttachmentTimerRef = useRef(null);
 
   useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key === 'ptm_copied_deliverable_item') {
+        setCopiedDeliverable(readCopiedDeliverableFromAppClipboard());
+      }
+    };
+    window.addEventListener('storage', onStorage);
     return () => {
+      window.removeEventListener('storage', onStorage);
       if (copyAttachmentTimerRef.current) {
         clearTimeout(copyAttachmentTimerRef.current);
       }
@@ -734,6 +747,7 @@ export default function PTMTable({
         rowId: row?.id || '',
         fileIndex: fileIdx,
       });
+      setCopiedDeliverable(readCopiedDeliverableFromAppClipboard());
       setCopiedAttachmentKey(copyKey);
       if (copyAttachmentTimerRef.current) {
         clearTimeout(copyAttachmentTimerRef.current);
@@ -1871,6 +1885,16 @@ export default function PTMTable({
     if (showToast) {
       showToast(newFiles.length === 1 ? `✓ Attached ${newFiles[0].name}` : `✓ Attached ${newFiles.length} files`);
     }
+  };
+
+  const handlePasteDeliverableAttachment = (rowIndex) => {
+    const copied = readCopiedDeliverableFromAppClipboard();
+    if (!copied?.url) return;
+    handleDeliverableUploadSuccess(rowIndex, {
+      ...copied,
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      lastModified: Date.now(),
+    });
   };
 
   const buildDeliverableExcelHref = (row, fileIdx) => {
@@ -3415,80 +3439,87 @@ export default function PTMTable({
                                         const isExcelFile = fileItem.type === 'excel' || /\.(xlsx?|csv)$/i.test(fileItem.name || '');
                                         const excelHref = isExcelFile ? buildDeliverableExcelHref(row, fileIdx) : '';
                                         return (
-                                        <div
-                                          key={fileItem.id || `${fileItem.name}-${fileIdx}`}
-                                          className="flex min-w-0 items-center gap-1 rounded bg-blue-50/90 border border-blue-200 px-1.5 py-0.5 hover:bg-blue-100/80 transition-colors"
-                                          title={isExcelFile && excelHref ? `Open ${fileItem.name} in Real Excel Editor` : `Click to view ${fileItem.name}`}
-                                        >
-                                          {isExcelFile && excelHref ? (
-                                            <a
-                                              href={excelHref}
-                                              target="_blank"
-                                              rel="noopener noreferrer"
-                                              onClick={(e) => handleOpenExcelHyperlink(e, row, fileItem, fileIdx, excelHref)}
-                                              className="flex items-center gap-1 min-w-0 max-w-[90px] truncate cursor-pointer text-left no-underline"
-                                            >
-                                              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                              <span className="text-[11px] font-semibold text-blue-700 underline decoration-blue-300 truncate">
-                                                {fileItem.name}
-                                              </span>
-                                            </a>
-                                          ) : (
+                                          <div
+                                            key={fileItem.id || `${fileItem.name}-${fileIdx}`}
+                                            draggable={Boolean(fileItem?.url)}
+                                            onDragStart={(e) => {
+                                              const drag = getDeliverableDragData(fileItem);
+                                              if (!drag) return;
+                                              e.dataTransfer.setData('DownloadURL', drag.downloadUrl);
+                                              e.dataTransfer.setData('text/plain', drag.fileName);
+                                              e.dataTransfer.effectAllowed = 'copy';
+                                            }}
+                                            className="flex min-w-0 items-center gap-1 rounded bg-blue-50/90 border border-blue-200 px-1.5 py-0.5 hover:bg-blue-100/80 transition-colors"
+                                            title={isExcelFile && excelHref ? `Open ${fileItem.name} in Real Excel Editor (or drag to attach)` : `Click to view ${fileItem.name} (or drag to attach)`}
+                                          >
+                                            {isExcelFile && excelHref ? (
+                                              <a
+                                                href={excelHref}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                onClick={(e) => handleOpenExcelHyperlink(e, row, fileItem, fileIdx, excelHref)}
+                                                className="flex items-center gap-1 min-w-0 max-w-[90px] truncate cursor-pointer text-left no-underline"
+                                              >
+                                                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                                <span className="text-[11px] font-semibold text-blue-700 underline decoration-blue-300 truncate">
+                                                  {fileItem.name}
+                                                </span>
+                                              </a>
+                                            ) : (
+                                              <button
+                                                type="button"
+                                                onClick={() => setDeliverablePreviewModal({ isOpen: true, file: fileItem, rowIndex: originalIndex, fileIndex: fileIdx })}
+                                                className="flex items-center gap-1 min-w-0 max-w-[90px] truncate cursor-pointer text-left"
+                                              >
+                                                {fileItem.type === 'pdf' ? (
+                                                  <FileText className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                                ) : fileItem.type === 'excel' ? (
+                                                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                                ) : (fileItem.type === 'ppt' || /\.pptx?$/i.test(fileItem.name || '')) ? (
+                                                  <Presentation className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                                ) : (
+                                                  <ImageIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                                                )}
+                                                <span className="text-[11px] font-semibold text-blue-700 underline decoration-blue-300 truncate">
+                                                  {fileItem.name}
+                                                </span>
+                                              </button>
+                                            )}
                                             <button
                                               type="button"
-                                              onClick={() => setDeliverablePreviewModal({ isOpen: true, file: fileItem, rowIndex: originalIndex, fileIndex: fileIdx })}
-                                              className="flex items-center gap-1 min-w-0 max-w-[90px] truncate cursor-pointer text-left"
-                                            >
-                                              {fileItem.type === 'pdf' ? (
-                                                <FileText className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                                              ) : fileItem.type === 'excel' ? (
-                                                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                              ) : (fileItem.type === 'ppt' || /\.pptx?$/i.test(fileItem.name || '')) ? (
-                                                <Presentation className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                                              ) : (
-                                                <ImageIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                                              )}
-                                              <span className="text-[11px] font-semibold text-blue-700 underline decoration-blue-300 truncate">
-                                                {fileItem.name}
-                                              </span>
-                                            </button>
-                                          )}
-                                          <button
-                                            type="button"
-                                            onClick={(e) => handleCopyDeliverableAttachment(e, row, fileItem, fileIdx)}
-                                            title={
-                                              copiedAttachmentKey === `${row?.id || 'row'}-${fileItem?.id || fileIdx}`
-                                                ? 'Copied! Ready to paste in mail'
-                                                : `Copy ${fileItem?.name || 'attachment'} to paste in mail`
-                                            }
-                                            className={`p-0.5 rounded cursor-pointer shrink-0 transition-colors ${
-                                              copiedAttachmentKey === `${row?.id || 'row'}-${fileItem?.id || fileIdx}`
+                                              onClick={(e) => handleCopyDeliverableAttachment(e, row, fileItem, fileIdx)}
+                                              title={
+                                                copiedAttachmentKey === `${row?.id || 'row'}-${fileItem?.id || fileIdx}`
+                                                  ? 'Copied! Ready to paste in mail'
+                                                  : `Copy ${fileItem?.name || 'attachment'} to paste in mail`
+                                              }
+                                              className={`p-0.5 rounded cursor-pointer shrink-0 transition-colors ${copiedAttachmentKey === `${row?.id || 'row'}-${fileItem?.id || fileIdx}`
                                                 ? 'text-emerald-600 bg-emerald-50'
                                                 : 'text-slate-400 hover:text-blue-600'
-                                            }`}
-                                          >
-                                            {copiedAttachmentKey === `${row?.id || 'row'}-${fileItem?.id || fileIdx}` ? (
-                                              <Check className="w-3 h-3 stroke-[2.5]" />
-                                            ) : (
-                                              <Copy className="w-3 h-3" />
-                                            )}
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              setDeleteAttachmentModal({
-                                                isOpen: true,
-                                                rowIndex: originalIndex,
-                                                fileIndex: fileIdx,
-                                                fileName: fileItem?.name || 'this attachment',
-                                              })
-                                            }
-                                            title="Remove attachment"
-                                            className="p-0.5 rounded text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
-                                          >
-                                            <X className="w-3 h-3 stroke-[2.5]" />
-                                          </button>
-                                        </div>
+                                                }`}
+                                            >
+                                              {copiedAttachmentKey === `${row?.id || 'row'}-${fileItem?.id || fileIdx}` ? (
+                                                <Check className="w-3 h-3 stroke-[2.5]" />
+                                              ) : (
+                                                <Copy className="w-3 h-3" />
+                                              )}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setDeleteAttachmentModal({
+                                                  isOpen: true,
+                                                  rowIndex: originalIndex,
+                                                  fileIndex: fileIdx,
+                                                  fileName: fileItem?.name || 'this attachment',
+                                                })
+                                              }
+                                              title="Remove attachment"
+                                              className="p-0.5 rounded text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
+                                            >
+                                              <X className="w-3 h-3 stroke-[2.5]" />
+                                            </button>
+                                          </div>
                                         );
                                       })}
                                       <button
@@ -3500,6 +3531,17 @@ export default function PTMTable({
                                         <Upload className="w-3 h-3" />
                                         <span>{attachedFiles.length > 0 ? 'Add' : 'Upload'}</span>
                                       </button>
+                                      {copiedDeliverable?.url && canEditCell(row, 'deliverableRequired') && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handlePasteDeliverableAttachment(originalIndex)}
+                                          className="flex items-center gap-1 px-1.5 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-semibold cursor-pointer transition-colors shadow-2xs shrink-0"
+                                          title={`Paste copied attachment: ${copiedDeliverable.name}`}
+                                        >
+                                          <ClipboardPaste className="w-3 h-3" />
+                                          <span>Paste</span>
+                                        </button>
+                                      )}
                                     </div>
                                   );
                                 })()}
@@ -4404,19 +4446,19 @@ export default function PTMTable({
         }
         editHref={
           sheetKey &&
-          deliverablePreviewModal.rowIndex !== null &&
-          rows[deliverablePreviewModal.rowIndex]?.id &&
-          deliverablePreviewModal.fileIndex !== null
+            deliverablePreviewModal.rowIndex !== null &&
+            rows[deliverablePreviewModal.rowIndex]?.id &&
+            deliverablePreviewModal.fileIndex !== null
             ? (() => {
-                let returnTo = '/cms/ptm';
-                try {
-                  const topLoc = window.top?.location || window.location;
-                  if (topLoc?.pathname) {
-                    returnTo = `${topLoc.pathname}${topLoc.search || ''}`;
-                  }
-                } catch { /* cross-origin fallback */ }
-                return `/ptm/excel-editor?sheetKey=${encodeURIComponent(sheetKey)}&rowId=${encodeURIComponent(rows[deliverablePreviewModal.rowIndex].id)}&fileIndex=${deliverablePreviewModal.fileIndex}&returnTo=${encodeURIComponent(returnTo)}`;
-              })()
+              let returnTo = '/cms/ptm';
+              try {
+                const topLoc = window.top?.location || window.location;
+                if (topLoc?.pathname) {
+                  returnTo = `${topLoc.pathname}${topLoc.search || ''}`;
+                }
+              } catch { /* cross-origin fallback */ }
+              return `/ptm/excel-editor?sheetKey=${encodeURIComponent(sheetKey)}&rowId=${encodeURIComponent(rows[deliverablePreviewModal.rowIndex].id)}&fileIndex=${deliverablePreviewModal.fileIndex}&returnTo=${encodeURIComponent(returnTo)}`;
+            })()
             : ''
         }
         onBeforeOpenEdit={async () => {

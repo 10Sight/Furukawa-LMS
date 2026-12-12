@@ -1,5 +1,44 @@
 import axiosInstance from '@/services/requests/axiosInstance.js';
 
+const PTM_COPIED_DELIVERABLE_KEY = 'ptm_copied_deliverable_item';
+let inMemoryCopiedDeliverable = null;
+
+export function saveCopiedDeliverableToAppClipboard(file) {
+  if (!file?.url) return null;
+  const payload = {
+    name: file.name || 'deliverable',
+    type: detectDeliverableType(file),
+    size: file.size || 0,
+    url: file.url,
+    lastModified: file.lastModified || Date.now(),
+  };
+  inMemoryCopiedDeliverable = payload;
+  try {
+    localStorage.setItem(PTM_COPIED_DELIVERABLE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota errors; in-memory copy remains available
+  }
+  return payload;
+}
+
+export function readCopiedDeliverableFromAppClipboard() {
+  if (inMemoryCopiedDeliverable?.url) {
+    return inMemoryCopiedDeliverable;
+  }
+  try {
+    const raw = localStorage.getItem(PTM_COPIED_DELIVERABLE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed?.url) {
+      inMemoryCopiedDeliverable = parsed;
+      return parsed;
+    }
+  } catch {
+    // Ignore parse/storage errors
+  }
+  return null;
+}
+
 function escapeHtml(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
@@ -92,16 +131,63 @@ function legacyCopyText(text) {
   }
 }
 
+export function getDeliverableMimeType(fileName, fileType = '') {
+  const name = String(fileName || '').toLowerCase();
+  if (/\.pdf$/i.test(name) || fileType === 'pdf') return 'application/pdf';
+  if (/\.xlsx$/i.test(name)) return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  if (/\.xls$/i.test(name)) return 'application/vnd.ms-excel';
+  if (/\.csv$/i.test(name)) return 'text/csv';
+  if (/\.pptx$/i.test(name)) return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+  if (/\.ppt$/i.test(name) || fileType === 'ppt') return 'application/vnd.ms-powerpoint';
+  if (/\.png$/i.test(name)) return 'image/png';
+  if (/\.jpe?g$/i.test(name)) return 'image/jpeg';
+  if (/\.webp$/i.test(name)) return 'image/webp';
+  if (/\.svg$/i.test(name)) return 'image/svg+xml';
+  if (fileType === 'excel') return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  return 'application/octet-stream';
+}
+
+export function getDeliverableDragData(file) {
+  if (!file?.url) return null;
+  const fileName = file.name || 'deliverable';
+  const fileType = detectDeliverableType(file);
+  const mimeType = getDeliverableMimeType(fileName, fileType);
+  const absoluteUrl = toAbsoluteDeliverableUrl(file.url);
+  if (!absoluteUrl) return null;
+  return {
+    fileName,
+    mimeType,
+    absoluteUrl,
+    downloadUrl: `${mimeType}:${fileName}:${absoluteUrl}`,
+  };
+}
+
+async function fetchDeliverableBlob(srcUrl, fallbackMime = 'application/octet-stream') {
+  const response = await fetch(srcUrl);
+  if (!response.ok) {
+    throw new Error('Failed to load attachment file');
+  }
+  const blob = await response.blob();
+  if (!blob.type || blob.type === 'application/octet-stream') {
+    return new Blob([blob], { type: fallbackMime });
+  }
+  return blob;
+}
+
 /**
- * Copies an uploaded PTM deliverable to the clipboard for pasting into mail.
- * Images are written as image/png for direct inline paste; PDF/PPT/Excel files
- * are written as a rich HTML link + plain URL.
+ * Copies an uploaded PTM deliverable to the clipboard.
+ * Images are written as image/png for direct inline paste.
+ * PDF/PPT/Excel files attempt native file-blob clipboard write first, and if
+ * blocked by the browser's clipboard security policy, fall back to rich HTML
+ * link + plain text copy (never downloading the file).
  */
 export async function copyDeliverableToClipboard(file, options = {}) {
   const resolved = await resolveDeliverableFile(file, options);
   if (!resolved?.url) {
     throw new Error('Attachment URL is not available');
   }
+
+  saveCopiedDeliverableToAppClipboard(resolved);
 
   const fileName = resolved.name || 'deliverable';
   const fileType = detectDeliverableType(resolved);
@@ -119,6 +205,22 @@ export async function copyDeliverableToClipboard(file, options = {}) {
       return { ok: true, mode: 'image', fileName };
     } catch (err) {
       console.warn('Image clipboard write failed, falling back to link copy:', err);
+    }
+  }
+
+  if (
+    fileType !== 'image' &&
+    typeof navigator !== 'undefined' &&
+    navigator.clipboard?.write &&
+    typeof ClipboardItem !== 'undefined'
+  ) {
+    try {
+      const mimeType = getDeliverableMimeType(fileName, fileType);
+      const fileBlob = await fetchDeliverableBlob(absoluteUrl, mimeType);
+      await navigator.clipboard.write([new ClipboardItem({ [mimeType]: fileBlob })]);
+      return { ok: true, mode: 'file', fileName };
+    } catch (err) {
+      console.warn('Direct file clipboard write not permitted by browser, falling back to link copy:', err);
     }
   }
 

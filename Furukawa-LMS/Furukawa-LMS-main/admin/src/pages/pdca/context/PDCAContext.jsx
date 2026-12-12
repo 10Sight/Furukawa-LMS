@@ -143,13 +143,13 @@ export function PDCAProvider({ children }) {
       let total = Infinity;
       let receivedRecords = false;
       while (records.length < total) {
-        const result = await pdcaApi.getRecords({ page, limit: 100 });
+        const result = await pdcaApi.getRecords({ page, limit: 10 });
         const pageRecords = result?.records || (Array.isArray(result) ? result : null);
         if (!Array.isArray(pageRecords)) break;
         receivedRecords = true;
         records.push(...pageRecords);
         total = Number(result?.total);
-        if (!pageRecords.length || pageRecords.length < 100 || !Number.isFinite(total)) break;
+        if (!pageRecords.length || pageRecords.length < 10 || !Number.isFinite(total)) break;
         page += 1;
       }
       if (receivedRecords) {

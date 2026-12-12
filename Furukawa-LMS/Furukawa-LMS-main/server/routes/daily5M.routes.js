@@ -37,7 +37,8 @@ router.get("/record/:id", verifyJWT, get5MRecordById);
 router.post("/record/:id/approve", verifyJWT, approve5MRecord);
 router.post("/record/:id/decline", verifyJWT, decline5MRecord);
 router.get("/approvals/status", verifyJWT, getApprovalStatus);
-router.get("/approvals/queue", verifyJWT, authorizeRoles("ADMIN", "SUPERADMIN", "daily5m:approve"), getApprovalQueue5MRecords);
+// Open to every signed-in user: the controller scopes the list (view-only for non-approvers)
+router.get("/approvals/queue", verifyJWT, getApprovalQueue5MRecords);
 router.delete("/record/:id", verifyJWT, authorizeRoles("ADMIN", "SUPERADMIN", "daily5m:delete", "daily5m:dashboard_manage"), delete5MRecord);
 
 // Legacy/Compatibility: The previous fetchConfig was "GET /:departmentId". 

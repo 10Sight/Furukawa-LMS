@@ -10,15 +10,15 @@ import {
 
 export const TRACK_X = {
   1: 18,
-  2: 42,
+  2: 44,
   3: 64,
-  4: 86,
-  5: 108,
-  6: 130,
-  7: 152,
-  8: 174,
+  4: 100,
+  5: 118,
+  6: 136,
+  7: 154,
+  8: 176,
   9: 196,
-  10: 224,
+  10: 228,
 };
 
 /**
@@ -85,7 +85,7 @@ const FlowchartDiagramCell = memo(function FlowchartDiagramCell({
         {/* 1. Horizontal connecting lines */}
         {hLines.map((hl, i) => {
           const x1 = TRACK_X[hl.fromTrack] ?? 18;
-          const x2 = TRACK_X[hl.toTrack] ?? 224;
+          const x2 = TRACK_X[hl.toTrack] ?? 228;
           return (
             <line
               key={`h-${i}`}
@@ -93,6 +93,7 @@ const FlowchartDiagramCell = memo(function FlowchartDiagramCell({
               y1="50%"
               x2={Math.max(x1, x2)}
               y2="50%"
+              transform={hl.offsetY ? `translate(0, ${hl.offsetY})` : undefined}
               stroke="#0f172a"
               strokeWidth="1.8"
             />
@@ -120,34 +121,37 @@ const FlowchartDiagramCell = memo(function FlowchartDiagramCell({
         {/* 3. Directional Arrows */}
         {arrows.map((arr, i) => {
           const ax = TRACK_X[arr.track] ?? 18;
+          const isOnNode = arr.track === nodeTrack;
+          const offset = isOnNode ? 10 : 1;
+          const oy = arr.offsetY || 0;
+
+          let pts = '';
           if (arr.direction === 'down') {
-            return (
+            pts = `-3.5,${-6 - offset} 3.5,${-6 - offset} 0,${-offset}`;
+          } else if (arr.direction === 'left') {
+            pts = `${6 + offset},-3.5 ${6 + offset},3.5 ${offset},0`;
+          } else if (arr.direction === 'right') {
+            pts = `${-6 - offset},-3.5 ${-6 - offset},3.5 ${-offset},0`;
+          } else {
+            return null;
+          }
+
+          return (
+            <svg
+              key={`arr-${i}`}
+              x={ax}
+              y="50%"
+              width="1"
+              height="1"
+              overflow="visible"
+            >
               <polygon
-                key={`arr-${i}`}
-                points={`${ax - 3.5},calc(50% - 6px) ${ax + 3.5},calc(50% - 6px) ${ax},calc(50% - 0.5px)`}
+                points={pts}
+                transform={oy ? `translate(0, ${oy})` : undefined}
                 fill="#0f172a"
               />
-            );
-          }
-          if (arr.direction === 'left') {
-            return (
-              <polygon
-                key={`arr-${i}`}
-                points={`${ax + 6},calc(50% - 3.5px) ${ax + 6},calc(50% + 3.5px) ${ax + 0.5},50%`}
-                fill="#0f172a"
-              />
-            );
-          }
-          if (arr.direction === 'right') {
-            return (
-              <polygon
-                key={`arr-${i}`}
-                points={`${ax - 6},calc(50% - 3.5px) ${ax - 6},calc(50% + 3.5px) ${ax - 0.5},50%`}
-                fill="#0f172a"
-              />
-            );
-          }
-          return null;
+            </svg>
+          );
         })}
       </svg>
 

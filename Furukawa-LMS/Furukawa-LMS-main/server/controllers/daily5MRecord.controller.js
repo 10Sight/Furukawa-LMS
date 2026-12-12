@@ -5,7 +5,7 @@ import { ApiError } from "../utils/ApiError.js";
 import NotificationService from "../services/notification.service.js";
 import { executeQuery } from "../db/mssqlHelper.js";
 import logAudit from "../utils/auditLogger.js";
-import { canActOnRow, matchesDaily5MRouting, resolveApprovableSources, isDaily5MQueueAdmin, summarizeApprovalGroups } from "../../shared/daily5mRouting.js";
+import { canActOnRow, matchesDaily5MRouting, resolveQueueSources, isDaily5MQueueAdmin, hasDaily5MApprovePermission, summarizeApprovalGroups } from "../../shared/daily5mRouting.js";
 import {
     enforceRejectReasons, rowKey, rowStateOf, ROW_STATE, ROW_STATUS_FILTERS,
     DAILY_5M_MAX_ROWS, isRowActive, removeRowsFromRecordData, getRowFields
@@ -14,9 +14,13 @@ import {
     applyDimCheckLocks, findChangedLockedRows, findDimCheckSequenceError, getRowDimCheckLockedCount,
     isLegacyDimLockStatus, lockCompletedDimChecks, describeLockedChange, DIM_CHECK_COUNT
 } from "../../shared/daily5mDimensionCheck.js";
+import { validateMandatoryRows, formatMandatoryErrors, findSaveBlockers } from "../../shared/daily5mMandatory.js";
 import { scope5MRequestFor, canView5MRecord, canViewAll5MRecords } from "../utils/daily5mScope.util.js";
 import { hasAnyPermission } from "../middlewares/roleAuth.middleware.js";
 import { formatLocalDate } from "../utils/istDate.util.js";
+
+// Get Approval status summary
+const APPROVAL_QUEUE_TABS = ['pending', 'approved', 'rejected'];
 
 // Rows whose saved decision (approved, or rejected/declined) this save changes - including clearing it
 // back to pending. Changing a decision needs admin or daily5m:change_row_status; approval routing and
@@ -346,6 +350,15 @@ export const create5MRecord = async (req, res, next) => {
         if (sequenceError) {
             return next(new ApiError(sequenceError.message, 400));
         }
+        // Every column except Containment Action is mandatory. Checked on the rows whose data this save
+        // changes and on rows being approved (an incomplete row can't be approved; it can be rejected),
+        // so a plain approve/reject save never fails on someone else's empty column.
+        const mandatoryErrors = findSaveBlockers(recordData, alignedPreviousRecordData, formType);
+        if (mandatoryErrors.length > 0) {
+            const approving = mandatoryErrors.find(e => mandatoryErrors.approvedRows.has(e.rowIndex));
+            const prefix = approving ? `Row ${approving.rowNo} can't be approved until it is complete. ` : '';
+            return next(new ApiError(`${prefix}${formatMandatoryErrors(mandatoryErrors).join(' ')}`, 400));
+        }
         const changedLockedRows = findChangedLockedRows(recordData, alignedPreviousRecordData, formType, { legacyLock: legacyDimLock });
         if (changedLockedRows.length > 0) {
             if (!is5MAdmin(req.user)) {
@@ -359,7 +372,7 @@ export const create5MRecord = async (req, res, next) => {
             recordData,
             previousRecordData: alignedPreviousRecordData,
             formType,
-            // "Save Daily 5M" locks completed rows; the save that only opens the submit preview does not
+            // Save locks the complete checks of active rows (the UI always finalizes; false is kept for old clients)
             finalize: finalizeDimChecks !== false,
             user: req.user,
             nowIso: new Date().toISOString(),
@@ -376,7 +389,11 @@ export const create5MRecord = async (req, res, next) => {
             formType,
             sessionId,
             adminRemarks,
-            submittedBy: userId
+            submittedBy: userId,
+            // Names stored with the version, so the sheet keeps them after the user is removed
+            submitterName: req.user?.fullName || null,
+            savedBy: userId,
+            savedByName: req.user?.fullName || null
         });
 
         if (removedRows.length > 0 || clearedRows.length > 0) {
@@ -711,9 +728,8 @@ const logDimCheckLocks = (req, recordId, sessionId, dimLocks) => {
         .catch(err => console.error("logAudit(LOCK_DAILY_5M_ROW_DIM_CHECK) failed:", err.message));
 };
 
-// Submitting (Save or Submit & Send Email in the preview) locks every complete Dimension Check, the
-// same as "Save Daily 5M". Only the session's latest version can be submitted, so the lock lands on
-// what the sheet shows. Returns { recordData } or { error }.
+// Mailing (and the legacy submit endpoint) locks every complete Dimension Check, the same as Save.
+// Only the session's latest version can be mailed, so the lock lands on what the sheet shows. Returns { recordData } or { error }.
 const lockDimChecksOnSubmit = async (record, req) => {
     const [latest] = await executeQuery(
         `SELECT TOP 1 id FROM daily_5m_records WHERE sessionId = ? ORDER BY createdAt DESC, id DESC`,
@@ -742,7 +758,7 @@ export const submit5MRecord = async (req, res, next) => {
         if (locked.error) return next(locked.error);
 
         // Update record status to 'SUBMITTED' in database
-        await Daily5MRecord.updateStatus(id, 'SUBMITTED', req.user.id);
+        await Daily5MRecord.updateStatus(id, 'SUBMITTED', req.user.id, req.user.fullName);
 
         logAudit(req.user.id, "SUBMIT_DAILY_5M_RECORD", { recordId: id }, { resourceType: "DAILY_5M_RECORD", resourceId: id, req })
             .catch(err => console.error("logAudit(SUBMIT_DAILY_5M_RECORD) failed:", err.message));
@@ -764,6 +780,12 @@ export const send5MEmail = async (req, res, next) => {
         const loaded = await load5MRecordForWrite(req, next, "send5MEmail");
         if (!loaded) return;
         const { record } = loaded;
+
+        // Only a complete sheet is mailed: every column except Containment Action
+        const mandatoryErrors = validateMandatoryRows(record.recordData || {}, record.formType, DAILY_5M_MAX_ROWS);
+        if (mandatoryErrors.length > 0) {
+            return next(new ApiError(`Complete the sheet before mailing it. ${formatMandatoryErrors(mandatoryErrors).join(' ')}`, 400));
+        }
 
         const locked = await lockDimChecksOnSubmit(record, req);
         if (locked.error) return next(locked.error);
@@ -822,7 +844,7 @@ export const approve5MRecord = async (req, res, next) => {
 
         if (!await authorize5MRecordDecision(req, next, "approve5MRecord")) return;
 
-        const success = await Daily5MRecord.updateStatus(id, 'APPROVED', userId);
+        const success = await Daily5MRecord.updateStatus(id, 'APPROVED', userId, req.user.fullName);
 
         if (!success) {
             return next(new ApiError("Record not found", 404));
@@ -848,7 +870,7 @@ export const decline5MRecord = async (req, res, next) => {
 
         if (!await authorize5MRecordDecision(req, next, "decline5MRecord")) return;
 
-        const success = await Daily5MRecord.updateStatus(id, 'REJECTED', userId);
+        const success = await Daily5MRecord.updateStatus(id, 'REJECTED', userId, req.user.fullName);
 
         if (!success) {
             return next(new ApiError("Record not found", 404));
@@ -866,12 +888,16 @@ export const decline5MRecord = async (req, res, next) => {
     }
 };
 
-// Get Approval status summary
-const APPROVAL_QUEUE_TABS = ['pending', 'approved', 'rejected'];
-
-// Approval queue for the Pending / Approved / Rejected tabs of the recording page: the sheets
-// whose rows this user may approve (own departments, plus departments/sections routed to them
-// under Daily 5M Approver Routing), never their own submissions.
+// Approval queue for the Pending / Approved / Rejected tabs of the recording page, open to every
+// signed-in user; the scope decides what they get (resolveQueueSources):
+//   - actionable list (default for users who can approve something; ?actionableOnly=false turns it
+//     off): only sheets they may approve - own departments plus those routed to them under Daily 5M
+//     Approver Routing - never their own submissions. Tab badges count this list.
+//   - full list (everyone else, or approvers who ask for it): also the sheets they can only view -
+//     their own departments, departments routed to them, every department with daily5m:read or
+//     daily5m:dashboard_manage - including their own submissions, so they can follow the status.
+// Each record carries canApprove / isViewOnly / isRouted / isOwnSubmission. Approve and reject are
+// enforced again on write (canActOnRow), so the list is never what grants an action.
 export const getApprovalQueue5MRecords = async (req, res, next) => {
     try {
         const tab = req.query.tab || 'pending';
@@ -892,41 +918,60 @@ export const getApprovalQueue5MRecords = async (req, res, next) => {
             executeQuery("SELECT id, name, daily5mApproverDeptId, daily5mApproverSectionId, daily5mApproverLineId FROM departments"),
             executeQuery("SELECT id, name, departmentId, daily5mApproverDeptId, daily5mApproverSectionId, daily5mApproverLineId FROM [sections]")
         ]);
-        // Custom-role users (role 'CUSTOM', even with an "admin" layout that sets isAdmin) see only
-        // their own departments plus those routed to them; only full admins see every department.
+        // Custom-role users (role 'CUSTOM', even with an "admin" layout that sets isAdmin) are judged
+        // on their own assignments; only full admins bypass routing and own every department. Seeing
+        // every department needs a full admin or daily5m:read / daily5m:dashboard_manage - not the
+        // admin layout, which canViewAll5MRecords would count.
         const queueAdmin = isDaily5MQueueAdmin(req.user);
         const scopeUser = queueAdmin ? req.user : { ...req.user, isAdmin: false };
-        const scope = resolveApprovableSources(req.user, departments, sections,
+        const scope = resolveQueueSources(req.user, departments, sections,
             (deptId, secId) => canView5MRecord(scopeUser, { departmentId: deptId, sectionId: secId }),
-            { bypassRouting: queueAdmin });
+            {
+                canApprove: hasDaily5MApprovePermission(req.user),
+                canReadAll: queueAdmin || hasAnyPermission(req.user, ['daily5m:read', 'daily5m:dashboard_manage']),
+                bypassRouting: queueAdmin
+            });
+        const canApproveAny = scope.approvable.mode !== 'NONE';
+        const actionableOnly = canApproveAny && req.query.actionableOnly !== 'false';
+        const listScope = actionableOnly ? scope.approvable : scope.visible;
+        const listedDepartments = actionableOnly ? scope.approvableDepartments : scope.departments;
 
         const pageOf = (total) => ({ total, pages: Math.ceil(total / limit), currentPage: Math.floor(offset / limit) + 1, pageSize: limit });
         const respond = (records, totalCount, counts, countsBySource = []) => {
-            const { departments: approvableDepartments, groupTotals } = summarizeApprovalGroups(scope.approvableDepartments, countsBySource);
+            const { departments: summarized, groupTotals } = summarizeApprovalGroups(listedDepartments, countsBySource);
             res.status(200).json({
                 success: true,
                 data: records,
                 counts,
-                approvableDepartments,
+                // Name kept for older clients; with the full list it holds view-only departments too
+                approvableDepartments: summarized,
                 groupTotals,
-                scopeMode: scope.mode,
+                scopeMode: scope.approvable.mode,
+                visibleScopeMode: listScope.mode,
+                canApproveAny,
+                actionableOnly,
                 pagination: pageOf(totalCount)
             });
         };
 
-        // A department filter outside the user's scope simply matches nothing
-        const knownDept = !departmentId || scope.mode === 'ALL' || scope.approvableDepartments.some(d => d.id === departmentId);
-        if (scope.mode === 'NONE' || !knownDept) {
+        // A department filter outside the listed scope simply matches nothing
+        const knownDept = !departmentId || listScope.mode === 'ALL' || listedDepartments.some(d => d.id === departmentId);
+        if (listScope.mode === 'NONE' || !knownDept) {
             return respond([], 0, { pending: 0, approved: 0, rejected: 0 });
         }
 
         const result = await Daily5MRecord.findApprovalQueue({
-            approvalScope: scope,
-            excludeSubmittedBy: req.user.id,
+            approvalScope: listScope,
+            excludeSubmittedBy: actionableOnly ? req.user.id : null,
             tab, departmentId, sectionId, startDate, endDate, search, limit, offset
         });
-        const routedDeptIds = new Set(scope.approvableDepartments.filter(d => d.isRouted).map(d => d.id));
-        const records = result.records.map(record => ({ ...record, isRouted: routedDeptIds.has(String(record.departmentId)) }));
+        const userId = String(req.user.id);
+        const records = result.records.map(record => {
+            const source = scope.classifySource(record.departmentId, record.sectionId);
+            const isOwnSubmission = record.submittedBy != null && String(record.submittedBy) === userId;
+            const canApprove = source.canApprove && !isOwnSubmission;
+            return { ...record, isRouted: source.group === 'routed', canApprove, isViewOnly: !canApprove, isOwnSubmission };
+        });
         respond(records, result.totalCount, result.counts, result.countsBySource);
     } catch (error) {
         return next(new ApiError(error.message, 500));

@@ -19,7 +19,15 @@ const readGraphVisibility = (topic) => {
  * PTM status graph shown above the PTM sheet,
  * with a persisted Hide / Show toggle.
  */
-export default function PTMGraphSection({ rows = [], currentDate = '', topic = null }) {
+export default function PTMGraphSection({
+  rows = [],
+  currentDate = '',
+  topic = null,
+  deptFilter = 'all',
+  setDeptFilter = null,
+  graphFilter = null,
+  setGraphFilter = null
+}) {
   const [isVisible, setIsVisible] = useState(() => readGraphVisibility(topic));
 
   useEffect(() => {
@@ -61,6 +69,10 @@ export default function PTMGraphSection({ rows = [], currentDate = '', topic = n
       rows={rows}
       currentDate={currentDate}
       topic={topic}
+      deptFilter={deptFilter}
+      setDeptFilter={setDeptFilter}
+      graphFilter={graphFilter}
+      setGraphFilter={setGraphFilter}
       onHide={() => updateVisibility(false)}
     />
   );

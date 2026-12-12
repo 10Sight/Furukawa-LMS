@@ -180,7 +180,7 @@ export const INITIAL_PFC_ROWS = [
     "incoming": "",
     "flowchartSymbol": "D",
     "flowchartType": "storage",
-    "flowchartTrack": 1,
+    "flowchartTrack": 3,
     "charProduct": "Material Identification,Material  placement,Material Issuance",
     "charProcess": "",
     "spCustomer": "",
@@ -219,8 +219,18 @@ export const INITIAL_PFC_ROWS = [
         "to": "bottom"
       }
     ],
-    "hLines": [],
-    "arrows": []
+    "hLines": [
+      {
+        "fromTrack": 1,
+        "toTrack": 3
+      }
+    ],
+    "arrows": [
+      {
+        "track": 3,
+        "direction": "right"
+      }
+    ]
   },
   {
     "id": "pfc_row_17",
@@ -271,27 +281,18 @@ export const INITIAL_PFC_ROWS = [
         "track": 2,
         "from": "center",
         "to": "bottom"
-      },
-      {
-        "track": 3,
-        "from": "center",
-        "to": "bottom"
       }
     ],
     "hLines": [
       {
         "fromTrack": 1,
-        "toTrack": 3
+        "toTrack": 2
       }
     ],
     "arrows": [
       {
         "track": 2,
-        "direction": "down"
-      },
-      {
-        "track": 3,
-        "direction": "down"
+        "direction": "right"
       }
     ]
   },
@@ -302,7 +303,7 @@ export const INITIAL_PFC_ROWS = [
     "incoming": "Wrong Wire Type/color/size, Wrong Terminal,  Wrong tool (applicator and parts)",
     "flowchartSymbol": "O",
     "flowchartType": "operation",
-    "flowchartTrack": 2,
+    "flowchartTrack": 3,
     "charProduct": "Wire Type,Wire colour,Wire Size , Stripping Length ,Terminal,Type,Cutting Length ,Crimp Height ,Insulation Height",
     "charProcess": "CFA,GAMMA 253 & 252, Alpha355(Komax ) BLO Limit, All M/c(Air Pressure  (Main),All M/c Gripper Presure side - 1 & 2)",
     "spCustomer": "",
@@ -347,20 +348,20 @@ export const INITIAL_PFC_ROWS = [
       },
       {
         "track": 3,
-        "from": "top",
+        "from": "center",
         "to": "bottom"
       }
     ],
     "hLines": [
       {
         "fromTrack": 1,
-        "toTrack": 2
+        "toTrack": 3
       }
     ],
     "arrows": [
       {
-        "track": 2,
-        "direction": "down"
+        "track": 3,
+        "direction": "right"
       }
     ]
   },
@@ -371,7 +372,7 @@ export const INITIAL_PFC_ROWS = [
     "incoming": "Wrong Wire Type/color/size, Wrong Terminal,  Wrong tool (applicator and parts)",
     "flowchartSymbol": "O",
     "flowchartType": "operation",
-    "flowchartTrack": 2,
+    "flowchartTrack": 3,
     "charProduct": "Wire Type, Wire colour, Wire size, Cutting length, Stripping Length , Strand cut, Strand Pull Out",
     "charProcess": "",
     "spCustomer": "",
@@ -429,7 +430,7 @@ export const INITIAL_PFC_ROWS = [
     "arrows": [
       {
         "track": 3,
-        "direction": "down"
+        "direction": "right"
       }
     ]
   },
@@ -440,7 +441,7 @@ export const INITIAL_PFC_ROWS = [
     "incoming": "Wrong measuring tool",
     "flowchartSymbol": "◇",
     "flowchartType": "inspection",
-    "flowchartTrack": 2,
+    "flowchartTrack": 3,
     "charProduct": "Inspection Result, Cut, crack, flash, rust Inspection",
     "charProcess": "",
     "spCustomer": "",
@@ -489,12 +490,7 @@ export const INITIAL_PFC_ROWS = [
         "to": "bottom"
       }
     ],
-    "hLines": [
-      {
-        "fromTrack": 2,
-        "toTrack": 3
-      }
-    ],
+    "hLines": [],
     "arrows": []
   },
   {
@@ -504,7 +500,7 @@ export const INITIAL_PFC_ROWS = [
     "incoming": "Wrong Wire type/Wrong Cutting Length",
     "flowchartSymbol": "O",
     "flowchartType": "operation",
-    "flowchartTrack": 3,
+    "flowchartTrack": 5,
     "charProduct": "Wire Type ,Cutting length,",
     "charProcess": "",
     "spCustomer": "",
@@ -551,10 +547,25 @@ export const INITIAL_PFC_ROWS = [
         "track": 3,
         "from": "top",
         "to": "bottom"
+      },
+      {
+        "track": 5,
+        "from": "center",
+        "to": "bottom"
       }
     ],
-    "hLines": [],
-    "arrows": []
+    "hLines": [
+      {
+        "fromTrack": 1,
+        "toTrack": 5
+      }
+    ],
+    "arrows": [
+      {
+        "track": 5,
+        "direction": "right"
+      }
+    ]
   },
   {
     "id": "pfc_row_22",
@@ -613,22 +624,12 @@ export const INITIAL_PFC_ROWS = [
       },
       {
         "track": 5,
-        "from": "center",
+        "from": "top",
         "to": "bottom"
       }
     ],
-    "hLines": [
-      {
-        "fromTrack": 1,
-        "toTrack": 5
-      }
-    ],
-    "arrows": [
-      {
-        "track": 5,
-        "direction": "down"
-      }
-    ]
+    "hLines": [],
+    "arrows": []
   },
   {
     "id": "pfc_row_23",
@@ -750,70 +751,6 @@ export const INITIAL_PFC_ROWS = [
         "to": "bottom"
       },
       {
-        "track": 5,
-        "from": "top",
-        "to": "bottom"
-      }
-    ],
-    "hLines": [],
-    "arrows": []
-  },
-  {
-    "id": "pfc_row_25",
-    "opNo": "85",
-    "procName": "Middle Sliting (Only for CIVUS & HFSS wire)",
-    "incoming": "Damaged blade/Wrong blade",
-    "flowchartSymbol": "O",
-    "flowchartType": "operation",
-    "flowchartTrack": 4,
-    "charProduct": "Sliting Length,Sliting Position,Sliting condition\n(Ripping off situation),Wire scratch",
-    "charProcess": "Air pressure,Gripper/Operating pressure",
-    "spCustomer": "",
-    "spInternal": "",
-    "inspection": "",
-    "tools": "Slit Blade",
-    "remarks": "",
-    "partApplicability": {
-      "36630-75U00": "√",
-      "36630-75U10": "√",
-      "36630-75U20": "√",
-      "36630-75U30": "√",
-      "36630-75U40": "√",
-      "36630-75U50": "√",
-      "36630-75U60": "√",
-      "36630-75U70": "√",
-      "36630-75U80": "√",
-      "36630-75U90": "√",
-      "36630-75UB0": "√",
-      "36630-75UC0": "√",
-      "36630-75UD0": "√",
-      "36630-75UP0": "√",
-      "36603-75U00": "√",
-      "36603-75U10": "√",
-      "36603-75U20": "√",
-      "36603-75U30": "√",
-      "36603-75U40": "√",
-      "36630-75UF0": "√",
-      "36630-75UG0": "√",
-      "36630-75UH0": "√"
-    },
-    "vLines": [
-      {
-        "track": 1,
-        "from": "top",
-        "to": "bottom"
-      },
-      {
-        "track": 2,
-        "from": "top",
-        "to": "bottom"
-      },
-      {
-        "track": 3,
-        "from": "top",
-        "to": "bottom"
-      },
-      {
         "track": 4,
         "from": "center",
         "to": "bottom"
@@ -826,31 +763,31 @@ export const INITIAL_PFC_ROWS = [
     ],
     "hLines": [
       {
-        "fromTrack": 1,
+        "fromTrack": 3,
         "toTrack": 5
       }
     ],
     "arrows": [
       {
-        "track": 4,
-        "direction": "down"
+        "track": 5,
+        "direction": "right"
       }
     ]
   },
   {
-    "id": "pfc_row_26",
-    "opNo": "90",
-    "procName": "Parts fitting\n(Before Manual Crimping)",
-    "incoming": "Wrong seal,cap & Tube",
+    "id": "pfc_row_25",
+    "opNo": "85",
+    "procName": "Middle Sliting (Only for CIVUS & HFSS wire)",
+    "incoming": "Damaged blade/Wrong blade",
     "flowchartSymbol": "O",
     "flowchartType": "operation",
     "flowchartTrack": 7,
-    "charProduct": "Seal, Cap, Tube Type, Tube Size",
-    "charProcess": "",
+    "charProduct": "Sliting Length,Sliting Position,Sliting condition\n(Ripping off situation),Wire scratch",
+    "charProcess": "Air pressure,Gripper/Operating pressure",
     "spCustomer": "",
     "spInternal": "",
     "inspection": "",
-    "tools": "",
+    "tools": "Slit Blade",
     "remarks": "",
     "partApplicability": {
       "36630-75U00": "√",
@@ -917,7 +854,91 @@ export const INITIAL_PFC_ROWS = [
     "arrows": [
       {
         "track": 7,
-        "direction": "down"
+        "direction": "right"
+      }
+    ]
+  },
+  {
+    "id": "pfc_row_26",
+    "opNo": "90",
+    "procName": "Parts fitting\n(Before Manual Crimping)",
+    "incoming": "Wrong seal,cap & Tube",
+    "flowchartSymbol": "O",
+    "flowchartType": "operation",
+    "flowchartTrack": 5,
+    "charProduct": "Seal, Cap, Tube Type, Tube Size",
+    "charProcess": "",
+    "spCustomer": "",
+    "spInternal": "",
+    "inspection": "",
+    "tools": "",
+    "remarks": "",
+    "partApplicability": {
+      "36630-75U00": "√",
+      "36630-75U10": "√",
+      "36630-75U20": "√",
+      "36630-75U30": "√",
+      "36630-75U40": "√",
+      "36630-75U50": "√",
+      "36630-75U60": "√",
+      "36630-75U70": "√",
+      "36630-75U80": "√",
+      "36630-75U90": "√",
+      "36630-75UB0": "√",
+      "36630-75UC0": "√",
+      "36630-75UD0": "√",
+      "36630-75UP0": "√",
+      "36603-75U00": "√",
+      "36603-75U10": "√",
+      "36603-75U20": "√",
+      "36603-75U30": "√",
+      "36603-75U40": "√",
+      "36630-75UF0": "√",
+      "36630-75UG0": "√",
+      "36630-75UH0": "√"
+    },
+    "vLines": [
+      {
+        "track": 1,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 2,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 3,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 4,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 5,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 7,
+        "from": "top",
+        "to": "bottom"
+      }
+    ],
+    "hLines": [
+      {
+        "fromTrack": 3,
+        "toTrack": 5
+      }
+    ],
+    "arrows": [
+      {
+        "track": 5,
+        "direction": "right"
       }
     ]
   },
@@ -928,7 +949,7 @@ export const INITIAL_PFC_ROWS = [
     "incoming": "Wrong Wire Type, Wrong Wire Colour,Wire Size Less/More,Wrong Terminal,  Wrong applicator/Wrong anvil/Crimper",
     "flowchartSymbol": "O",
     "flowchartType": "operation",
-    "flowchartTrack": 4,
+    "flowchartTrack": 5,
     "charProduct": "Wire Type,Wire Size ,Terminal Type Crimp Height ,Insulation Height",
     "charProcess": "CFA (Crimp Force Analyser)",
     "spCustomer": "",
@@ -994,11 +1015,16 @@ export const INITIAL_PFC_ROWS = [
     ],
     "hLines": [
       {
-        "fromTrack": 4,
-        "toTrack": 7
+        "fromTrack": 1,
+        "toTrack": 5
       }
     ],
-    "arrows": []
+    "arrows": [
+      {
+        "track": 5,
+        "direction": "right"
+      }
+    ]
   },
   {
     "id": "pfc_row_28",
@@ -1007,7 +1033,7 @@ export const INITIAL_PFC_ROWS = [
     "incoming": "Cutting length less/More, Stripping length less/more, Crimp height less/more, Insulation height less/more, Strand cut/Strand Pullout,Pull strength less",
     "flowchartSymbol": "◇",
     "flowchartType": "inspection",
-    "flowchartTrack": 4,
+    "flowchartTrack": 5,
     "charProduct": "Inspection Result,Terminal\ncondition,",
     "charProcess": "",
     "spCustomer": "",
@@ -1071,12 +1097,7 @@ export const INITIAL_PFC_ROWS = [
         "to": "bottom"
       }
     ],
-    "hLines": [
-      {
-        "fromTrack": 1,
-        "toTrack": 7
-      }
-    ],
+    "hLines": [],
     "arrows": []
   },
   {
@@ -1086,7 +1107,7 @@ export const INITIAL_PFC_ROWS = [
     "incoming": "Wrong wire Type, Damaged clamping fixture",
     "flowchartSymbol": "O",
     "flowchartType": "operation",
-    "flowchartTrack": 5,
+    "flowchartTrack": 6,
     "charProduct": "Twisting pitch length,Twist length,Wire combination selection,Terminal Damage,",
     "charProcess": "Machine setting",
     "spCustomer": "",
@@ -1145,6 +1166,11 @@ export const INITIAL_PFC_ROWS = [
         "to": "bottom"
       },
       {
+        "track": 6,
+        "from": "center",
+        "to": "bottom"
+      },
+      {
         "track": 7,
         "from": "top",
         "to": "bottom"
@@ -1152,11 +1178,16 @@ export const INITIAL_PFC_ROWS = [
     ],
     "hLines": [
       {
-        "fromTrack": 1,
-        "toTrack": 7
+        "fromTrack": 3,
+        "toTrack": 6
       }
     ],
-    "arrows": []
+    "arrows": [
+      {
+        "track": 6,
+        "direction": "right"
+      }
+    ]
   },
   {
     "id": "pfc_row_30",
@@ -1165,7 +1196,7 @@ export const INITIAL_PFC_ROWS = [
     "incoming": "Wrong Terminal,Wrong applicator",
     "flowchartSymbol": "O",
     "flowchartType": "operation",
-    "flowchartTrack": 6,
+    "flowchartTrack": 8,
     "charProduct": "Wrong assembly,Terminal Type,Crimp height,Joint terminal crimping",
     "charProcess": "BLO Limit\n(2T & 4T Mecal Press)",
     "spCustomer": "",
@@ -1216,7 +1247,7 @@ export const INITIAL_PFC_ROWS = [
       {
         "track": 4,
         "from": "top",
-        "to": "bottom"
+        "to": "center"
       },
       {
         "track": 5,
@@ -1225,25 +1256,30 @@ export const INITIAL_PFC_ROWS = [
       },
       {
         "track": 6,
-        "from": "center",
+        "from": "top",
         "to": "bottom"
       },
       {
         "track": 7,
         "from": "top",
+        "to": "center"
+      },
+      {
+        "track": 8,
+        "from": "center",
         "to": "bottom"
       }
     ],
     "hLines": [
       {
         "fromTrack": 4,
-        "toTrack": 7
+        "toTrack": 8
       }
     ],
     "arrows": [
       {
-        "track": 6,
-        "direction": "down"
+        "track": 8,
+        "direction": "right"
       }
     ]
   },
@@ -1254,97 +1290,13 @@ export const INITIAL_PFC_ROWS = [
     "incoming": "Crimp height less/more, Conductor out,Pull stregth less",
     "flowchartSymbol": "◇",
     "flowchartType": "inspection",
-    "flowchartTrack": 6,
+    "flowchartTrack": 8,
     "charProduct": "Inspection Result,Terminal\ncondition",
     "charProcess": "",
     "spCustomer": "",
     "spInternal": "",
     "inspection": "○",
     "tools": "",
-    "remarks": "",
-    "partApplicability": {
-      "36630-75U00": "√",
-      "36630-75U10": "√",
-      "36630-75U20": "√",
-      "36630-75U30": "√",
-      "36630-75U40": "√",
-      "36630-75U50": "√",
-      "36630-75U60": "√",
-      "36630-75U70": "√",
-      "36630-75U80": "√",
-      "36630-75U90": "√",
-      "36630-75UB0": "√",
-      "36630-75UC0": "√",
-      "36630-75UD0": "√",
-      "36630-75UP0": "√",
-      "36603-75U00": "√",
-      "36603-75U10": "√",
-      "36603-75U20": "√",
-      "36603-75U30": "√",
-      "36603-75U40": "√",
-      "36630-75UF0": "√",
-      "36630-75UG0": "√",
-      "36630-75UH0": "√"
-    },
-    "vLines": [
-      {
-        "track": 1,
-        "from": "top",
-        "to": "bottom"
-      },
-      {
-        "track": 2,
-        "from": "top",
-        "to": "bottom"
-      },
-      {
-        "track": 3,
-        "from": "top",
-        "to": "bottom"
-      },
-      {
-        "track": 5,
-        "from": "top",
-        "to": "bottom"
-      },
-      {
-        "track": 6,
-        "from": "top",
-        "to": "bottom"
-      },
-      {
-        "track": 8,
-        "from": "center",
-        "to": "bottom"
-      }
-    ],
-    "hLines": [
-      {
-        "fromTrack": 1,
-        "toTrack": 8
-      }
-    ],
-    "arrows": [
-      {
-        "track": 8,
-        "direction": "down"
-      }
-    ]
-  },
-  {
-    "id": "pfc_row_32",
-    "opNo": "190",
-    "procName": "Resistance Welding",
-    "incoming": "Wrong wire combination/Damaged tool/Machine jaw setting problem/Wrong Electrode",
-    "flowchartSymbol": "O",
-    "flowchartType": "operation",
-    "flowchartTrack": 8,
-    "charProduct": "Wire Type ,Wire Size,Welding Height,Welding Width,Welding condition,Pulling Strength",
-    "charProcess": "Electrode Size,Air pressure",
-    "spCustomer": "",
-    "spInternal": "⟨C⟩",
-    "inspection": "",
-    "tools": "Electrode",
     "remarks": "",
     "partApplicability": {
       "36630-75U00": "√",
@@ -1406,19 +1358,19 @@ export const INITIAL_PFC_ROWS = [
     "arrows": []
   },
   {
-    "id": "pfc_row_33",
-    "opNo": "200",
-    "procName": "QC inspection (Resistance welding)",
-    "incoming": "Wrong Welding Width/Height/Pulling Strength",
-    "flowchartSymbol": "◇",
-    "flowchartType": "inspection",
-    "flowchartTrack": 8,
-    "charProduct": "Inspection Result,",
-    "charProcess": "",
+    "id": "pfc_row_32",
+    "opNo": "190",
+    "procName": "Resistance Welding",
+    "incoming": "Wrong wire combination/Damaged tool/Machine jaw setting problem/Wrong Electrode",
+    "flowchartSymbol": "O",
+    "flowchartType": "operation",
+    "flowchartTrack": 9,
+    "charProduct": "Wire Type ,Wire Size,Welding Height,Welding Width,Welding condition,Pulling Strength",
+    "charProcess": "Electrode Size,Air pressure",
     "spCustomer": "",
-    "spInternal": "",
-    "inspection": "○",
-    "tools": "",
+    "spInternal": "⟨C⟩",
+    "inspection": "",
+    "tools": "Electrode",
     "remarks": "",
     "partApplicability": {
       "36630-75U00": "√",
@@ -1490,9 +1442,88 @@ export const INITIAL_PFC_ROWS = [
     "arrows": [
       {
         "track": 9,
-        "direction": "down"
+        "direction": "right"
       }
     ]
+  },
+  {
+    "id": "pfc_row_33",
+    "opNo": "200",
+    "procName": "QC inspection (Resistance welding)",
+    "incoming": "Wrong Welding Width/Height/Pulling Strength",
+    "flowchartSymbol": "◇",
+    "flowchartType": "inspection",
+    "flowchartTrack": 9,
+    "charProduct": "Inspection Result,",
+    "charProcess": "",
+    "spCustomer": "",
+    "spInternal": "",
+    "inspection": "○",
+    "tools": "",
+    "remarks": "",
+    "partApplicability": {
+      "36630-75U00": "√",
+      "36630-75U10": "√",
+      "36630-75U20": "√",
+      "36630-75U30": "√",
+      "36630-75U40": "√",
+      "36630-75U50": "√",
+      "36630-75U60": "√",
+      "36630-75U70": "√",
+      "36630-75U80": "√",
+      "36630-75U90": "√",
+      "36630-75UB0": "√",
+      "36630-75UC0": "√",
+      "36630-75UD0": "√",
+      "36630-75UP0": "√",
+      "36603-75U00": "√",
+      "36603-75U10": "√",
+      "36603-75U20": "√",
+      "36603-75U30": "√",
+      "36603-75U40": "√",
+      "36630-75UF0": "√",
+      "36630-75UG0": "√",
+      "36630-75UH0": "√"
+    },
+    "vLines": [
+      {
+        "track": 1,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 2,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 3,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 5,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 6,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 8,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 9,
+        "from": "top",
+        "to": "bottom"
+      }
+    ],
+    "hLines": [],
+    "arrows": []
   },
   {
     "id": "pfc_row_34",
@@ -1580,48 +1611,8 @@ export const INITIAL_PFC_ROWS = [
     "incoming": "Wrong Size of tube",
     "flowchartSymbol": "O",
     "flowchartType": "operation",
-    "flowchartTrack": 5,
+    "flowchartTrack": 8,
     "charProduct": "Tube Size ,Tube Type",
-    "charProcess": "",
-    "spCustomer": "",
-    "spInternal": "",
-    "inspection": "",
-    "tools": "",
-    "remarks": "",
-    "partApplicability": {
-      "36630-75U00": "√",
-      "36630-75U10": "√",
-      "36630-75U20": "√",
-      "36630-75U30": "√",
-      "36630-75U40": "√",
-      "36630-75U50": "√",
-      "36630-75U60": "√",
-      "36630-75U70": "√",
-      "36630-75U80": "√",
-      "36630-75U90": "√",
-      "36630-75UB0": "√",
-      "36630-75UC0": "√",
-      "36630-75UD0": "√",
-      "36630-75UP0": "√",
-      "36603-75U00": "√",
-      "36603-75U10": "√",
-      "36603-75U20": "√",
-      "36603-75U30": "√",
-      "36603-75U40": "√",
-      "36630-75UF0": "√",
-      "36630-75UG0": "√",
-      "36630-75UH0": "√"
-    }
-  },
-  {
-    "id": "pfc_row_36",
-    "opNo": "235",
-    "procName": "Dummy Seal Insertion",
-    "incoming": "Wrong temp plate",
-    "flowchartSymbol": "O",
-    "flowchartType": "operation",
-    "flowchartTrack": 9,
-    "charProduct": "Seal Type",
     "charProcess": "",
     "spCustomer": "",
     "spInternal": "",
@@ -1689,13 +1680,102 @@ export const INITIAL_PFC_ROWS = [
         "to": "bottom"
       }
     ],
+    "hLines": [],
+    "arrows": []
+  },
+  {
+    "id": "pfc_row_36",
+    "opNo": "235",
+    "procName": "Dummy Seal Insertion",
+    "incoming": "Wrong temp plate",
+    "flowchartSymbol": "O",
+    "flowchartType": "operation",
+    "flowchartTrack": 10,
+    "charProduct": "Seal Type",
+    "charProcess": "",
+    "spCustomer": "",
+    "spInternal": "",
+    "inspection": "",
+    "tools": "",
+    "remarks": "",
+    "partApplicability": {
+      "36630-75U00": "√",
+      "36630-75U10": "√",
+      "36630-75U20": "√",
+      "36630-75U30": "√",
+      "36630-75U40": "√",
+      "36630-75U50": "√",
+      "36630-75U60": "√",
+      "36630-75U70": "√",
+      "36630-75U80": "√",
+      "36630-75U90": "√",
+      "36630-75UB0": "√",
+      "36630-75UC0": "√",
+      "36630-75UD0": "√",
+      "36630-75UP0": "√",
+      "36603-75U00": "√",
+      "36603-75U10": "√",
+      "36603-75U20": "√",
+      "36603-75U30": "√",
+      "36603-75U40": "√",
+      "36630-75UF0": "√",
+      "36630-75UG0": "√",
+      "36630-75UH0": "√"
+    },
+    "vLines": [
+      {
+        "track": 1,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 2,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 3,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 5,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 6,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 8,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 9,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 10,
+        "from": "center",
+        "to": "bottom"
+      }
+    ],
     "hLines": [
       {
         "fromTrack": 1,
-        "toTrack": 9
+        "toTrack": 10
       }
     ],
-    "arrows": []
+    "arrows": [
+      {
+        "track": 10,
+        "direction": "right"
+      }
+    ]
   },
   {
     "id": "pfc_row_37",
@@ -1704,7 +1784,7 @@ export const INITIAL_PFC_ROWS = [
     "incoming": "Wrong Wire Type, Wrong Wire Colour,Wire Size Less/More,Wrong Terminal,  Wrong applicator/Wrong anvil/Crimper",
     "flowchartSymbol": "O",
     "flowchartType": "operation",
-    "flowchartTrack": 7,
+    "flowchartTrack": 10,
     "charProduct": "Ferrite Fitting Condition,Crimp Height ,Insulation Height, Stripping Length",
     "charProcess": "CFA, Air pressure",
     "spCustomer": "",
@@ -1735,7 +1815,61 @@ export const INITIAL_PFC_ROWS = [
       "36630-75UF0": "√",
       "36630-75UG0": "√",
       "36630-75UH0": "√"
-    }
+    },
+    "vLines": [
+      {
+        "track": 1,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 2,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 3,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 5,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 6,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 8,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 9,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 10,
+        "from": "top",
+        "to": "bottom"
+      }
+    ],
+    "hLines": [
+      {
+        "fromTrack": 1,
+        "toTrack": 10
+      }
+    ],
+    "arrows": [
+      {
+        "track": 10,
+        "direction": "right"
+      }
+    ]
   },
   {
     "id": "pfc_row_38",
@@ -1824,7 +1958,12 @@ export const INITIAL_PFC_ROWS = [
         "toTrack": 10
       }
     ],
-    "arrows": []
+    "arrows": [
+      {
+        "track": 10,
+        "direction": "right"
+      }
+    ]
   },
   {
     "id": "pfc_row_39",
@@ -1879,27 +2018,27 @@ export const INITIAL_PFC_ROWS = [
       {
         "track": 3,
         "from": "top",
-        "to": "bottom"
+        "to": "center"
       },
       {
         "track": 5,
         "from": "top",
-        "to": "bottom"
+        "to": "center"
       },
       {
         "track": 6,
         "from": "top",
-        "to": "bottom"
+        "to": "center"
       },
       {
         "track": 8,
         "from": "top",
-        "to": "bottom"
+        "to": "center"
       },
       {
         "track": 9,
         "from": "top",
-        "to": "bottom"
+        "to": "center"
       },
       {
         "track": 10,
@@ -1909,11 +2048,16 @@ export const INITIAL_PFC_ROWS = [
     ],
     "hLines": [
       {
-        "fromTrack": 1,
+        "fromTrack": 2,
         "toTrack": 10
       }
     ],
-    "arrows": []
+    "arrows": [
+      {
+        "track": 10,
+        "direction": "right"
+      }
+    ]
   },
   {
     "id": "pfc_row_40",
@@ -1966,31 +2110,6 @@ export const INITIAL_PFC_ROWS = [
         "to": "center"
       },
       {
-        "track": 3,
-        "from": "top",
-        "to": "center"
-      },
-      {
-        "track": 5,
-        "from": "top",
-        "to": "center"
-      },
-      {
-        "track": 6,
-        "from": "top",
-        "to": "center"
-      },
-      {
-        "track": 8,
-        "from": "top",
-        "to": "center"
-      },
-      {
-        "track": 9,
-        "from": "top",
-        "to": "center"
-      },
-      {
         "track": 10,
         "from": "top",
         "to": "bottom"
@@ -2005,7 +2124,7 @@ export const INITIAL_PFC_ROWS = [
     "arrows": [
       {
         "track": 10,
-        "direction": "down"
+        "direction": "right"
       }
     ]
   },
@@ -2066,7 +2185,12 @@ export const INITIAL_PFC_ROWS = [
         "toTrack": 10
       }
     ],
-    "arrows": []
+    "arrows": [
+      {
+        "track": 10,
+        "direction": "right"
+      }
+    ]
   },
   {
     "id": "pfc_row_42",
@@ -2114,6 +2238,11 @@ export const INITIAL_PFC_ROWS = [
         "to": "bottom"
       },
       {
+        "track": 9,
+        "from": "center",
+        "to": "bottom"
+      },
+      {
         "track": 10,
         "from": "top",
         "to": "bottom"
@@ -2121,11 +2250,28 @@ export const INITIAL_PFC_ROWS = [
     ],
     "hLines": [
       {
-        "fromTrack": 1,
-        "toTrack": 10
+        "fromTrack": 9,
+        "toTrack": 10,
+        "offsetY": -3
+      },
+      {
+        "fromTrack": 9,
+        "toTrack": 10,
+        "offsetY": 3
       }
     ],
-    "arrows": []
+    "arrows": [
+      {
+        "track": 9,
+        "direction": "left",
+        "offsetY": -3
+      },
+      {
+        "track": 10,
+        "direction": "right",
+        "offsetY": 3
+      }
+    ]
   },
   {
     "id": "pfc_row_43",
@@ -2174,7 +2320,7 @@ export const INITIAL_PFC_ROWS = [
       },
       {
         "track": 9,
-        "from": "center",
+        "from": "top",
         "to": "bottom"
       },
       {
@@ -2185,14 +2331,14 @@ export const INITIAL_PFC_ROWS = [
     ],
     "hLines": [
       {
-        "fromTrack": 1,
+        "fromTrack": 9,
         "toTrack": 10
       }
     ],
     "arrows": [
       {
         "track": 9,
-        "direction": "down"
+        "direction": "left"
       }
     ]
   },
@@ -2201,8 +2347,8 @@ export const INITIAL_PFC_ROWS = [
     "opNo": "295",
     "procName": "Part presence Inspection",
     "incoming": "Wrong programme/Wrong checker",
-    "flowchartSymbol": "◇",
-    "flowchartType": "inspection",
+    "flowchartSymbol": "O",
+    "flowchartType": "operation",
     "flowchartTrack": 10,
     "charProduct": "Programme Selection,Part(Clamp/Connector Holder & Fuse) availability,Attached Part Inspection",
     "charProcess": "",
@@ -2252,12 +2398,7 @@ export const INITIAL_PFC_ROWS = [
         "to": "bottom"
       }
     ],
-    "hLines": [
-      {
-        "fromTrack": 9,
-        "toTrack": 10
-      }
-    ],
+    "hLines": [],
     "arrows": []
   },
   {
@@ -2267,7 +2408,7 @@ export const INITIAL_PFC_ROWS = [
     "incoming": "Wrong Tape",
     "flowchartSymbol": "O",
     "flowchartType": "operation",
-    "flowchartTrack": 7,
+    "flowchartTrack": 10,
     "charProduct": "Branch Fixation,Branch fixing direction,",
     "charProcess": "",
     "spCustomer": "",
@@ -2298,7 +2439,36 @@ export const INITIAL_PFC_ROWS = [
       "36630-75UF0": "√",
       "36630-75UG0": "√",
       "36630-75UH0": "√"
-    }
+    },
+    "vLines": [
+      {
+        "track": 1,
+        "from": "top",
+        "to": "center"
+      },
+      {
+        "track": 9,
+        "from": "top",
+        "to": "bottom"
+      },
+      {
+        "track": 10,
+        "from": "top",
+        "to": "bottom"
+      }
+    ],
+    "hLines": [
+      {
+        "fromTrack": 1,
+        "toTrack": 10
+      }
+    ],
+    "arrows": [
+      {
+        "track": 10,
+        "direction": "right"
+      }
+    ]
   },
   {
     "id": "pfc_row_46",
@@ -2357,7 +2527,12 @@ export const INITIAL_PFC_ROWS = [
         "toTrack": 10
       }
     ],
-    "arrows": []
+    "arrows": [
+      {
+        "track": 9,
+        "direction": "left"
+      }
+    ]
   },
   {
     "id": "pfc_row_47",
@@ -2428,9 +2603,9 @@ export const INITIAL_PFC_ROWS = [
     "opNo": "360",
     "procName": "Rework",
     "incoming": "Wrong Tool/Wrong Name Tag",
-    "flowchartSymbol": "rework",
+    "flowchartSymbol": "◎",
     "flowchartType": "rework",
-    "flowchartTrack": 9,
+    "flowchartTrack": 10,
     "charProduct": "Part condition,Correct Part,Correct quantity,Appearance,",
     "charProcess": "",
     "spCustomer": "",
@@ -2438,70 +2613,6 @@ export const INITIAL_PFC_ROWS = [
     "inspection": "",
     "tools": "Reworking Tool",
     "remarks": "",
-    "partApplicability": {
-      "36630-75U00": "√",
-      "36630-75U10": "√",
-      "36630-75U20": "√",
-      "36630-75U30": "√",
-      "36630-75U40": "√",
-      "36630-75U50": "√",
-      "36630-75U60": "√",
-      "36630-75U70": "√",
-      "36630-75U80": "√",
-      "36630-75U90": "√",
-      "36630-75UB0": "√",
-      "36630-75UC0": "√",
-      "36630-75UD0": "√",
-      "36630-75UP0": "√",
-      "36603-75U00": "√",
-      "36603-75U10": "√",
-      "36603-75U20": "√",
-      "36603-75U30": "√",
-      "36603-75U40": "√",
-      "36630-75UF0": "√",
-      "36630-75UG0": "√",
-      "36630-75UH0": "√"
-    },
-    "vLines": [
-      {
-        "track": 9,
-        "from": "top",
-        "to": "bottom"
-      },
-      {
-        "track": 10,
-        "from": "top",
-        "to": "bottom"
-      }
-    ],
-    "hLines": [
-      {
-        "fromTrack": 9,
-        "toTrack": 10
-      }
-    ],
-    "arrows": [
-      {
-        "track": 9,
-        "direction": "down"
-      }
-    ]
-  },
-  {
-    "id": "pfc_row_49",
-    "opNo": "370",
-    "procName": "FG In & Storage",
-    "incoming": "",
-    "flowchartSymbol": "D",
-    "flowchartType": "storage",
-    "flowchartTrack": 10,
-    "charProduct": "Layout inspection",
-    "charProcess": "",
-    "spCustomer": "",
-    "spInternal": "",
-    "inspection": "○",
-    "tools": "",
-    "remarks": "Scanning system",
     "partApplicability": {
       "36630-75U00": "√",
       "36630-75U10": "√",
@@ -2546,10 +2657,63 @@ export const INITIAL_PFC_ROWS = [
     ],
     "arrows": [
       {
+        "track": 9,
+        "direction": "left"
+      },
+      {
         "track": 10,
-        "direction": "down"
+        "direction": "right"
       }
     ]
+  },
+  {
+    "id": "pfc_row_49",
+    "opNo": "370",
+    "procName": "FG In & Storage",
+    "incoming": "",
+    "flowchartSymbol": "D",
+    "flowchartType": "storage",
+    "flowchartTrack": 10,
+    "charProduct": "Layout inspection",
+    "charProcess": "",
+    "spCustomer": "",
+    "spInternal": "",
+    "inspection": "○",
+    "tools": "",
+    "remarks": "Scanning system",
+    "partApplicability": {
+      "36630-75U00": "√",
+      "36630-75U10": "√",
+      "36630-75U20": "√",
+      "36630-75U30": "√",
+      "36630-75U40": "√",
+      "36630-75U50": "√",
+      "36630-75U60": "√",
+      "36630-75U70": "√",
+      "36630-75U80": "√",
+      "36630-75U90": "√",
+      "36630-75UB0": "√",
+      "36630-75UC0": "√",
+      "36630-75UD0": "√",
+      "36630-75UP0": "√",
+      "36603-75U00": "√",
+      "36603-75U10": "√",
+      "36603-75U20": "√",
+      "36603-75U30": "√",
+      "36603-75U40": "√",
+      "36630-75UF0": "√",
+      "36630-75UG0": "√",
+      "36630-75UH0": "√"
+    },
+    "vLines": [
+      {
+        "track": 10,
+        "from": "top",
+        "to": "bottom"
+      }
+    ],
+    "hLines": [],
+    "arrows": []
   },
   {
     "id": "pfc_row_50",

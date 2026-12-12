@@ -2024,7 +2024,28 @@ export default function EditableSheet({
             ))}
           </tbody>
         </table>
-        {drawing && <FlowchartDrawing width={sheetWidth} height={sheetHeight} />}
+        {drawing && (
+          <FlowchartDrawing
+            width={sheetWidth}
+            height={(() => {
+              const keys = Object.keys(procRowTops);
+              if (keys.length === 0) return sheetHeight;
+              let maxTop = 0;
+              let maxIdx = -1;
+              for (const k of keys) {
+                if (procRowTops[k] >= maxTop) {
+                  maxTop = procRowTops[k];
+                  const parsed = parseInt(k.replace('base-', ''), 10);
+                  if (!Number.isNaN(parsed)) maxIdx = parsed;
+                }
+              }
+              const lastRowH = maxIdx >= 0 ? (effectiveRowHeights[maxIdx] || 0) : 0;
+              return Math.max(sheetHeight, Math.ceil(maxTop + lastRowH + 24));
+            })()}
+            baseRowHeights={form.rowHeights}
+            procRowTops={procRowTops}
+          />
+        )}
         {rejectModal.isOpen && (
           <div
             className="fixed inset-0 z-[500] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
@@ -2659,7 +2680,7 @@ export default function EditableSheet({
                       : ov.type === 'circle'
                         ? '1.5px solid #1e293b'
                         : ov.type === 'textbox'
-                          ? '1.5px dashed #2563eb'
+                          ? '1.5px solid #000000'
                           : undefined,
                 borderRadius:
                   ov.type === 'rounded' ? '10px' : ov.type === 'circle' ? '9999px' : ov.type === 'textbox' ? '4px' : undefined,

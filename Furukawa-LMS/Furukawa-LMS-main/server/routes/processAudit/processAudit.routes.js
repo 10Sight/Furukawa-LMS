@@ -1,5 +1,5 @@
 import { Router } from "express";
-import verifyJWT from "../middlewares/auth.middleware.js";
+import verifyJWT from "../../middlewares/auth.middleware.js";
 import {
   getDocuments,
   upsertDocument,
@@ -22,7 +22,7 @@ import {
   createNcRow,
   updateNcRow,
   deleteNcRow,
-} from "../controllers/processAudit.controller.js";
+} from "../../controllers/processAudit/processAudit.controller.js";
 
 const router = Router();
 

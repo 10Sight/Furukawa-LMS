@@ -14,6 +14,14 @@ const ROW_COUNT_COLUMNS = Object.freeze({
 });
 const BACKFILL_BATCH_SIZE = 200;
 
+// People's names are stored on each version when it is written (submitterName, approverName,
+// savedByName), so a sheet keeps showing them after the user is renamed or permanently deleted.
+// The live users join is only the fallback for versions saved before these columns existed.
+const SUBMITTER_NAME_SQL = "COALESCE(NULLIF(r.submitterName, ''), u.fullName)";
+const APPROVER_NAME_SQL = "COALESCE(NULLIF(r.approverName, ''), au.fullName)";
+// Shown when no name is known at all (user deleted before names were stored on the sheet)
+export const formerUserName = (userId) => (userId ? `Former user #${userId}` : "—");
+
 class Daily5MRecord {
     constructor(data) {
         this.id = data.id;
@@ -29,12 +37,16 @@ class Daily5MRecord {
         this.rejectedRows = getRejectedRows(this.recordData);
         this.rowStatusSummary = summarizeRowStatuses(this.recordData);
         this.submittedBy = data.submittedBy; // User ID
-        this.submittedByName = data.submittedByName || "Unknown"; // Joined Full Name
+        // Stored name (submitterName), else the live user's name, else "Former user #id"
+        this.submittedByName = data.submittedByName || formerUserName(data.submittedBy);
         this.sectionName = data.sectionName;
         this.departmentName = data.departmentName;
         this.sessionId = data.sessionId;
         this.status = data.status || 'PENDING';
         this.approvedBy = data.approvedBy;
+        this.approvedByName = data.approvedByName || (data.approvedBy ? formerUserName(data.approvedBy) : null);
+        this.savedBy = data.savedBy;
+        this.savedByName = data.savedByName || null;
         this.createdAt = data.createdAt;
         this.updatedAt = data.updatedAt;
         this.adminRemarks = data.adminRemarks || "";
@@ -121,6 +133,12 @@ class Daily5MRecord {
             for (const column of Object.values(ROW_COUNT_COLUMNS)) {
                 await migrationHelper.ensureColumnExists('daily_5m_records', column, "INT NULL");
             }
+            // Names stored with each version (see SUBMITTER_NAME_SQL)
+            await migrationHelper.ensureColumnExists('daily_5m_records', 'submitterName', "NVARCHAR(255) NULL");
+            await migrationHelper.ensureColumnExists('daily_5m_records', 'approverName', "NVARCHAR(255) NULL");
+            await migrationHelper.ensureColumnExists('daily_5m_records', 'savedBy', "NVARCHAR(255) NULL");
+            await migrationHelper.ensureColumnExists('daily_5m_records', 'savedByName', "NVARCHAR(255) NULL");
+            this.backfillStoredNames().catch(err => logger.error(`Daily5MRecord name backfill failed: ${err.message}`));
             // Fill counts for rows saved before the columns existed; runs in the background
             this.backfillRowStatusCounts().catch(err => logger.error(`Daily5MRecord row-count backfill failed: ${err.message}`));
 
@@ -184,8 +202,40 @@ class Daily5MRecord {
         if (updated > 0) logger.info(`Daily5MRecord: backfilled row status counts for ${updated} records.`);
     }
 
+    // Stores the names of users who still exist on versions saved before the name columns, and
+    // spreads a session's known submitter name to its other versions. Idempotent (only empty names).
+    // Names of users deleted before that are restored by scripts/backfill5MNames.js.
+    static async backfillStoredNames() {
+        const [submitters] = await executeQuery(`
+            UPDATE r SET r.submitterName = u.fullName
+            FROM daily_5m_records r
+            JOIN users u ON r.submittedBy = CAST(u.id AS NVARCHAR(255))
+            WHERE (r.submitterName IS NULL OR r.submitterName = '') AND u.fullName IS NOT NULL AND u.fullName <> '';
+            SELECT @@ROWCOUNT AS n;
+        `);
+        const [approvers] = await executeQuery(`
+            UPDATE r SET r.approverName = u.fullName
+            FROM daily_5m_records r
+            JOIN users u ON r.approvedBy = u.id
+            WHERE (r.approverName IS NULL OR r.approverName = '') AND u.fullName IS NOT NULL AND u.fullName <> '';
+            SELECT @@ROWCOUNT AS n;
+        `);
+        const [spread] = await executeQuery(`
+            UPDATE r SET r.submitterName = k.submitterName
+            FROM daily_5m_records r
+            JOIN (SELECT sessionId, MAX(submitterName) AS submitterName FROM daily_5m_records
+                  WHERE submitterName IS NOT NULL AND submitterName <> '' GROUP BY sessionId) k ON k.sessionId = r.sessionId
+            WHERE r.submitterName IS NULL OR r.submitterName = '';
+            SELECT @@ROWCOUNT AS n;
+        `);
+        const count = (rows) => Number(rows?.[0]?.n) || 0;
+        const total = count(submitters) + count(approvers) + count(spread);
+        if (total > 0) logger.info(`Daily5MRecord: stored names on ${total} record versions.`);
+    }
+
     static async upsert(recordData) {
-        const { departmentId, sectionId, date, shift, line, formType, recordData: data, submittedBy, sessionId, adminRemarks } = recordData;
+        const { departmentId, sectionId, date, shift, line, formType, recordData: data, submittedBy, sessionId, adminRemarks,
+            submitterName = null, savedBy = null, savedByName = null } = recordData;
         const dataJson = JSON.stringify(data);
         const rowSummary = summarizeRowStatuses(data);
         const aggregateStatus = this.calculateAggregateStatus(data, rowSummary);
@@ -199,14 +249,20 @@ class Daily5MRecord {
         // mid-session edits would silently pick up whatever the Revision Table says
         // at that moment instead of staying consistent for the whole session.
         let finalSubmittedBy = submittedBy;
+        // The submitter's name is frozen with the submitter: copied from the session's first version
+        let finalSubmitterName = submitterName;
         let docNo = null, revNo = null, issueDate = null, revDate = null;
         if (sessionId) {
             const [originalRows] = await executeQuery(
-                `SELECT TOP 1 submittedBy, docNo, revNo, issueDate, revDate FROM daily_5m_records WHERE sessionId = ? ORDER BY createdAt ASC`,
+                `SELECT TOP 1 submittedBy, submitterName, docNo, revNo, issueDate, revDate FROM daily_5m_records WHERE sessionId = ? ORDER BY createdAt ASC`,
                 [sessionId]
             );
             if (originalRows && originalRows.length > 0) {
                 if (originalRows[0].submittedBy) finalSubmittedBy = originalRows[0].submittedBy;
+                // Someone else saving a later version is not the submitter: keep the stored name,
+                // or leave it to the backfill when it is not stored yet
+                finalSubmitterName = originalRows[0].submitterName
+                    || (String(finalSubmittedBy) === String(savedBy ?? submittedBy) ? submitterName : null);
                 docNo = originalRows[0].docNo;
                 revNo = originalRows[0].revNo;
                 issueDate = originalRows[0].issueDate;
@@ -232,14 +288,15 @@ class Daily5MRecord {
 
         const query = `
             INSERT INTO daily_5m_records (departmentId, sectionId, date, shift, line, formType, recordData, submittedBy, sessionId, status, adminRemarks, docNo, revNo, issueDate, revDate,
-                ${ROW_COUNT_COLUMNS.approved}, ${ROW_COUNT_COLUMNS.rejected}, ${ROW_COUNT_COLUMNS.pending}, createdAt, updatedAt)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, GETDATE(), GETDATE());
+                ${ROW_COUNT_COLUMNS.approved}, ${ROW_COUNT_COLUMNS.rejected}, ${ROW_COUNT_COLUMNS.pending}, submitterName, savedBy, savedByName, createdAt, updatedAt)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, GETDATE(), GETDATE());
             SELECT SCOPE_IDENTITY() as id;
         `;
 
         const [rows] = await executeQuery(query, [
             departmentId, sectionId || null, date, shift, line, formType, dataJson, finalSubmittedBy, sessionId || null, aggregateStatus, adminRemarks || null, docNo, revNo, issueDate, revDate,
-            rowSummary.approved, rowSummary.rejected, rowSummary.pending
+            rowSummary.approved, rowSummary.rejected, rowSummary.pending,
+            finalSubmitterName || null, savedBy != null ? String(savedBy) : null, savedByName || null
         ]);
 
         const newId = rows[0].id;
@@ -271,7 +328,7 @@ class Daily5MRecord {
 
     // `rowStatus` ('approved' | 'rejected' | 'pending') keeps sheets having at least one row in that
     // state; the column name comes from the ROW_COUNT_COLUMNS whitelist, never from the request.
-    // SQL filter for an approval scope from resolveApprovableSources (shared/daily5mRouting.js).
+    // SQL filter for a queue scope from resolveQueueSources (shared/daily5mRouting.js).
     // 'ALL' adds nothing; callers handle 'NONE' themselves.
     static buildApprovalScopeClause(alias, approvalScope) {
         if (!approvalScope || approvalScope.mode === 'ALL') return { sql: "", params: [] };
@@ -302,7 +359,8 @@ class Daily5MRecord {
     });
 
     // Approval queue: the latest version of every sheet inside `approvalScope`, excluding the
-    // sheets `excludeSubmittedBy` submitted (no self-approval), filtered to one tab and paged.
+    // sheets `excludeSubmittedBy` submitted when it is given (the actionable-only list; the full
+    // list keeps them and the caller marks them view-only), filtered to one tab and paged.
     // Also returns how many sheets each tab holds under the same filters, and per source
     // department + section (countsBySource) under every filter except the department/section
     // ones, so the dropdowns' numbers don't change when a department or section is picked.
@@ -319,8 +377,12 @@ class Daily5MRecord {
         if (sectionId) { filterWhere += " AND r.sectionId = ?"; filterParams.push(String(sectionId)); }
 
         // Date range, self-submission and search are judged on each session's latest version
-        let latestWhere = " WHERE rn = 1 AND (submittedBy IS NULL OR submittedBy <> ?)";
-        const latestParams = [String(excludeSubmittedBy)];
+        let latestWhere = " WHERE rn = 1";
+        const latestParams = [];
+        if (excludeSubmittedBy !== null && excludeSubmittedBy !== undefined) {
+            latestWhere += " AND (submittedBy IS NULL OR submittedBy <> ?)";
+            latestParams.push(String(excludeSubmittedBy));
+        }
         if (startDate) { latestWhere += " AND date >= ?"; latestParams.push(startDate); }
         if (endDate) { latestWhere += " AND date <= ?"; latestParams.push(endDate); }
         if (search) {
@@ -331,7 +393,7 @@ class Daily5MRecord {
 
         const buildCte = (where) => `
             WITH LatestSessions AS (
-                SELECT r.*, u.fullName as submittedByName, s.name as sectionName, d.name as departmentName,
+                SELECT r.*, ${SUBMITTER_NAME_SQL} as submittedByName, s.name as sectionName, d.name as departmentName,
                        ROW_NUMBER() OVER (PARTITION BY COALESCE(r.sessionId, -r.id) ORDER BY r.createdAt DESC, r.id DESC) as rn
                 FROM daily_5m_records r
                 LEFT JOIN users u ON r.submittedBy = CAST(u.id AS NVARCHAR(255))
@@ -391,7 +453,7 @@ class Daily5MRecord {
             // Pick only the latest record for each sessionId
             sql = `
                 WITH LatestSessions AS (
-                    SELECT r.*, u.fullName as submittedByName, au.fullName as approvedByName,
+                    SELECT r.*, ${SUBMITTER_NAME_SQL} as submittedByName, ${APPROVER_NAME_SQL} as approvedByName,
                            s.name as sectionName, d.name as departmentName,
                            ROW_NUMBER() OVER (PARTITION BY r.sessionId ORDER BY r.createdAt DESC) as rn
                     FROM daily_5m_records r
@@ -424,7 +486,7 @@ class Daily5MRecord {
                     s.name LIKE ? OR
                     d.name LIKE ? OR
                     CAST(r.id AS NVARCHAR) LIKE ? OR
-                    u.fullName LIKE ?
+                    ${SUBMITTER_NAME_SQL} LIKE ?
                 )`;
                 const searchParam = `%${search}%`;
                 params.push(searchParam, searchParam, searchParam, searchParam, searchParam);
@@ -456,7 +518,7 @@ class Daily5MRecord {
             `;
         } else {
             sql = `
-                SELECT r.*, u.fullName as submittedByName, au.fullName as approvedByName,
+                SELECT r.*, ${SUBMITTER_NAME_SQL} as submittedByName, ${APPROVER_NAME_SQL} as approvedByName,
                        s.name as sectionName, d.name as departmentName,
                        COUNT(*) OVER() as totalCount
                 FROM daily_5m_records r
@@ -502,7 +564,7 @@ class Daily5MRecord {
                     s.name LIKE ? OR 
                     d.name LIKE ? OR 
                     CAST(r.id AS NVARCHAR) LIKE ? OR
-                    u.fullName LIKE ?
+                    ${SUBMITTER_NAME_SQL} LIKE ?
                 )`;
                 const searchParam = `%${search}%`;
                 params.push(searchParam, searchParam, searchParam, searchParam, searchParam);
@@ -521,7 +583,7 @@ class Daily5MRecord {
             if (sessionIds.length > 0) {
                 const placeholders = sessionIds.map(() => '?').join(',');
                 const historyQuery = `
-                    SELECT r.sessionId, r.adminRemarks, r.createdAt, u.fullName as adminName
+                    SELECT r.sessionId, r.adminRemarks, r.createdAt, COALESCE(NULLIF(r.savedByName, ''), u.fullName) as adminName
                     FROM daily_5m_records r
                     LEFT JOIN users u ON r.submittedBy = CAST(u.id AS NVARCHAR(255))
                     WHERE r.sessionId IN (${placeholders})
@@ -569,7 +631,7 @@ class Daily5MRecord {
         const likeCode = code.replace(/[!%_[]/g, (ch) => `!${ch}`);
         const sql = `
             WITH LatestSessions AS (
-                SELECT r.*, u.fullName as submittedByName,
+                SELECT r.*, ${SUBMITTER_NAME_SQL} as submittedByName,
                        s.name as sectionName, d.name as departmentName,
                        ROW_NUMBER() OVER (PARTITION BY COALESCE(r.sessionId, -r.id) ORDER BY r.createdAt DESC) as rn
                 FROM daily_5m_records r
@@ -606,7 +668,7 @@ class Daily5MRecord {
 
     static async findById(id) {
         const query = `
-            SELECT r.*, u.fullName as submittedByName, au.fullName as approvedByName
+            SELECT r.*, ${SUBMITTER_NAME_SQL} as submittedByName, ${APPROVER_NAME_SQL} as approvedByName
             FROM daily_5m_records r
             LEFT JOIN users u ON r.submittedBy = CAST(u.id AS NVARCHAR(255))
             LEFT JOIN users au ON r.approvedBy = au.id
@@ -627,19 +689,20 @@ class Daily5MRecord {
         return true;
     }
 
-    static async updateStatus(id, status, userId) {
+    // `userName` is stored with the version, so the approver stays named after the user is removed
+    static async updateStatus(id, status, userId, userName = null) {
         const query = `
             UPDATE daily_5m_records 
-            SET status = ?, approvedBy = ?, updatedAt = GETDATE() 
+            SET status = ?, approvedBy = ?, approverName = ?, updatedAt = GETDATE() 
             WHERE id = ?
         `;
-        await executeQuery(query, [status, userId, id]);
+        await executeQuery(query, [status, userId, userName || null, id]);
         return true;
     }
 
     static async findByDateDeptAndUser(departmentId, date, userId, sectionId) {
         let query = `
-            SELECT r.*, u.fullName as submittedByName 
+            SELECT r.*, ${SUBMITTER_NAME_SQL} as submittedByName
             FROM daily_5m_records r
             LEFT JOIN users u ON r.submittedBy = CAST(u.id AS NVARCHAR(255))
             WHERE r.departmentId = ? AND r.date = ?

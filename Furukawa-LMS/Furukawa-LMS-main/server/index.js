@@ -103,7 +103,7 @@ import requisitionRoutes from "./routes/requisition/requisition.routes.js";
 import ptmRoutes from "./routes/ptm/ptmRoutes.js";
 import sheetRoutes from "./routes/ptm/sheetRoutes.js";
 import apqpRoutes from "./routes/ptm/apqpRoutes.js";
-import processAuditRoutes from "./routes/processAudit.routes.js";
+import processAuditRoutes from "./routes/processAudit/processAudit.routes.js";
 import ptmAuthRoutes from "./routes/ptm/authRoutes.js";
 import PTMModel from "./models/ptm/ptm.model.js";
 import PDCAModel from "./models/pdca/pdca.model.js";
@@ -652,7 +652,7 @@ const startServer = async () => {
                 await import("./models/dailyManpowerConfig.model.js").then(m => m.default.init()).catch(err => logger.error("Daily HR Meeting config table init error:", err));
                 await import("./models/dailyManpowerManualEntry.model.js").then(m => m.default.init()).catch(err => logger.error("Daily HR Meeting manual entry table init error:", err));
                 await import("./models/dailyHrMeetingDaily.model.js").then(m => m.default.init()).catch(err => logger.error("Daily HR Meeting daily table init error:", err));
-                await import("./models/processAudit.model.js").then(m => m.default.init()).catch(err => logger.error("Process Audit table init error:", err));
+                await import("./models/processAudit/processAudit.model.js").then(m => m.default.init()).catch(err => logger.error("Process Audit table init error:", err));
 
                 // Initialize Schedulers only after every table/migration init above has completed, so
                 // their cron ticks can never race a still-running migration for locks on the same tables.

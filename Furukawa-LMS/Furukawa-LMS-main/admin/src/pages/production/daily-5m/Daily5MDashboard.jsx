@@ -1037,7 +1037,7 @@ const Daily5MDashboard = () => {
                                             </span>
                                         </TableCell>
                                         <TableCell className="font-medium text-slate-900">{record.line || "-"}</TableCell>
-                                        <TableCell>{record.submittedByName || "User"}</TableCell>
+                                        <TableCell>{record.submittedByName || (record.submittedBy ? `Former user #${record.submittedBy}` : "—")}</TableCell>
                                         <TableCell>
                                             <RowStatusCell summary={record.rowStatusSummary} submitted={record.status === 'SUBMITTED'} />
                                         </TableCell>

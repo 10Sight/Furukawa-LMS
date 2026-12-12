@@ -1,8 +1,8 @@
 // Daily 5M "Dimension Check (Every 2 hours)" rules, shared by the admin UI and the server.
 //
 // Each row has three checks that are filled in order: the 2nd opens once the 1st is complete and
-// the 3rd once the 2nd is complete. Saving the sheet with "Save Daily 5M" or submitting it
-// (Save / Submit & Send Email in the preview) locks every complete check of an active row
+// the 3rd once the 2nd is complete. Saving the sheet (Save) or mailing it (Mail) locks every
+// complete check of an active row
 // (rec_N_DimCheckLockedCount: 1, 2 or 3). Once all three are locked the whole row is locked
 // (rec_N_DimCheckLocked). Only an admin, with a remark, changes a locked check or row; row
 // approve/reject still works on a locked row.
@@ -52,6 +52,12 @@ export function getStageIndexForField(formType, field) {
 
 const isStageComplete = (recordData, rowIndex, fields) => fields.every(f => isFilled(recordData?.[rowKey(rowIndex, f)]));
 const isStageTouched = (recordData, rowIndex, fields) => fields.some(f => isFilled(recordData?.[rowKey(rowIndex, f)]));
+
+// Whether any field of a check (0 = 1st, 1 = 2nd, 2 = 3rd) holds a value, complete or not.
+export function isDimCheckStarted(recordData, rowIndex, formType, stage) {
+    const fields = stagesFor(formType)[stage];
+    return !!fields && isStageTouched(recordData, rowIndex, fields);
+}
 
 // How many checks are complete counting from the 1st, stopping at the first incomplete one (0..3).
 export function countCompletedDimChecks(recordData, rowIndex, formType) {
@@ -279,7 +285,7 @@ export function applyDimCheckLocks({ recordData, previousRecordData, formType, f
 }
 
 // Locks every complete check of the sheet's active rows, keeping existing stamps. Used when a sheet
-// is submitted, so submitting locks exactly what "Save Daily 5M" would.
+// is submitted, so mailing locks exactly what Save would.
 export function lockCompletedDimChecks(recordData, formType, user, nowIso) {
     // A copy: applyDimCheckLocks drops the stamps from recordData before reading the previous ones
     const previousRecordData = { ...(recordData || {}) };

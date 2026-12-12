@@ -179,7 +179,7 @@ function LpaPageContent({ viewContext }) {
   const loadBackendPdcaSheets = useCallback(async () => {
     try {
       setIsPdcaLoading(true);
-      const res = await pdcaApi.getRecords({ limit: 100 });
+      const res = await pdcaApi.getRecords({ limit: 10 });
       const recordsList = (Array.isArray(res) ? res : (res?.records || [])).filter(r => !isDummyLpaPdcaSheet(r));
       setBackendPdcaSheets(recordsList);
     } catch (err) {

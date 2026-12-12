@@ -103,6 +103,35 @@ export function extractPtmRowDate(row) {
 }
 
 /**
+ * Extracts normalized department names from a PTM row.
+ */
+function extractPtmRowDepartments(row) {
+  if (!row) return [];
+  const depts = new Set();
+  if (row.respDeptsByUnit && typeof row.respDeptsByUnit === 'object') {
+    Object.values(row.respDeptsByUnit).forEach((list) => {
+      if (Array.isArray(list)) {
+        list.map((d) => String(d || '').trim()).filter(Boolean).forEach((d) => depts.add(d));
+      }
+    });
+  }
+  if (Array.isArray(row.staffEmployees)) {
+    row.staffEmployees.forEach((emp) => {
+      const d = String(emp?.department || '').trim();
+      if (d) depts.add(d);
+    });
+  }
+  if (row.responsiblePersonDept) {
+    String(row.responsiblePersonDept)
+      .split(/[,;]/)
+      .map((d) => d.trim())
+      .filter(Boolean)
+      .forEach((d) => depts.add(d));
+  }
+  return Array.from(depts);
+}
+
+/**
  * Bar series config. Order here is the left-to-right order of bars in each slot.
  * Tailwind class strings are kept as full literals so they survive purging.
  */
@@ -172,7 +201,13 @@ const addToBucket = (bucket, category) => {
   bucket[category] += 1;
 };
 // A leading cumulative slot ('prev' or 'live') shown before the period's own bars
-const makeCumulSlot = (cumulKind, label, fullDateStr) => ({ cumulKind, label, fullDateStr, ...emptyCounts() });
+const makeCumulSlot = (cumulKind, label, fullDateStr, filterMeta = null) => ({
+  cumulKind,
+  label,
+  fullDateStr,
+  filterMeta,
+  ...emptyCounts()
+});
 
 function FilterSelect({ label, value, onChange, options }) {
   return (
@@ -202,6 +237,10 @@ export default function PTMMonthlyGraph({
   rows = [],
   currentDate = '',
   topic = null,
+  deptFilter = 'all',
+  setDeptFilter = null,
+  graphFilter = null,
+  setGraphFilter = null,
   onHide
 }) {
   const [viewTimeframe, setViewTimeframe] = useState('daily'); // 'daily' | 'monthly' | 'yearly'
@@ -255,6 +294,25 @@ export default function PTMMonthlyGraph({
     };
   }, [currentDate, topic?.date]);
 
+  // Department options derived from current sheet rows
+  const departmentOptions = useMemo(() => {
+    const deptSet = new Set();
+    (rows || []).forEach((r) => {
+      extractPtmRowDepartments(r).forEach((d) => deptSet.add(d));
+    });
+    const sorted = Array.from(deptSet).sort((a, b) => a.localeCompare(b));
+    return [
+      { key: 'all', label: 'All Departments' },
+      ...sorted.map((d) => ({ key: d, label: d }))
+    ];
+  }, [rows]);
+
+  // Rows filtered by selected department
+  const deptFilteredRows = useMemo(() => {
+    if (!deptFilter || deptFilter === 'all') return rows || [];
+    return (rows || []).filter((r) => extractPtmRowDepartments(r).includes(deptFilter));
+  }, [rows, deptFilter]);
+
   // Frozen graph snapshots once a row has End Date (Actual) set
   const frozenRowsRef = useRef(new Map());
 
@@ -294,12 +352,12 @@ export default function PTMMonthlyGraph({
     };
 
     const list = [];
-    (rows || []).forEach((r, idx) => {
+    deptFilteredRows.forEach((r, idx) => {
       const item = parseRow(r, idx);
       if (item) list.push(item);
     });
     return list;
-  }, [rows]);
+  }, [deptFilteredRows]);
 
   // Determine best initial year/month from actual data so the user immediately sees populated dates
   const preferredYearMonth = useMemo(() => {
@@ -325,10 +383,11 @@ export default function PTMMonthlyGraph({
   const [staffPercentageMode, setStaffPercentageMode] = useState(false);
   const userChangedPeriodRef = useRef(false);
 
-  // Reset manual flag when switching sheets
+  // Reset manual flag & graph filter when switching sheets
   useEffect(() => {
     userChangedPeriodRef.current = false;
-  }, [topic?.id]);
+    setGraphFilter?.(null);
+  }, [topic?.id, setGraphFilter]);
 
   // Sync selectedYear & selectedMonth to a populated period if current selection has no data and user hasn't manually changed period
   useEffect(() => {
@@ -375,7 +434,12 @@ export default function PTMMonthlyGraph({
     if (!ptmStart) return slots;
     for (let y = ptmStart.year; y < uptoYear; y++) {
       const from = y === ptmStart.year && ptmStart.month > 0 ? ` (from ${FULL_MONTH_NAMES[ptmStart.month]})` : '';
-      slots.set(y, makeCumulSlot('prev', `${y} Cumul`, `${y} Cumulative${from}`));
+      slots.set(y, makeCumulSlot(
+        'prev',
+        `${y} Cumul`,
+        `${y} Cumulative${from}`,
+        { kind: 'year', year: y, label: `${y} Cumul` }
+      ));
     }
     return slots;
   };
@@ -392,7 +456,8 @@ export default function PTMMonthlyGraph({
         monthSlots.set(m, makeCumulSlot(
           'prev',
           `${MONTH_NAMES[m]} Cumul`,
-          `${FULL_MONTH_NAMES[m]} ${selectedYear} Cumulative`
+          `${FULL_MONTH_NAMES[m]} ${selectedYear} Cumulative`,
+          { kind: 'month', year: selectedYear, month: m, label: `${MONTH_NAMES[m]} Cumul` }
         ));
       }
     }
@@ -400,12 +465,14 @@ export default function PTMMonthlyGraph({
     const days = [];
     for (let d = 1; d <= daysInSelectedMonth; d++) {
       const dateKey = toDateKey(selectedYear, selectedMonth, d);
+      const dayLabel = `${d} ${MONTH_NAMES[selectedMonth]}`;
       days.push({
         isCurrentDate: dateKey === targetTodayStr || dateKey === realTodayStr,
         isYesterday: dateKey === yesterdayStr,
         day: d,
-        label: `${d} ${MONTH_NAMES[selectedMonth]}`,
+        label: dayLabel,
         fullDateStr: dateKey,
+        filterMeta: { kind: 'day', dateKey, label: dayLabel },
         ...emptyCounts()
       });
     }
@@ -438,6 +505,7 @@ export default function PTMMonthlyGraph({
       fullName: FULL_MONTH_NAMES[idx],
       label: name,
       monthIndex: idx,
+      filterMeta: { kind: 'month', year: selectedYear, month: idx, label: `${name} ${selectedYear}` },
       ...emptyCounts()
     }));
     activeItems.forEach(item => {
@@ -466,7 +534,12 @@ export default function PTMMonthlyGraph({
     const years = [...availableYears].sort((a, b) => a - b);
     const byYear = new Map();
     const data = years.map(y => {
-      const entry = { year: y, label: String(y), ...emptyCounts() };
+      const entry = {
+        year: y,
+        label: String(y),
+        filterMeta: { kind: 'year', year: y, label: String(y) },
+        ...emptyCounts()
+      };
       byYear.set(y, entry);
       return entry;
     });
@@ -485,7 +558,7 @@ export default function PTMMonthlyGraph({
         .trim();
 
     const byStaff = new Map();
-    (rows || []).forEach((r) => {
+    deptFilteredRows.forEach((r) => {
       if (!r) return;
       const names = [];
       if (Array.isArray(r.staffEmployees) && r.staffEmployees.length > 0) {
@@ -516,6 +589,7 @@ export default function PTMMonthlyGraph({
           byStaff.set(staffName, {
             label: staffName,
             fullDateStr: staffName,
+            filterMeta: { kind: 'staff', staffName, label: staffName },
             ...emptyCounts(),
           });
         }
@@ -524,12 +598,12 @@ export default function PTMMonthlyGraph({
     });
 
     return [...byStaff.values()].sort((a, b) => a.label.localeCompare(b.label));
-  }, [rows]);
+  }, [deptFilteredRows]);
 
   // Sheet-level Cumulative across all rows in the current sheet (used in Staff Graph)
   const sheetCumulativeStats = useMemo(() => {
     const counts = emptyCounts();
-    (rows || []).forEach((r) => {
+    deptFilteredRows.forEach((r) => {
       if (!r) return;
       const explicitStatus = String(r.status || '').trim();
       const rawStatus = explicitStatus
@@ -544,7 +618,7 @@ export default function PTMMonthlyGraph({
       addToBucket(counts, category);
     });
     return counts;
-  }, [rows]);
+  }, [deptFilteredRows]);
 
   const isStaffPct = staffMode && staffPercentageMode;
   const toSheetPct = (count) => {
@@ -571,6 +645,7 @@ export default function PTMMonthlyGraph({
       label: 'Cumulative',
       fullDateStr: 'Sheet Cumulative',
       cumulKind: 'live',
+      filterMeta: { kind: 'all', label: 'Cumulative' },
       ...mapBucket(sheetCumulativeStats),
     };
 
@@ -679,6 +754,33 @@ export default function PTMMonthlyGraph({
     return ticks;
   }, [maxChartValue]);
 
+  const isSlotSelected = (meta) => {
+    if (!graphFilter || !meta) return false;
+    if (graphFilter.kind !== meta.kind) return false;
+    if (meta.kind === 'day') return graphFilter.dateKey === meta.dateKey;
+    if (meta.kind === 'month') return graphFilter.year === meta.year && graphFilter.month === meta.month;
+    if (meta.kind === 'year') return graphFilter.year === meta.year;
+    if (meta.kind === 'staff') return graphFilter.staffName === meta.staffName;
+    return meta.kind === 'all';
+  };
+
+  const handleGraphFilterToggle = (meta, seriesKey = null) => {
+    if (!setGraphFilter || !meta) return;
+    const normalizedStatus = seriesKey && seriesKey !== 'total' ? seriesKey : null;
+    const statusObj = normalizedStatus ? SERIES.find((s) => s.key === normalizedStatus) : null;
+    const sameSlot = isSlotSelected(meta);
+    const sameStatus = (graphFilter?.statusKey || null) === normalizedStatus;
+    if (sameSlot && sameStatus) {
+      setGraphFilter(null);
+      return;
+    }
+    setGraphFilter({
+      ...meta,
+      statusKey: normalizedStatus,
+      statusLabel: statusObj ? statusObj.label : '',
+    });
+  };
+
   // Auto-scroll today's column into the centre of the horizontal scroller if present.
   const currentDateIndex = useMemo(
     () => (viewTimeframe === 'daily' ? currentDataset.findIndex(d => d.isCurrentDate) : -1),
@@ -719,6 +821,20 @@ export default function PTMMonthlyGraph({
               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-50 text-slate-600 border border-slate-200">
                 {activeItems.length} Observations
               </span>
+              {graphFilter && typeof setGraphFilter === 'function' && (
+                <button
+                  type="button"
+                  onClick={() => setGraphFilter(null)}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 cursor-pointer shadow-xs transition-colors"
+                  title="Clear graph filter"
+                >
+                  <span>
+                    Filtered: {graphFilter.label}
+                    {graphFilter.statusLabel ? ` · ${graphFilter.statusLabel}` : ''}
+                  </span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
             </CardTitle>
             <CardDescription className="text-xs text-slate-500">
               {viewTimeframe === 'daily'
@@ -731,6 +847,17 @@ export default function PTMMonthlyGraph({
 
           {/* All filters & actions — top right */}
           <div className="flex flex-wrap items-center justify-end gap-1.5 lg:ml-auto">
+            {typeof setDeptFilter === 'function' && (
+              <FilterSelect
+                label="Department"
+                value={deptFilter}
+                onChange={(v) => {
+                  setDeptFilter(v);
+                  setHoveredIndex(null);
+                }}
+                options={departmentOptions}
+              />
+            )}
             {viewTimeframe === 'daily' && (
               <FilterSelect
                 label="Month"
@@ -1122,6 +1249,7 @@ export default function PTMMonthlyGraph({
                       {currentDataset.map((item, idx) => {
                         const xCenter = getXCenter(idx);
                         const isHovered = hoveredIndex === idx;
+                        const isSlotActive = isSlotSelected(item.filterMeta);
                         const colX = padding.left + idx * slotWidth;
 
                         // Only series with data (> 0) and enabled get a bar
@@ -1141,17 +1269,22 @@ export default function PTMMonthlyGraph({
                         let colFill = 'transparent';
                         let colStroke = 'none';
                         let colDash = 'none';
-                        if (isHovered) colFill = 'rgba(59, 130, 246, 0.12)';
+                        if (isSlotActive) {
+                          colFill = 'rgba(37, 99, 235, 0.14)';
+                          colStroke = '#3B82F6';
+                        } else if (isHovered) colFill = 'rgba(59, 130, 246, 0.12)';
                         else if (item.cumulKind === 'prev') colFill = 'rgba(148, 163, 184, 0.12)';
                         else if (item.cumulKind === 'live') colFill = 'rgba(99, 102, 241, 0.08)';
-                        if (item.cumulKind === 'prev') {
+                        if (!isSlotActive && item.cumulKind === 'prev') {
                           colStroke = 'rgba(100, 116, 139, 0.35)';
                           colDash = '3 3';
-                        } else if (item.cumulKind === 'live') {
+                        } else if (!isSlotActive && item.cumulKind === 'live') {
                           colStroke = 'rgba(99, 102, 241, 0.35)';
                         }
 
-                        const labelClass = item.cumulKind === 'prev'
+                        const labelClass = isSlotActive
+                          ? 'fill-blue-700 font-extrabold'
+                          : item.cumulKind === 'prev'
                           ? 'fill-slate-600 font-extrabold'
                           : item.cumulKind === 'live'
                           ? 'fill-indigo-700 font-extrabold'
@@ -1166,6 +1299,7 @@ export default function PTMMonthlyGraph({
                             key={idx}
                             onMouseEnter={() => setHoveredIndex(idx)}
                             onMouseLeave={() => setHoveredIndex(null)}
+                            onClick={() => handleGraphFilterToggle(item.filterMeta, null)}
                             className="cursor-pointer"
                           >
                             {/* Column background (full height to prevent hover gaps) */}
@@ -1197,14 +1331,31 @@ export default function PTMMonthlyGraph({
                               const bx = barStartX + bIdx * (calculatedBarW + barGap);
                               const by = getY(b.val);
                               const bh = Math.max(2, graphHeight - (by - padding.top));
+                              const isBarDimmed =
+                                isSlotActive &&
+                                graphFilter?.statusKey &&
+                                graphFilter.statusKey !== b.key;
+                              const isBarSelected =
+                                isSlotActive &&
+                                graphFilter?.statusKey === b.key;
                               return (
-                                <g key={b.key}>
+                                <g
+                                  key={b.key}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleGraphFilterToggle(item.filterMeta, b.key);
+                                  }}
+                                  style={{ opacity: isBarDimmed ? 0.35 : 1 }}
+                                  className="cursor-pointer"
+                                >
                                   <rect
                                     x={bx}
                                     y={by}
                                     width={calculatedBarW}
                                     height={bh}
                                     fill={b.grad}
+                                    stroke={isBarSelected ? '#1E3A8A' : 'none'}
+                                    strokeWidth={isBarSelected ? 2 : 0}
                                     rx="3"
                                     className="transition-all duration-200 hover:brightness-110"
                                   />

@@ -1,8 +1,41 @@
-﻿import React from 'react';
+import React, { useMemo } from 'react';
 import procedureFlowchart from '../../../pages/process-audit/procedureFlowchart.json';
 
-export default function FlowchartDrawing({ width, height }) {
+export default function FlowchartDrawing({ width, height, baseRowHeights = null, procRowTops = null }) {
   const arrowId = 'procedure-flowchart-arrow';
+
+  const nominalRowTops = useMemo(() => {
+    if (!Array.isArray(baseRowHeights) || baseRowHeights.length === 0) return null;
+    const tops = [0];
+    for (let i = 0; i < baseRowHeights.length; i += 1) {
+      tops.push(tops[i] + (baseRowHeights[i] || 0));
+    }
+    return tops;
+  }, [baseRowHeights]);
+
+  const mapY = (nominalY) => {
+    if (!nominalRowTops || !procRowTops || Object.keys(procRowTops).length === 0) {
+      return nominalY;
+    }
+    let rowIdx = 0;
+    for (let i = 0; i < baseRowHeights.length; i += 1) {
+      if (nominalRowTops[i] <= nominalY) {
+        rowIdx = i;
+      } else {
+        break;
+      }
+    }
+    for (let idx = rowIdx; idx >= 0; idx -= 1) {
+      const actualTop = procRowTops[`base-${idx}`];
+      if (actualTop !== undefined) {
+        return actualTop + (nominalY - nominalRowTops[idx]);
+      }
+    }
+    return nominalY;
+  };
+
+  const nominalMaxHeight = nominalRowTops ? nominalRowTops[nominalRowTops.length - 1] : height;
+
   return (
     <svg
       aria-hidden="true"
@@ -20,10 +53,11 @@ export default function FlowchartDrawing({ width, height }) {
         // The workbook drawing contains two stray connectors anchored at rows
         // 203 and 207, outside the Procedure sheet's 105-row used range. They
         // are export artifacts, not part of the form or its flowchart.
-        .filter((item) => item.x < width && item.y < height && item.x + item.width > 0 && item.y + item.height > 0)
+        .filter((item) => item.x < width && item.y < nominalMaxHeight && item.x + item.width > 0 && item.y + item.height > 0)
         .map((item, index) => {
+          const mappedY = mapY(item.y);
           const centerX = item.x + item.width / 2;
-          const centerY = item.y + item.height / 2;
+          const centerY = mappedY + item.height / 2;
           const rotation = item.rotation ? `rotate(${item.rotation} ${centerX} ${centerY})` : undefined;
           const strokeProps = {
             stroke: item.stroke || 'none',
@@ -37,23 +71,25 @@ export default function FlowchartDrawing({ width, height }) {
             if (item.geometry.startsWith('bentConnector')) {
               const reversed = item.rotation === 180;
               const startX = reversed ? item.endX : item.startX;
-              const startY = reversed ? item.endY : item.startY;
+              const startY = mapY(reversed ? item.endY : item.startY);
               const endX = reversed ? item.startX : item.endX;
-              const endY = reversed ? item.startY : item.endY;
+              const endY = mapY(reversed ? item.startY : item.endY);
               if (item.name === 'AutoShape 86') {
                 const outerX = 288;
-                const actualStartY = 1260.611;
+                const actualStartY = mapY(1260.611);
                 d = `M ${startX} ${actualStartY} H ${outerX} V ${endY} H ${endX}`;
               } else if (item.name === 'AutoShape 87') {
                 const outerX = 288;
-                const actualStartY = 1896.333;
+                const actualStartY = mapY(1896.333);
                 d = `M ${startX} ${actualStartY} H ${outerX} V ${endY} H ${endX}`;
               } else {
                 const middleY = startY + (endY - startY) * 0.5;
                 d = `M ${startX} ${startY} V ${middleY} H ${endX} V ${endY}`;
               }
             } else {
-              d = `M ${item.startX} ${item.startY} L ${item.endX} ${item.endY}`;
+              const sY = mapY(item.startY);
+              const eY = mapY(item.endY);
+              d = `M ${item.startX} ${sY} L ${item.endX} ${eY}`;
             }
             return <path key={`${item.name}-${index}`} d={d} fill="none" strokeLinejoin="round" strokeLinecap="round" {...strokeProps} />;
           }
@@ -62,7 +98,7 @@ export default function FlowchartDrawing({ width, height }) {
           if (item.geometry === 'diamond') {
             shape = (
               <polygon
-                points={`${centerX},${item.y} ${item.x + item.width},${centerY} ${centerX},${item.y + item.height} ${item.x},${centerY}`}
+                points={`${centerX},${mappedY} ${item.x + item.width},${centerY} ${centerX},${mappedY + item.height} ${item.x},${centerY}`}
                 fill={item.fill || 'none'}
                 {...strokeProps}
               />
@@ -82,7 +118,7 @@ export default function FlowchartDrawing({ width, height }) {
             shape = (
               <rect
                 x={item.x}
-                y={item.y}
+                y={mappedY}
                 width={item.width}
                 height={item.height}
                 fill={item.fill || 'none'}
@@ -95,7 +131,7 @@ export default function FlowchartDrawing({ width, height }) {
             <g key={`${item.name}-${index}`} transform={rotation}>
               {shape}
               {item.text && (
-                <foreignObject x={item.x} y={item.y} width={item.width} height={item.height}>
+                <foreignObject x={item.x} y={mappedY} width={item.width} height={item.height}>
                   <div
                     xmlns="http://www.w3.org/1999/xhtml"
                     style={{

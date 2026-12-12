@@ -61,6 +61,7 @@
     "jspdf": "^4.2.0",
     "lightningcss-win32-x64-msvc": "^1.33.0",
     "lucide-react": "^0.542.0",
+    "pptx-preview": "^1.0.7",
     "react": "^19.1.1",
     "react-day-picker": "^9.10.0",
     "react-dom": "^19.2.7",

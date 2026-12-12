@@ -1106,6 +1106,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
   const [ptmSearch, setPtmSearch] = useState('');
   const [ptmPhaseFilter, setPtmPhaseFilter] = useState('all');
   const [deptFilter, setDeptFilter] = useState('all');
+  const [graphFilter, setGraphFilter] = useState(null);
   const [toastMessage, setToastMessage] = useState(null);
 
   const showToast = (msg) => {
@@ -1882,6 +1883,10 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
                 rows={ptmRows}
                 currentDate={headerInfo?.reviewDate}
                 topic={selectedTopicItem}
+                deptFilter={deptFilter}
+                setDeptFilter={setDeptFilter}
+                graphFilter={graphFilter}
+                setGraphFilter={setGraphFilter}
               />  
 
               {/* MERGED PTM FORM + MATRIX TABLE AS A SINGLE UNIFIED DOCUMENT */}
@@ -1910,6 +1915,7 @@ export default function App({ embedded = false, cmsIntegration = false, activeSe
                       setPhaseFilter={setPtmPhaseFilter}
                       deptFilter={deptFilter}
                       setDeptFilter={setDeptFilter}
+                      graphFilter={graphFilter}
                       showToast={showToast}
                       selectedUnit={selectedUnit}
                       onAddNewRow={handleAddRowFromTop}

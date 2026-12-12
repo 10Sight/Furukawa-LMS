@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
+import { init as initPptxPreview } from 'pptx-preview';
 import axiosInstance from '@/services/requests/axiosInstance.js';
 import { copyDeliverableToClipboard } from '@/utils/ptmDeliverableClipboard.js';
 import {
@@ -58,11 +59,15 @@ export default function PTMDeliverablePreviewModal({
   const [activeCell, setActiveCell] = useState(null); // { r, c }
   const [excelError, setExcelError] = useState('');
   const [pdfBlobUrl, setPdfBlobUrl] = useState('');
+  const [pptBuffer, setPptBuffer] = useState(null);
+  const [pptError, setPptError] = useState('');
   const [zoom, setZoom] = useState(1);
   const [resolvedFile, setResolvedFile] = useState(file);
   const [loadingFile, setLoadingFile] = useState(false);
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef(null);
+  const pptContainerRef = useRef(null);
+  const pptPreviewerRef = useRef(null);
 
   useEffect(() => {
     return () => {
@@ -92,6 +97,8 @@ export default function PTMDeliverablePreviewModal({
     setActiveCell(null);
     setExcelError('');
     setPdfBlobUrl('');
+    setPptBuffer(null);
+    setPptError('');
     setResolvedFile(file);
     setCopied(false);
 
@@ -170,6 +177,41 @@ export default function PTMDeliverablePreviewModal({
         return;
       }
 
+      if (detectedType === 'ppt') {
+        const fileName = String(targetFile.name || '').toLowerCase();
+        const urlStr = String(targetFile.url || '');
+        const isLegacyPpt = /\.ppt$/i.test(fileName) && !urlStr.includes('presentationml');
+        if (isLegacyPpt) {
+          if (!cancelled) {
+            setPptError('Legacy .ppt files cannot be rendered inline in the browser. Download the file to view it in PowerPoint.');
+            setLoadingFile(false);
+          }
+          return;
+        }
+        setLoadingFile(true);
+        try {
+          let buf;
+          if (urlStr.startsWith('data:')) {
+            buf = dataUrlToUint8Array(urlStr).buffer;
+          } else {
+            const resp = await fetch(urlStr);
+            if (!resp.ok) throw new Error('Failed to fetch PowerPoint file');
+            buf = await resp.arrayBuffer();
+          }
+          if (!cancelled) {
+            setPptBuffer(buf);
+          }
+        } catch (err) {
+          console.warn('Could not load PPTX preview:', err);
+          if (!cancelled) {
+            setPptError('Unable to load this presentation for preview. You can still download it.');
+          }
+        } finally {
+          if (!cancelled) setLoadingFile(false);
+        }
+        return;
+      }
+
       if (detectedType === 'pdf' && String(targetFile.url).startsWith('data:')) {
         try {
           const bytes = dataUrlToUint8Array(targetFile.url);
@@ -190,6 +232,44 @@ export default function PTMDeliverablePreviewModal({
       if (objectUrlToRevoke) URL.revokeObjectURL(objectUrlToRevoke);
     };
   }, [isOpen, file, sheetKey, rowId, fileIndex]);
+
+  useEffect(() => {
+    if (!isOpen || loadingFile || fileType !== 'ppt' || !pptBuffer || pptError) return undefined;
+    const container = pptContainerRef.current;
+    if (!container) return undefined;
+
+    let cancelled = false;
+    container.innerHTML = '';
+
+    const containerWidth = container.clientWidth ? container.clientWidth - 32 : 860;
+    const slideWidth = Math.max(320, Math.min(900, containerWidth));
+    const slideHeight = Math.round(slideWidth * 0.5625);
+
+    const previewer = initPptxPreview(container, {
+      width: slideWidth,
+      height: slideHeight,
+      mode: 'list',
+    });
+    pptPreviewerRef.current = previewer;
+
+    previewer.preview(pptBuffer).catch((err) => {
+      console.warn('Could not render PPTX preview:', err);
+      if (!cancelled) {
+        setPptError('Unable to render this PowerPoint presentation inline. You can still download it.');
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      try {
+        pptPreviewerRef.current?.destroy?.();
+      } catch {
+        // Ignore cleanup errors
+      }
+      pptPreviewerRef.current = null;
+      if (container) container.innerHTML = '';
+    };
+  }, [isOpen, loadingFile, fileType, pptBuffer, pptError]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -493,25 +573,32 @@ export default function PTMDeliverablePreviewModal({
               )}
 
           {fileType === 'ppt' && (
-            <div className="w-full min-h-[340px] flex flex-col items-center justify-center rounded-xl border border-amber-200 bg-white p-8 text-center shadow-xs">
-              <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600 mb-4">
-                <Presentation className="w-8 h-8" />
+            pptError || !pptBuffer ? (
+              <div className="w-full min-h-[340px] flex flex-col items-center justify-center rounded-xl border border-amber-200 bg-white p-8 text-center shadow-xs">
+                <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600 mb-4">
+                  <Presentation className="w-8 h-8" />
+                </div>
+                <h4 className="text-base font-bold text-slate-800 max-w-md truncate">
+                  {file.name || 'PowerPoint Presentation'}
+                </h4>
+                <p className="mt-1.5 text-xs text-slate-500 max-w-md">
+                  {pptError || 'PowerPoint presentations (.ppt / .pptx) cannot be rendered inline in the browser. Download the file to view it in PowerPoint.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={handleDownload}
+                  className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer shadow-xs"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download PPT</span>
+                </button>
               </div>
-              <h4 className="text-base font-bold text-slate-800 max-w-md truncate">
-                {file.name || 'PowerPoint Presentation'}
-              </h4>
-              <p className="mt-1.5 text-xs text-slate-500 max-w-md">
-                PowerPoint presentations (.ppt / .pptx) cannot be rendered inline in the browser. Download the file to view it in PowerPoint.
-              </p>
-              <button
-                type="button"
-                onClick={handleDownload}
-                className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer shadow-xs"
-              >
-                <Download className="w-4 h-4" />
-                <span>Download PPT</span>
-              </button>
-            </div>
+            ) : (
+              <div
+                ref={pptContainerRef}
+                className="w-full h-[72vh] overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-3"
+              />
+            )
           )}
 
           {isExcel && (

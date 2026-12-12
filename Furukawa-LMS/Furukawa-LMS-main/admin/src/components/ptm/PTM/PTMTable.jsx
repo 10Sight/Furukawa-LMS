@@ -20,6 +20,7 @@ import {
 import { apqpApi, employeeApi } from '../../services/api';
 import PTMDeliverableUploadModal from './PTMDeliverableUploadModal';
 import PTMDeliverablePreviewModal from './PTMDeliverablePreviewModal';
+import { parsePtmDate } from './PTMMonthlyGraph';
 import { copyDeliverableToClipboard } from '../../../utils/ptmDeliverableClipboard.js';
 
 const COLLAPSE_PREFS_STORAGE_KEY = 'ptm_table_collapse_prefs';
@@ -595,6 +596,8 @@ export default function PTMTable({
   setRows,
   searchQuery,
   phaseFilter,
+  deptFilter = 'all',
+  graphFilter = null,
   showToast,
   onAddNewRow,
   selectedUnit,
@@ -2430,6 +2433,39 @@ export default function PTMTable({
     if (phaseFilter && phaseFilter !== 'all') {
       const match = String(r.phaseName || '').startsWith(phaseFilter) || String(r.phaseNo || '') === phaseFilter;
       if (!match) return false;
+    }
+    if (deptFilter && deptFilter !== 'all') {
+      const rowDepts = getRowFilterValues(r, 'respDept');
+      if (!rowDepts.includes(deptFilter)) return false;
+    }
+    if (graphFilter) {
+      if (graphFilter.kind === 'day' || graphFilter.kind === 'month' || graphFilter.kind === 'year') {
+        const parsed = parsePtmDate(r.startDatePlan);
+        if (!parsed) return false;
+        if (graphFilter.kind === 'day') {
+          const pad = (n) => String(n).padStart(2, '0');
+          const rowDateKey = `${parsed.year}-${pad(parsed.month + 1)}-${pad(parsed.day)}`;
+          if (rowDateKey !== graphFilter.dateKey) return false;
+        } else if (graphFilter.kind === 'month') {
+          if (parsed.year !== graphFilter.year || parsed.month !== graphFilter.month) return false;
+        } else if (graphFilter.kind === 'year') {
+          if (parsed.year !== graphFilter.year) return false;
+        }
+      } else if (graphFilter.kind === 'staff' && graphFilter.staffName) {
+        const staffNames = getRowFilterValues(r, 'respStaff').filter((n) => n !== BLANK_FILTER_VAL);
+        if (!staffNames.includes(graphFilter.staffName)) return false;
+      }
+      if (graphFilter.statusKey) {
+        const explicitStatus = String(r.status || '').trim();
+        const rawStatus = explicitStatus
+          ? normalizePtmStatus(explicitStatus)
+          : normalizePtmStatus(evaluatePtmRowStatus(r).status || 'Not-Started');
+        let category = 'notStarted';
+        if (rawStatus === 'Done') category = 'done';
+        else if (rawStatus === 'In-Progress' || rawStatus === 'In- Progress') category = 'inProgress';
+        else if (rawStatus === 'Delay') category = 'delay';
+        if (category !== graphFilter.statusKey) return false;
+      }
     }
     for (const [colKey, selectedVals] of Object.entries(columnFilters)) {
       if (!Array.isArray(selectedVals) || selectedVals.length === 0) continue;

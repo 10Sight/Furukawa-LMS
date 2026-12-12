@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
 import { init as initPptxPreview } from 'pptx-preview';
 import axiosInstance from '@/services/requests/axiosInstance.js';
-import { copyDeliverableToClipboard } from '@/utils/ptmDeliverableClipboard.js';
+import { copyDeliverableToClipboard, getDeliverableDragData } from '@/utils/ptmDeliverableClipboard.js';
 import {
   X,
   Download,
@@ -18,6 +18,8 @@ import {
   RotateCcw,
   ExternalLink,
   Loader2,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 
 function dataUrlToUint8Array(dataUrl) {
@@ -65,6 +67,7 @@ export default function PTMDeliverablePreviewModal({
   const [resolvedFile, setResolvedFile] = useState(file);
   const [loadingFile, setLoadingFile] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [isFullDisplay, setIsFullDisplay] = useState(false);
   const copyTimerRef = useRef(null);
   const pptContainerRef = useRef(null);
   const pptPreviewerRef = useRef(null);
@@ -101,6 +104,7 @@ export default function PTMDeliverablePreviewModal({
     setPptError('');
     setResolvedFile(file);
     setCopied(false);
+    setIsFullDisplay(false);
 
     if (!isOpen || !file) {
       setLoadingFile(false);
@@ -390,6 +394,7 @@ export default function PTMDeliverablePreviewModal({
   };
 
   const isExcel = fileType === 'excel';
+  const isExpanded = isExcel || isFullDisplay;
   const activeCellRef = activeCell ? `${getColLetter(activeCell.c)}${activeCell.r + 1}` : '—';
   const activeCellValue =
     activeCell && currentSheet.rows?.[activeCell.r]
@@ -398,12 +403,12 @@ export default function PTMDeliverablePreviewModal({
 
   const modalContent = (
     <div
-      className={`fixed inset-0 z-[10000] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center ${isExcel ? 'p-0' : 'p-4'
+      className={`fixed inset-0 z-[10000] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center ${isExpanded ? 'p-0' : 'p-4'
         } animate-in fade-in duration-150`}
       onClick={onClose}
     >
       <div
-        className={`bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col animate-in zoom-in-95 duration-150 ${isExcel ? 'w-screen h-screen rounded-none' : 'rounded-2xl w-full max-w-5xl max-h-[90vh]'
+        className={`bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col animate-in zoom-in-95 duration-150 ${isExpanded ? 'w-screen h-screen rounded-none' : 'rounded-2xl w-full max-w-5xl max-h-[90vh]'
           }`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -412,7 +417,18 @@ export default function PTMDeliverablePreviewModal({
           className={`px-4 py-2.5 border-b flex items-center justify-between gap-3 ${isExcel ? 'bg-[#217346] text-white border-[#1a5c38]' : 'bg-slate-50 border-slate-200'
             }`}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div
+            draggable={Boolean(activeFile?.url)}
+            onDragStart={(e) => {
+              const drag = getDeliverableDragData(activeFile);
+              if (!drag) return;
+              e.dataTransfer.setData('DownloadURL', drag.downloadUrl);
+              e.dataTransfer.setData('text/plain', drag.fileName);
+              e.dataTransfer.effectAllowed = 'copy';
+            }}
+            title={activeFile?.url ? 'Drag to attach file in WhatsApp, Mail, or Desktop' : undefined}
+            className={`flex items-center gap-2.5 min-w-0 ${activeFile?.url ? 'cursor-grab active:cursor-grabbing' : ''}`}
+          >
             <div
               className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${isExcel ? 'bg-white/15 text-white' : 'bg-white border border-slate-200'
                 }`}
@@ -491,6 +507,20 @@ export default function PTMDeliverablePreviewModal({
                   <RotateCcw className="w-3.5 h-3.5" />
                 </button>
               </div>
+            )}
+            {!isExcel && (
+              <button
+                type="button"
+                onClick={() => setIsFullDisplay((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer shadow-xs transition-colors ${isFullDisplay
+                  ? 'bg-slate-800 text-white hover:bg-slate-900'
+                  : 'bg-white border border-slate-200 hover:bg-slate-100 text-slate-700'
+                  }`}
+                title={isFullDisplay ? 'Exit Full Display' : 'Full Display'}
+              >
+                {isFullDisplay ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                <span>{isFullDisplay ? 'Exit Full' : 'Full Display'}</span>
+              </button>
             )}
             <button
               type="button"

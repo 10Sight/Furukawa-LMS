@@ -226,6 +226,105 @@ function FilterSelect({ label, value, onChange, options }) {
   );
 }
 
+function DepartmentCheckboxFilter({ value, onChange, options }) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleOutsideClick = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [open]);
+
+  const deptItems = useMemo(
+    () => (options || []).filter((o) => o.key !== 'all'),
+    [options]
+  );
+
+  const selectedDepts = useMemo(() => {
+    if (!value || value === 'all') return [];
+    if (Array.isArray(value)) return value;
+    return [value];
+  }, [value]);
+
+  const isAllSelected = selectedDepts.length === 0;
+
+  const buttonLabel = isAllSelected
+    ? 'All Departments'
+    : selectedDepts.length === 1
+      ? selectedDepts[0]
+      : `${selectedDepts.length} Departments`;
+
+  const toggleDept = (deptKey) => {
+    const exists = selectedDepts.includes(deptKey);
+    const next = exists
+      ? selectedDepts.filter((d) => d !== deptKey)
+      : [...selectedDepts, deptKey];
+    onChange(next.length === 0 ? 'all' : next);
+  };
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-label="Department"
+        title="Filter by Department"
+        className={`h-8 inline-flex items-center gap-2 rounded-md border px-3 text-xs font-medium shadow-xs cursor-pointer transition-colors ${
+          !isAllSelected
+            ? 'border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100/70'
+            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+        }`}
+      >
+        <span className="truncate max-w-[130px]">{buttonLabel}</span>
+        <ChevronDown size={13} className={`text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      {open && (
+        <div className="absolute right-0 mt-1.5 z-50 w-56 rounded-lg border border-slate-200 bg-white shadow-lg py-1.5">
+          <label className="flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer border-b border-slate-100">
+            <input
+              type="checkbox"
+              checked={isAllSelected}
+              onChange={() => onChange('all')}
+              className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+            />
+            <span>All Departments</span>
+          </label>
+          <div className="max-h-56 overflow-y-auto py-1">
+            {deptItems.length === 0 ? (
+              <div className="px-3 py-2 text-xs text-slate-400 italic">No departments found</div>
+            ) : (
+              deptItems.map((dept) => {
+                const checked = selectedDepts.includes(dept.key);
+                return (
+                  <label
+                    key={dept.key}
+                    className="flex items-center gap-2 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleDept(dept.key)}
+                      className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                    />
+                    <span className="truncate">{dept.label}</span>
+                  </label>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /**
  * PTMMonthlyGraph (Daily / Monthly / Yearly PTM Status Graph)
  *
@@ -307,9 +406,15 @@ export default function PTMMonthlyGraph({
     ];
   }, [rows]);
 
-  // Rows filtered by selected department
+  // Rows filtered by selected department(s)
   const deptFilteredRows = useMemo(() => {
     if (!deptFilter || deptFilter === 'all') return rows || [];
+    if (Array.isArray(deptFilter)) {
+      if (deptFilter.length === 0) return rows || [];
+      return (rows || []).filter((r) =>
+        extractPtmRowDepartments(r).some((d) => deptFilter.includes(d))
+      );
+    }
     return (rows || []).filter((r) => extractPtmRowDepartments(r).includes(deptFilter));
   }, [rows, deptFilter]);
 
@@ -849,8 +954,7 @@ export default function PTMMonthlyGraph({
           {/* All filters & actions — top right */}
           <div className="flex flex-wrap items-center justify-end gap-1.5 lg:ml-auto">
             {typeof setDeptFilter === 'function' && (
-              <FilterSelect
-                label="Department"
+              <DepartmentCheckboxFilter
                 value={deptFilter}
                 onChange={(v) => {
                   setDeptFilter(v);

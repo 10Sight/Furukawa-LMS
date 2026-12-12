@@ -24,7 +24,9 @@ import { parsePtmDate } from './PTMMonthlyGraph';
 import {
   copyDeliverableToClipboard,
   getDeliverableDragData,
+  isCopiedDeliverablePasteText,
   readCopiedDeliverableFromAppClipboard,
+  uploadPastedDeliverableFile,
 } from '../../../utils/ptmDeliverableClipboard.js';
 
 const COLLAPSE_PREFS_STORAGE_KEY = 'ptm_table_collapse_prefs';
@@ -1897,6 +1899,42 @@ export default function PTMTable({
     });
   };
 
+  const handleDeliverableCellPaste = async (e, rowIndex) => {
+    const row = rows[rowIndex];
+    if (!canEditCell(row, 'deliverableRequired') || (row?.deliverableRequired || 'Yes') !== 'Yes') {
+      return;
+    }
+    const clipboardData = e.clipboardData;
+    if (!clipboardData) return;
+
+    const pastedFiles = Array.from(clipboardData.files || []);
+    if (pastedFiles.length > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        const uploaded = [];
+        for (const file of pastedFiles) {
+          const item = await uploadPastedDeliverableFile(file);
+          uploaded.push(item);
+        }
+        if (uploaded.length > 0) {
+          handleDeliverableUploadSuccess(rowIndex, uploaded);
+        }
+      } catch (err) {
+        window.alert(err?.message || 'Failed to paste file attachment.');
+      }
+      return;
+    }
+
+    const pastedText = clipboardData.getData('text/plain') || '';
+    const copied = readCopiedDeliverableFromAppClipboard();
+    if (copied?.url && isCopiedDeliverablePasteText(pastedText, copied)) {
+      e.preventDefault();
+      e.stopPropagation();
+      handlePasteDeliverableAttachment(rowIndex);
+    }
+  };
+
   const buildDeliverableExcelHref = (row, fileIdx) => {
     if (!sheetKey || !row?.id || fileIdx === null || fileIdx === undefined) return '';
     let returnTo = '/cms/ptm';
@@ -2460,7 +2498,11 @@ export default function PTMTable({
     }
     if (deptFilter && deptFilter !== 'all') {
       const rowDepts = getRowFilterValues(r, 'respDept');
-      if (!rowDepts.includes(deptFilter)) return false;
+      if (Array.isArray(deptFilter)) {
+        if (deptFilter.length > 0 && !rowDepts.some((d) => deptFilter.includes(d))) return false;
+      } else if (!rowDepts.includes(deptFilter)) {
+        return false;
+      }
     }
     if (graphFilter) {
       if (graphFilter.kind === 'day' || graphFilter.kind === 'month' || graphFilter.kind === 'year') {
@@ -3399,6 +3441,7 @@ export default function PTMTable({
 
                         {/* 19. Deliverable Required — Yes/No selector & Manual Format No. Input & Upload File Section with 3-Option Popup */}
                         <td
+                          onPaste={(e) => handleDeliverableCellPaste(e, originalIndex)}
                           className={`p-0 ${!canEditCell(row, 'deliverableRequired') ? 'pointer-events-none opacity-75' : ''}`}
                           style={{
                             width: `${colWidths.deliverable}px`,

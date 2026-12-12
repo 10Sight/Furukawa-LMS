@@ -49,12 +49,92 @@ function escapeHtml(str) {
 
 export function detectDeliverableType(file) {
   if (!file) return '';
-  if (file.type) return file.type;
+  if (file.type && ['image', 'pdf', 'excel', 'ppt'].includes(file.type)) return file.type;
+  const mime = String(file.type || '').toLowerCase();
   const name = String(file.name || '').toLowerCase();
-  if (/\.pdf$/i.test(name)) return 'pdf';
-  if (/\.(xlsx?|csv)$/i.test(name)) return 'excel';
-  if (/\.pptx?$/i.test(name)) return 'ppt';
+  if (mime.startsWith('image/') || /\.(jpe?g|png|webp|svg|gif)$/i.test(name)) return 'image';
+  if (mime === 'application/pdf' || /\.pdf$/i.test(name)) return 'pdf';
+  if (/\.(xlsx?|csv)$/i.test(name) || mime.includes('excel') || mime.includes('spreadsheet') || mime.includes('csv')) return 'excel';
+  if (/\.(pptx?)$/i.test(name) || mime.includes('powerpoint') || mime.includes('presentation')) return 'ppt';
   return 'image';
+}
+
+export function classifyDeliverableFile(file) {
+  if (!file) return null;
+  const name = String(file.name || '');
+  const mime = String(file.type || '').toLowerCase();
+  if (mime.startsWith('image/') || /\.(jpe?g|png|webp|svg)$/i.test(name)) return 'image';
+  if (mime === 'application/pdf' || /\.pdf$/i.test(name)) return 'pdf';
+  if (/\.(xlsx?|csv)$/i.test(name) || mime.includes('excel') || mime.includes('spreadsheet') || mime.includes('csv')) return 'excel';
+  if (/\.(pptx?)$/i.test(name) || mime.includes('powerpoint') || mime.includes('presentation')) return 'ppt';
+  return null;
+}
+
+const MAX_DELIVERABLE_FILE_SIZE_BYTES = 50 * 1024 * 1024;
+
+function readFileAsDataUrlFallback(file, type) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      resolve({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        name: file.name,
+        type,
+        size: file.size,
+        url: evt.target.result,
+        lastModified: file.lastModified,
+      });
+    };
+    reader.onerror = () => reject(new Error(`Failed to read "${file.name}".`));
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function uploadPastedDeliverableFile(file) {
+  const type = classifyDeliverableFile(file);
+  if (!type) {
+    throw new Error(`Unsupported file format: "${file.name}". Please paste an Image, PDF, Excel, or PPT file.`);
+  }
+  if (file.size > MAX_DELIVERABLE_FILE_SIZE_BYTES) {
+    const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
+    throw new Error(`File "${file.name}" is ${sizeMB} MB, which exceeds the maximum allowed limit of 50 MB.`);
+  }
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await axiosInstance.post('/api/upload/single', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    const uploadedUrl = response?.data?.data?.url;
+    if (!uploadedUrl) {
+      throw new Error('Upload response missing file URL');
+    }
+    return {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      name: file.name,
+      type,
+      size: file.size,
+      url: uploadedUrl,
+      lastModified: file.lastModified || Date.now(),
+    };
+  } catch (err) {
+    if (file.size <= 2 * 1024 * 1024) {
+      return readFileAsDataUrlFallback(file, type);
+    }
+    throw new Error(err?.response?.data?.message || err?.message || `Failed to upload "${file.name}" to server.`);
+  }
+}
+
+export function isCopiedDeliverablePasteText(pastedText, copiedItem) {
+  if (!copiedItem?.url) return false;
+  const trimmed = String(pastedText || '').trim();
+  if (!trimmed) return false;
+  const absUrl = toAbsoluteDeliverableUrl(copiedItem.url);
+  return (
+    trimmed === String(copiedItem.url).trim() ||
+    trimmed === absUrl ||
+    trimmed === String(copiedItem.name || '').trim()
+  );
 }
 
 export function toAbsoluteDeliverableUrl(rawUrl) {
@@ -217,8 +297,18 @@ export async function copyDeliverableToClipboard(file, options = {}) {
     try {
       const mimeType = getDeliverableMimeType(fileName, fileType);
       const fileBlob = await fetchDeliverableBlob(absoluteUrl, mimeType);
-      await navigator.clipboard.write([new ClipboardItem({ [mimeType]: fileBlob })]);
-      return { ok: true, mode: 'file', fileName };
+      try {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            [`web ${mimeType}`]: fileBlob,
+            'text/plain': new Blob([fileName], { type: 'text/plain' }),
+          }),
+        ]);
+        return { ok: true, mode: 'web-file', fileName };
+      } catch {
+        await navigator.clipboard.write([new ClipboardItem({ [mimeType]: fileBlob })]);
+        return { ok: true, mode: 'file', fileName };
+      }
     } catch (err) {
       console.warn('Direct file clipboard write not permitted by browser, falling back to link copy:', err);
     }

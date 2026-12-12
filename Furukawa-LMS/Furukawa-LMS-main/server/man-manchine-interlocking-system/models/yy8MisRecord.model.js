@@ -53,7 +53,7 @@ class Yy8MisRecord {
     static async upsertBatch(rows = []) {
         if (!Array.isArray(rows) || rows.length === 0) return 0;
 
-        const CHUNK_SIZE = 200;
+        const CHUNK_SIZE = 50;
         let upserted = 0;
 
         for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
@@ -74,40 +74,37 @@ class Yy8MisRecord {
 
             if (chunk.length === 0) continue;
 
-            const jsonPayload = JSON.stringify(chunk);
+            const valuePlaceholders = chunk
+                .map(() => "(CAST(? AS DATETIME), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                .join(", ");
+
+            const flatParams = [];
+            for (const r of chunk) {
+                flatParams.push(
+                    r.recordDate,
+                    r.itemName,
+                    r.lineNo,
+                    r.harnessTag,
+                    r.binNo,
+                    r.pkdYn,
+                    r.routing,
+                    r.torque,
+                    r.dimension,
+                    r.ect,
+                    r.hVoltage,
+                    r.visual
+                );
+            }
+
             await executeQuery(
                 `
                 MERGE mmi_yy8_mis_records AS target
                 USING (
-                    SELECT
-                        CAST(recordDate AS DATETIME) AS recordDate,
-                        itemName,
-                        lineNo,
-                        harnessTag,
-                        binNo,
-                        pkdYn,
-                        routing,
-                        torque,
-                        dimension,
-                        ect,
-                        hVoltage,
-                        visual
-                    FROM OPENJSON(?)
-                    WITH (
-                        recordDate VARCHAR(19) '$.recordDate',
-                        itemName NVARCHAR(100) '$.itemName',
-                        lineNo NVARCHAR(30) '$.lineNo',
-                        harnessTag NVARCHAR(150) '$.harnessTag',
-                        binNo NVARCHAR(150) '$.binNo',
-                        pkdYn NVARCHAR(255) '$.pkdYn',
-                        routing NVARCHAR(100) '$.routing',
-                        torque NVARCHAR(255) '$.torque',
-                        dimension NVARCHAR(255) '$.dimension',
-                        ect NVARCHAR(255) '$.ect',
-                        hVoltage NVARCHAR(255) '$.hVoltage',
-                        visual NVARCHAR(255) '$.visual'
-                    )
-                ) AS src
+                    VALUES ${valuePlaceholders}
+                ) AS src (
+                    recordDate, itemName, lineNo, harnessTag, binNo, pkdYn,
+                    routing, torque, dimension, ect, hVoltage, visual
+                )
                 ON target.harnessTag = src.harnessTag
                    AND target.recordDate = src.recordDate
                    AND target.lineNo = src.lineNo
@@ -133,7 +130,7 @@ class Yy8MisRecord {
                         src.routing, src.torque, src.dimension, src.ect, src.hVoltage, src.visual, GETDATE()
                     );
                 `,
-                [jsonPayload],
+                flatParams,
                 { label: "Yy8MisRecord.upsertBatch" }
             );
             upserted += chunk.length;

@@ -39,13 +39,12 @@ const YY8_PROCESSES = [
   'Ferruel Crimping',
   'Enlarge Terminal Check machine',
   'Joint Crimping',
-  'HV Station No.1',
   'Torque',
   'Dimension Inspection',
   'ECT Inspection',
   'With Stand Voltage tester',
   'Visual Inspection',
-  '200% Voltage',
+  'Re-work',
 ];
 
 const FERRUEL_COLUMNS = [

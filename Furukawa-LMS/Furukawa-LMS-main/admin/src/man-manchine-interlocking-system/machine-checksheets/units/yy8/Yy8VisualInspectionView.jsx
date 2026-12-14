@@ -352,30 +352,36 @@ export default function Yy8VisualInspectionView({
                     })}
                     {showImagesColumn && (
                       <td className="py-2 px-3 border-l border-slate-100 whitespace-nowrap">
-                        {Array.isArray(rec.visualImages) && rec.visualImages.length > 0 ? (
-                          <div className="flex items-center gap-1.5">
-                            {rec.visualImages.map((img) => {
-                              const isNg = String(img.totalStatus || '').toUpperCase() === 'NG';
-                              return (
-                                <button
-                                  key={img.id || img.imagePath}
-                                  type="button"
-                                  onClick={() => setPreviewRecord(rec)}
-                                  title={`${img.programNo} · ${img.totalStatus} (${img.captureTime})`}
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border cursor-pointer transition-colors ${
-                                    isNg
-                                      ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                                      : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                                  }`}
-                                >
-                                  <ImageIcon size={11} />
-                                  <span>{img.programNo}</span>
-                                  <span>{img.totalStatus}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        ) : (
+                        {Array.isArray(rec.visualImages) && rec.visualImages.length > 0 ? (() => {
+                          const total = rec.visualImages.length;
+                          const ngCount = rec.visualImages.filter(
+                            (img) => String(img.totalStatus || '').toUpperCase() === 'NG'
+                          ).length;
+                          const okCount = total - ngCount;
+                          const badgeStyle =
+                            okCount === 0
+                              ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                              : ngCount > 0
+                              ? 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
+                              : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100';
+                          const label =
+                            okCount === 0
+                              ? `NG (${total})`
+                              : ngCount > 0
+                              ? `View (${total} · ${ngCount} NG)`
+                              : `OK (${total})`;
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewRecord(rec)}
+                              title={`View ${total} visual inspection image(s)`}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border cursor-pointer transition-colors ${badgeStyle}`}
+                            >
+                              <ImageIcon size={12} />
+                              <span>{label}</span>
+                            </button>
+                          );
+                        })() : (
                           <span className="text-slate-300">—</span>
                         )}
                       </td>

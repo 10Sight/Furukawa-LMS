@@ -150,7 +150,7 @@ export const getCarryForwardPlan = asyncHandler(async (req, res) => {
   sheet.availableYears = raw.availableYears || [targetYear];
   sheet.projects = sheet.projects.map((p) => ({
     ...p,
-    canEdit: canEditProject(req.user, p),
+    canEdit: fullAccess,
   }));
   sheet.permissions = {
     fullAccess,
@@ -161,6 +161,9 @@ export const getCarryForwardPlan = asyncHandler(async (req, res) => {
 });
 
 export const createCarryForwardYear = asyncHandler(async (req, res) => {
+  if (!hasFullCostSavingAccess(req.user)) {
+    throw new ApiError("Only Full Access or Admin users can perform Carry Forward operations", 403);
+  }
   const { unit = "Bawal", targetYear } = req.body;
   if (!targetYear || !/^\d{4}$/.test(String(targetYear).trim())) {
     throw new ApiError("Valid 4-digit year is required (e.g. 2027)", 400);
@@ -218,6 +221,9 @@ export const getYearlyPlans = asyncHandler(async (req, res) => {
 });
 
 export const createYearlyPlan = asyncHandler(async (req, res) => {
+  if (!hasFullCostSavingAccess(req.user)) {
+    throw new ApiError("Only Full Access or Admin users can create yearly plans", 403);
+  }
   const { unit = "Bawal", projectName, year } = req.body;
   if (!projectName || !String(projectName).trim()) {
     throw new ApiError("Project name is required", 400);
@@ -268,7 +274,7 @@ export const getPlanSheet = asyncHandler(async (req, res) => {
 
   sheet.projects = sheet.projects.map((p) => ({
     ...p,
-    canEdit: canEditProject(req.user, p),
+    canEdit: fullAccess,
   }));
   sheet.permissions = {
     fullAccess,
@@ -366,9 +372,9 @@ export const deleteRow = asyncHandler(async (req, res) => {
   const rowWithProj = await CostSaving.findRowWithProject(rowId);
   if (!rowWithProj) throw new ApiError("Row not found", 404);
 
-  if (!canEditProject(req.user, rowWithProj)) {
+  if (!hasFullCostSavingAccess(req.user)) {
     throw new ApiError(
-      "Only users from the same department or Full Access users can delete this row",
+      "Only Full Access or Admin users can delete rows",
       403
     );
   }
@@ -388,9 +394,9 @@ export const carryForwardRow = asyncHandler(async (req, res) => {
   const rowWithProj = await CostSaving.findRowWithProject(rowId);
   if (!rowWithProj) throw new ApiError("Row not found", 404);
 
-  if (!canEditProject(req.user, rowWithProj)) {
+  if (!hasFullCostSavingAccess(req.user)) {
     throw new ApiError(
-      "Only users from the same department or Full Access users can carry forward this row",
+      "Only Full Access or Admin users can carry forward rows",
       403
     );
   }
@@ -416,9 +422,9 @@ export const updateCarryForwardRow = asyncHandler(async (req, res) => {
   const existing = await CostSaving.findCarryForwardRowById(id);
   if (!existing) throw new ApiError("Carry forward row not found", 404);
 
-  if (!canEditProject(req.user, existing)) {
+  if (!hasFullCostSavingAccess(req.user)) {
     throw new ApiError(
-      "Only users from the same department or Full Access users can edit this row",
+      "Only Full Access or Admin users can edit Carry Forward rows",
       403
     );
   }
@@ -441,9 +447,9 @@ export const deleteCarryForwardRow = asyncHandler(async (req, res) => {
   const existing = await CostSaving.findCarryForwardRowById(id);
   if (!existing) throw new ApiError("Carry forward row not found", 404);
 
-  if (!canEditProject(req.user, existing)) {
+  if (!hasFullCostSavingAccess(req.user)) {
     throw new ApiError(
-      "Only users from the same department or Full Access users can delete this row",
+      "Only Full Access or Admin users can delete Carry Forward rows",
       403
     );
   }

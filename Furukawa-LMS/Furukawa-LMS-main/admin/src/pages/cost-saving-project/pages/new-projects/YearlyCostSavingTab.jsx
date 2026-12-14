@@ -20,6 +20,15 @@ import YearlyCostSavingDetailTable from "./YearlyCostSavingDetailTable.jsx";
 
 export default function YearlyCostSavingTab({ selectedUnit }) {
   const { user } = useSelector((state) => state.auth);
+  const hasFullCostSavingAccess = useMemo(() => {
+    if (!user) return false;
+    if (user.role === "ADMIN" || user.role === "SUPERADMIN") return true;
+    const perms = [
+      ...(Array.isArray(user.permissions) ? user.permissions : []),
+      ...(Array.isArray(user.customRole?.permissions) ? user.customRole.permissions : []),
+    ];
+    return perms.includes("cost_saving:full_access");
+  }, [user]);
   const [plans, setPlans] = useState([]);
   const [loading, setLoading] = useState(false);
   const [filterYear, setFilterYear] = useState("ALL");
@@ -159,14 +168,16 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
             ))}
           </select>
 
-          <button
-            type="button"
-            onClick={handleOpenCreate}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold border-none cursor-pointer shadow-sm transition-all"
-          >
-            <Plus size={16} />
-            <span>Create Yearly Plan</span>
-          </button>
+          {hasFullCostSavingAccess && (
+            <button
+              type="button"
+              onClick={handleOpenCreate}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold border-none cursor-pointer shadow-sm transition-all"
+            >
+              <Plus size={16} />
+              <span>Create Yearly Plan</span>
+            </button>
+          )}
         </div>
       </div>
 

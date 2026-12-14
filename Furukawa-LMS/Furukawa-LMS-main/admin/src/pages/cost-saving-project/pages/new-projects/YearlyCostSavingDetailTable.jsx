@@ -552,7 +552,7 @@ export default function YearlyCostSavingDetailTable({
                                       <span>Row</span>
                                     </button>
                                   )}
-                                  {showRowActions && editable && !isCarryForward && (
+                                  {showRowActions && sheet?.permissions?.fullAccess && !isCarryForward && (
                                     <button
                                       type="button"
                                       onClick={() => handleCarryForwardRow(row)}
@@ -563,7 +563,7 @@ export default function YearlyCostSavingDetailTable({
                                       <span>CF</span>
                                     </button>
                                   )}
-                                  {showRowActions && editable && (
+                                  {showRowActions && sheet?.permissions?.fullAccess && (
                                     <button
                                       type="button"
                                       onClick={() =>

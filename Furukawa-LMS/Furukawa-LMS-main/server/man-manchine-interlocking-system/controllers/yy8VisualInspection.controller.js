@@ -89,21 +89,39 @@ export const getYy8VisualInspectionRecords = async (req, res) => {
 
         const remoteRows = await executeMisQuery(
             `
+            WITH RankedMis AS (
+                SELECT
+                    CONVERT(VARCHAR(19), d.Date, 120) AS Date,
+                    LTRIM(RTRIM(d.i_code))   AS ITEMNAME,
+                    LTRIM(RTRIM(d.LINE_NO))  AS LNO,
+                    LTRIM(RTRIM(d.bat_no))   AS HarnessTag,
+                    LTRIM(RTRIM(d.bin_no))   AS Bin_No,
+                    d.pkd_yn,
+                    LTRIM(RTRIM(d.r_code))   AS Routing,
+                    d.dt_B                   AS Torque,
+                    d.dt_C                   AS Dimension,
+                    d.dt_D                   AS ECT,
+                    d.dt_l                   AS HVoltage,
+                    d.dt_F                   AS Visual,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY LTRIM(RTRIM(d.bat_no))
+                        ORDER BY
+                            CASE
+                                WHEN d.bin_no IS NOT NULL AND LTRIM(RTRIM(d.bin_no)) <> '' THEN 0
+                                ELSE 1
+                            END,
+                            d.Date DESC
+                    ) AS rn
+                FROM dbo.dpol d
+                WHERE ${remoteWhere.join(" AND ")}
+                  AND d.bat_no IS NOT NULL
+                  AND LTRIM(RTRIM(d.bat_no)) <> ''
+            )
             SELECT
-                CONVERT(VARCHAR(19), d.Date, 120) AS Date,
-                LTRIM(RTRIM(d.i_code))   AS ITEMNAME,
-                LTRIM(RTRIM(d.LINE_NO))  AS LNO,
-                LTRIM(RTRIM(d.bat_no))   AS HarnessTag,
-                LTRIM(RTRIM(d.bin_no))   AS Bin_No,
-                d.pkd_yn,
-                LTRIM(RTRIM(d.r_code))   AS Routing,
-                d.dt_B                   AS Torque,
-                d.dt_C                   AS Dimension,
-                d.dt_D                   AS ECT,
-                d.dt_l                   AS HVoltage,
-                d.dt_F                   AS Visual
-            FROM dbo.dpol d
-            WHERE ${remoteWhere.join(" AND ")}
+                Date, ITEMNAME, LNO, HarnessTag, Bin_No, pkd_yn,
+                Routing, Torque, Dimension, ECT, HVoltage, Visual
+            FROM RankedMis
+            WHERE rn = 1
             `,
             remoteParams
         );

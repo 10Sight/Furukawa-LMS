@@ -176,13 +176,60 @@ class Yy8MisRecord {
         const offset = (safePage - 1) * safeLimit;
 
         const [countRows] = await executeQuery(
-            `SELECT COUNT(*) AS totalCount FROM mmi_yy8_mis_records WHERE ${whereSql}`,
+            `
+            WITH Deduplicated AS (
+                SELECT
+                    id,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY harnessTag
+                        ORDER BY
+                            CASE
+                                WHEN binNo IS NOT NULL AND LTRIM(RTRIM(binNo)) <> '' THEN 0
+                                ELSE 1
+                            END,
+                            recordDate DESC,
+                            id DESC
+                    ) AS rn
+                FROM mmi_yy8_mis_records
+                WHERE ${whereSql}
+            )
+            SELECT COUNT(*) AS totalCount
+            FROM Deduplicated
+            WHERE rn = 1
+            `,
             params,
             { label: "Yy8MisRecord.count" }
         );
 
         const [records] = await executeQuery(
             `
+            WITH Deduplicated AS (
+                SELECT
+                    recordDate,
+                    itemName,
+                    [lineNo],
+                    harnessTag,
+                    binNo,
+                    pkdYn,
+                    routing,
+                    torque,
+                    dimension,
+                    ect,
+                    hVoltage,
+                    visual,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY harnessTag
+                        ORDER BY
+                            CASE
+                                WHEN binNo IS NOT NULL AND LTRIM(RTRIM(binNo)) <> '' THEN 0
+                                ELSE 1
+                            END,
+                            recordDate DESC,
+                            id DESC
+                    ) AS rn
+                FROM mmi_yy8_mis_records
+                WHERE ${whereSql}
+            )
             SELECT
                 CONVERT(VARCHAR(19), recordDate, 120) AS Date,
                 itemName    AS ITEMNAME,
@@ -196,8 +243,8 @@ class Yy8MisRecord {
                 ect         AS ECT,
                 hVoltage    AS HVoltage,
                 visual      AS Visual
-            FROM mmi_yy8_mis_records
-            WHERE ${whereSql}
+            FROM Deduplicated
+            WHERE rn = 1
             ORDER BY recordDate DESC
             OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
             `,

@@ -191,6 +191,16 @@ export default function YearlyCostSavingDetailTable({
     const departmentId = matched ? matched.id : null;
     const departmentName = matched ? matched.name : typed;
 
+    const alreadyExists = (sheet?.projects || []).some(
+      (p) =>
+        (departmentId && Number(p.departmentId) === Number(departmentId)) ||
+        String(p.departmentName || "").trim().toLowerCase() === departmentName.toLowerCase()
+    );
+    if (alreadyExists) {
+      toast.error(`Project for "${departmentName}" already exists in this plan.`);
+      return;
+    }
+
     setProjSubmitting(true);
     try {
       await addProjectToPlan(plan.id, {

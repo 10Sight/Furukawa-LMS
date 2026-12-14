@@ -367,6 +367,22 @@ class CostSaving {
     return { plan, projects: enrichedProjects };
   }
 
+  static async findProjectByPlanAndDepartment(planId, departmentId, departmentName) {
+    const cleanName = String(departmentName || "").trim();
+    const depId = departmentId ? Number(departmentId) : null;
+    const [rows] = await executeQuery(
+      `SELECT TOP 1 id, departmentId, departmentName
+       FROM cost_saving_projects
+       WHERE planId = ?
+         AND (
+           (? IS NOT NULL AND departmentId = ?)
+           OR LOWER(LTRIM(RTRIM(departmentName))) = LOWER(?)
+         )`,
+      [planId, depId, depId, cleanName]
+    );
+    return rows?.[0] || null;
+  }
+
   static async addProject({ planId, departmentId, departmentName, rowCount, createdBy }) {
     const [maxRows] = await executeQuery(
       `SELECT ISNULL(MAX(projectIndex), 0) as maxIdx FROM cost_saving_projects WHERE planId = ?`,

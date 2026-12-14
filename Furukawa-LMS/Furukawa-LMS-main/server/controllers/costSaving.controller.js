@@ -300,6 +300,18 @@ export const addProjectToPlan = asyncHandler(async (req, res) => {
     }
   }
 
+  const existingProject = await CostSaving.findProjectByPlanAndDepartment(
+    planId,
+    departmentId || null,
+    departmentName
+  );
+  if (existingProject) {
+    throw new ApiError(
+      `Project for department "${existingProject.departmentName}" already exists in this yearly plan`,
+      409
+    );
+  }
+
   const project = await CostSaving.addProject({
     planId,
     departmentId: departmentId || null,

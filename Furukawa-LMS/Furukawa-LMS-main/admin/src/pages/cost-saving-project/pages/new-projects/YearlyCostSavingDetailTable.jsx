@@ -56,6 +56,27 @@ function AutoGrowTextarea({ defaultValue, onBlur, placeholder, className }) {
   );
 }
 
+function AutoGrowInput({ defaultValue = "", onBlur, className = "", minChars = 6 }) {
+  const [val, setVal] = useState(defaultValue ?? "");
+
+  useEffect(() => {
+    setVal(defaultValue ?? "");
+  }, [defaultValue]);
+
+  const charCount = Math.max(minChars, String(val ?? "").length + 2);
+
+  return (
+    <input
+      type="text"
+      value={val}
+      onChange={(e) => setVal(e.target.value)}
+      onBlur={(e) => onBlur?.(e)}
+      style={{ minWidth: `${charCount}ch` }}
+      className={className}
+    />
+  );
+}
+
 export default function YearlyCostSavingDetailTable({
   selectedPlan,
   selectedUnit,
@@ -443,35 +464,35 @@ export default function YearlyCostSavingDetailTable({
                       </button>
                     </div>
                   </th>
-                  <th rowSpan={2} className="border-r border-slate-300 px-2 py-2 text-left min-w-[150px] w-[16%] bg-slate-100">
+                  <th rowSpan={2} className="border-r border-slate-300 px-2 py-2 text-left min-w-[200px] bg-slate-100">
                     Items
                   </th>
-                  <th rowSpan={2} className="border-r border-slate-300 px-1.5 py-2 text-center w-20 bg-slate-100">
+                  <th rowSpan={2} className="border-r border-slate-300 px-1.5 py-2 text-center min-w-[80px] bg-slate-100">
                     Department
                   </th>
                   <th colSpan={2} className="border-r border-slate-300 px-1 py-1.5 text-center bg-amber-50">
                     Investment MINR
                   </th>
-                  <th rowSpan={2} className="border-r border-slate-300 px-1 py-2 text-center w-16 bg-slate-100 leading-tight">
+                  <th rowSpan={2} className="border-r border-slate-300 px-1 py-2 text-center min-w-[76px] bg-slate-100 leading-tight">
                     Total Plan saving
                   </th>
-                  <th rowSpan={2} className="border-r border-slate-300 px-1 py-2 text-center w-16 bg-slate-100 leading-tight">
+                  <th rowSpan={2} className="border-r border-slate-300 px-1 py-2 text-center min-w-[68px] bg-slate-100 leading-tight">
                     Plan Vs Actual
                   </th>
                   {monthHeaders.map((mh) => (
-                    <th key={mh} rowSpan={2} className="border-r border-slate-300 px-1 py-2 text-center bg-slate-100 whitespace-nowrap">
+                    <th key={mh} rowSpan={2} className="border-r border-slate-300 px-1 py-2 text-center min-w-[68px] bg-slate-100 whitespace-nowrap">
                       {mh}
                     </th>
                   ))}
-                  <th rowSpan={2} className="px-1.5 py-2 text-center w-16 bg-slate-200">
+                  <th rowSpan={2} className="px-1.5 py-2 text-center min-w-[72px] bg-slate-200">
                     Total
                   </th>
                 </tr>
                 <tr className="bg-slate-100 text-slate-900 font-bold border-b-2 border-slate-400">
-                  <th className="border-r border-slate-300 px-2 py-1.5 text-center w-20 text-blue-700 bg-amber-50/70">
+                  <th className="border-r border-slate-300 px-2 py-1.5 text-center min-w-[76px] text-blue-700 bg-amber-50/70">
                     Plan
                   </th>
-                  <th className="border-r border-slate-300 px-2 py-1.5 text-center w-20 text-emerald-700 bg-amber-50/70">
+                  <th className="border-r border-slate-300 px-2 py-1.5 text-center min-w-[76px] text-emerald-700 bg-amber-50/70">
                     Actual
                   </th>
                 </tr>
@@ -574,8 +595,7 @@ export default function YearlyCostSavingDetailTable({
 
                               <td rowSpan={2} className="border-r border-slate-300 px-1.5 py-2 text-center align-middle">
                                 {editable ? (
-                                  <input
-                                    type="text"
+                                  <AutoGrowInput
                                     defaultValue={row.investmentMinr}
                                     onBlur={(e) => handleSaveRowField(row, "investmentMinr", e.target.value)}
                                     className="w-full text-center bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-500 focus:bg-white rounded px-1 py-1 text-base text-blue-700 outline-none tabular-nums"
@@ -587,8 +607,7 @@ export default function YearlyCostSavingDetailTable({
 
                               <td rowSpan={2} className="border-r border-slate-300 px-1.5 py-2 text-center align-middle">
                                 {editable ? (
-                                  <input
-                                    type="text"
+                                  <AutoGrowInput
                                     defaultValue={row.investmentActualMinr}
                                     onBlur={(e) => handleSaveRowField(row, "investmentActualMinr", e.target.value)}
                                     className="w-full text-center bg-transparent border border-transparent hover:border-slate-300 focus:border-emerald-500 focus:bg-white rounded px-1 py-1 text-base text-emerald-700 outline-none tabular-nums"
@@ -600,8 +619,7 @@ export default function YearlyCostSavingDetailTable({
 
                               <td rowSpan={2} className="border-r border-slate-300 px-1.5 py-2 text-center align-middle font-bold text-blue-700">
                                 {editable ? (
-                                  <input
-                                    type="text"
+                                  <AutoGrowInput
                                     defaultValue={row.totalPlanSaving}
                                     onBlur={(e) => handleSaveRowField(row, "totalPlanSaving", e.target.value)}
                                     className="w-full text-center bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-500 focus:bg-white rounded px-1 py-1 text-base font-bold text-blue-700 outline-none tabular-nums"
@@ -618,8 +636,7 @@ export default function YearlyCostSavingDetailTable({
                               {MONTH_PREFIXES.map((_, mIdx) => (
                                 <td key={`p-${row.id}-${mIdx}`} className="border-r border-slate-200 px-1 py-1 text-right tabular-nums text-blue-700">
                                   {editable ? (
-                                    <input
-                                      type="text"
+                                    <AutoGrowInput
                                       defaultValue={row.planValues?.[mIdx] ?? ""}
                                       onBlur={(e) => handleSaveRowField(row, "planValues", e.target.value, mIdx)}
                                       className="w-full text-right bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-500 focus:bg-white rounded px-1 py-0.5 text-[15px] text-blue-700 outline-none tabular-nums"
@@ -639,11 +656,10 @@ export default function YearlyCostSavingDetailTable({
                               <td className="border-r border-slate-300 px-2 py-1.5 font-semibold text-emerald-700">
                                 Actual
                               </td>
-                              {MONTH_PREFIXES.map((_, mIdx) => (
+                                {MONTH_PREFIXES.map((_, mIdx) => (
                                 <td key={`a-${row.id}-${mIdx}`} className="border-r border-slate-200 px-1 py-1 text-right tabular-nums text-emerald-700">
                                   {editable ? (
-                                    <input
-                                      type="text"
+                                    <AutoGrowInput
                                       defaultValue={row.actualValues?.[mIdx] ?? ""}
                                       onBlur={(e) => handleSaveRowField(row, "actualValues", e.target.value, mIdx)}
                                       className="w-full text-right bg-transparent border border-transparent hover:border-slate-300 focus:border-emerald-500 focus:bg-white rounded px-1 py-0.5 text-[15px] text-emerald-700 outline-none tabular-nums"

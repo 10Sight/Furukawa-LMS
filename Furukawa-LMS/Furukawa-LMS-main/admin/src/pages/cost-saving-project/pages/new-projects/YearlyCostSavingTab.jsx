@@ -8,6 +8,7 @@ import {
   X,
   Loader2,
   AlertTriangle,
+  ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -209,7 +210,12 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
                     className="hover:bg-blue-50/50 cursor-pointer transition-colors"
                   >
                     <td className="p-3.5 font-bold text-slate-500">{idx + 1}</td>
-                    <td className="p-3.5 font-bold text-slate-900">{plan.projectName}</td>
+                    <td className="p-3.5 font-bold text-blue-700">
+                      <span className="inline-flex items-center gap-1.5 hover:underline">
+                        <FileText size={15} className="text-blue-600 shrink-0" />
+                        <span>{plan.projectName}</span>
+                      </span>
+                    </td>
                     <td className="p-3.5 font-semibold text-slate-700">{plan.ownerName}</td>
                     <td className="p-3.5">
                       <span className="bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1 rounded-full font-bold text-sm hover:bg-amber-100">
@@ -218,18 +224,32 @@ export default function YearlyCostSavingTab({ selectedUnit }) {
                     </td>
                     <td className="p-3.5 text-slate-600 font-semibold">{plan.unit}</td>
                     <td className="p-3.5 text-right">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setPlanToDelete(plan);
-                        }}
-                        title="Delete plan"
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-sm font-bold cursor-pointer transition-colors"
-                      >
-                        <Trash2 size={14} />
-                        <span>Delete</span>
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedPlan(plan);
+                          }}
+                          title="Open sheet"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 text-sm font-bold cursor-pointer transition-colors"
+                        >
+                          <ExternalLink size={14} />
+                          <span>Open Sheet</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPlanToDelete(plan);
+                          }}
+                          title="Delete plan"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-sm font-bold cursor-pointer transition-colors"
+                        >
+                          <Trash2 size={14} />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))

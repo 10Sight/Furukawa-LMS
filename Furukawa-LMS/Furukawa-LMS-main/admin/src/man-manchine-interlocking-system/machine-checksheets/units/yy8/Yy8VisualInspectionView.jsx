@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshCw, Search, Radio } from 'lucide-react';
+import { RefreshCw, Search, Radio, Image as ImageIcon, X } from 'lucide-react';
 import {
   fetchYy8VisualInspection,
   fetchYy8VisualInspectionOptions,
+  getYy8VisualImageUrl,
 } from '../../../services/machineStatusService';
 
 const ALL_COLUMNS = [
@@ -94,6 +95,8 @@ export default function Yy8VisualInspectionView({
   const [isLive, setIsLive] = useState(true);
   const [lastSyncedAt, setLastSyncedAt] = useState('');
   const [sourceInfo, setSourceInfo] = useState(null);
+  const [previewRecord, setPreviewRecord] = useState(null);
+  const showImagesColumn = processName === 'Visual Inspection';
 
   useEffect(() => {
     setCurrentPage(1);
@@ -305,18 +308,21 @@ export default function Yy8VisualInspectionView({
                     {col.label}
                   </th>
                 ))}
+                {showImagesColumn && (
+                  <th className="py-2.5 px-3 border-l border-slate-200">Images</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading && records.length === 0 ? (
                 <tr>
-                  <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-slate-400 font-semibold">
+                  <td colSpan={visibleColumns.length + 1 + (showImagesColumn ? 1 : 0)} className="py-12 text-center text-slate-400 font-semibold">
                     Loading live MIS records...
                   </td>
                 </tr>
               ) : records.length === 0 ? (
                 <tr>
-                  <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-slate-400 font-semibold">
+                  <td colSpan={visibleColumns.length + 1 + (showImagesColumn ? 1 : 0)} className="py-12 text-center text-slate-400 font-semibold">
                     No records found for Station &quot;{station}&quot; and Line &quot;{lineNo}&quot; in the selected date range.
                   </td>
                 </tr>
@@ -344,6 +350,36 @@ export default function Yy8VisualInspectionView({
                         </td>
                       );
                     })}
+                    {showImagesColumn && (
+                      <td className="py-2 px-3 border-l border-slate-100 whitespace-nowrap">
+                        {Array.isArray(rec.visualImages) && rec.visualImages.length > 0 ? (
+                          <div className="flex items-center gap-1.5">
+                            {rec.visualImages.map((img) => {
+                              const isNg = String(img.totalStatus || '').toUpperCase() === 'NG';
+                              return (
+                                <button
+                                  key={img.id || img.imagePath}
+                                  type="button"
+                                  onClick={() => setPreviewRecord(rec)}
+                                  title={`${img.programNo} · ${img.totalStatus} (${img.captureTime})`}
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border cursor-pointer transition-colors ${
+                                    isNg
+                                      ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                                      : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                  }`}
+                                >
+                                  <ImageIcon size={11} />
+                                  <span>{img.programNo}</span>
+                                  <span>{img.totalStatus}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <span className="text-slate-300">—</span>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
@@ -387,6 +423,75 @@ export default function Yy8VisualInspectionView({
           </div>
         </div>
       </div>
+
+      {/* Visual Inspection Images Preview Modal */}
+      {previewRecord && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPreviewRecord(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 bg-slate-50">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Visual Inspection Images — {previewRecord.HarnessTag}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Item: <strong className="text-slate-700">{previewRecord.ITEMNAME}</strong> · Line:{' '}
+                  <strong className="text-slate-700">{previewRecord.LNO}</strong> · Visual:{' '}
+                  <strong className="text-slate-700">{previewRecord.Visual || '—'}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewRecord(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 cursor-pointer border-none bg-transparent"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-4">
+              {(previewRecord.visualImages || []).map((img) => {
+                const isNg = String(img.totalStatus || '').toUpperCase() === 'NG';
+                return (
+                  <div
+                    key={img.id || img.imagePath}
+                    className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50 flex flex-col"
+                  >
+                    <div className="flex items-center justify-between px-3.5 py-2 border-b border-slate-200 bg-white text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="font-extrabold text-slate-900">{img.programNo}</span>
+                        <span className="text-slate-400">·</span>
+                        <span className="text-slate-600 font-mono">{img.captureTime}</span>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full font-bold text-[11px] ${
+                          isNg
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-emerald-100 text-emerald-700'
+                        }`}
+                      >
+                        {img.totalStatus}
+                      </span>
+                    </div>
+                    <div className="p-2 flex items-center justify-center bg-slate-900/5 min-h-[220px]">
+                      <img
+                        src={getYy8VisualImageUrl(img.imagePath)}
+                        alt={`${img.programNo} ${img.totalStatus}`}
+                        className="max-h-[340px] w-auto object-contain rounded-lg"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

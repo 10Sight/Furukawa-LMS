@@ -1,5 +1,6 @@
 import { executeMisQuery, getMisConnectionMeta } from "../services/misRemoteDb.service.js";
 import Yy8MisRecord from "../models/yy8MisRecord.model.js";
+import Yy8VisualImage from "../models/yy8VisualImage.model.js";
 
 const DEFAULT_STATIONS = [
     { code: "B", label: "Torque" },
@@ -127,6 +128,14 @@ export const getYy8VisualInspectionRecords = async (req, res) => {
         );
 
         await Yy8MisRecord.upsertBatch(remoteRows);
+        if (remoteRows && remoteRows.length > 0) {
+            const syncedDates = Array.from(
+                new Set(remoteRows.map((r) => String(r.Date || "").slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))
+            );
+            for (const ymd of syncedDates) {
+                await Yy8VisualImage.matchImagesForDate(ymd).catch(() => {});
+            }
+        }
     } catch (error) {
         syncError = error?.message || "Remote MIS sync failed";
     }
@@ -141,6 +150,18 @@ export const getYy8VisualInspectionRecords = async (req, res) => {
             page,
             limit,
         });
+
+        if ((rawStation === "VISUAL" || rawStation === "F") && Array.isArray(result.records) && result.records.length > 0) {
+            try {
+                const imgMap = await Yy8VisualImage.getImagesMapForRecords(result.records);
+                result.records = result.records.map((rec) => ({
+                    ...rec,
+                    visualImages: imgMap.get(rec.HarnessTag) || [],
+                }));
+            } catch (imgErr) {
+                console.warn("[YY8 Visual Inspection] Failed to attach visual images:", imgErr?.message);
+            }
+        }
 
         return res.status(200).json({
             ok: true,

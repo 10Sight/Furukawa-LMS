@@ -180,6 +180,12 @@ export function getYy8ImageUrl(relPath) {
   return `${MMI_API_BASE}/yy8/uploads/${clean}`;
 }
 
+export function getYy8VisualImageUrl(relPath) {
+  if (!relPath) return "";
+  const clean = String(relPath).replace(/^\/+/, "");
+  return `${MMI_API_BASE}/yy8/visual-uploads/${clean}`;
+}
+
 export async function fetchYy8VisualInspectionOptions() {
   const res = await fetch(`${MMI_API_BASE}/yy8/visual-inspection/options`, {
     cache: "no-store",

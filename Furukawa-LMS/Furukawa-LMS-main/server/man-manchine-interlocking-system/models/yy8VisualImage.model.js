@@ -139,23 +139,138 @@ class Yy8VisualImage {
     }
 
     /**
-     * Matches unmatched visual images on a given date (YYYY-MM-DD) against mmi_yy8_mis_records
-     * using the parsed dt_F (visual) timestamp.
-     *
-     * Strategy:
-     * 1. Each Program No. (e.g. P006, P007) has its OK images matched 1-to-1 by nearest timestamp
-     *    within +/- windowSec (after applying clockOffsetSec) to deduplicated MIS records.
-     * 2. Remaining unmatched NG images are linked to the nearest MIS record within windowSec
-     *    so operator NG retries are preserved alongside final OK images.
+     * Monotonic (order-preserving) minimum-cost alignment between sorted `imgs` and sorted `misList`.
+     * Guarantees chronological 1-to-1 matching so adjacent harnesses never steal each other's image.
      */
-    static async matchImagesForDate(ymd) {
+    static _alignMonotonic(imgs, misList, windowMs) {
+        const n = imgs.length;
+        const m = misList.length;
+        if (n === 0 || m === 0) return [];
+
+        // If either list is very large, fall back to greedy to keep memory bounded
+        if (n * m > 250000) {
+            const candidates = [];
+            for (const img of imgs) {
+                for (const mis of misList) {
+                    const deltaMs = img.adjustedMs - mis.tsMs;
+                    const absDelta = Math.abs(deltaMs);
+                    if (absDelta <= windowMs) {
+                        candidates.push({ img, mis, absDelta, deltaSec: Math.round(deltaMs / 1000) });
+                    }
+                }
+            }
+            candidates.sort((a, b) => a.absDelta - b.absDelta);
+            const usedImgs = new Set();
+            const usedMis = new Set();
+            const out = [];
+            for (const c of candidates) {
+                if (usedImgs.has(c.img.id) || usedMis.has(c.mis.id)) continue;
+                usedImgs.add(c.img.id);
+                usedMis.add(c.mis.id);
+                out.push({
+                    imageId: c.img.id,
+                    misRecordId: c.mis.id,
+                    harnessTag: c.mis.harnessTag,
+                    deltaSec: c.deltaSec,
+                });
+            }
+            return out;
+        }
+
+        const SKIP_COST = windowMs * 2 + 1000;
+        const cols = m + 1;
+        const dp = new Float64Array((n + 1) * cols);
+        // choice: 0 = skip img, 1 = skip mis, 2 = match (i-1, j-1)
+        const choice = new Uint8Array((n + 1) * cols);
+
+        for (let i = 1; i <= n; i++) {
+            dp[i * cols] = i * SKIP_COST;
+            choice[i * cols] = 0;
+        }
+        for (let j = 1; j <= m; j++) {
+            dp[j] = j * SKIP_COST;
+            choice[j] = 1;
+        }
+
+        for (let i = 1; i <= n; i++) {
+            const img = imgs[i - 1];
+            for (let j = 1; j <= m; j++) {
+                const mis = misList[j - 1];
+                const idx = i * cols + j;
+
+                // Option 0: skip img[i-1]
+                let bestCost = dp[(i - 1) * cols + j] + SKIP_COST;
+                let bestChoice = 0;
+
+                // Option 1: skip mis[j-1]
+                const skipMisCost = dp[i * cols + (j - 1)] + SKIP_COST;
+                if (skipMisCost < bestCost) {
+                    bestCost = skipMisCost;
+                    bestChoice = 1;
+                }
+
+                // Option 2: match img[i-1] with mis[j-1] if within windowMs
+                const deltaMs = img.adjustedMs - mis.tsMs;
+                const absDelta = Math.abs(deltaMs);
+                if (absDelta <= windowMs) {
+                    const matchCost = dp[(i - 1) * cols + (j - 1)] + absDelta;
+                    if (matchCost < bestCost) {
+                        bestCost = matchCost;
+                        bestChoice = 2;
+                    }
+                }
+
+                dp[idx] = bestCost;
+                choice[idx] = bestChoice;
+            }
+        }
+
+        const out = [];
+        let i = n;
+        let j = m;
+        while (i > 0 && j > 0) {
+            const c = choice[i * cols + j];
+            if (c === 2) {
+                const img = imgs[i - 1];
+                const mis = misList[j - 1];
+                out.push({
+                    imageId: img.id,
+                    misRecordId: mis.id,
+                    harnessTag: mis.harnessTag,
+                    deltaSec: Math.round((img.adjustedMs - mis.tsMs) / 1000),
+                });
+                i -= 1;
+                j -= 1;
+            } else if (c === 0) {
+                i -= 1;
+            } else {
+                j -= 1;
+            }
+        }
+        out.reverse();
+        return out;
+    }
+
+    /**
+     * Matches visual images on a given date (YYYY-MM-DD) against mmi_yy8_mis_records
+     * using the parsed dt_F (visual) timestamp and monotonic chronological alignment.
+     */
+    static async matchImagesForDate(ymd, { rematch = false } = {}) {
         await this.ensureTable();
         if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return { matched: 0 };
 
-        const clockOffsetSec = Number.parseInt(process.env.YY8_VISUAL_CLOCK_OFFSET_SEC || "0", 10) || 0;
-        const windowSec = Math.max(15, Number.parseInt(process.env.YY8_VISUAL_MATCH_WINDOW_SEC || "120", 10) || 120);
+        const clockOffsetSec = Number.parseInt(process.env.YY8_VISUAL_CLOCK_OFFSET_SEC ?? "-60", 10) || 0;
+        const windowSec = Math.max(30, Number.parseInt(process.env.YY8_VISUAL_MATCH_WINDOW_SEC ?? "180", 10) || 180);
         const windowMs = windowSec * 1000;
         const offsetMs = clockOffsetSec * 1000;
+
+        if (rematch) {
+            await executeQuery(
+                `UPDATE dbo.mmi_yy8_visual_images SET misRecordId = NULL, harnessTag = NULL, matchedDeltaSec = NULL WHERE captureDate = CAST(? AS DATE)`,
+                [ymd],
+                { label: "Yy8VisualImage.clearMatchesForRematch" }
+            );
+        }
 
         // 1. Load deduplicated MIS records for the date that have a visual (dt_F) timestamp
         const [misRows] = await executeQuery(
@@ -201,6 +316,7 @@ class Yy8VisualImage {
             }
         }
         if (parsedMis.length === 0) return { matched: 0 };
+        parsedMis.sort((a, b) => a.tsMs - b.tsMs || a.id - b.id);
 
         // 2. Load unmatched images for the date
         const [imgRows] = await executeQuery(
@@ -233,11 +349,13 @@ class Yy8VisualImage {
             [ymd],
             { label: "Yy8VisualImage.loadExistingOk" }
         );
-        const alreadyAssignedOk = new Set(
-            (existingOkRows || []).map((r) => `${r.misRecordId}::${r.programNo}`)
-        );
+        const assignedByProg = new Map();
+        for (const r of existingOkRows || []) {
+            if (!assignedByProg.has(r.programNo)) assignedByProg.set(r.programNo, new Set());
+            assignedByProg.get(r.programNo).add(r.misRecordId);
+        }
 
-        // Group OK images by programNo for 1-to-1 nearest-timestamp assignment
+        // Group OK images by programNo for monotonic chronological assignment
         const okByProg = new Map();
         const ngImages = [];
 
@@ -261,35 +379,12 @@ class Yy8VisualImage {
 
         const updates = [];
 
-        // Greedy global nearest-pair matching per program for OK images
         for (const [prog, imgs] of okByProg.entries()) {
-            const candidates = [];
-            for (const img of imgs) {
-                for (const mis of parsedMis) {
-                    if (alreadyAssignedOk.has(`${mis.id}::${prog}`)) continue;
-                    const deltaMs = img.adjustedMs - mis.tsMs;
-                    const absDelta = Math.abs(deltaMs);
-                    if (absDelta <= windowMs) {
-                        candidates.push({ img, mis, absDelta, deltaSec: Math.round(deltaMs / 1000) });
-                    }
-                }
-            }
-            candidates.sort((a, b) => a.absDelta - b.absDelta);
-
-            const usedImgs = new Set();
-            const usedMis = new Set();
-            for (const c of candidates) {
-                if (usedImgs.has(c.img.id) || usedMis.has(c.mis.id)) continue;
-                usedImgs.add(c.img.id);
-                usedMis.add(c.mis.id);
-                alreadyAssignedOk.add(`${c.mis.id}::${prog}`);
-                updates.push({
-                    imageId: c.img.id,
-                    misRecordId: c.mis.id,
-                    harnessTag: c.mis.harnessTag,
-                    deltaSec: c.deltaSec,
-                });
-            }
+            imgs.sort((a, b) => a.adjustedMs - b.adjustedMs || a.id - b.id);
+            const alreadyUsedMis = assignedByProg.get(prog) || new Set();
+            const availableMis = parsedMis.filter((m) => !alreadyUsedMis.has(m.id));
+            const aligned = this._alignMonotonic(imgs, availableMis, windowMs);
+            updates.push(...aligned);
         }
 
         // Attach NG retries to nearest MIS record within windowMs

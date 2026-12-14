@@ -94,3 +94,17 @@ export const ingestYy8VisualImages = async (req, res) => {
         });
     }
 };
+
+export const rematchYy8VisualImages = async (req, res) => {
+    try {
+        const ymd = String(req.body?.date || req.query?.date || "").trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
+            return res.status(400).json({ ok: false, error: "Valid date (YYYY-MM-DD) is required" });
+        }
+        const result = await Yy8VisualImage.matchImagesForDate(ymd, { rematch: true });
+        return res.status(200).json({ ok: true, date: ymd, ...result });
+    } catch (error) {
+        console.error("[YY8 Visual Image] Rematch error:", error);
+        return res.status(500).json({ ok: false, error: error?.message || "Failed to rematch" });
+    }
+};

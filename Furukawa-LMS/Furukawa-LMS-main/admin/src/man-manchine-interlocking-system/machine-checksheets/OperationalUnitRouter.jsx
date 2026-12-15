@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useParams, Navigate } from 'react-router-dom';
 import CnCLayout from './units/c&c/c&cLayout';
 import AssemblyLayout from './units/assembly/assemblyLayout';
@@ -9,6 +9,13 @@ import Yy8Layout from './units/yy8/yy8Layout';
 export default function OperationalUnitRouter() {
   const { operationalUnit, unit } = useParams();
   const normalized = operationalUnit ? operationalUnit.toUpperCase() : '';
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('cms-sidebar-hide', { detail: true }));
+    return () => {
+      window.dispatchEvent(new CustomEvent('cms-sidebar-hide', { detail: false }));
+    };
+  }, []);
 
   if (normalized === 'CNC' || normalized === 'C&C') {
     return <CnCLayout />;

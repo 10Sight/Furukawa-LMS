@@ -1,0 +1,133 @@
+/* Digital Gateway ("Harness" design) styles shared by the login and portal
+   landing screens, for what is awkward as utility classes. Colours come
+   from the --brand / --auth tokens in styles/global.css, so both themes work. */
+
+/* Letter-spacing breaks Devanagari conjuncts; keep tracked labels unspaced in Hindi. */
+.auth-tracked:lang(hi) {
+  letter-spacing: 0;
+}
+
+/* Balanced wrapping splits Chinese words (auto-phrase only covers Japanese);
+   greedy wrapping breaks the zh headline at a word boundary. */
+.auth-headline:lang(zh) {
+  text-wrap: wrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .auth-rise {
+    animation: auth-rise 0.3s ease-out both;
+  }
+
+  .auth-fade {
+    animation: auth-fade 0.2s ease-out both;
+  }
+
+  /* Wires draw in from the portal tags towards the connector. */
+  .auth-wire {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: auth-wire-draw 0.9s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+    animation-delay: calc(var(--i, 0) * 90ms + 150ms);
+  }
+
+  .auth-sleeve {
+    animation: auth-fade 0.3s ease-out 0.75s both;
+  }
+
+  /* Current pulse: one short dash travelling from the tag to the connector.
+     The gap is longer than the path, so only one dash shows per wire. */
+  .auth-pulses {
+    animation: auth-fade 0.3s ease-out 1.4s both; /* wait for the draw-in */
+  }
+
+  .auth-pulse {
+    --dash: 0.07;
+    stroke-dasharray: var(--dash) 1.5;
+    stroke-dashoffset: var(--dash);
+    opacity: 0;
+    transition: opacity 0.25s;
+    animation: auth-pulse 2.6s linear infinite;
+    animation-delay: calc(var(--i, 0) * -0.65s);
+  }
+
+  .auth-harness:not([data-signal="idle"]) .auth-pulse,
+  [data-active] > .auth-pulses .auth-pulse {
+    opacity: 0.9;
+  }
+
+  .auth-harness[data-signal="typing"] .auth-pulse {
+    animation-duration: 1s;
+  }
+
+  .auth-harness[data-signal="sending"] .auth-pulse {
+    animation-duration: 0.7s;
+  }
+
+  .auth-harness[data-signal="success"] .auth-pulse {
+    --dash: 0.3;
+    stroke-width: 5px;
+    animation-duration: 0.55s;
+  }
+
+  /* Sign-in failed: the wires flicker red once (restarted per attempt). */
+  .auth-fault {
+    opacity: 0;
+    animation: auth-fault 0.75s steps(1, end) both;
+  }
+}
+
+@keyframes auth-pulse {
+  from {
+    stroke-dashoffset: var(--dash);
+  }
+  to {
+    stroke-dashoffset: -1;
+  }
+}
+
+@keyframes auth-fault {
+  0%,
+  40%,
+  80% {
+    opacity: 0.85;
+  }
+  20%,
+  60%,
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Without motion the pulse and flicker layers stay hidden. */
+@media (prefers-reduced-motion: reduce) {
+  .auth-pulse,
+  .auth-fault {
+    display: none;
+  }
+}
+
+@keyframes auth-wire-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes auth-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes auth-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

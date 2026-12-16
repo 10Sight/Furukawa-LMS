@@ -62,6 +62,7 @@ import { DEFAULT_PFC_DOCUMENTS } from '../../components/process-audit/process-fl
 import { saveProcessFlowChartSheet, loadProcessFlowChartSheet } from '../../components/process-audit/process-flow-chart/processFlowChartStorage';
 import { applySelectionFormat } from '../../components/process-audit/procedure-audit/ProcedureRichTextCell';
 import EditableSheet from '../../components/process-audit/procedure-audit/EditableSheet';
+import { buildProcedureWorkbookBuffer, extractProcedureValuesFromBuffer } from '../../components/process-audit/procedure-audit/procedureExcelBridge';
 import CreatePlanModal from '../../components/process-audit/auditor-plan/CreatePlanModal';
 import {
   FORM_NAMES,
@@ -467,9 +468,37 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     revNo: 'Rev.No 01',
   });
 
+  const [customProcessWiseSheets, setCustomProcessWiseSheets] = useState(() => {
+    try {
+      const saved = localStorage.getItem('process_audit_custom_process_wise_sheets');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('process_audit_custom_process_wise_sheets', JSON.stringify(customProcessWiseSheets));
+    } catch {}
+  }, [customProcessWiseSheets]);
+
+  const allProcessWiseSheets = useMemo(() => {
+    const map = new Map();
+    for (const s of auditSummaryChecksheets) {
+      if (s?.id) map.set(s.id, s);
+    }
+    for (const s of customProcessWiseSheets) {
+      if (s?.id) map.set(s.id, s);
+    }
+    return Array.from(map.values());
+  }, [customProcessWiseSheets]);
+
   const handleCreateAuditSummarySheet = (e) => {
     e.preventDefault();
-    const selectedTemplate = auditSummaryChecksheets.find(
+    const selectedTemplate = allProcessWiseSheets.find(
       (s) => s.id === newSummaryForm.selectedTemplateId
     );
     if (!selectedTemplate) {
@@ -900,7 +929,24 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     return s.startsWith('Approved | ') || s.startsWith('Rejected | ');
   };
 
-  const handleApproveProcedure = (targetRev = null, stepAddress = 'G9') => {
+  const [procEffectiveModal, setProcEffectiveModal] = useState({
+    isOpen: false,
+    targetRev: null,
+    effectedOn: '',
+    effectedFrom: '',
+    effectedBy: '',
+  });
+
+  const formatEffectedDate = (rawDate) => {
+    const s = String(rawDate || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+      const [y, m, d] = s.split('-');
+      return `${d}.${m}.${y}`;
+    }
+    return s;
+  };
+
+  const handleApproveProcedure = (targetRev = null, stepAddress = 'G9', effectedDetails = null) => {
     if (!currentAuditUser.isAdmin) return;
     const unit = targetRev?.unit || selectedUnit || 'Bawal';
     const approverName = getLoggedInActorLabel();
@@ -910,6 +956,17 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     if (isStampedVal(currentVals?.[addr])) return;
     if (addr === 'E9' && !String(currentVals?.D9 || '').startsWith('Approved | ')) return;
     if (addr === 'G9' && (!String(currentVals?.D9 || '').startsWith('Approved | ') || !String(currentVals?.E9 || '').startsWith('Approved | '))) return;
+    if (addr === 'G9' && !effectedDetails) {
+      const now = new Date();
+      setProcEffectiveModal({
+        isOpen: true,
+        targetRev,
+        effectedOn: now.toISOString().slice(0, 10),
+        effectedFrom: now.toTimeString().slice(0, 5),
+        effectedBy: approverName,
+      });
+      return;
+    }
     const stampValue = `Approved | ${approverName} | ${actionDateTime}`;
 
     // Step 1 (D9 Checked By) or Step 2 (E9 Verified By): stamp cell, keep Pending
@@ -987,6 +1044,12 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     if (targetRev?.pendingRevisionRecord?.revDate) {
       approvedBaseValues.J3 = `REVISION DATE: ${targetRev.pendingRevisionRecord.revDate}`;
     }
+    const effectedOnVal = formatEffectedDate(effectedDetails?.effectedOn || '');
+    const effectedFromVal = String(effectedDetails?.effectedFrom || '').trim();
+    const effectedByVal = String(effectedDetails?.effectedBy || approverName).trim();
+    approvedBaseValues.__effectedOn = effectedOnVal;
+    approvedBaseValues.__effectedFrom = effectedFromVal;
+    approvedBaseValues.__effectedBy = effectedByVal;
     setProcDynamicRevisionsByUnit((prev) => ({ ...prev, [unit]: nextDynRevs }));
     setLiveDocumentsByKey((prev) => ({
       ...prev,
@@ -1006,6 +1069,9 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     const approvedSnapshotValues = {
       ...(targetRev?.valuesSnapshot || docValues),
       G9: stampValue,
+      __effectedOn: effectedOnVal,
+      __effectedFrom: effectedFromVal,
+      __effectedBy: effectedByVal,
     };
 
     setProcedureRevisions((prev) => {
@@ -1558,6 +1624,25 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
             : s
         )
       );
+      if (rev?.snapshotMeta?.isNewProcessWiseSheet) {
+        const snap = rev.snapshotValues || {};
+        const newProcessSheet = {
+          id: rev.docId || `proc_wise_${Date.now()}`,
+          title: String(snap.processName || rev.title || 'Process Sheet').trim(),
+          processName: String(snap.processName || rev.title || '').trim(),
+          code: String(snap.refCode || rev.code || '').trim(),
+          revNo: String(snap.revNo || rev.revNo || '01').trim(),
+          department: String(snap.department || '').trim(),
+          checkpoints: Array.isArray(snap.checkPoints) ? snap.checkPoints : [],
+          sheetData: snap,
+          unit: rev.unit || selectedUnit || 'Bawal',
+          approvalStatus: 'Approved',
+        };
+        setCustomProcessWiseSheets((prev) => [
+          newProcessSheet,
+          ...prev.filter((s) => s.id !== newProcessSheet.id),
+        ]);
+      }
       setCheckSheetRevisions((prev) =>
         prev.map((r) =>
           r.id === rev.id ? { ...r, status: 'Approved', approvedByName: approverName, reviewedAt: actionDateTime } : r
@@ -1583,6 +1668,25 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     const actionDateTime = new Date().toLocaleString('en-GB');
     try {
       await processAuditApi.rejectRevision(revKey, reason);
+      if (rev?.snapshotMeta?.isNewProcessWiseSheet) {
+        const snap = rev.snapshotValues || {};
+        const newProcessSheet = {
+          id: rev.docId || `proc_wise_${Date.now()}`,
+          title: String(snap.processName || rev.title || 'Process Sheet').trim(),
+          processName: String(snap.processName || rev.title || '').trim(),
+          code: String(snap.refCode || rev.code || '').trim(),
+          revNo: String(snap.revNo || rev.revNo || '01').trim(),
+          department: String(snap.department || '').trim(),
+          checkpoints: Array.isArray(snap.checkPoints) ? snap.checkPoints : [],
+          sheetData: snap,
+          unit: rev.unit || selectedUnit || 'Bawal',
+          approvalStatus: 'Approved',
+        };
+        setCustomProcessWiseSheets((prev) => [
+          newProcessSheet,
+          ...prev.filter((s) => s.id !== newProcessSheet.id),
+        ]);
+      }
       setCheckSheetRevisions((prev) =>
         prev.map((r) =>
           r.id === rev.id
@@ -2073,6 +2177,219 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   }
 
   // Full-screen form view: only back button helps to navigate, navbar & sidebar hidden
+  const procExcelDraftKeyRef = useRef('');
+
+  const applySavedProcExcel = (draftKey) => {
+    if (!draftKey) return;
+    const savedRaw = localStorage.getItem(`proc_audit_excel_saved_${draftKey}`);
+    if (!savedRaw) return;
+    try {
+      const parsed = JSON.parse(savedRaw);
+      if (!parsed?.base64) return;
+      const binary = atob(parsed.base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const form = sourceForms['Procedure'];
+      if (!form) return;
+      setDocValues((prevVals) => {
+        const { nextValues } = extractProcedureValuesFromBuffer(bytes.buffer, form, prevVals);
+        if (activeDoc?.id) {
+          setLiveDocumentsByKey((prevDocs) => ({
+            ...prevDocs,
+            [activeDoc.id]: {
+              ...(prevDocs[activeDoc.id] || {}),
+              sheetValues: nextValues,
+            },
+          }));
+        }
+        return nextValues;
+      });
+      const unit = activeDoc?.unit || selectedUnit || 'Bawal';
+      setProcPendingRevision((prev) => prev || getNextProcedureRevMeta(unit));
+      setIsProcEditOpen(true);
+      localStorage.removeItem(`proc_audit_excel_saved_${draftKey}`);
+      localStorage.removeItem(`proc_audit_excel_draft_${draftKey}`);
+      procExcelDraftKeyRef.current = '';
+      showToast?.('✓ Saved Excel changes to Procedure Audit. Fill mandatory Revision fields to Submit & Mail.');
+    } catch (err) {
+      console.error('Failed to apply saved Excel changes to Procedure Audit:', err);
+    }
+  };
+
+  useEffect(() => {
+    const onStorage = (e) => {
+      const key = procExcelDraftKeyRef.current;
+      if (key && e.key === `proc_audit_excel_saved_${key}`) {
+        applySavedProcExcel(key);
+      }
+    };
+    const onFocus = () => {
+      const key = procExcelDraftKeyRef.current;
+      if (key) applySavedProcExcel(key);
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [activeDoc?.id, activeDoc?.unit, selectedUnit]);
+
+  const handleOpenProcExcelEditor = async () => {
+    const form = sourceForms['Procedure'];
+    if (!form) return;
+    try {
+      const buffer = await buildProcedureWorkbookBuffer(form, docValues);
+      const bytes = new Uint8Array(buffer);
+      const chunkSize = 0x8000;
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+      }
+      const base64 = btoa(binary);
+      const draftKey = `${activeDoc?.id || 'proc'}_${Date.now()}`;
+      procExcelDraftKeyRef.current = draftKey;
+      localStorage.setItem(
+        `proc_audit_excel_draft_${draftKey}`,
+        JSON.stringify({
+          title: activeDoc?.title || 'Procedure Audit Sheet',
+          docId: activeDoc?.id || '',
+          unit: activeDoc?.unit || selectedUnit || 'Bawal',
+          base64,
+        })
+      );
+      window.open(`/process-audit/excel-editor?draftKey=${encodeURIComponent(draftKey)}`, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      console.error('Failed to open Procedure Excel Editor:', err);
+      showToast?.('Failed to open Real Excel Editor');
+    }
+  };
+
+  const handleSubmitAuditorPlanDoc = () => {
+    if (!activeDoc) return;
+    const unit = activeDoc.unit || selectedUnit || 'Bawal';
+    const actorName = getLoggedInActorLabel();
+    const revEntry = {
+      id: `ap_rev_${Date.now()}`,
+      unit,
+      docId: activeDoc.id,
+      title: activeDoc.title || 'Auditor Plan',
+      code: activeDoc.code || 'FRM-WH-QA-137',
+      planLayout: activeDoc.planLayout || 'yearly',
+      periodLabel: activeDoc.periodLabel || '',
+      submittedBy: actorName,
+      submittedAt: new Date().toLocaleString('en-GB'),
+      status: 'Pending',
+      valuesSnapshot: { ...docValues },
+    };
+    pushAuditorPlanRevision(revEntry);
+    showToast?.('✓ Auditor Plan submitted to Revision -> Pending');
+    setSendMailModalState({
+      isOpen: true,
+      title: activeDoc.title || 'Auditor Plan',
+      sheetMeta: {
+        id: revEntry.id,
+        title: revEntry.title,
+        code: revEntry.code,
+        unit,
+        formKey: 'Auditer Plan',
+        submittedBy: actorName,
+        submittedAt: revEntry.submittedAt,
+      },
+    });
+  };
+
+  const renderProcEffectiveModal = () => (
+    <div className="fixed inset-0 z-[10050] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/80">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">Procedure Approval Effective Details</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Fill the effective date, time, and approver name for this approved Procedure Audit sheet.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setProcEffectiveModal({ isOpen: false, targetRev: null, effectedOn: '', effectedFrom: '', effectedBy: '' })}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/70 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const target = procEffectiveModal.targetRev;
+            const details = {
+              effectedOn: procEffectiveModal.effectedOn,
+              effectedFrom: procEffectiveModal.effectedFrom,
+              effectedBy: procEffectiveModal.effectedBy,
+            };
+            setProcEffectiveModal({ isOpen: false, targetRev: null, effectedOn: '', effectedFrom: '', effectedBy: '' });
+            handleApproveProcedure(target, 'G9', details);
+          }}
+          className="p-5 space-y-4"
+        >
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              Effected on (Approved Date) <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="date"
+              required
+              value={procEffectiveModal.effectedOn}
+              onChange={(e) => setProcEffectiveModal((p) => ({ ...p, effectedOn: e.target.value }))}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              Effected from (Approved Time) <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="time"
+              required
+              value={procEffectiveModal.effectedFrom}
+              onChange={(e) => setProcEffectiveModal((p) => ({ ...p, effectedFrom: e.target.value }))}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              Effected by (Approved By Name) <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              value={procEffectiveModal.effectedBy}
+              onChange={(e) => setProcEffectiveModal((p) => ({ ...p, effectedBy: e.target.value }))}
+              placeholder="Enter Approver Name"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+            />
+          </div>
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setProcEffectiveModal({ isOpen: false, targetRev: null, effectedOn: '', effectedFrom: '', effectedBy: '' })}
+              className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl cursor-pointer shadow-xs"
+            >
+              Confirm &amp; Approve
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+
   if (activeDoc) {
     if (activeDoc.folderId === 'check-sheet' || activeDoc.formKey === 'Process Audit Check Sheet') {
       return (
@@ -2120,21 +2437,12 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  setIsProcEditOpen((prev) => {
-                    const next = !prev;
-                    if (!next) {
-                      setProcShapesMenuOpen(false);
-                      setProcDrawTool(null);
-                    }
-                    return next;
-                  });
-                }}
+                onClick={handleOpenProcExcelEditor}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer shadow-xs ${isProcEditOpen
                   ? 'bg-blue-600 text-white border-blue-600'
                   : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                   }`}
-                title="Toggle editing tools"
+                title="Open Real Excel Editor to edit Procedure Audit sheet"
               >
                 <Edit3 className="h-3.5 w-3.5" />
                 <span>Edit</span>
@@ -2488,11 +2796,24 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
             </div>
           )}
           {activeDoc.formKey === 'Auditer Plan' && (
-            <SubNavTabs currentView="yearly" onViewChange={view => {
-              setAuditorPlanView(view);
-              setActiveTab('auditer-plan');
-              setActiveDoc(null);
-            }} />
+            <div className="flex flex-wrap items-center gap-2">
+              {!activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure && (
+                <button
+                  type="button"
+                  onClick={handleSubmitAuditorPlanDoc}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#2563EB] hover:bg-blue-700 text-white shadow-xs transition active:scale-95 cursor-pointer"
+                  title="Submit Auditor Plan for Approval & Mail"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span>Submit &amp; Mail</span>
+                </button>
+              )}
+              <SubNavTabs currentView={activeDoc.planLayout === 'weekly' ? 'today' : 'yearly'} onViewChange={view => {
+                setAuditorPlanView(view);
+                setActiveTab('auditer-plan');
+                setActiveDoc(null);
+              }} />
+            </div>
           )}
           <FormZoomControls propertyOnly /></header>
 
@@ -2591,6 +2912,8 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
             isWeeklyDatePickerEnabled={activeDoc.formKey === 'Auditer Plan' && activeDoc.planLayout === 'weekly'}
           />
         </div>
+
+        {procEffectiveModal.isOpen && renderProcEffectiveModal()}
 
         {yearlyMonthlyPopup.isOpen && (
           <div className="fixed inset-0 z-[260] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-5">
@@ -2855,6 +3178,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
           currentAuditUser={currentAuditUser}
           onApproveCheckSheetRevision={handleApproveCheckSheetRevision}
           onRejectCheckSheetRevision={handleRejectCheckSheetRevision}
+          processWiseSheets={allProcessWiseSheets}
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
           handleExportCurrentTab={handleExportCurrentTab}
@@ -2972,6 +3296,9 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
         defaultUnit={selectedUnit || 'Bawal'}
         onConfirm={handleCreateDocument}
       />
+
+      {/* Procedure Effective Date / Time / Approver Popup */}
+      {procEffectiveModal.isOpen && renderProcEffectiveModal()}
 
       {/* Procedure Rejection Reason Modal */}
       {isRejectModalOpen && (

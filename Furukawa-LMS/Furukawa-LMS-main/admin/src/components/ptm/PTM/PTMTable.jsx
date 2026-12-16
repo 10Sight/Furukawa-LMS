@@ -1907,7 +1907,13 @@ export default function PTMTable({
     const clipboardData = e.clipboardData;
     if (!clipboardData) return;
 
-    const pastedFiles = Array.from(clipboardData.files || []);
+    const itemFiles = Array.from(clipboardData.items || [])
+      .filter((item) => item.kind === 'file')
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+    const pastedFiles = Array.from(clipboardData.files || []).length > 0
+      ? Array.from(clipboardData.files || [])
+      : itemFiles;
     if (pastedFiles.length > 0) {
       e.preventDefault();
       e.stopPropagation();
@@ -1928,7 +1934,7 @@ export default function PTMTable({
 
     const pastedText = clipboardData.getData('text/plain') || '';
     const copied = readCopiedDeliverableFromAppClipboard();
-    if (copied?.url && isCopiedDeliverablePasteText(pastedText, copied)) {
+    if (copied?.url && (!pastedText.trim() || isCopiedDeliverablePasteText(pastedText, copied))) {
       e.preventDefault();
       e.stopPropagation();
       handlePasteDeliverableAttachment(rowIndex);

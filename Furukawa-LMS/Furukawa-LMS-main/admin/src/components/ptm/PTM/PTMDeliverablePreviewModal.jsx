@@ -244,28 +244,57 @@ export default function PTMDeliverablePreviewModal({
     if (!container) return undefined;
 
     let cancelled = false;
-    container.innerHTML = '';
+    let resizeTimer = null;
 
-    const containerWidth = container.clientWidth ? container.clientWidth - 32 : 860;
-    const slideWidth = Math.max(320, Math.min(900, containerWidth));
-    const slideHeight = Math.round(slideWidth * 0.5625);
-
-    const previewer = initPptxPreview(container, {
-      width: slideWidth,
-      height: slideHeight,
-      mode: 'list',
-    });
-    pptPreviewerRef.current = previewer;
-
-    previewer.preview(pptBuffer).catch((err) => {
-      console.warn('Could not render PPTX preview:', err);
-      if (!cancelled) {
-        setPptError('Unable to render this PowerPoint presentation inline. You can still download it.');
+    const renderPptx = () => {
+      if (cancelled) return;
+      try {
+        pptPreviewerRef.current?.destroy?.();
+      } catch {
+        // Ignore cleanup errors
       }
-    });
+      pptPreviewerRef.current = null;
+      container.innerHTML = '';
+
+      const horizontalPad = isFullDisplay ? 64 : 32;
+      const maxSlideW = isFullDisplay ? 1360 : 900;
+      const containerWidth = container.clientWidth ? container.clientWidth - horizontalPad : 860;
+      const slideWidth = Math.max(320, Math.min(maxSlideW, containerWidth));
+      const slideHeight = Math.round(slideWidth * 0.5625);
+
+      const previewer = initPptxPreview(container, {
+        width: slideWidth,
+        height: slideHeight,
+        mode: 'list',
+      });
+      pptPreviewerRef.current = previewer;
+
+      previewer.preview(pptBuffer).catch((err) => {
+        console.warn('Could not render PPTX preview:', err);
+        if (!cancelled) {
+          setPptError('Unable to render this PowerPoint presentation inline. You can still download it.');
+        }
+      });
+    };
+
+    renderPptx();
+
+    let lastWidth = container.clientWidth;
+    const observer = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => {
+          const nextWidth = container.clientWidth;
+          if (!nextWidth || Math.abs(nextWidth - lastWidth) < 24) return;
+          lastWidth = nextWidth;
+          if (resizeTimer) clearTimeout(resizeTimer);
+          resizeTimer = setTimeout(renderPptx, 140);
+        })
+      : null;
+    if (observer) observer.observe(container);
 
     return () => {
       cancelled = true;
+      if (resizeTimer) clearTimeout(resizeTimer);
+      observer?.disconnect();
       try {
         pptPreviewerRef.current?.destroy?.();
       } catch {
@@ -274,7 +303,7 @@ export default function PTMDeliverablePreviewModal({
       pptPreviewerRef.current = null;
       if (container) container.innerHTML = '';
     };
-  }, [isOpen, loadingFile, fileType, pptBuffer, pptError]);
+  }, [isOpen, loadingFile, fileType, pptBuffer, pptError, isFullDisplay]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -415,8 +444,13 @@ export default function PTMDeliverablePreviewModal({
       >
         {/* Header */}
         <div
-          className={`px-4 py-2.5 border-b flex items-center justify-between gap-3 ${isExcel ? 'bg-[#217346] text-white border-[#1a5c38]' : 'bg-slate-50 border-slate-200'
-            }`}
+          className={`px-4 py-2.5 border-b flex items-center justify-between gap-3 shrink-0 ${
+            isExcel
+              ? 'bg-[#217346] text-white border-[#1a5c38]'
+              : isFullDisplay
+                ? 'bg-slate-950 text-white border-slate-800 px-5 py-3'
+                : 'bg-slate-50 border-slate-200'
+          }`}
         >
           <div
             draggable={Boolean(activeFile?.url)}
@@ -431,25 +465,36 @@ export default function PTMDeliverablePreviewModal({
             className={`flex items-center gap-2.5 min-w-0 ${activeFile?.url ? 'cursor-grab active:cursor-grabbing' : ''}`}
           >
             <div
-              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${isExcel ? 'bg-white/15 text-white' : 'bg-white border border-slate-200'
-                }`}
+              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                isExcel
+                  ? 'bg-white/15 text-white'
+                  : isFullDisplay
+                    ? 'bg-slate-800 border border-slate-700'
+                    : 'bg-white border border-slate-200'
+              }`}
             >
               {isExcel ? (
                 <FileSpreadsheet className="w-4 h-4 text-white" />
               ) : fileType === 'pdf' ? (
-                <FileText className="w-4 h-4 text-rose-600" />
+                <FileText className="w-4 h-4 text-rose-500" />
               ) : fileType === 'ppt' ? (
-                <Presentation className="w-4 h-4 text-amber-600" />
+                <Presentation className="w-4 h-4 text-amber-500" />
               ) : (
-                <ImageIcon className="w-4 h-4 text-blue-600" />
+                <ImageIcon className="w-4 h-4 text-blue-500" />
               )}
             </div>
             <div className="min-w-0">
-              <h3 className={`text-sm font-bold truncate ${isExcel ? 'text-white' : 'text-slate-800'}`}>
+              <h3 className={`text-sm font-bold truncate ${isExcel || isFullDisplay ? 'text-white' : 'text-slate-800'}`}>
                 {file.name || 'Deliverable Preview'}
               </h3>
-              <p className={`text-[11px] uppercase font-semibold ${isExcel ? 'text-emerald-100' : 'text-slate-500'}`}>
-                {isExcel ? 'Excel Viewer' : `${fileType} preview`}
+              <p className={`text-[11px] uppercase font-semibold tracking-wide ${
+                isExcel
+                  ? 'text-emerald-100'
+                  : isFullDisplay
+                    ? 'text-slate-400'
+                    : 'text-slate-500'
+              }`}>
+                {isExcel ? 'Excel Viewer' : `${fileType} preview${isFullDisplay ? ' • Full Display' : ''}`}
               </p>
             </div>
           </div>
@@ -479,22 +524,26 @@ export default function PTMDeliverablePreviewModal({
               </a>
             )}
             {fileType === 'image' && (
-              <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-1.5 py-1">
+              <div className={`flex items-center gap-1 rounded-lg border px-1.5 py-1 ${
+                isFullDisplay ? 'border-slate-700 bg-slate-800/90' : 'border-slate-200 bg-white'
+              }`}>
                 <button
                   type="button"
                   onClick={() => setZoom((z) => Math.max(0.25, +(z - 0.25).toFixed(2)))}
-                  className="p-1 text-slate-600 hover:bg-slate-100 rounded cursor-pointer"
+                  className={`p-1 rounded cursor-pointer ${isFullDisplay ? 'text-slate-200 hover:bg-slate-700' : 'text-slate-600 hover:bg-slate-100'}`}
                   title="Zoom out"
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
                 </button>
-                <span className="text-xs font-mono font-semibold text-slate-700 px-1 min-w-[44px] text-center">
+                <span className={`text-xs font-mono font-semibold px-1 min-w-[44px] text-center ${
+                  isFullDisplay ? 'text-slate-200' : 'text-slate-700'
+                }`}>
                   {Math.round(zoom * 100)}%
                 </span>
                 <button
                   type="button"
                   onClick={() => setZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)))}
-                  className="p-1 text-slate-600 hover:bg-slate-100 rounded cursor-pointer"
+                  className={`p-1 rounded cursor-pointer ${isFullDisplay ? 'text-slate-200 hover:bg-slate-700' : 'text-slate-600 hover:bg-slate-100'}`}
                   title="Zoom in"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
@@ -502,7 +551,7 @@ export default function PTMDeliverablePreviewModal({
                 <button
                   type="button"
                   onClick={() => setZoom(1)}
-                  className="p-1 text-slate-600 hover:bg-slate-100 rounded cursor-pointer"
+                  className={`p-1 rounded cursor-pointer ${isFullDisplay ? 'text-slate-200 hover:bg-slate-700' : 'text-slate-600 hover:bg-slate-100'}`}
                   title="Reset zoom"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
@@ -520,9 +569,13 @@ export default function PTMDeliverablePreviewModal({
                   e.dataTransfer.effectAllowed = 'copy';
                 }}
                 title="Drag this file into WhatsApp, Mail, or Desktop"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-grab active:cursor-grabbing shadow-xs select-none"
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-grab active:cursor-grabbing shadow-xs select-none ${
+                  isFullDisplay
+                    ? 'bg-slate-800 border border-slate-700 hover:bg-slate-700 text-slate-200'
+                    : 'bg-white border border-slate-200 hover:bg-slate-100 text-slate-700'
+                }`}
               >
-                <GripVertical className="w-3.5 h-3.5 text-slate-400" />
+                <GripVertical className={`w-3.5 h-3.5 ${isFullDisplay ? 'text-slate-400' : 'text-slate-400'}`} />
                 <span>Drag File</span>
               </div>
             )}
@@ -531,7 +584,7 @@ export default function PTMDeliverablePreviewModal({
                 type="button"
                 onClick={() => setIsFullDisplay((prev) => !prev)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer shadow-xs transition-colors ${isFullDisplay
-                  ? 'bg-slate-800 text-white hover:bg-slate-900'
+                  ? 'bg-white/15 hover:bg-white/25 text-white border border-white/15'
                   : 'bg-white border border-slate-200 hover:bg-slate-100 text-slate-700'
                   }`}
                 title={isFullDisplay ? 'Exit Full Display' : 'Full Display'}
@@ -547,9 +600,11 @@ export default function PTMDeliverablePreviewModal({
                 ? 'bg-white/15 hover:bg-white/25 text-white'
                 : copied
                   ? 'bg-emerald-600 text-white'
-                  : 'bg-white border border-slate-200 hover:bg-slate-100 text-slate-700'
+                  : isFullDisplay
+                    ? 'bg-slate-800 border border-slate-700 hover:bg-slate-700 text-slate-200'
+                    : 'bg-white border border-slate-200 hover:bg-slate-100 text-slate-700'
                 }`}
-              title="Copy attachment to paste in mail"
+              title="Copy attachment in uploaded format"
             >
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copied ? 'Copied' : 'Copy'}</span>
@@ -557,7 +612,7 @@ export default function PTMDeliverablePreviewModal({
             <button
               type="button"
               onClick={handleDownload}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer shadow-xs ${isExcel ? 'bg-white/15 hover:bg-white/25 text-white' : 'bg-blue-600 hover:bg-blue-700 text-white'
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer shadow-xs ${isExcel ? 'bg-white/15 hover:bg-white/25 text-white' : 'bg-blue-600 hover:bg-blue-500 text-white'
                 }`}
             >
               <Download className="w-3.5 h-3.5" />
@@ -566,8 +621,13 @@ export default function PTMDeliverablePreviewModal({
             <button
               type="button"
               onClick={onClose}
-              className={`p-1.5 rounded-lg cursor-pointer ${isExcel ? 'text-white/80 hover:text-white hover:bg-white/20' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-200/70'
-                }`}
+              className={`p-1.5 rounded-lg cursor-pointer ${
+                isExcel
+                  ? 'text-white/80 hover:text-white hover:bg-white/20'
+                  : isFullDisplay
+                    ? 'text-slate-400 hover:text-white hover:bg-slate-800'
+                    : 'text-slate-400 hover:text-slate-700 hover:bg-slate-200/70'
+              }`}
               title="Close"
             >
               <X className="w-4 h-4" />
@@ -598,24 +658,24 @@ export default function PTMDeliverablePreviewModal({
             isExcel
               ? 'bg-white p-0 flex flex-col'
               : isFullDisplay
-                ? 'bg-slate-100/70 p-0 flex flex-col min-h-0'
+                ? `${fileType === 'pdf' ? 'p-0' : 'p-4 sm:p-6'} bg-slate-900 flex flex-col min-h-0`
                 : 'min-h-[380px] bg-slate-100/70 p-4'
           }`}
         >
           {loadingFile ? (
-            <div className="w-full h-full min-h-[340px] flex flex-col items-center justify-center gap-2 text-slate-500">
-              <Loader2 className="w-7 h-7 animate-spin text-blue-600" />
+            <div className={`w-full h-full min-h-[340px] flex flex-col items-center justify-center gap-2 ${isFullDisplay ? 'text-slate-300' : 'text-slate-500'}`}>
+              <Loader2 className="w-7 h-7 animate-spin text-blue-500" />
               <span className="text-xs font-medium">Loading file preview...</span>
             </div>
           ) : (
             <>
               {fileType === 'image' && (
-                <div className={`w-full h-full flex items-center justify-center overflow-auto ${isFullDisplay ? 'p-2' : ''}`}>
+                <div className={`w-full h-full flex overflow-auto ${isFullDisplay ? 'p-2' : ''}`}>
                   <img
                     src={activeFile.url}
                     alt={activeFile.name || 'Uploaded deliverable'}
                     style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}
-                    className={`max-w-full ${isFullDisplay ? 'max-h-full' : 'max-h-[72vh]'} object-contain rounded-lg shadow-md bg-white transition-transform duration-150`}
+                    className={`m-auto max-w-full ${isFullDisplay ? 'max-h-full shadow-2xl' : 'max-h-[72vh] shadow-md'} object-contain rounded-lg bg-white transition-transform duration-150`}
                   />
                 </div>
               )}
@@ -624,26 +684,28 @@ export default function PTMDeliverablePreviewModal({
                 <iframe
                   src={pdfBlobUrl || activeFile.url}
                   title={activeFile.name || 'PDF Preview'}
-                  className={`w-full ${isFullDisplay ? 'flex-1 h-full rounded-none border-0' : 'h-[72vh] rounded-lg border border-slate-200'} bg-white`}
+                  className={`w-full ${isFullDisplay ? 'flex-1 h-full min-h-0 rounded-none border-0' : 'h-[72vh] rounded-lg border border-slate-200'} bg-white`}
                 />
               )}
 
           {fileType === 'ppt' && (
             pptError || !pptBuffer ? (
-              <div className={`w-full ${isFullDisplay ? 'flex-1 h-full rounded-none border-0' : 'min-h-[340px] rounded-xl border border-amber-200'} flex flex-col items-center justify-center bg-white p-8 text-center shadow-xs`}>
-                <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600 mb-4">
+              <div className={`w-full ${isFullDisplay ? 'flex-1 h-full rounded-2xl border border-slate-700/80 bg-slate-800/70' : 'min-h-[340px] rounded-xl border border-amber-200 bg-white'} flex flex-col items-center justify-center p-8 text-center shadow-xs`}>
+                <div className={`w-16 h-16 rounded-2xl flex items-center justify-center mb-4 ${
+                  isFullDisplay ? 'bg-amber-500/15 border border-amber-500/30 text-amber-400' : 'bg-amber-50 border border-amber-200 text-amber-600'
+                }`}>
                   <Presentation className="w-8 h-8" />
                 </div>
-                <h4 className="text-base font-bold text-slate-800 max-w-md truncate">
+                <h4 className={`text-base font-bold max-w-md truncate ${isFullDisplay ? 'text-white' : 'text-slate-800'}`}>
                   {file.name || 'PowerPoint Presentation'}
                 </h4>
-                <p className="mt-1.5 text-xs text-slate-500 max-w-md">
+                <p className={`mt-1.5 text-xs max-w-md ${isFullDisplay ? 'text-slate-300' : 'text-slate-500'}`}>
                   {pptError || 'PowerPoint presentations (.ppt / .pptx) cannot be rendered inline in the browser. Download the file to view it in PowerPoint.'}
                 </p>
                 <button
                   type="button"
                   onClick={handleDownload}
-                  className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer shadow-xs"
+                  className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold cursor-pointer shadow-xs"
                 >
                   <Download className="w-4 h-4" />
                   <span>Download PPT</span>
@@ -652,7 +714,11 @@ export default function PTMDeliverablePreviewModal({
             ) : (
               <div
                 ref={pptContainerRef}
-                className={`w-full ${isFullDisplay ? 'flex-1 h-full rounded-none border-0' : 'h-[72vh] rounded-lg border border-slate-200'} overflow-auto bg-slate-50 p-3`}
+                className={`w-full ${
+                  isFullDisplay
+                    ? 'flex-1 h-full min-h-0 rounded-none border-0 bg-slate-900 p-2 sm:p-4 overflow-auto [&_.pptx-preview-wrapper]:mx-auto [&_.pptx-preview-wrapper]:rounded-xl [&_.pptx-preview-wrapper]:shadow-2xl [&_.pptx-preview-wrapper]:bg-white'
+                    : 'h-[72vh] rounded-lg border border-slate-200 overflow-auto bg-slate-50 p-3 [&_.pptx-preview-wrapper]:mx-auto'
+                }`}
               />
             )
           )}

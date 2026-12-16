@@ -786,13 +786,16 @@ export default function ProcessAuditCheckSheet({
     }
 
     const actorLabel = getActorLabel();
-    const mfgModel = doc?.manufacturingProcessModel || doc?.title || data.processName || '';
+    const resolvedTitle = doc?.isNewProcessWiseSheet
+      ? String(data.processName || '').trim() || doc?.title || 'Process Audit Check Sheet'
+      : doc?.title || data.processName || 'Process Audit Check Sheet';
+    const mfgModel = doc?.manufacturingProcessModel || resolvedTitle || '';
     const cpTitle = data.controlPlanLink?.title || data.controlPlan || '';
 
     setIsSubmittingMail(true);
     try {
       await processAuditApi.updateCheckSheet(doc?.id || 'checksheet', {
-        title: doc?.title || data.processName || 'Process Audit Check Sheet',
+        title: resolvedTitle,
         code: data.refCode || doc?.code || '',
         revNo: data.revNo || doc?.revNo || '',
         department: data.department || doc?.department || '',
@@ -808,13 +811,14 @@ export default function ProcessAuditCheckSheet({
         await onCheckSheetSubmitted({
           docId: doc?.id || 'checksheet',
           unit: selectedUnit || doc?.unit || 'Bawal',
-          title: doc?.title || data.processName || 'Process Audit Check Sheet',
+          title: resolvedTitle,
           code: data.refCode || doc?.code || '',
           revNo: data.revNo || doc?.revNo || '',
           revDate: data.revDate || '',
           submittedBy: actorLabel,
           snapshotValues: data,
           snapshotMeta: {
+            isNewProcessWiseSheet: Boolean(doc?.isNewProcessWiseSheet),
             manufacturingProcessModel: mfgModel,
             controlPlan: cpTitle,
             auditorName: data.auditor || '',

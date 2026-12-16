@@ -39,14 +39,6 @@ export function readCopiedDeliverableFromAppClipboard() {
   return null;
 }
 
-function escapeHtml(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 export function detectDeliverableType(file) {
   if (!file) return '';
   if (file.type && ['image', 'pdf', 'excel', 'ppt'].includes(file.type)) return file.type;
@@ -195,22 +187,6 @@ async function imageUrlToPngBlob(srcUrl) {
   }
 }
 
-function legacyCopyText(text) {
-  const textarea = document.createElement('textarea');
-  textarea.value = text;
-  textarea.setAttribute('readonly', '');
-  textarea.style.position = 'fixed';
-  textarea.style.opacity = '0';
-  textarea.style.pointerEvents = 'none';
-  document.body.appendChild(textarea);
-  textarea.select();
-  const copied = document.execCommand('copy');
-  document.body.removeChild(textarea);
-  if (!copied) {
-    throw new Error('Clipboard copy failed');
-  }
-}
-
 export function getDeliverableMimeType(fileName, fileType = '') {
   const name = String(fileName || '').toLowerCase();
   if (/\.pdf$/i.test(name) || fileType === 'pdf') return 'application/pdf';
@@ -255,16 +231,15 @@ async function fetchDeliverableBlob(srcUrl, fallbackMime = 'application/octet-st
 }
 
 /**
- * Copies an uploaded PTM deliverable to the clipboard.
+ * Copies an uploaded PTM deliverable to the clipboard in its uploaded format.
  * Images are written as image/png for direct inline paste.
- * PDF/PPT/Excel files attempt native file-blob clipboard write first, and if
- * blocked by the browser's clipboard security policy, fall back to rich HTML
- * link + plain text copy (never downloading the file).
+ * PDF/PPT/Excel files are written as binary file blobs in their uploaded MIME type
+ * (never falling back to copying a URL/link).
  */
 export async function copyDeliverableToClipboard(file, options = {}) {
   const resolved = await resolveDeliverableFile(file, options);
   if (!resolved?.url) {
-    throw new Error('Attachment URL is not available');
+    throw new Error('Attachment file is not available');
   }
 
   saveCopiedDeliverableToAppClipboard(resolved);
@@ -274,73 +249,40 @@ export async function copyDeliverableToClipboard(file, options = {}) {
   const absoluteUrl = toAbsoluteDeliverableUrl(resolved.url);
 
   if (
-    fileType === 'image' &&
-    typeof navigator !== 'undefined' &&
-    navigator.clipboard?.write &&
-    typeof ClipboardItem !== 'undefined'
+    typeof navigator === 'undefined' ||
+    !navigator.clipboard?.write ||
+    typeof ClipboardItem === 'undefined'
   ) {
+    throw new Error(
+      'System file clipboard is unavailable in this browser context. The file is copied for pasting inside PTM; use Drag File or Download for external apps.'
+    );
+  }
+
+  if (fileType === 'image') {
+    const pngBlob = await imageUrlToPngBlob(absoluteUrl);
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+    return { ok: true, mode: 'image', fileName };
+  }
+
+  const mimeType = getDeliverableMimeType(fileName, fileType);
+  const rawBlob = await fetchDeliverableBlob(absoluteUrl, mimeType);
+  const typedBlob = rawBlob.type === mimeType ? rawBlob : new Blob([rawBlob], { type: mimeType });
+
+  try {
+    await navigator.clipboard.write([
+      new ClipboardItem({
+        [`web ${mimeType}`]: typedBlob,
+      }),
+    ]);
+    return { ok: true, mode: 'web-file', fileName };
+  } catch {
     try {
-      const pngBlob = await imageUrlToPngBlob(absoluteUrl);
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
-      return { ok: true, mode: 'image', fileName };
-    } catch (err) {
-      console.warn('Image clipboard write failed, falling back to link copy:', err);
+      await navigator.clipboard.write([new ClipboardItem({ [mimeType]: typedBlob })]);
+      return { ok: true, mode: 'file', fileName };
+    } catch {
+      throw new Error(
+        `Your browser does not allow writing ${fileType.toUpperCase()} files directly to the system clipboard. The file is copied for pasting inside PTM; use Drag File or Download for external apps.`
+      );
     }
   }
-
-  if (
-    fileType !== 'image' &&
-    typeof navigator !== 'undefined' &&
-    navigator.clipboard?.write &&
-    typeof ClipboardItem !== 'undefined'
-  ) {
-    try {
-      const mimeType = getDeliverableMimeType(fileName, fileType);
-      const fileBlob = await fetchDeliverableBlob(absoluteUrl, mimeType);
-      try {
-        await navigator.clipboard.write([
-          new ClipboardItem({
-            [`web ${mimeType}`]: fileBlob,
-            'text/plain': new Blob([fileName], { type: 'text/plain' }),
-          }),
-        ]);
-        return { ok: true, mode: 'web-file', fileName };
-      } catch {
-        await navigator.clipboard.write([new ClipboardItem({ [mimeType]: fileBlob })]);
-        return { ok: true, mode: 'file', fileName };
-      }
-    } catch (err) {
-      console.warn('Direct file clipboard write not permitted by browser, falling back to link copy:', err);
-    }
-  }
-
-  const plainText = absoluteUrl.startsWith('data:') ? fileName : absoluteUrl;
-  const htmlLink = `<a href="${escapeHtml(absoluteUrl)}">${escapeHtml(fileName)}</a>`;
-
-  if (
-    typeof navigator !== 'undefined' &&
-    navigator.clipboard?.write &&
-    typeof ClipboardItem !== 'undefined' &&
-    !absoluteUrl.startsWith('data:')
-  ) {
-    try {
-      await navigator.clipboard.write([
-        new ClipboardItem({
-          'text/html': new Blob([htmlLink], { type: 'text/html' }),
-          'text/plain': new Blob([plainText], { type: 'text/plain' }),
-        }),
-      ]);
-      return { ok: true, mode: 'link', fileName };
-    } catch (err) {
-      console.warn('Rich HTML clipboard write failed, falling back to plain text:', err);
-    }
-  }
-
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(plainText);
-    return { ok: true, mode: 'text', fileName };
-  }
-
-  legacyCopyText(plainText);
-  return { ok: true, mode: 'text', fileName };
 }

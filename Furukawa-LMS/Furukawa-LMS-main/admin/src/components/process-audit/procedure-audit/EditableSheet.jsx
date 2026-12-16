@@ -2024,6 +2024,67 @@ export default function EditableSheet({
             ))}
           </tbody>
         </table>
+        {name === 'Procedure' && (
+          <table
+            style={{
+              width: sheetWidth,
+              borderCollapse: 'collapse',
+              tableLayout: 'fixed',
+              fontFamily: 'Calibri, sans-serif',
+              backgroundColor: '#FFFFFF',
+            }}
+          >
+            <tbody>
+              <tr style={{ height: 32 }}>
+                <td
+                  style={{
+                    width: '34%',
+                    border: '1px solid #000',
+                    borderTop: 'none',
+                    padding: '4px 8px',
+                    fontSize: '11pt',
+                    textAlign: 'left',
+                    verticalAlign: 'middle',
+                    color: '#000',
+                  }}
+                >
+                  <span style={{ fontWeight: 'bold' }}>Effected on (Approved Date): </span>
+                  <span>{values?.__effectedOn || ''}</span>
+                </td>
+                <td
+                  style={{
+                    width: '33%',
+                    border: '1px solid #000',
+                    borderTop: 'none',
+                    padding: '4px 8px',
+                    fontSize: '11pt',
+                    textAlign: 'left',
+                    verticalAlign: 'middle',
+                    color: '#000',
+                  }}
+                >
+                  <span style={{ fontWeight: 'bold' }}>Effected from (Approved Time): </span>
+                  <span>{values?.__effectedFrom || ''}</span>
+                </td>
+                <td
+                  style={{
+                    width: '33%',
+                    border: '1px solid #000',
+                    borderTop: 'none',
+                    padding: '4px 8px',
+                    fontSize: '11pt',
+                    textAlign: 'left',
+                    verticalAlign: 'middle',
+                    color: '#000',
+                  }}
+                >
+                  <span style={{ fontWeight: 'bold' }}>Effected by (Approved By): </span>
+                  <span>{values?.__effectedBy || ''}</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        )}
         {drawing && (
           <FlowchartDrawing
             width={sheetWidth}

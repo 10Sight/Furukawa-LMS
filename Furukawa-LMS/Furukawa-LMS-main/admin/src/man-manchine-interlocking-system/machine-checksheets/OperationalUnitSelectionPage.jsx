@@ -1,5 +1,6 @@
 import React from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import CncDailyProductionGraph from './shared/CncDailyProductionGraph';
 import {
   Cpu,
   Boxes,
@@ -165,25 +166,28 @@ export default function OperationalUnitSelectionPage() {
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col gap-6 w-full">
-        {/* Center Prompt */}
-        <div className="flex items-center justify-center  h-[420px]">
-          <div className="bg-white border border-slate-200 rounded-3xl p-8 max-w-[680px] w-full h-full text-center shadow-sm flex flex-col items-center justify-center gap-2.5">
-            <div className="w-14 h-14 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mb-1">
-              <Factory size={28} />
+      <div className="flex-1 flex flex-col gap-6 w-full min-w-0">
+        {selectedUnitLocation.toLowerCase() === 'bawal' ? (
+          <CncDailyProductionGraph />
+        ) : (
+          <div className="flex items-center justify-center h-[420px]">
+            <div className="bg-white border border-slate-200 rounded-3xl p-8 max-w-[680px] w-full h-full text-center shadow-sm flex flex-col items-center justify-center gap-2.5">
+              <div className="w-14 h-14 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mb-1">
+                <Factory size={28} />
+              </div>
+              <h3 className="text-lg font-bold text-slate-900 m-0">
+                Please Select a Section for {selectedUnitLocation} Unit
+              </h3>
+              <p className="text-xs text-slate-500 leading-relaxed m-0">
+                Select an operational section (
+                {selectedUnitLocation.toLowerCase() === 'gujrat'
+                  ? 'CNC, Assembly, Y2V Line, or YY8 Line'
+                  : 'CNC, Assembly, or SRC'}
+                ) below to view its machine checksheets and real-time telemetry.
+              </p>
             </div>
-            <h3 className="text-lg font-bold text-slate-900 m-0">
-              Please Select a Section for {selectedUnitLocation} Unit
-            </h3>
-            <p className="text-xs text-slate-500 leading-relaxed m-0">
-              Select an operational section (
-              {selectedUnitLocation.toLowerCase() === 'gujrat'
-                ? 'CNC, Assembly, Y2V Line, or YY8 Line'
-                : 'CNC, Assembly, or SRC'}
-              ) below to view its machine checksheets and real-time telemetry.
-            </p>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

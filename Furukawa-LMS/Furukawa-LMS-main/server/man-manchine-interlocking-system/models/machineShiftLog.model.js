@@ -274,6 +274,20 @@ class MachineShiftLog {
         });
     }
 
+    static async getDailyProductionByDate(prodDate) {
+        const [rows] = await executeQuery(
+            `SELECT
+                machineId,
+                shiftId,
+                totalProduction,
+                totalRuntimeSec
+             FROM mmi_machine_shift_logs
+             WHERE prodDate = CAST(? AS DATE)`,
+            [prodDate]
+        );
+        return rows || [];
+    }
+
     static async upsertUserFields({
         machineId,
         prodDate,

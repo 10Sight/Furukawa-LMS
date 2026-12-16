@@ -225,3 +225,16 @@ export async function fetchYy8VisualInspection({
   }
   return data;
 }
+
+export async function fetchCncDailyProduction(date) {
+  const params = new URLSearchParams();
+  if (date) params.set("date", date);
+  const qs = params.toString();
+  const res = await fetch(`${MMI_API_BASE}/cnc-daily-production${qs ? `?${qs}` : ""}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch CNC daily production (${res.status})`);
+  }
+  return res.json();
+}

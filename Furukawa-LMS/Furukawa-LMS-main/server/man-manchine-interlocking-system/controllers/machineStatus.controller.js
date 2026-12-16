@@ -110,3 +110,44 @@ export const updateMachineSummary = async (req, res) => {
         return res.status(500).json({ error: error.message || "Failed to save machine summary" });
     }
 };
+
+export const getCncDailyProduction = async (req, res) => {
+    try {
+        const { prodDate: defaultProdDate } = getProductionDayAndShift();
+        const prodDate = String(req.query.date || defaultProdDate).slice(0, 10);
+        const rows = await MachineShiftLog.getDailyProductionByDate(prodDate);
+
+        const byMachine = new Map();
+        for (const row of rows) {
+            const machineId = normalizeMachineId(row.machineId);
+            if (!byMachine.has(machineId)) {
+                byMachine.set(machineId, {
+                    machineId,
+                    shiftA: 0,
+                    shiftB: 0,
+                    shiftC: 0,
+                    totalProduction: 0,
+                    totalRuntimeSec: 0,
+                });
+            }
+            const entry = byMachine.get(machineId);
+            const prod = Number(row.totalProduction || 0);
+            const rt = Number(row.totalRuntimeSec || 0);
+            const sid = String(row.shiftId || "").toUpperCase();
+            if (sid === "A") entry.shiftA += prod;
+            else if (sid === "B") entry.shiftB += prod;
+            else if (sid === "C") entry.shiftC += prod;
+            entry.totalProduction = entry.shiftA + entry.shiftB + entry.shiftC;
+            entry.totalRuntimeSec += rt;
+        }
+
+        return res.status(200).json({
+            ok: true,
+            prodDate,
+            currentProdDate: defaultProdDate,
+            machines: Array.from(byMachine.values()),
+        });
+    } catch (error) {
+        return res.status(500).json({ error: error.message || "Failed to load CNC daily production" });
+    }
+};

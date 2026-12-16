@@ -6,6 +6,7 @@ import {
     streamMachineStatus,
     getMachineSummary,
     updateMachineSummary,
+    getCncDailyProduction,
 } from "../controllers/machineStatus.controller.js";
 import {
     ingestYy8Records,
@@ -37,6 +38,7 @@ router.get("/machines", getMachinesSnapshot);
 router.get("/stream", streamMachineStatus);
 router.get("/summary", getMachineSummary);
 router.put("/summary", updateMachineSummary);
+router.get("/cnc-daily-production", getCncDailyProduction);
 
 router.post("/yy8/ingest", ingestYy8Records);
 router.get("/yy8/records", getYy8Records);

@@ -495,3 +495,158 @@ export function extractProcedureValuesFromBuffer(buffer, form, prevValues = {}) 
 
   return { nextValues, changedCount };
 }
+
+const PROC_EXCEL_DB_NAME = 'proc_audit_excel_db';
+const PROC_EXCEL_STORE_NAME = 'entries';
+
+function openProcExcelDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB is unavailable in this browser.'));
+      return;
+    }
+    const req = indexedDB.open(PROC_EXCEL_DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(PROC_EXCEL_STORE_NAME)) {
+        db.createObjectStore(PROC_EXCEL_STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Failed to open IndexedDB.'));
+  });
+}
+
+function idbPut(key, value) {
+  return openProcExcelDb().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction(PROC_EXCEL_STORE_NAME, 'readwrite');
+        tx.objectStore(PROC_EXCEL_STORE_NAME).put(value, key);
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          db.close();
+          reject(tx.error || new Error('IndexedDB write failed.'));
+        };
+      })
+  );
+}
+
+function idbGet(key) {
+  return openProcExcelDb().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction(PROC_EXCEL_STORE_NAME, 'readonly');
+        const req = tx.objectStore(PROC_EXCEL_STORE_NAME).get(key);
+        req.onsuccess = () => {
+          db.close();
+          resolve(req.result ?? null);
+        };
+        req.onerror = () => {
+          db.close();
+          reject(req.error || new Error('IndexedDB read failed.'));
+        };
+      })
+  );
+}
+
+function idbDelete(keys) {
+  return openProcExcelDb().then(
+    (db) =>
+      new Promise((resolve) => {
+        const tx = db.transaction(PROC_EXCEL_STORE_NAME, 'readwrite');
+        const store = tx.objectStore(PROC_EXCEL_STORE_NAME);
+        for (const key of keys) {
+          store.delete(key);
+        }
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          db.close();
+          resolve();
+        };
+      })
+  );
+}
+
+function purgeLegacyProcExcelLocalStorage() {
+  try {
+    const toRemove = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith('proc_audit_excel_draft_') || k.startsWith('proc_audit_excel_saved_'))) {
+        toRemove.push(k);
+      }
+    }
+    for (const k of toRemove) {
+      localStorage.removeItem(k);
+    }
+  } catch {
+    // Ignore storage cleanup errors
+  }
+}
+
+function base64ToBuf(base64) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+export async function saveProcExcelDraft(draftKey, payload) {
+  purgeLegacyProcExcelLocalStorage();
+  await idbPut(`draft_${draftKey}`, payload);
+}
+
+export async function loadProcExcelDraft(draftKey) {
+  const fromIdb = await idbGet(`draft_${draftKey}`);
+  if (fromIdb?.buffer) return fromIdb;
+  const raw = localStorage.getItem(`proc_audit_excel_draft_${draftKey}`);
+  if (!raw) return null;
+  const parsed = JSON.parse(raw);
+  if (parsed?.base64) {
+    return { ...parsed, buffer: base64ToBuf(parsed.base64) };
+  }
+  return null;
+}
+
+export async function saveProcExcelResult(draftKey, buffer) {
+  const savedAt = Date.now();
+  await idbPut(`saved_${draftKey}`, { buffer, savedAt });
+  localStorage.setItem(
+    `proc_audit_excel_saved_${draftKey}`,
+    JSON.stringify({ idb: true, savedAt })
+  );
+}
+
+export async function loadProcExcelResult(draftKey) {
+  const signalRaw = localStorage.getItem(`proc_audit_excel_saved_${draftKey}`);
+  if (!signalRaw) return null;
+  const signal = JSON.parse(signalRaw);
+  if (signal?.base64) {
+    return base64ToBuf(signal.base64);
+  }
+  const saved = await idbGet(`saved_${draftKey}`);
+  return saved?.buffer || null;
+}
+
+export async function clearProcExcelEntries(draftKey) {
+  try {
+    localStorage.removeItem(`proc_audit_excel_saved_${draftKey}`);
+    localStorage.removeItem(`proc_audit_excel_draft_${draftKey}`);
+  } catch {
+    // Ignore
+  }
+  try {
+    await idbDelete([`draft_${draftKey}`, `saved_${draftKey}`]);
+  } catch {
+    // Ignore
+  }
+}

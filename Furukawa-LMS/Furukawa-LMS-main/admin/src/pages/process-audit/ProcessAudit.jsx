@@ -62,7 +62,13 @@ import { DEFAULT_PFC_DOCUMENTS } from '../../components/process-audit/process-fl
 import { saveProcessFlowChartSheet, loadProcessFlowChartSheet } from '../../components/process-audit/process-flow-chart/processFlowChartStorage';
 import { applySelectionFormat } from '../../components/process-audit/procedure-audit/ProcedureRichTextCell';
 import EditableSheet from '../../components/process-audit/procedure-audit/EditableSheet';
-import { buildProcedureWorkbookBuffer, extractProcedureValuesFromBuffer } from '../../components/process-audit/procedure-audit/procedureExcelBridge';
+import {
+  buildProcedureWorkbookBuffer,
+  extractProcedureValuesFromBuffer,
+  saveProcExcelDraft,
+  loadProcExcelResult,
+  clearProcExcelEntries,
+} from '../../components/process-audit/procedure-audit/procedureExcelBridge';
 import CreatePlanModal from '../../components/process-audit/auditor-plan/CreatePlanModal';
 import {
   FORM_NAMES,
@@ -2179,22 +2185,15 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   // Full-screen form view: only back button helps to navigate, navbar & sidebar hidden
   const procExcelDraftKeyRef = useRef('');
 
-  const applySavedProcExcel = (draftKey) => {
+  const applySavedProcExcel = async (draftKey) => {
     if (!draftKey) return;
-    const savedRaw = localStorage.getItem(`proc_audit_excel_saved_${draftKey}`);
-    if (!savedRaw) return;
     try {
-      const parsed = JSON.parse(savedRaw);
-      if (!parsed?.base64) return;
-      const binary = atob(parsed.base64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i += 1) {
-        bytes[i] = binary.charCodeAt(i);
-      }
+      const savedBuffer = await loadProcExcelResult(draftKey);
+      if (!savedBuffer) return;
       const form = sourceForms['Procedure'];
       if (!form) return;
       setDocValues((prevVals) => {
-        const { nextValues } = extractProcedureValuesFromBuffer(bytes.buffer, form, prevVals);
+        const { nextValues } = extractProcedureValuesFromBuffer(savedBuffer, form, prevVals);
         if (activeDoc?.id) {
           setLiveDocumentsByKey((prevDocs) => ({
             ...prevDocs,
@@ -2209,8 +2208,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       const unit = activeDoc?.unit || selectedUnit || 'Bawal';
       setProcPendingRevision((prev) => prev || getNextProcedureRevMeta(unit));
       setIsProcEditOpen(true);
-      localStorage.removeItem(`proc_audit_excel_saved_${draftKey}`);
-      localStorage.removeItem(`proc_audit_excel_draft_${draftKey}`);
+      await clearProcExcelEntries(draftKey);
       procExcelDraftKeyRef.current = '';
       showToast?.('✓ Saved Excel changes to Procedure Audit. Fill mandatory Revision fields to Submit & Mail.');
     } catch (err) {
@@ -2242,24 +2240,14 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     if (!form) return;
     try {
       const buffer = await buildProcedureWorkbookBuffer(form, docValues);
-      const bytes = new Uint8Array(buffer);
-      const chunkSize = 0x8000;
-      let binary = '';
-      for (let i = 0; i < bytes.length; i += chunkSize) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-      }
-      const base64 = btoa(binary);
       const draftKey = `${activeDoc?.id || 'proc'}_${Date.now()}`;
       procExcelDraftKeyRef.current = draftKey;
-      localStorage.setItem(
-        `proc_audit_excel_draft_${draftKey}`,
-        JSON.stringify({
-          title: activeDoc?.title || 'Procedure Audit Sheet',
-          docId: activeDoc?.id || '',
-          unit: activeDoc?.unit || selectedUnit || 'Bawal',
-          base64,
-        })
-      );
+      await saveProcExcelDraft(draftKey, {
+        title: activeDoc?.title || 'Procedure Audit Sheet',
+        docId: activeDoc?.id || '',
+        unit: activeDoc?.unit || selectedUnit || 'Bawal',
+        buffer,
+      });
       window.open(`/process-audit/excel-editor?draftKey=${encodeURIComponent(draftKey)}`, '_blank', 'noopener,noreferrer');
     } catch (err) {
       console.error('Failed to open Procedure Excel Editor:', err);

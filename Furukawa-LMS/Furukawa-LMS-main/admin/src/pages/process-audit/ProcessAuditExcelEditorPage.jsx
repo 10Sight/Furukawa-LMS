@@ -3,25 +3,10 @@ import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { FileSpreadsheet, ArrowLeft, Loader2 } from 'lucide-react';
 import ExcelClone from '@/components/tables/spreadsheet/ExcelClone.jsx';
-
-function base64ToArrayBuffer(base64) {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes.buffer;
-}
-
-function arrayBufferToBase64(buffer) {
-  const bytes = new Uint8Array(buffer);
-  const chunkSize = 0x8000;
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(binary);
-}
+import {
+  loadProcExcelDraft,
+  saveProcExcelResult,
+} from '@/components/process-audit/procedure-audit/procedureExcelBridge.js';
 
 export default function ProcessAuditExcelEditorPage() {
   const [searchParams] = useSearchParams();
@@ -41,27 +26,31 @@ export default function ProcessAuditExcelEditorPage() {
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
+    let active = true;
     if (!draftKey) {
       setError('Missing Procedure Audit draft reference.');
       setLoading(false);
-      return;
+      return undefined;
     }
-    try {
-      const raw = localStorage.getItem(`proc_audit_excel_draft_${draftKey}`);
-      if (!raw) {
-        throw new Error('Procedure Audit draft not found. Please click Edit again from the Procedure Audit sheet.');
+    (async () => {
+      try {
+        const parsed = await loadProcExcelDraft(draftKey);
+        if (!active) return;
+        if (!parsed?.buffer) {
+          throw new Error('Procedure Audit draft not found. Please click Edit again from the Procedure Audit sheet.');
+        }
+        setMeta(parsed);
+        setWorkbookBuffer(parsed.buffer);
+      } catch (err) {
+        if (!active) return;
+        setError(err?.message || 'Unable to load Procedure Audit workbook.');
+      } finally {
+        if (active) setLoading(false);
       }
-      const parsed = JSON.parse(raw);
-      if (!parsed?.base64) {
-        throw new Error('Procedure Audit workbook data is missing.');
-      }
-      setMeta(parsed);
-      setWorkbookBuffer(base64ToArrayBuffer(parsed.base64));
-    } catch (err) {
-      setError(err?.message || 'Unable to load Procedure Audit workbook.');
-    } finally {
-      setLoading(false);
-    }
+    })();
+    return () => {
+      active = false;
+    };
   }, [draftKey]);
 
   const handleSaveToProcedureAudit = useCallback(
@@ -69,14 +58,7 @@ export default function ProcessAuditExcelEditorPage() {
       if (!draftKey) return;
       setIsSaving(true);
       try {
-        const base64 = arrayBufferToBase64(editedBuffer);
-        localStorage.setItem(
-          `proc_audit_excel_saved_${draftKey}`,
-          JSON.stringify({
-            base64,
-            savedAt: Date.now(),
-          })
-        );
+        await saveProcExcelResult(draftKey, editedBuffer);
         toast.success('Saved to Procedure Audit! Returning to sheet...');
         if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
         closeTimerRef.current = setTimeout(() => {

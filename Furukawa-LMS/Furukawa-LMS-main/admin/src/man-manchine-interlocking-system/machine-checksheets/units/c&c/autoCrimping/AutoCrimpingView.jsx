@@ -7,7 +7,7 @@ import {
   subscribeMachineStatusStream,
 } from '../../../../services/machineStatusService';
 
-const CONNECTED_MODELS = new Set(['TRD_411F', 'G_448']);
+const CONNECTED_MODELS = new Set(['TRD_411F', 'G_448', 'G_253']);
 
 const CARD_THEMES = {
   RUNNING: {

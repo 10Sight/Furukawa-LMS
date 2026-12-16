@@ -3,12 +3,10 @@ import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
 import { init as initPptxPreview } from 'pptx-preview';
 import axiosInstance from '@/services/requests/axiosInstance.js';
-import { copyDeliverableToClipboard, getDeliverableDragData } from '@/utils/ptmDeliverableClipboard.js';
+import { getDeliverableDragData } from '@/utils/ptmDeliverableClipboard.js';
 import {
   X,
   Download,
-  Copy,
-  Check,
   FileSpreadsheet,
   FileText,
   Presentation,
@@ -67,17 +65,9 @@ export default function PTMDeliverablePreviewModal({
   const [zoom, setZoom] = useState(1);
   const [resolvedFile, setResolvedFile] = useState(file);
   const [loadingFile, setLoadingFile] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [isFullDisplay, setIsFullDisplay] = useState(false);
-  const copyTimerRef = useRef(null);
   const pptContainerRef = useRef(null);
   const pptPreviewerRef = useRef(null);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    };
-  }, []);
 
   const activeFile = resolvedFile || file;
 
@@ -104,7 +94,6 @@ export default function PTMDeliverablePreviewModal({
     setPptBuffer(null);
     setPptError('');
     setResolvedFile(file);
-    setCopied(false);
     setIsFullDisplay(false);
 
     if (!isOpen || !file) {
@@ -390,23 +379,6 @@ export default function PTMDeliverablePreviewModal({
     onClose?.();
   };
 
-  const handleCopyFile = async () => {
-    if (!activeFile) return;
-    try {
-      await copyDeliverableToClipboard(activeFile, {
-        sheetKey,
-        rowId,
-        fileIndex,
-      });
-      setCopied(true);
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.warn('Could not copy deliverable from preview modal:', err);
-      window.alert(err?.message || 'Unable to copy attachment to clipboard.');
-    }
-  };
-
   const handleDownload = () => {
     let href = pdfBlobUrl || activeFile.url;
     let downloadName = activeFile.name || 'deliverable';
@@ -591,22 +563,6 @@ export default function PTMDeliverablePreviewModal({
                 <span>{isFullDisplay ? 'Exit Full' : 'Full Display'}</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={handleCopyFile}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer shadow-xs transition-colors ${isExcel
-                ? 'bg-white/15 hover:bg-white/25 text-white'
-                : copied
-                  ? 'bg-emerald-600 text-white'
-                  : isFullDisplay
-                    ? 'bg-slate-800 border border-slate-700 hover:bg-slate-700 text-slate-200'
-                    : 'bg-white border border-slate-200 hover:bg-slate-100 text-slate-700'
-                }`}
-              title="Copy attachment in uploaded format"
-            >
-              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? 'Copied' : 'Copy'}</span>
-            </button>
             <button
               type="button"
               onClick={handleDownload}

@@ -60,7 +60,6 @@ import {
   Plus,
   Trash2,
   Copy,
-  ClipboardPaste,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -3580,17 +3579,6 @@ export default function PTMTable({
                                         <Upload className="w-3 h-3" />
                                         <span>{attachedFiles.length > 0 ? 'Add' : 'Upload'}</span>
                                       </button>
-                                      {copiedDeliverable?.url && canEditCell(row, 'deliverableRequired') && (
-                                        <button
-                                          type="button"
-                                          onClick={() => handlePasteDeliverableAttachment(originalIndex)}
-                                          className="flex items-center gap-1 px-1.5 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-semibold cursor-pointer transition-colors shadow-2xs shrink-0"
-                                          title={`Paste copied attachment: ${copiedDeliverable.name}`}
-                                        >
-                                          <ClipboardPaste className="w-3 h-3" />
-                                          <span>Paste</span>
-                                        </button>
-                                      )}
                                     </div>
                                   );
                                 })()}

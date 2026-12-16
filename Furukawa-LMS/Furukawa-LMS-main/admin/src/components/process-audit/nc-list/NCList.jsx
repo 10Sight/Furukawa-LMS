@@ -5,7 +5,7 @@ import {
   ArrowLeft, Plus, Trash2, Upload, X, ZoomIn, ZoomOut, RotateCcw,
   Save, Image as ImageIcon, ChevronDown, Folder, FolderOpen,
   Calendar, BarChart3, FileText, Clock, ChevronRight, ExternalLink, Layers,
-  FileSpreadsheet, Presentation, Users, Search, Download, Copy, Edit3, AlignLeft, Check,
+  FileSpreadsheet, Presentation, Users, Search, Download, Copy, Edit3, AlignLeft, Check, AlertCircle,
 } from 'lucide-react';
 import { SubNavTabs, getTodayDateStr } from '../auditor-plan/AuditorPlan';
 import { PDCA_DEPARTMENTS, PDCA_UNITS } from '../../../pages/pdca/data/pdcaConstants.js';
@@ -2260,16 +2260,31 @@ function TodayNCView({ unit, sheet, onBack, onViewChange, employees = [], onUpda
   const sheetDateStr = sheet?.date || getTodayDateStr();
   const sheetDateHuman = formatHumanSheetDate(sheetDateStr);
   const [rows, setRows] = useState(() => (Array.isArray(sheet?.rows) ? sheet.rows : []));
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
+  const [unsavedAlert, setUnsavedAlert] = useState({ isOpen: false, onConfirmDiscard: null });
+  const pendingChangesRef = useRef({
+    created: new Set(),
+    updated: new Map(),
+    deleted: new Set(),
+  });
 
   useEffect(() => {
-    setRows(Array.isArray(sheet?.rows) ? sheet.rows : []);
+    const localRows = Array.isArray(sheet?.rows) ? sheet.rows : [];
+    setRows(localRows);
+    setHasUnsavedChanges(false);
+    setSavedNotice(false);
+    pendingChangesRef.current = { created: new Set(), updated: new Map(), deleted: new Set() };
     if (!sheet?.id) return;
     let active = true;
     processAuditApi
       .getNcRows({ sheetUid: String(sheet.id), unit })
       .then((dbRows) => {
         if (!active || !Array.isArray(dbRows)) return;
-        setRows(dbRows);
+        if (localRows.length === 0 && dbRows.length > 0) {
+          setRows(dbRows);
+        }
       })
       .catch(() => {});
     return () => { active = false; };
@@ -2307,16 +2322,17 @@ function TodayNCView({ unit, sheet, onBack, onViewChange, employees = [], onUpda
         }
         return updated;
       });
-      persistRows(next);
       return next;
     });
-    const dbPatch = { [field]: value };
-    if (verificationPatch !== null) {
-      dbPatch.verification = verificationPatch;
+    const key = String(id);
+    if (!pendingChangesRef.current.created.has(key)) {
+      const existingPatch = pendingChangesRef.current.updated.get(key) || {};
+      const nextPatch = { ...existingPatch, [field]: value };
+      if (verificationPatch !== null) nextPatch.verification = verificationPatch;
+      pendingChangesRef.current.updated.set(key, nextPatch);
     }
-    processAuditApi.updateNcRow(String(id), dbPatch).catch((err) => {
-      console.warn('NC row update DB error:', err);
-    });
+    setHasUnsavedChanges(true);
+    setSavedNotice(false);
   };
 
   const updateRowFields = (id, patch) => {
@@ -2340,36 +2356,106 @@ function TodayNCView({ unit, sheet, onBack, onViewChange, employees = [], onUpda
         }
         return updated;
       });
-      persistRows(next);
       return next;
     });
-    const dbPatch = verificationPatch !== null ? { ...patch, verification: verificationPatch } : patch;
-    processAuditApi.updateNcRow(String(id), dbPatch).catch((err) => {
-      console.warn('NC row fields update DB error:', err);
-    });
+    const key = String(id);
+    if (!pendingChangesRef.current.created.has(key)) {
+      const existingPatch = pendingChangesRef.current.updated.get(key) || {};
+      const nextPatch = { ...existingPatch, ...patch };
+      if (verificationPatch !== null) nextPatch.verification = verificationPatch;
+      pendingChangesRef.current.updated.set(key, nextPatch);
+    }
+    setHasUnsavedChanges(true);
+    setSavedNotice(false);
   };
 
   const addRow = () => {
     const newRow = emptyRow(Date.now());
-    setRows((prev) => {
-      const next = [newRow, ...prev];
-      persistRows(next);
-      return next;
-    });
-    processAuditApi.createNcRow({
-      sheetUid: String(sheet?.id || ''),
-      unit: unit || 'Bawal',
-      row: newRow,
-    }).catch((err) => console.warn('NC row create DB error:', err));
+    setRows((prev) => [newRow, ...prev]);
+    pendingChangesRef.current.created.add(String(newRow.id));
+    setHasUnsavedChanges(true);
+    setSavedNotice(false);
   };
 
   const deleteRow = (id) => {
-    setRows((prev) => {
-      const next = prev.filter((r) => r.id !== id);
-      persistRows(next);
-      return next;
-    });
-    processAuditApi.deleteNcRow(String(id)).catch((err) => console.warn('NC row delete DB error:', err));
+    const key = String(id);
+    setRows((prev) => prev.filter((r) => r.id !== id));
+    if (pendingChangesRef.current.created.has(key)) {
+      pendingChangesRef.current.created.delete(key);
+    } else {
+      pendingChangesRef.current.updated.delete(key);
+      pendingChangesRef.current.deleted.add(key);
+    }
+    setHasUnsavedChanges(true);
+    setSavedNotice(false);
+  };
+
+  const handleSaveSheet = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    try {
+      persistRows(rows);
+      const { created, updated, deleted } = pendingChangesRef.current;
+      const ops = [];
+      for (const createdId of created) {
+        const rowObj = rows.find((r) => String(r.id) === createdId);
+        if (rowObj) {
+          ops.push(
+            processAuditApi.createNcRow({
+              sheetUid: String(sheet?.id || ''),
+              unit: unit || 'Bawal',
+              row: rowObj,
+            }).catch((err) => console.warn('NC row create DB error:', err))
+          );
+        }
+      }
+      for (const [rowId, patch] of updated.entries()) {
+        const fullRow = rows.find((r) => String(r.id) === rowId);
+        ops.push(
+          processAuditApi.updateNcRow(rowId, patch).catch(async () => {
+            if (fullRow) {
+              await processAuditApi
+                .createNcRow({
+                  sheetUid: String(sheet?.id || ''),
+                  unit: unit || 'Bawal',
+                  row: fullRow,
+                })
+                .catch((err) => console.warn('NC row upsert DB error:', err));
+            }
+          })
+        );
+      }
+      for (const delId of deleted) {
+        ops.push(
+          processAuditApi.deleteNcRow(delId).catch((err) => {
+            console.warn('NC row delete DB error:', err);
+          })
+        );
+      }
+      await Promise.all(ops);
+      pendingChangesRef.current = { created: new Set(), updated: new Map(), deleted: new Set() };
+      setHasUnsavedChanges(false);
+      setSavedNotice(true);
+      setTimeout(() => setSavedNotice(false), 2500);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleBackRequest = () => {
+    if (hasUnsavedChanges) {
+      setUnsavedAlert({ isOpen: true, onConfirmDiscard: () => onBack?.() });
+    } else {
+      onBack?.();
+    }
+  };
+
+  const handleViewChangeSafe = (nextView) => {
+    if (hasUnsavedChanges) {
+      setUnsavedAlert({ isOpen: true, onConfirmDiscard: () => onViewChange?.(nextView) });
+    } else {
+      onViewChange?.(nextView);
+    }
   };
 
   return (
@@ -2378,7 +2464,7 @@ function TodayNCView({ unit, sheet, onBack, onViewChange, employees = [], onUpda
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
-            onClick={onBack}
+            onClick={handleBackRequest}
             className="flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 transition active:scale-95 shadow-xs cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -2403,9 +2489,21 @@ function TodayNCView({ unit, sheet, onBack, onViewChange, employees = [], onUpda
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <div className="hidden lg:flex items-center gap-1 text-[11px] font-medium text-emerald-600 bg-emerald-50 px-2 py-1 rounded-md border border-emerald-200">
-            <span>✓ Auto-synced to Monthly &amp; Yearly</span>
-          </div>
+          <button
+            type="button"
+            onClick={handleSaveSheet}
+            disabled={isSaving}
+            className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold shadow-xs transition active:scale-95 cursor-pointer ${
+              hasUnsavedChanges
+                ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-500/25'
+                : savedNotice
+                  ? 'bg-emerald-100 text-emerald-700 border border-emerald-300'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
+            }`}
+          >
+            <Save className="h-3.5 w-3.5" />
+            <span>{isSaving ? 'Saving...' : savedNotice ? 'Saved' : hasUnsavedChanges ? 'Save*' : 'Save'}</span>
+          </button>
           {isUserSheetCreatorOrAdmin(getCurrentAuditUser(), sheet, null) && (
             <button
               type="button"
@@ -2417,9 +2515,47 @@ function TodayNCView({ unit, sheet, onBack, onViewChange, employees = [], onUpda
             </button>
           )}
         </div>
-        <SubNavTabs currentView="today" onViewChange={onViewChange} />
+        <SubNavTabs currentView="today" onViewChange={handleViewChangeSafe} />
         <FormZoomControls />
       </header>
+
+      {unsavedAlert.isOpen && (
+        <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-3 bg-amber-50/70">
+              <div className="w-9 h-9 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                <AlertCircle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Unsaved Changes</h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  The changes are not saved. Are you sure you want to go back?
+                </p>
+              </div>
+            </div>
+            <div className="px-5 py-4 flex items-center justify-end gap-2 bg-white">
+              <button
+                type="button"
+                onClick={() => setUnsavedAlert({ isOpen: false, onConfirmDiscard: null })}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const cb = unsavedAlert.onConfirmDiscard;
+                  setUnsavedAlert({ isOpen: false, onConfirmDiscard: null });
+                  cb?.();
+                }}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 cursor-pointer shadow-xs"
+              >
+                Discard &amp; Go Back
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-1 min-h-0 flex-col overflow-hidden p-2 md:p-3">
         <NCDataTable

@@ -1,5 +1,7 @@
 import FormZoomControls from '../../shared/FormZoomControls';
 import processAuditApi from '../shared/processAuditApi';
+import ProcessAuditSendMailModal from '../shared/ProcessAuditSendMailModal';
+import { getCurrentAuditUser } from '../shared/processAuditHelpers';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Calendar,
@@ -18,6 +20,7 @@ import {
   Building2,
   Trash2,
   Edit2,
+  Send,
 } from 'lucide-react';
 
 const MONTHS = [
@@ -604,6 +607,39 @@ function MonthPlanDetailView({ unit, year, monthIdx, onBack, onOpenMainForm, onV
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingAudit, setEditingAudit] = useState(null);
   const [search, setSearch] = useState('');
+  const [sendMailModal, setSendMailModal] = useState({ isOpen: false, sheetMeta: null, title: '' });
+
+  const handleSubmitAndMailMonthly = () => {
+    const actor = getCurrentAuditUser();
+    const actorName = String(actor?.name || 'Auditor').trim();
+    const monthLabel = `${MONTHS[monthIdx]} ${year}`;
+    const revEntry = {
+      id: `ap_monthly_rev_${Date.now()}`,
+      unit: unit || 'Bawal',
+      docId: `monthly_${unit || 'All'}_${year}_${monthIdx}`,
+      title: `${monthLabel} Monthly Audit Plan`,
+      code: 'FRM-WH-QA-137',
+      planLayout: 'monthly',
+      submittedBy: actorName,
+      submittedAt: new Date().toLocaleString('en-GB'),
+      status: 'Pending',
+      rowsSnapshot: rows,
+    };
+    pushAuditorPlanRevision(revEntry);
+    setSendMailModal({
+      isOpen: true,
+      title: revEntry.title,
+      sheetMeta: {
+        id: revEntry.id,
+        title: revEntry.title,
+        code: revEntry.code,
+        unit: revEntry.unit,
+        formKey: 'Auditer Plan',
+        submittedBy: actorName,
+        submittedAt: revEntry.submittedAt,
+      },
+    });
+  };
 
   const saveRows = (newRows) => {
     setRows(newRows);
@@ -680,6 +716,15 @@ function MonthPlanDetailView({ unit, year, monthIdx, onBack, onOpenMainForm, onV
               <span className="hidden sm:inline">Open Auditor Plan Matrix</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={handleSubmitAndMailMonthly}
+            className="flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-1.5 text-xs font-bold shadow-xs transition active:scale-95 cursor-pointer"
+            title="Submit Monthly Plan for Approval & Mail"
+          >
+            <Send className="h-3.5 w-3.5" />
+            <span>Submit &amp; Mail</span>
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -811,6 +856,12 @@ function MonthPlanDetailView({ unit, year, monthIdx, onBack, onOpenMainForm, onV
         onSave={handleSaveAudit}
         initialData={editingAudit}
         defaultDate={`${year}-${String(monthIdx + 1).padStart(2, '0')}-01`}
+      />
+      <ProcessAuditSendMailModal
+        isOpen={sendMailModal.isOpen}
+        onClose={() => setSendMailModal({ isOpen: false, sheetMeta: null, title: '' })}
+        sheetMeta={sendMailModal.sheetMeta}
+        title={sendMailModal.title}
       />
     </div>
   );
@@ -1157,6 +1208,38 @@ function TodayPlanView({ unit, onOpenDoc, documents = [], isAdmin = false, onCre
   };
 
   const defaultPlanDoc = documents.find((d) => d.formKey === 'Auditer Plan');
+  const [weeklyMailModal, setWeeklyMailModal] = useState({ isOpen: false, sheetMeta: null, title: '' });
+
+  const handleSubmitAndMailWeekly = () => {
+    const actor = getCurrentAuditUser();
+    const actorName = String(actor?.name || 'Auditor').trim();
+    const revEntry = {
+      id: `ap_weekly_rev_${Date.now()}`,
+      unit: unit || 'Bawal',
+      docId: `weekly_${unit || 'All'}_${todayStr}`,
+      title: `Weekly Audit Plan (${todayHuman})`,
+      code: 'FRM-WH-QA-137',
+      planLayout: 'weekly',
+      submittedBy: actorName,
+      submittedAt: new Date().toLocaleString('en-GB'),
+      status: 'Pending',
+      rowsSnapshot: todayAudits,
+    };
+    pushAuditorPlanRevision(revEntry);
+    setWeeklyMailModal({
+      isOpen: true,
+      title: revEntry.title,
+      sheetMeta: {
+        id: revEntry.id,
+        title: revEntry.title,
+        code: revEntry.code,
+        unit: revEntry.unit,
+        formKey: 'Auditer Plan',
+        submittedBy: actorName,
+        submittedAt: revEntry.submittedAt,
+      },
+    });
+  };
 
   return (
     <div className="w-full space-y-4 animate-fade-in">
@@ -1176,6 +1259,15 @@ function TodayPlanView({ unit, onOpenDoc, documents = [], isAdmin = false, onCre
           />
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSubmitAndMailWeekly}
+            className="flex items-center gap-1.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white px-3.5 py-2 text-xs font-bold shadow-xs transition active:scale-95 cursor-pointer"
+            title="Submit Weekly Plan for Approval & Mail"
+          >
+            <Send className="h-4 w-4" />
+            <span>Submit &amp; Mail</span>
+          </button>
           <button
             type="button"
             onClick={handleCreateTodaySheet}
@@ -1312,6 +1404,12 @@ function TodayPlanView({ unit, onOpenDoc, documents = [], isAdmin = false, onCre
         onSave={handleSaveAudit}
         initialData={editingAudit}
         defaultDate={todayStr}
+      />
+      <ProcessAuditSendMailModal
+        isOpen={weeklyMailModal.isOpen}
+        onClose={() => setWeeklyMailModal({ isOpen: false, sheetMeta: null, title: '' })}
+        sheetMeta={weeklyMailModal.sheetMeta}
+        title={weeklyMailModal.title}
       />
     </div>
   );
@@ -1914,6 +2012,38 @@ export default function AuditorPlan({
   };
 
   const defaultPlanDoc = documents.find((d) => d.formKey === 'Auditer Plan');
+  const [weeklyMailModal, setWeeklyMailModal] = useState({ isOpen: false, sheetMeta: null, title: '' });
+
+  const handleSubmitAndMailWeekly = () => {
+    const actor = getCurrentAuditUser();
+    const actorName = String(actor?.name || 'Auditor').trim();
+    const revEntry = {
+      id: `ap_weekly_rev_${Date.now()}`,
+      unit: unit || 'Bawal',
+      docId: `weekly_${unit || 'All'}_${todayStr}`,
+      title: `Weekly Audit Plan (${todayHuman})`,
+      code: 'FRM-WH-QA-137',
+      planLayout: 'weekly',
+      submittedBy: actorName,
+      submittedAt: new Date().toLocaleString('en-GB'),
+      status: 'Pending',
+      rowsSnapshot: todayAudits,
+    };
+    pushAuditorPlanRevision(revEntry);
+    setWeeklyMailModal({
+      isOpen: true,
+      title: revEntry.title,
+      sheetMeta: {
+        id: revEntry.id,
+        title: revEntry.title,
+        code: revEntry.code,
+        unit: revEntry.unit,
+        formKey: 'Auditer Plan',
+        submittedBy: actorName,
+        submittedAt: revEntry.submittedAt,
+      },
+    });
+  };
 
   // Month Detail View (whole screen form with only Back button)
   if (mainSection === 'live' && subView === 'monthly' && activeMonthEntry) {

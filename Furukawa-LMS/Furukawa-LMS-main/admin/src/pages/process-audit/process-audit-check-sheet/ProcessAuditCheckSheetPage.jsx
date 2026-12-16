@@ -83,7 +83,11 @@ export default function ProcessAuditCheckSheetPage({
   currentAuditUser,
   onApproveCheckSheetRevision,
   onRejectCheckSheetRevision,
+  processWiseSheets = null,
 }) {
+  const availableProcessWiseSheets = Array.isArray(processWiseSheets) && processWiseSheets.length > 0
+    ? processWiseSheets
+    : auditSummaryChecksheets;
   const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
   const [modelDropdownSearch, setModelDropdownSearch] = useState('');
   const [rejectModalState, setRejectModalState] = useState({ isOpen: false, rev: null, reason: '' });
@@ -294,23 +298,47 @@ export default function ProcessAuditCheckSheetPage({
               </div>
 
               {allSheetsSubPage === 'process-wise' ? (
-                <div className="w-full min-w-0 bg-white rounded-2xl border border-[#ECEFF3] shadow-[0_2px_8px_rgba(0,0,0,0.03)] overflow-hidden">
-                  <div className="w-full overflow-x-auto">
-                    <table className="w-full text-left border-collapse min-w-[850px]">
-                      <thead>
-                        <tr className="border-b border-[#F1F3F5] bg-[#FAFAFC] text-[11px] uppercase tracking-wider text-slate-500 font-bold">
-                          <th className="py-3.5 px-4 text-center w-14">S.No</th>
-                          <th className="py-3.5 px-4">Check Sheet / Process Name</th>
-                          <th className="py-3.5 px-4">Reference</th>
-                          <th className="py-3.5 px-4">Rev. No</th>
-                          <th className="py-3.5 px-4">Department</th>
-                          <th className="py-3.5 px-4 text-center">Checkpoints</th>
-                          <th className="py-3.5 px-4">Unit</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#F1F3F5] text-sm">
-                        {(() => {
-                          const filteredProcessWise = auditSummaryChecksheets.filter((sheet) => {
+                <div className="space-y-3">
+                  <div className="flex items-center justify-end">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveDoc({
+                          id: `proc_wise_${Date.now()}`,
+                          title: 'New Process Sheet',
+                          code: '',
+                          revNo: '',
+                          department: '',
+                          folderId: 'check-sheet',
+                          formKey: 'Process Audit Check Sheet',
+                          unit: selectedUnit || 'Bawal',
+                          blankCheckSheet: true,
+                          isNewProcessWiseSheet: true,
+                        })
+                      }
+                      className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-xs sm:text-sm font-bold shadow-xs transition active:scale-95 cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Add Process Sheet</span>
+                    </button>
+                  </div>
+                  <div className="w-full min-w-0 bg-white rounded-2xl border border-[#ECEFF3] shadow-[0_2px_8px_rgba(0,0,0,0.03)] overflow-hidden">
+                    <div className="w-full overflow-x-auto">
+                      <table className="w-full text-left border-collapse min-w-[850px]">
+                        <thead>
+                          <tr className="border-b border-[#F1F3F5] bg-[#FAFAFC] text-[11px] uppercase tracking-wider text-slate-500 font-bold">
+                            <th className="py-3.5 px-4 text-center w-14">S.No</th>
+                            <th className="py-3.5 px-4">Check Sheet / Process Name</th>
+                            <th className="py-3.5 px-4">Reference</th>
+                            <th className="py-3.5 px-4">Rev. No</th>
+                            <th className="py-3.5 px-4">Department</th>
+                            <th className="py-3.5 px-4 text-center">Checkpoints</th>
+                            <th className="py-3.5 px-4">Unit</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#F1F3F5] text-sm">
+                          {(() => {
+                            const filteredProcessWise = availableProcessWiseSheets.filter((sheet) => {
                             const q = searchQuery.trim().toLowerCase();
                             if (!q) return true;
                             return [sheet.title, sheet.code, sheet.department, sheet.processName]
@@ -365,6 +393,7 @@ export default function ProcessAuditCheckSheetPage({
                       </tbody>
                     </table>
                   </div>
+                </div>
                 </div>
               ) : allSheetsSubPage === 'revision' ? (
                 <div className="space-y-3">
@@ -438,6 +467,7 @@ export default function ProcessAuditCheckSheetPage({
                                     onClick={() =>
                                       setActiveDoc({
                                         ...(rev.snapshotValues || {}),
+                                        sheetData: rev.snapshotValues || null,
                                         id: rev.docId || rev.id,
                                         title: rev.title,
                                         code: rev.code,
@@ -618,11 +648,11 @@ export default function ProcessAuditCheckSheetPage({
                       Process Wise Sheet <span className="text-rose-500">*</span>
                     </label>
                     {(() => {
-                      const selectedTpl = auditSummaryChecksheets.find(
+                      const selectedTpl = availableProcessWiseSheets.find(
                         (s) => s.id === newSummaryForm.selectedTemplateId
                       );
                       const q = processWiseDropdownSearch.trim().toLowerCase();
-                      const filteredTemplates = auditSummaryChecksheets.filter((s) => {
+                      const filteredTemplates = availableProcessWiseSheets.filter((s) => {
                         if (!q) return true;
                         return [s.title, s.code, s.department]
                           .filter(Boolean)

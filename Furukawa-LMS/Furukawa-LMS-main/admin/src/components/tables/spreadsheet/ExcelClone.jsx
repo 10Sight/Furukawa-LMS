@@ -1206,8 +1206,8 @@ const DraggableMedia = ({ item, colOffsets, rowOffsets, columnCount, rowCount, o
             <div
                 className={cn(
                     "relative w-full h-full border rounded",
-                    // A shape shows the cells behind it; pictures sit on white.
-                    item.type === "shape" ? "bg-transparent" : "overflow-hidden bg-white",
+                    // Keep image containers transparent so transparent PNGs (e.g. Activity Flow) don't hide cell borders.
+                    item.type === "shape" ? "bg-transparent" : "overflow-hidden bg-transparent",
                     isSelected ? "border-indigo-500 ring-2 ring-indigo-500 ring-offset-1" : isCut ? "border-indigo-500" : "border-transparent group-hover:border-indigo-400",
                     // Cut and waiting to be pasted somewhere else.
                     isCut && "border-dashed opacity-60"

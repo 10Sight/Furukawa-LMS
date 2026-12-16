@@ -152,12 +152,7 @@ const authSlice = createSlice({
                 state.isLoggedIn = false
                 authSession.setItem("isLoggedIn", "false")
                 authSession.removeItem("user")
-                
-                // Show error toast
-                toast.error('Login Failed', {
-                    description: action.payload || 'An error occurred during login',
-                    duration: 4000,
-                })
+                // No toast: the login page shows the failure inside its card.
             })
             // Register cases  
             .addCase(register.pending, (state) => {

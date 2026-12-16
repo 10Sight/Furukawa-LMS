@@ -43,6 +43,38 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+
+  /* FME brand (sampled from the FME logo) */
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-text: var(--brand-text);
+
+  /* Auth screens (login, "Harness" design), themed light/dark via ThemeScope */
+  --color-auth-bg: var(--auth-bg);
+  --color-auth-card: var(--auth-card);
+  --color-auth-ink: var(--auth-ink);
+  --color-auth-rule: var(--auth-rule);
+  --color-auth-fg: var(--auth-fg);
+  --color-auth-muted: var(--auth-muted);
+  --color-auth-placeholder: var(--auth-placeholder);
+  --color-auth-input: var(--auth-input-bg);
+  --color-auth-shadow: var(--auth-shadow);
+  --color-auth-danger: var(--auth-danger);
+  --color-auth-danger-bg: var(--auth-danger-bg);
+  --color-auth-danger-border: var(--auth-danger-border);
+  --color-auth-danger-fg: var(--auth-danger-fg);
+  --color-auth-warn: var(--auth-warn);
+
+  /* Harness wire colours, one per portal (badge text passes AA on each) */
+  --color-wire-1: #0075c1;
+  --color-wire-2: #f0a030;
+  --color-wire-3: #c93434;
+  --color-wire-4: #24844b;
+
+  /* Plex covers Latin + Cyrillic (+ Devanagari via its sister family); CJK falls through to system fonts. */
+  --font-plex: "IBM Plex Sans", "IBM Plex Sans Devanagari", "Yu Gothic UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-plex-mono: "IBM Plex Mono", "IBM Plex Sans Devanagari", "Yu Gothic UI", "Microsoft YaHei", ui-monospace, monospace;
 }
 
 :root {
@@ -78,6 +110,29 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+
+  --brand: #0075c1;
+  --brand-hover: #00609f;
+  --brand-foreground: #ffffff;
+  --brand-text: #0075c1;
+
+  --auth-bg: #f3f1ec;
+  --auth-card: #ffffff;
+  --auth-ink: #14161b;
+  --auth-rule: #d6d2c8;
+  --auth-fg: #14161b;
+  --auth-muted: #5e6470;
+  --auth-placeholder: #8f949d;
+  --auth-input-bg: #ffffff;
+  --auth-shadow: #14161b;
+  --auth-danger: #dc2626;
+  --auth-danger-bg: #fef2f2;
+  --auth-danger-border: #fecaca;
+  --auth-danger-fg: #991b1b;
+  --auth-warn: #b45309;
+  --auth-wire-outline: #0a0c10;
+  --auth-sleeve: #23262d;
+  --auth-sleeve-rib: #30343c;
 }
 
 .dark {
@@ -112,6 +167,30 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+
+  /* Button fill keeps the logo blue (white text stays AA); links/focus lift for dark backgrounds. */
+  --brand: #0075c1;
+  --brand-hover: #1a86cf;
+  --brand-foreground: #ffffff;
+  --brand-text: #5aaee8;
+
+  --auth-bg: #0e1116;
+  --auth-card: #161a22;
+  --auth-ink: #c9ced8;
+  --auth-rule: #262c37;
+  --auth-fg: #e8eaee;
+  --auth-muted: #98a2b3;
+  --auth-placeholder: #687183;
+  --auth-input-bg: #0e1116;
+  --auth-shadow: #0075c1;
+  --auth-danger: #f87171;
+  --auth-danger-bg: rgb(220 38 38 / 0.12);
+  --auth-danger-border: rgb(248 113 113 / 0.35);
+  --auth-danger-fg: #fca5a5;
+  --auth-warn: #fbbf24;
+  --auth-wire-outline: #05070a;
+  --auth-sleeve: #2a2f39;
+  --auth-sleeve-rib: #363c48;
 }
 
 @layer base {

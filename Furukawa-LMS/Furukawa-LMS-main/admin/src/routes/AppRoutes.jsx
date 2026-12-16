@@ -14,6 +14,7 @@ const LandingPage = lazy(() => import("../pages/home/LandingPage.jsx"));
 const DashboardLayout = lazy(() => import("../components/layout/DashboardLayout.jsx"));
 const FmeDashboardPage = lazy(() => import("../pages/cms/FmeDashboardPage.jsx"));
 const PTMExcelEditorPage = lazy(() => import("../pages/ptm/PTMExcelEditorPage.jsx"));
+const ProcessAuditExcelEditorPage = lazy(() => import("../pages/process-audit/ProcessAuditExcelEditorPage.jsx"));
 const PDocumentsPage = lazy(() => import("../pages/cms/PDocumentsPage.jsx"));
 const RequisitionApp = lazy(() => import("../pages/requisition/RequisitionApp.jsx"));
 const LpaPage = lazy(() => import("../pages/lpa/LpaPage.jsx"));
@@ -498,6 +499,16 @@ const AppRoutes = () => {
             element={
               <ProtectedRoute>
                 <PTMExcelEditorPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Standalone Real Excel Editor for Procedure Audit Sheet */}
+          <Route
+            path="/process-audit/excel-editor"
+            element={
+              <ProtectedRoute>
+                <ProcessAuditExcelEditorPage />
               </ProtectedRoute>
             }
           />

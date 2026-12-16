@@ -458,7 +458,6 @@ export default function PTMDeliverablePreviewModal({
               const drag = getDeliverableDragData(activeFile);
               if (!drag) return;
               e.dataTransfer.setData('DownloadURL', drag.downloadUrl);
-              e.dataTransfer.setData('text/plain', drag.fileName);
               e.dataTransfer.effectAllowed = 'copy';
             }}
             title={activeFile?.url ? 'Drag to attach file in WhatsApp, Mail, or Desktop' : undefined}
@@ -565,7 +564,6 @@ export default function PTMDeliverablePreviewModal({
                   const drag = getDeliverableDragData(activeFile);
                   if (!drag) return;
                   e.dataTransfer.setData('DownloadURL', drag.downloadUrl);
-                  e.dataTransfer.setData('text/plain', drag.fileName);
                   e.dataTransfer.effectAllowed = 'copy';
                 }}
                 title="Drag this file into WhatsApp, Mail, or Desktop"

@@ -205,7 +205,7 @@ export function getDeliverableMimeType(fileName, fileType = '') {
 
 export function getDeliverableDragData(file) {
   if (!file?.url) return null;
-  const fileName = file.name || 'deliverable';
+  const fileName = String(file.name || 'deliverable').replace(/:/g, '_');
   const fileType = detectDeliverableType(file);
   const mimeType = getDeliverableMimeType(fileName, fileType);
   const absoluteUrl = toAbsoluteDeliverableUrl(file.url);

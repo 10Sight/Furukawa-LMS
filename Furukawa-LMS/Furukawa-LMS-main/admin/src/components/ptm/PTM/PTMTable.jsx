@@ -3495,7 +3495,6 @@ export default function PTMTable({
                                               const drag = getDeliverableDragData(fileItem);
                                               if (!drag) return;
                                               e.dataTransfer.setData('DownloadURL', drag.downloadUrl);
-                                              e.dataTransfer.setData('text/plain', drag.fileName);
                                               e.dataTransfer.effectAllowed = 'copy';
                                             }}
                                             className="flex min-w-0 items-center gap-1 rounded bg-blue-50/90 border border-blue-200 px-1.5 py-0.5 hover:bg-blue-100/80 transition-colors"
@@ -3506,6 +3505,7 @@ export default function PTMTable({
                                                 href={excelHref}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
+                                                draggable={false}
                                                 onClick={(e) => handleOpenExcelHyperlink(e, row, fileItem, fileIdx, excelHref)}
                                                 className="flex items-center gap-1 min-w-0 max-w-[90px] truncate cursor-pointer text-left no-underline"
                                               >

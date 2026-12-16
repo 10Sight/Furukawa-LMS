@@ -81,6 +81,8 @@ export default function OperatorMachineSummary({
   const [savingShiftId, setSavingShiftId] = useState(null);
   const saveTimersRef = useRef({});
   const dirtyFieldsRef = useRef({});
+  const loadSeqRef = useRef(0);
+  const savingShiftRef = useRef(null);
 
   const loadSummary = useCallback(
     async (silent = false) => {
@@ -88,15 +90,17 @@ export default function OperatorMachineSummary({
         setShiftRows(buildEmptyShifts());
         return;
       }
+      const seq = ++loadSeqRef.current;
       if (!silent) setLoading(true);
       try {
         const data = await fetchMachineSummary(machine.name, selectedDate);
+        if (seq !== loadSeqRef.current) return;
         const incoming = Array.isArray(data?.shifts) ? data.shifts : buildEmptyShifts();
         setShiftRows((prev) =>
           incoming.map((row) => {
             const isCurrent = selectedDate === currentProdDate && row.shiftId === currentShiftId;
             const prevRow = prev.find((p) => p.shiftId === row.shiftId);
-            const isDirty = dirtyFieldsRef.current[row.shiftId];
+            const isDirty = Boolean(dirtyFieldsRef.current[row.shiftId]) || savingShiftRef.current === row.shiftId;
 
             return {
               ...row,
@@ -152,7 +156,13 @@ export default function OperatorMachineSummary({
   const persistShiftRow = useCallback(
     async (row) => {
       if (!isConnectedModel || !machine?.name) return;
+      const parsedJph = Number.parseFloat(row.targetJph);
+      if (row.targetJph === '' || !Number.isFinite(parsedJph) || parsedJph <= 0) {
+        return;
+      }
+      savingShiftRef.current = row.shiftId;
       setSavingShiftId(row.shiftId);
+      ++loadSeqRef.current;
       try {
         await saveMachineShiftSummary({
           machineId: machine.name,
@@ -162,12 +172,13 @@ export default function OperatorMachineSummary({
           inspectorName: row.inspectorName ?? '',
           breakdownMin: Number.parseFloat(row.breakdownMin) || 0,
           workingHours: Number.parseFloat(row.workingHours) || 0,
-          targetJph: Number.parseFloat(row.targetJph) || 0,
+          targetJph: parsedJph,
         });
         dirtyFieldsRef.current[row.shiftId] = false;
       } catch (err) {
         console.error('Failed to save machine summary:', err);
       } finally {
+        savingShiftRef.current = null;
         setSavingShiftId(null);
       }
     },

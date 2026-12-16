@@ -229,10 +229,10 @@ class MachineShiftLog {
 
         return SHIFT_DEFINITIONS.map((def) => {
             const isFutureShift = isCurrentProdDay && (SHIFT_ORDER[def.id] || 0) > maxShiftOrder;
-            const r = isFutureShift ? null : byShift.get(def.id);
-            const totalRuntimeSec = Number(r?.totalRuntimeSec || 0);
+            const r = byShift.get(def.id);
+            const totalRuntimeSec = isFutureShift ? 0 : Number(r?.totalRuntimeSec || 0);
             const totalRuntimeHrs = Number((totalRuntimeSec / 3600).toFixed(2));
-            const totalProduction = Number(r?.totalProduction || 0);
+            const totalProduction = isFutureShift ? 0 : Number(r?.totalProduction || 0);
             const workingHours = r?.workingHours !== undefined && r?.workingHours !== null
                 ? Number(r.workingHours)
                 : def.defaultWorkingHours;
@@ -242,8 +242,8 @@ class MachineShiftLog {
                     ? Number(rawTargetJph)
                     : DEFAULT_TARGET_JPH;
             const breakdownMin = Number(r?.breakdownMin || 0);
-            const cfmErrorR = Number(r?.cfmErrorR || 0);
-            const cfmErrorF = Number(r?.cfmErrorF || 0);
+            const cfmErrorR = isFutureShift ? 0 : Number(r?.cfmErrorR || 0);
+            const cfmErrorF = isFutureShift ? 0 : Number(r?.cfmErrorF || 0);
 
             const denomHours = workingHours > 0 ? workingHours : totalRuntimeHrs;
             const actualJph = denomHours > 0 ? Math.round(totalProduction / denomHours) : 0;

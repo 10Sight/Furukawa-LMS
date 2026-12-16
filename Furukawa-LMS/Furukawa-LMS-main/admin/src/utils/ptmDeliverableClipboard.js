@@ -231,10 +231,13 @@ async function fetchDeliverableBlob(srcUrl, fallbackMime = 'application/octet-st
 }
 
 /**
- * Copies an uploaded PTM deliverable to the clipboard in its uploaded format.
- * Images are written as image/png for direct inline paste.
- * PDF/PPT/Excel files are written as binary file blobs in their uploaded MIME type
- * (never falling back to copying a URL/link).
+ * Copies an uploaded PTM deliverable to the clipboard in its original format
+ * wherever supported by the browser's Clipboard API.
+ * - Images: writes the original MIME type directly if supported (e.g., image/png),
+ *   or converts non-PNG images to image/png for inline paste in external apps.
+ * - PDF/PPT/Excel: attempts standard MIME-type ClipboardItem write if supported
+ *   by the browser; otherwise throws an explicit limitation error (never falls
+ *   back to copying a URL or using non-standard `web ` custom formats).
  */
 export async function copyDeliverableToClipboard(file, options = {}) {
   const resolved = await resolveDeliverableFile(file, options);
@@ -254,35 +257,46 @@ export async function copyDeliverableToClipboard(file, options = {}) {
     typeof ClipboardItem === 'undefined'
   ) {
     throw new Error(
-      'System file clipboard is unavailable in this browser context. The file is copied for pasting inside PTM; use Drag File or Download for external apps.'
+      'System file clipboard is unavailable in this browser context. Please use Download or Drag File for external apps.'
     );
   }
 
+  const mimeType = getDeliverableMimeType(fileName, fileType);
+
   if (fileType === 'image') {
+    const rawBlob = await fetchDeliverableBlob(absoluteUrl, mimeType);
+    const typedBlob = rawBlob.type === mimeType ? rawBlob : new Blob([rawBlob], { type: mimeType });
+
+    if (
+      typedBlob.type === 'image/png' ||
+      (typeof ClipboardItem.supports === 'function' && ClipboardItem.supports(typedBlob.type))
+    ) {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ [typedBlob.type]: typedBlob })]);
+        return { ok: true, mode: 'image', fileName, mimeType: typedBlob.type };
+      } catch {
+        // Fall through to PNG conversion if native image MIME write is rejected
+      }
+    }
+
     const pngBlob = await imageUrlToPngBlob(absoluteUrl);
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
-    return { ok: true, mode: 'image', fileName };
+    return { ok: true, mode: 'image', fileName, mimeType: 'image/png' };
   }
 
-  const mimeType = getDeliverableMimeType(fileName, fileType);
+  const unsupportedMsg = `Your browser does not support copying ${fileType.toUpperCase()} files (${mimeType}) directly to the system clipboard for pasting into external apps (such as File Explorer, WhatsApp, or Email). Please use Download or Drag File instead.`;
+
+  if (typeof ClipboardItem.supports === 'function' && !ClipboardItem.supports(mimeType)) {
+    throw new Error(unsupportedMsg);
+  }
+
   const rawBlob = await fetchDeliverableBlob(absoluteUrl, mimeType);
   const typedBlob = rawBlob.type === mimeType ? rawBlob : new Blob([rawBlob], { type: mimeType });
 
   try {
-    await navigator.clipboard.write([
-      new ClipboardItem({
-        [`web ${mimeType}`]: typedBlob,
-      }),
-    ]);
-    return { ok: true, mode: 'web-file', fileName };
+    await navigator.clipboard.write([new ClipboardItem({ [mimeType]: typedBlob })]);
+    return { ok: true, mode: 'file', fileName, mimeType };
   } catch {
-    try {
-      await navigator.clipboard.write([new ClipboardItem({ [mimeType]: typedBlob })]);
-      return { ok: true, mode: 'file', fileName };
-    } catch {
-      throw new Error(
-        `Your browser does not allow writing ${fileType.toUpperCase()} files directly to the system clipboard. The file is copied for pasting inside PTM; use Drag File or Download for external apps.`
-      );
-    }
+    throw new Error(unsupportedMsg);
   }
 }

@@ -280,7 +280,9 @@ class MachineShiftLog {
                 machineId,
                 shiftId,
                 totalProduction,
-                totalRuntimeSec
+                totalRuntimeSec,
+                workingHours,
+                targetJph
              FROM mmi_machine_shift_logs
              WHERE prodDate = CAST(? AS DATE)`,
             [prodDate]

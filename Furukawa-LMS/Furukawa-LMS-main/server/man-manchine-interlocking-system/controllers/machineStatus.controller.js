@@ -3,6 +3,7 @@ import MachineShiftLog from "../models/machineShiftLog.model.js";
 import {
     getProductionDayAndShift,
     normalizeMachineId,
+    SHIFT_DEFINITIONS,
 } from "../utils/shiftWindow.util.js";
 
 const SSE_KEEPALIVE_MS = 10000;
@@ -117,6 +118,14 @@ export const getCncDailyProduction = async (req, res) => {
         const prodDate = String(req.query.date || defaultProdDate).slice(0, 10);
         const rows = await MachineShiftLog.getDailyProductionByDate(prodDate);
 
+        const defaultTargetJph = 1350;
+        const defaultTargets = {
+            A: Math.round(defaultTargetJph * (SHIFT_DEFINITIONS.find((s) => s.id === "A")?.defaultWorkingHours || 7.67)),
+            B: Math.round(defaultTargetJph * (SHIFT_DEFINITIONS.find((s) => s.id === "B")?.defaultWorkingHours || 7.67)),
+            C: Math.round(defaultTargetJph * (SHIFT_DEFINITIONS.find((s) => s.id === "C")?.defaultWorkingHours || 6.5)),
+        };
+        defaultTargets.total = defaultTargets.A + defaultTargets.B + defaultTargets.C;
+
         const byMachine = new Map();
         for (const row of rows) {
             const machineId = normalizeMachineId(row.machineId);
@@ -126,6 +135,10 @@ export const getCncDailyProduction = async (req, res) => {
                     shiftA: 0,
                     shiftB: 0,
                     shiftC: 0,
+                    targetA: defaultTargets.A,
+                    targetB: defaultTargets.B,
+                    targetC: defaultTargets.C,
+                    targetTotal: defaultTargets.total,
                     totalProduction: 0,
                     totalRuntimeSec: 0,
                 });
@@ -134,10 +147,29 @@ export const getCncDailyProduction = async (req, res) => {
             const prod = Number(row.totalProduction || 0);
             const rt = Number(row.totalRuntimeSec || 0);
             const sid = String(row.shiftId || "").toUpperCase();
-            if (sid === "A") entry.shiftA += prod;
-            else if (sid === "B") entry.shiftB += prod;
-            else if (sid === "C") entry.shiftC += prod;
+            const def = SHIFT_DEFINITIONS.find((s) => s.id === sid);
+            const wh =
+                row.workingHours !== undefined && row.workingHours !== null && Number(row.workingHours) > 0
+                    ? Number(row.workingHours)
+                    : (def?.defaultWorkingHours || 7.67);
+            const jph =
+                row.targetJph !== undefined && row.targetJph !== null && Number(row.targetJph) > 0
+                    ? Number(row.targetJph)
+                    : defaultTargetJph;
+            const shiftTarget = Math.round(jph * wh);
+
+            if (sid === "A") {
+                entry.shiftA += prod;
+                entry.targetA = shiftTarget;
+            } else if (sid === "B") {
+                entry.shiftB += prod;
+                entry.targetB = shiftTarget;
+            } else if (sid === "C") {
+                entry.shiftC += prod;
+                entry.targetC = shiftTarget;
+            }
             entry.totalProduction = entry.shiftA + entry.shiftB + entry.shiftC;
+            entry.targetTotal = entry.targetA + entry.targetB + entry.targetC;
             entry.totalRuntimeSec += rt;
         }
 
@@ -145,6 +177,7 @@ export const getCncDailyProduction = async (req, res) => {
             ok: true,
             prodDate,
             currentProdDate: defaultProdDate,
+            defaultTargets,
             machines: Array.from(byMachine.values()),
         });
     } catch (error) {

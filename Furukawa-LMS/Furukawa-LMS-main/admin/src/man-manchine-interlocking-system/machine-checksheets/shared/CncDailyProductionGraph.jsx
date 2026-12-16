@@ -1,15 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  BarChart,
+  ComposedChart,
   Bar,
+  Line,
+  Cell,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
-  Legend,
+  LabelList,
   ResponsiveContainer,
 } from 'recharts';
-import { Calendar, RefreshCw, Activity, Cpu, Award } from 'lucide-react';
+import { Calendar, RefreshCw, Activity, Cpu, Award, ArrowLeft } from 'lucide-react';
 import { MACHINE_MODEL_MAP } from '../../utils/machineModels';
 import {
   buildMachineStatusMap,
@@ -41,13 +43,53 @@ const SHIFT_OPTIONS = [
   { id: 'C', label: 'Shift C' },
 ];
 
+const FALLBACK_DEFAULT_TARGETS = {
+  A: Math.round(1350 * 7.67),
+  B: Math.round(1350 * 7.67),
+  C: Math.round(1350 * 6.5),
+  total: Math.round(1350 * (7.67 + 7.67 + 6.5)),
+};
+
+function TargetMarkerDot(props) {
+  const { cx, cy, payload } = props;
+  if (cx === undefined || cy === undefined || !payload) return null;
+  const targetVal = Number(payload.activeTarget || 0);
+  if (targetVal <= 0) return null;
+
+  return (
+    <g>
+      <text
+        x={cx}
+        y={cy - 6}
+        textAnchor="middle"
+        fill="#0f172a"
+        fontSize={10}
+        fontWeight={700}
+      >
+        {targetVal.toLocaleString()}
+      </text>
+      <rect
+        x={cx - 18}
+        y={cy - 1.5}
+        width={36}
+        height={3}
+        rx={1.5}
+        fill="#0f172a"
+      />
+    </g>
+  );
+}
+
 function CustomTooltip({ active, payload }) {
   if (!active || !payload || payload.length === 0) return null;
   const row = payload[0]?.payload;
   if (!row) return null;
 
+  const pct = row.activeTarget > 0 ? ((row.activeValue / row.activeTarget) * 100).toFixed(1) : '0.0';
+  const met = row.activeValue >= row.activeTarget;
+
   return (
-    <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[180px]">
+    <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[200px]">
       <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-100">
         <span className="font-bold text-slate-900">{row.label}</span>
         <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
@@ -68,8 +110,16 @@ function CustomTooltip({ active, payload }) {
           <span className="font-bold text-slate-800">{row.shiftC.toLocaleString()} pcs</span>
         </div>
         <div className="flex justify-between pt-1 mt-1 border-t border-slate-100 font-bold text-slate-900">
-          <span>Total:</span>
-          <span>{row.total.toLocaleString()} pcs</span>
+          <span>Production:</span>
+          <span>{row.activeValue.toLocaleString()} pcs</span>
+        </div>
+        <div className="flex justify-between font-semibold text-slate-700">
+          <span>Target:</span>
+          <span>{row.activeTarget.toLocaleString()} pcs</span>
+        </div>
+        <div className={`flex justify-between font-bold ${met ? 'text-emerald-600' : 'text-rose-600'}`}>
+          <span>Status:</span>
+          <span>{met ? 'Meets target' : 'Below target'} ({pct}%)</span>
         </div>
       </div>
     </div>
@@ -82,9 +132,20 @@ export default function CncDailyProductionGraph() {
   const [selectedShift, setSelectedShift] = useState('ALL');
   const [onlyG448, setOnlyG448] = useState(false);
   const [dbMachines, setDbMachines] = useState([]);
+  const [defaultTargets, setDefaultTargets] = useState(FALLBACK_DEFAULT_TARGETS);
   const [liveRecords, setLiveRecords] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [isFullScreen, setIsFullScreen] = useState(false);
+
+  useEffect(() => {
+    if (!isFullScreen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setIsFullScreen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isFullScreen]);
 
   const isToday = selectedDate === currentProdDate;
 
@@ -94,6 +155,9 @@ export default function CncDailyProductionGraph() {
     try {
       const data = await fetchCncDailyProduction(dateStr);
       setDbMachines(Array.isArray(data?.machines) ? data.machines : []);
+      if (data?.defaultTargets) {
+        setDefaultTargets(data.defaultTargets);
+      }
     } catch (err) {
       setError(err?.message || 'Failed to load daily production');
       setDbMachines([]);
@@ -163,6 +227,19 @@ export default function CncDailyProductionGraph() {
               ? shiftC
               : total;
 
+      const targetA = Number(db?.targetA || defaultTargets.A);
+      const targetB = Number(db?.targetB || defaultTargets.B);
+      const targetC = Number(db?.targetC || defaultTargets.C);
+      const targetTotal = Number(db?.targetTotal || (targetA + targetB + targetC));
+      const activeTarget =
+        selectedShift === 'A'
+          ? targetA
+          : selectedShift === 'B'
+            ? targetB
+            : selectedShift === 'C'
+              ? targetC
+              : targetTotal;
+
       return {
         ...m,
         shiftA,
@@ -170,10 +247,11 @@ export default function CncDailyProductionGraph() {
         shiftC,
         total,
         activeValue,
+        activeTarget,
         online: Boolean(live && live.status && live.status !== 'OFFLINE'),
       };
     }).filter((item) => item.activeValue > 0);
-  }, [dbMachines, liveRecords, isToday, selectedShift, onlyG448]);
+  }, [dbMachines, defaultTargets, liveRecords, isToday, selectedShift, onlyG448]);
 
   const stats = useMemo(() => {
     let totalProd = 0;
@@ -197,26 +275,44 @@ export default function CncDailyProductionGraph() {
   }, [chartData]);
 
   return (
-    <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-4 w-full">
+    <div
+      className={
+        isFullScreen
+          ? 'fixed inset-0 z-50 bg-white p-6 overflow-y-auto flex flex-col gap-4'
+          : 'bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-4 w-full'
+      }
+    >
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-        <div>
-          <div className="flex items-center gap-2">
-            <h3 className="text-base font-bold text-slate-900 m-0">
-              CNC Connected Machines — Daily Production Count
-            </h3>
-            {isToday && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Live
-              </span>
-            )}
+        <div className="flex items-start gap-3">
+          {isFullScreen && (
+            <button
+              type="button"
+              onClick={() => setIsFullScreen(false)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl cursor-pointer transition-colors shrink-0"
+            >
+              <ArrowLeft size={14} />
+              <span>Back</span>
+            </button>
+          )}
+          <div>
+            <div className="flex items-center gap-2">
+              <h3 className="text-base font-bold text-slate-900 m-0">
+                CNC Connected Machines — Daily Production Count
+              </h3>
+              {isToday && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  Live
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5 mb-0">
+              {onlyG448
+                ? `Bawal Unit • Model: G_448 (${stats.totalConnected} Machines)`
+                : `Bawal Unit • Connected Models: TRD_411F, G_448, G_253 (${stats.totalConnected} Machines)`}
+            </p>
           </div>
-          <p className="text-xs text-slate-500 mt-0.5 mb-0">
-            {onlyG448
-              ? `Bawal Unit • Model: G_448 (${stats.totalConnected} Machines)`
-              : `Bawal Unit • Connected Models: TRD_411F, G_448, G_253 (${stats.totalConnected} Machines)`}
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -336,10 +432,22 @@ export default function CncDailyProductionGraph() {
           No connected machines have production count &gt; 0 for the selected filter.
         </div>
       ) : (
-        <div className="w-full overflow-x-auto pt-2 pb-1">
-          <div style={{ minWidth: `${Math.max(520, chartData.length * 72)}px`, height: 360 }}>
+        <div
+          onClick={() => {
+            if (!isFullScreen) setIsFullScreen(true);
+          }}
+          title={isFullScreen ? undefined : 'Click anywhere on the graph to open full screen'}
+          className={`w-full overflow-x-auto pt-2 pb-1 ${!isFullScreen ? 'cursor-pointer' : ''}`}
+        >
+          <div
+            style={{
+              minWidth: `${Math.max(520, chartData.length * 72)}px`,
+              height: isFullScreen ? 'calc(100vh - 280px)' : 360,
+              minHeight: isFullScreen ? 420 : undefined,
+            }}
+          >
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 10, right: 16, left: 4, bottom: 8 }}>
+              <ComposedChart data={chartData} margin={{ top: 28, right: 16, left: 4, bottom: 8 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                 <XAxis
                   dataKey="label"
@@ -358,24 +466,50 @@ export default function CncDailyProductionGraph() {
                   tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v)}
                 />
                 <Tooltip content={<CustomTooltip />} cursor={{ fill: '#f1f5f9' }} />
-                {selectedShift === 'ALL' ? (
-                  <>
-                    <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
-                    <Bar dataKey="shiftA" name="Shift A" stackId="prod" fill="#2563eb" radius={[0, 0, 0, 0]} maxBarSize={32} />
-                    <Bar dataKey="shiftB" name="Shift B" stackId="prod" fill="#10b981" radius={[0, 0, 0, 0]} maxBarSize={32} />
-                    <Bar dataKey="shiftC" name="Shift C" stackId="prod" fill="#f59e0b" radius={[4, 4, 0, 0]} maxBarSize={32} />
-                  </>
-                ) : (
-                  <Bar
+                <Bar
+                  dataKey="activeValue"
+                  name={selectedShift === 'ALL' ? 'Total Production' : `Shift ${selectedShift}`}
+                  radius={[4, 4, 0, 0]}
+                  maxBarSize={38}
+                >
+                  {chartData.map((entry) => (
+                    <Cell
+                      key={entry.label}
+                      fill={entry.activeValue >= entry.activeTarget ? '#16a34a' : '#dc2626'}
+                    />
+                  ))}
+                  <LabelList
                     dataKey="activeValue"
-                    name={`Shift ${selectedShift}`}
-                    fill={selectedShift === 'A' ? '#2563eb' : selectedShift === 'B' ? '#10b981' : '#f59e0b'}
-                    radius={[4, 4, 0, 0]}
-                    maxBarSize={36}
+                    position="center"
+                    formatter={(v) => Number(v || 0).toLocaleString()}
+                    style={{ fontSize: '10px', fontWeight: 700, fill: '#ffffff' }}
                   />
-                )}
-              </BarChart>
+                </Bar>
+                <Line
+                  type="monotone"
+                  dataKey="activeTarget"
+                  stroke="none"
+                  dot={<TargetMarkerDot />}
+                  activeDot={false}
+                  isAnimationActive={false}
+                />
+              </ComposedChart>
             </ResponsiveContainer>
+          </div>
+          {/* Legend */}
+          <div className="flex items-center justify-center gap-6 pt-2 text-xs font-semibold text-slate-600">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block" />
+              Meets target (&ge; Target)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-red-600 inline-block" />
+              Below target (&lt; Target)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-4 h-[3px] rounded bg-slate-900 inline-block" />
+              Target (JPH &times; Working Hrs)
+            </span>
           </div>
         </div>
       )}

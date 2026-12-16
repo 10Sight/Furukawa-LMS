@@ -471,6 +471,7 @@ export default function CncDailyProductionGraph() {
                   name={selectedShift === 'ALL' ? 'Total Production' : `Shift ${selectedShift}`}
                   radius={[4, 4, 0, 0]}
                   maxBarSize={38}
+                  isAnimationActive={false}
                 >
                   {chartData.map((entry) => (
                     <Cell

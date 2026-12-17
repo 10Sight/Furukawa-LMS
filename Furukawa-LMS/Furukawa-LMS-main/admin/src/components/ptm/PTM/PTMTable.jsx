@@ -597,6 +597,41 @@ const getRequirementInputHeight = (value) => {
   return Math.max(DEFAULT_ROW_HEIGHT, lineCount * 14 + 18);
 };
 
+const DEFAULT_COL_WIDTHS = {
+  phaseName: 240,
+  apqpReq: 192,
+  customerEvent: 120,
+  activity: 260,
+  deliverable: 220,
+  actionTaken: 140,
+  remarks: 140,
+  actions: DEFAULT_ACTION_COLUMN_WIDTH,
+};
+
+const getColWidthsStorageKey = (sheetKey) => `ptm_col_widths_${sheetKey || 'default'}`;
+
+const readPersistedColWidths = (sheetKey) => {
+  const defaults = { ...DEFAULT_COL_WIDTHS };
+  if (typeof window === 'undefined' || !window.localStorage) return defaults;
+  try {
+    const raw = window.localStorage.getItem(getColWidthsStorageKey(sheetKey));
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return defaults;
+    const next = { ...defaults };
+    Object.keys(defaults).forEach((key) => {
+      const val = Number(parsed[key]);
+      const minW = key === 'actions' ? MIN_ACTION_COLUMN_WIDTH : 60;
+      if (Number.isFinite(val) && val >= minW) {
+        next[key] = val;
+      }
+    });
+    return next;
+  } catch {
+    return defaults;
+  }
+};
+
 export default function PTMTable({
   rows,
   setRows,
@@ -709,16 +744,21 @@ export default function PTMTable({
       setPhaseCollapsed(false);
     }
   }, [selectedHeaderPhase, isHeaderPhaseNotApplicable, phaseCollapsed]);
-  const [colWidths, setColWidths] = useState({
-    phaseName: 240,
-    apqpReq: 192,
-    customerEvent: 120,
-    activity: 260,
-    deliverable: 220,
-    actionTaken: 140,
-    remarks: 140,
-    actions: DEFAULT_ACTION_COLUMN_WIDTH,
-  });
+  const [colWidths, setColWidths] = useState(() => readPersistedColWidths(sheetKey));
+  const lastLoadedSheetKeyRef = useRef(sheetKey);
+
+  useEffect(() => {
+    if (lastLoadedSheetKeyRef.current !== sheetKey) {
+      lastLoadedSheetKeyRef.current = sheetKey;
+      setColWidths(readPersistedColWidths(sheetKey));
+      return;
+    }
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(getColWidthsStorageKey(sheetKey), JSON.stringify(colWidths));
+      }
+    } catch { }
+  }, [colWidths, sheetKey]);
   const [copiedAttachmentKey, setCopiedAttachmentKey] = useState('');
   const [copiedDeliverable, setCopiedDeliverable] = useState(() => readCopiedDeliverableFromAppClipboard());
   const copyAttachmentTimerRef = useRef(null);
@@ -2073,8 +2113,10 @@ export default function PTMTable({
       if (showToast) showToast('⚠️ This parent already has 500 child rows. Add a new parent row.');
       return;
     }
-    const parentReqNo = String(parentRow.reqNo || '').trim();
-    const childReqNo = parentReqNo ? `${parentReqNo}.${childSerialNo}` : '';
+    const parentIndex = rows.findIndex((row) => row.id === parentRow.id);
+    const existingParentReqNo = String(parentRow.reqNo || '').trim();
+    const parentBaseNo = existingParentReqNo || String(getParentSerial(parentRow, parentIndex));
+    const childReqNo = parentBaseNo ? `${parentBaseNo}.${childSerialNo}` : '';
 
     // A child added from a parent is appended after that parent's existing children.
     if (anchorRow && isParentRow(anchorRow)) {
@@ -2136,6 +2178,9 @@ export default function PTMTable({
     };
 
     const copy = [...rows];
+    if (!existingParentReqNo && parentBaseNo && parentIndex >= 0) {
+      copy[parentIndex] = { ...copy[parentIndex], reqNo: parentBaseNo };
+    }
     copy.splice(targetIndex, 0, newRow);
     setRows(copy);
 

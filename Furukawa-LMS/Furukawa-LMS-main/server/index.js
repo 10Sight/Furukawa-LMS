@@ -460,6 +460,19 @@ io.on('connection', (socket) => {
         });
     });
 
+    // LPA / PDCA Sheet live row synchronization rooms
+    socket.on('pdca:join-sheet', ({ sheetId } = {}) => {
+        const cleanId = String(sheetId || '').trim();
+        if (!cleanId) return;
+        socket.join(`pdca-sheet:${cleanId}`);
+    });
+
+    socket.on('pdca:leave-sheet', ({ sheetId } = {}) => {
+        const cleanId = String(sheetId || '').trim();
+        if (!cleanId) return;
+        socket.leave(`pdca-sheet:${cleanId}`);
+    });
+
     // Handle manual room joining
     socket.on('join-room', (roomId) => {
         // A meeting's live-editing room is joined through sheet:join, which checks the

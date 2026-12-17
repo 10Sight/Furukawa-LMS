@@ -2,6 +2,7 @@ import PDCAModel from "../../models/pdca/pdca.model.js";
 import { ApiError } from "../../utils/ApiError.js";
 import { ApiResponse } from "../../utils/ApiResponse.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
+import socketIOService from "../../utils/socketIO.js";
 import path from "path";
 import fs from "fs";
 import { executeQuery } from "../../db/mssqlHelper.js";
@@ -1434,23 +1435,10 @@ export const savePDCASheet = asyncHandler(async (req, res) => {
     const { id } = req.params;
     const actor = user.fullName || user.userName || getActorName(req);
     const sessionId = req.body?.sessionId || req.headers?.['x-edit-session-id'] || '';
+    const isRowMerge = req.body?.saveMode === 'row-merge' && Array.isArray(req.body?.changedRows);
 
     return withSheetSaveMutex(id, async () => {
         let record = await PDCAModel.findByRecordId(id);
-
-        if (isLpaPdcaSheet(id, req.body, record)) {
-            const activeEditors = getActiveEditors(id, { excludeUser: user, excludeSessionId: sessionId });
-            if (activeEditors.length > 0) {
-                const primaryEditor = activeEditors[0];
-                return res.status(409).json({
-                    success: false,
-                    statusCode: 409,
-                    code: "ACTIVE_EDITOR_CONFLICT",
-                    message: `Another user (${primaryEditor.employeeName}${primaryEditor.employeeId ? ` - ${primaryEditor.employeeId}` : ''}) is currently editing Row ${primaryEditor.rowNumber || 'N/A'}.`,
-                    data: { activeEditors }
-                });
-            }
-        }
 
         if (record) {
         const isCreator = isUserCreatorOfRecord(user, record);
@@ -1458,7 +1446,9 @@ export const savePDCASheet = asyncHandler(async (req, res) => {
         const isAdmin = Boolean(user.isAdmin || user.role === 'ADMIN' || user.role === 'SUPERADMIN');
         const hasRolePerm = hasCustomRoleSheetEditPermission(user);
         const existingRows = record.sheet?.rows || record.rows || [];
-        const incomingRows = Array.isArray(req.body?.rows) ? req.body.rows : (req.body?.sheetData || []);
+        const incomingRows = isRowMerge
+            ? req.body.changedRows
+            : (Array.isArray(req.body?.rows) ? req.body.rows : (req.body?.sheetData || []));
         const isResponsible = isUserResponsibleStaff(user, existingRows) || isUserResponsibleStaff(user, incomingRows);
 
         if (!isCreator && !isSameDepartment && !isAdmin && !hasRolePerm && !isResponsible) {
@@ -1499,7 +1489,9 @@ export const savePDCASheet = asyncHandler(async (req, res) => {
     }
 
     // Validate selected CFT records referenced in rows (gracefully verify without blocking sheet save)
-    const rowsToValidate = Array.isArray(req.body?.rows) ? req.body.rows : (req.body?.sheetData || []);
+    const rowsToValidate = isRowMerge
+        ? req.body.changedRows
+        : (Array.isArray(req.body?.rows) ? req.body.rows : (req.body?.sheetData || []));
     for (const rowItem of rowsToValidate) {
         if (rowItem?.cftTopicId && typeof rowItem.cftTopicId === 'string' && rowItem.cftTopicId.trim()) {
             const cftTopicId = rowItem.cftTopicId.trim();
@@ -1553,7 +1545,31 @@ export const savePDCASheet = asyncHandler(async (req, res) => {
         }
     }
 
-        const savedSheet = await PDCAModel.saveSheet(record.id, req.body, actor);
+        let savedSheet;
+        if (isRowMerge) {
+            savedSheet = await PDCAModel.saveSheetRows(record.id, {
+                changedRows: req.body.changedRows,
+                deletedRowIds: req.body.deletedRowIds,
+                headerInfo: req.body.headerInfo,
+                headerChanged: Boolean(req.body.headerChanged)
+            }, actor);
+
+            const syncPayload = {
+                sheetId: record.id,
+                updatedRows: savedSheet.updatedRows,
+                deletedRowIds: Array.isArray(req.body?.deletedRowIds) ? req.body.deletedRowIds : [],
+                headerInfo: savedSheet.headerChanged ? savedSheet.headerInfo : undefined,
+                senderSessionId: sessionId,
+                updatedBy: actor,
+                updatedAt: savedSheet.updatedAt
+            };
+            socketIOService.emitToRoom(`pdca-sheet:${record.id}`, 'pdca:rows-updated', syncPayload);
+            if (String(id) !== String(record.id)) {
+                socketIOService.emitToRoom(`pdca-sheet:${id}`, 'pdca:rows-updated', syncPayload);
+            }
+        } else {
+            savedSheet = await PDCAModel.saveSheet(record.id, req.body, actor);
+        }
         releaseActiveEditor({ sheetId: id, user, sessionId });
         return res.status(200).json(new ApiResponse(200, savedSheet, "PDCA sheet saved successfully"));
     });

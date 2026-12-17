@@ -2067,10 +2067,10 @@ export default function PTMTable({
       const storedSerial = Number(row.childSerialNo);
       return Number.isInteger(storedSerial) && storedSerial > 0 ? storedSerial : index + 1;
     }));
-    const childSerialNo = Array.from({ length: 9 }, (_, index) => index + 1)
+    const childSerialNo = Array.from({ length: 500 }, (_, index) => index + 1)
       .find((serial) => !usedChildSerials.has(serial));
     if (!childSerialNo) {
-      if (showToast) showToast('⚠️ This parent already has 9 child rows. Add a new parent row.');
+      if (showToast) showToast('⚠️ This parent already has 500 child rows. Add a new parent row.');
       return;
     }
     const parentReqNo = String(parentRow.reqNo || '').trim();

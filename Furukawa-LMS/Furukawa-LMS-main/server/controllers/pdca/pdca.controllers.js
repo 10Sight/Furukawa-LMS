@@ -5,6 +5,13 @@ import { asyncHandler } from "../../utils/asyncHandler.js";
 import path from "path";
 import fs from "fs";
 import { executeQuery } from "../../db/mssqlHelper.js";
+import {
+    isLpaPdcaSheet,
+    upsertActiveEditor,
+    releaseActiveEditor,
+    getActiveEditors,
+    withSheetSaveMutex,
+} from "../../services/pdca/lpaPdcaEditLock.service.js";
 
 // Helper to determine actor name
 const getActorName = (req) => {
@@ -1392,13 +1399,60 @@ const hasCustomRoleSheetEditPermission = (user) => {
  * 7. Save the PDCA sheet
  * PUT /api/v1/pdca/:id/sheet
  */
+export const getSheetActiveEditors = asyncHandler(async (req, res) => {
+    const user = getAuthenticatedUser(req);
+    const { id } = req.params;
+    const sessionId = req.query?.sessionId || req.headers?.['x-edit-session-id'] || '';
+    const activeEditors = getActiveEditors(id, { excludeUser: user, excludeSessionId: sessionId });
+    return res.status(200).json(new ApiResponse(200, { activeEditors }, "Active editors fetched successfully"));
+});
+
+export const heartbeatSheetEditor = asyncHandler(async (req, res) => {
+    const user = getAuthenticatedUser(req);
+    const { id } = req.params;
+    const { sessionId = '', rowNumber = null } = req.body || {};
+    const entry = upsertActiveEditor({
+        sheetId: id,
+        user,
+        sessionId,
+        rowNumber,
+    });
+    const activeEditors = getActiveEditors(id, { excludeUser: user, excludeSessionId: sessionId });
+    return res.status(200).json(new ApiResponse(200, { lock: entry, activeEditors }, "Editing lock refreshed"));
+});
+
+export const releaseSheetEditor = asyncHandler(async (req, res) => {
+    const user = getAuthenticatedUser(req);
+    const { id } = req.params;
+    const sessionId = req.body?.sessionId || req.query?.sessionId || req.headers?.['x-edit-session-id'] || '';
+    const released = releaseActiveEditor({ sheetId: id, user, sessionId });
+    return res.status(200).json(new ApiResponse(200, { released }, "Editing lock released"));
+});
+
 export const savePDCASheet = asyncHandler(async (req, res) => {
     const user = getAuthenticatedUser(req);
     const { id } = req.params;
     const actor = user.fullName || user.userName || getActorName(req);
+    const sessionId = req.body?.sessionId || req.headers?.['x-edit-session-id'] || '';
 
-    let record = await PDCAModel.findByRecordId(id);
-    if (record) {
+    return withSheetSaveMutex(id, async () => {
+        let record = await PDCAModel.findByRecordId(id);
+
+        if (isLpaPdcaSheet(id, req.body, record)) {
+            const activeEditors = getActiveEditors(id, { excludeUser: user, excludeSessionId: sessionId });
+            if (activeEditors.length > 0) {
+                const primaryEditor = activeEditors[0];
+                return res.status(409).json({
+                    success: false,
+                    statusCode: 409,
+                    code: "ACTIVE_EDITOR_CONFLICT",
+                    message: `Another user (${primaryEditor.employeeName}${primaryEditor.employeeId ? ` - ${primaryEditor.employeeId}` : ''}) is currently editing Row ${primaryEditor.rowNumber || 'N/A'}.`,
+                    data: { activeEditors }
+                });
+            }
+        }
+
+        if (record) {
         const isCreator = isUserCreatorOfRecord(user, record);
         const isSameDepartment = await resolveSameDepartmentAccess(user, record, req.body);
         const isAdmin = Boolean(user.isAdmin || user.role === 'ADMIN' || user.role === 'SUPERADMIN');
@@ -1499,8 +1553,10 @@ export const savePDCASheet = asyncHandler(async (req, res) => {
         }
     }
 
-    const savedSheet = await PDCAModel.saveSheet(record.id, req.body, actor);
-    return res.status(200).json(new ApiResponse(200, savedSheet, "PDCA sheet saved successfully"));
+        const savedSheet = await PDCAModel.saveSheet(record.id, req.body, actor);
+        releaseActiveEditor({ sheetId: id, user, sessionId });
+        return res.status(200).json(new ApiResponse(200, savedSheet, "PDCA sheet saved successfully"));
+    });
 });
 
 // --- C. CFT Topic Management ---

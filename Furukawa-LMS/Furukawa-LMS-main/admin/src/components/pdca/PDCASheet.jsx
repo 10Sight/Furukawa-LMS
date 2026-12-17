@@ -1772,6 +1772,129 @@ export default function PDCASheet({
   const [showDiscardModal, setShowDiscardModal] = useState(false);
   const [isSendMailOpen, setIsSendMailOpen] = useState(false);
   const [showDoneRows, setShowDoneRows] = useState(false);
+  const [editConflictModal, setEditConflictModal] = useState({
+    isOpen: false,
+    editors: [],
+    resolved: false
+  });
+  const editSessionIdRef = useRef(
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `edit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  );
+  const activeEditingRowRef = useRef(null);
+  const isLockHeldRef = useRef(false);
+  const heartbeatTimerRef = useRef(null);
+  const idleReleaseTimerRef = useRef(null);
+  const lastHeartbeatAtRef = useRef(0);
+
+  const lpaLockTargetId = topic?.id || topic?.recordId || '';
+
+  const releaseEditingLockNow = useCallback((useKeepalive = false) => {
+    if (heartbeatTimerRef.current) {
+      clearInterval(heartbeatTimerRef.current);
+      heartbeatTimerRef.current = null;
+    }
+    if (idleReleaseTimerRef.current) {
+      clearTimeout(idleReleaseTimerRef.current);
+      idleReleaseTimerRef.current = null;
+    }
+    activeEditingRowRef.current = null;
+    if (!isLockHeldRef.current || !isLpaObservationSheet || !lpaLockTargetId) {
+      isLockHeldRef.current = false;
+      return;
+    }
+    isLockHeldRef.current = false;
+    const sessionId = editSessionIdRef.current;
+    if (useKeepalive && typeof fetch === 'function') {
+      try {
+        fetch(`/api/v1/pdca/${encodeURIComponent(lpaLockTargetId)}/edit-lock/release`, {
+          method: 'POST',
+          keepalive: true,
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId })
+        }).catch(() => {});
+        return;
+      } catch { /* fall through to axios */ }
+    }
+    pdcaApi.releaseEditLock(lpaLockTargetId, { sessionId }).catch(() => {});
+  }, [isLpaObservationSheet, lpaLockTargetId]);
+
+  const sendEditingHeartbeat = useCallback((rowNumber, force = false) => {
+    if (!isLpaObservationSheet || !lpaLockTargetId || effectiveReadOnly) return;
+    const now = Date.now();
+    if (!force && isLockHeldRef.current && now - lastHeartbeatAtRef.current < 4000) {
+      return;
+    }
+    lastHeartbeatAtRef.current = now;
+    isLockHeldRef.current = true;
+    pdcaApi.sendEditLockHeartbeat(lpaLockTargetId, {
+      sessionId: editSessionIdRef.current,
+      rowNumber
+    }).catch(() => {});
+  }, [isLpaObservationSheet, lpaLockTargetId, effectiveReadOnly]);
+
+  const scheduleIdleLockRelease = useCallback(() => {
+    if (idleReleaseTimerRef.current) {
+      clearTimeout(idleReleaseTimerRef.current);
+    }
+    idleReleaseTimerRef.current = setTimeout(() => {
+      releaseEditingLockNow(false);
+    }, 10000);
+  }, [releaseEditingLockNow]);
+
+  const markRowEditingActive = useCallback((rowNumber) => {
+    if (!isLpaObservationSheet || !lpaLockTargetId || effectiveReadOnly) return;
+    const parsed = Number(rowNumber);
+    if (!Number.isInteger(parsed) || parsed <= 0) return;
+
+    const rowChanged = activeEditingRowRef.current !== parsed;
+    activeEditingRowRef.current = parsed;
+    scheduleIdleLockRelease();
+
+    if (!heartbeatTimerRef.current) {
+      heartbeatTimerRef.current = setInterval(() => {
+        if (activeEditingRowRef.current) {
+          sendEditingHeartbeat(activeEditingRowRef.current, true);
+        }
+      }, 10000);
+    }
+
+    if (rowChanged || !isLockHeldRef.current) {
+      sendEditingHeartbeat(parsed, true);
+    }
+  }, [isLpaObservationSheet, lpaLockTargetId, effectiveReadOnly, scheduleIdleLockRelease, sendEditingHeartbeat]);
+
+  useEffect(() => {
+    if (!isLpaObservationSheet || !lpaLockTargetId) return undefined;
+    const handlePageHide = () => {
+      releaseEditingLockNow(true);
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('beforeunload', handlePageHide);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('beforeunload', handlePageHide);
+      releaseEditingLockNow(true);
+    };
+  }, [isLpaObservationSheet, lpaLockTargetId, releaseEditingLockNow]);
+
+  useEffect(() => {
+    if (!editConflictModal.isOpen || !isLpaObservationSheet || !lpaLockTargetId) return undefined;
+    const timer = setInterval(async () => {
+      try {
+        const res = await pdcaApi.getEditLockStatus(lpaLockTargetId, editSessionIdRef.current);
+        const editors = Array.isArray(res?.activeEditors) ? res.activeEditors : [];
+        if (editors.length === 0) {
+          setEditConflictModal((prev) => (prev.isOpen ? { ...prev, editors: [], resolved: true } : prev));
+        } else {
+          setEditConflictModal((prev) => (prev.isOpen ? { ...prev, editors, resolved: false } : prev));
+        }
+      } catch { /* ignore transient poll errors */ }
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [editConflictModal.isOpen, isLpaObservationSheet, lpaLockTargetId]);
   const [alertModal, setAlertModal] = useState({
     isOpen: false,
     type: 'mandatory', // 'mandatory' | 'unsaved-changes' | 'send-mail-warning' | 'warning'
@@ -2740,20 +2863,51 @@ export default function PDCASheet({
       const snapshotToSave = {
         rows: sanitizedRows,
         headerInfo,
+        sessionId: editSessionIdRef.current,
         ...(topic?.department ? { department: topic.department } : {}),
         ...(topic?.category ? { category: topic.category } : {}),
         ...(topic?.lpaCategory ? { lpaCategory: topic.lpaCategory } : {}),
         ...(topic?.topic ? { topic: topic.topic } : {})
       };
+      if (isLpaObservationSheet && targetId) {
+        try {
+          const lockStatus = await pdcaApi.getEditLockStatus(targetId, editSessionIdRef.current);
+          const activeEditors = Array.isArray(lockStatus?.activeEditors) ? lockStatus.activeEditors : [];
+          if (activeEditors.length > 0) {
+            setEditConflictModal({
+              isOpen: true,
+              editors: activeEditors,
+              resolved: false
+            });
+            return;
+          }
+        } catch {
+          // Proceed to authoritative backend save check if pre-check fails
+        }
+      }
       let backendError = null;
+      let conflictEditors = null;
       if (targetId) {
         try {
           await pdcaApi.saveSheet(targetId, snapshotToSave);
         } catch (apiErr) {
-          backendError = apiErr;
-          console.warn('Backend saveSheet error:', apiErr?.response?.data?.message || apiErr?.message || apiErr);
+          if (apiErr?.response?.status === 409 && apiErr?.response?.data?.code === 'ACTIVE_EDITOR_CONFLICT') {
+            conflictEditors = apiErr.response.data?.data?.activeEditors || [];
+          } else {
+            backendError = apiErr;
+            console.warn('Backend saveSheet error:', apiErr?.response?.data?.message || apiErr?.message || apiErr);
+          }
         }
       }
+      if (conflictEditors) {
+        setEditConflictModal({
+          isOpen: true,
+          editors: conflictEditors,
+          resolved: false
+        });
+        return;
+      }
+      releaseEditingLockNow(false);
       isInternalUpdateRef.current = true;
       persistSheet(snapshotToSave, {
         alreadySyncedToBackend: Boolean(targetId && !backendError),
@@ -2874,6 +3028,7 @@ export default function PDCASheet({
   const handleBack = () => {
     if (requireConfirmationReasonBeforeContinuing()) return;
     if (isSaving) {
+      releaseEditingLockNow(false);
       onBack?.();
       return;
     }
@@ -2885,9 +3040,13 @@ export default function PDCASheet({
         message: 'Changes are not saved yet. Are you sure you want to go back? Unsaved edits will be lost.',
         confirmText: 'Discard & Go Back',
         cancelText: 'Stay & Keep Editing',
-        onConfirm: () => handleDiscardAndGoBack()
+        onConfirm: () => {
+          releaseEditingLockNow(false);
+          handleDiscardAndGoBack();
+        }
       });
     } else {
+      releaseEditingLockNow(false);
       onBack?.();
     }
   };
@@ -6170,8 +6329,34 @@ export default function PDCASheet({
             ) : null}
           </div>
 
-          {/* Right: Search & Add Row */}
+          {/* Right: Department Filter (LPA), Search & Add Row */}
           <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end min-w-0">
+            {(String(topic?.id || '').toUpperCase().startsWith('PDCA-LPA-') || String(topic?.topic || '').toLowerCase().includes('lpa')) && (
+              <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F8FAFC] border border-[#CBD5E1] text-xs font-medium text-slate-700 shrink-0">
+                <Filter className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <select
+                  value={respDeptFilters.length === 0 ? 'all' : (respDeptFilters.length === 1 ? respDeptFilters[0] : '__MULTI__')}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === 'all') {
+                      setRespDeptFilters([]);
+                    } else if (val !== '__MULTI__') {
+                      setRespDeptFilters([val]);
+                    }
+                  }}
+                  aria-label="Filter by department"
+                  className="bg-transparent border-0 outline-none text-xs font-semibold text-slate-700 cursor-pointer p-0"
+                >
+                  <option value="all">All Departments</option>
+                  {respDeptFilters.length > 1 && (
+                    <option value="__MULTI__">Multiple ({respDeptFilters.length})</option>
+                  )}
+                  {allDepartmentOptions.map((dept) => (
+                    <option key={dept} value={dept}>{dept}</option>
+                  ))}
+                </select>
+              </label>
+            )}
             {/* Search Box */}
             <div className="relative flex-1 sm:w-56 min-w-[150px]">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -7016,7 +7201,32 @@ export default function PDCASheet({
               </thead>
 
               {/* Table Rows with thin bordered cells matching reference style */}
-              <tbody className="bg-white">
+              <tbody
+                className="bg-white"
+                onFocusCapture={(e) => {
+                  const rowEl = e.target?.closest?.('tr[data-row-number]');
+                  if (rowEl) {
+                    markRowEditingActive(rowEl.getAttribute('data-row-number'));
+                  }
+                }}
+                onInputCapture={(e) => {
+                  const rowEl = e.target?.closest?.('tr[data-row-number]');
+                  if (rowEl) {
+                    markRowEditingActive(rowEl.getAttribute('data-row-number'));
+                  }
+                }}
+                onChangeCapture={(e) => {
+                  const rowEl = e.target?.closest?.('tr[data-row-number]');
+                  if (rowEl) {
+                    markRowEditingActive(rowEl.getAttribute('data-row-number'));
+                  }
+                }}
+                onBlurCapture={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget)) {
+                    scheduleIdleLockRelease();
+                  }
+                }}
+              >
                 {(() => {
                   renderRowFnRef.current = ({
                     row,
@@ -7032,6 +7242,7 @@ export default function PDCASheet({
                     return (
                       <tr
                         key={idx}
+                        data-row-number={idx + 1}
                         style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 68px' }}
                         className="group/row transition-colors"
                       >
@@ -9425,6 +9636,82 @@ export default function PDCASheet({
         onSave={staffEmployeeModal.department ? handleSaveDepartmentStaff : handleSaveStaffEmployee}
         onClose={() => setStaffEmployeeModal((prev) => ({ ...prev, isOpen: false }))}
       />
+
+      {/* Active Editor Conflict Alert Modal */}
+      {editConflictModal.isOpen && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-conflict-title"
+        >
+          <div className="bg-white rounded-2xl shadow-2xl border border-amber-200 max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-full bg-amber-100 text-amber-700 shrink-0">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 id="edit-conflict-title" className="text-base font-bold text-slate-900">
+                  {editConflictModal.resolved
+                    ? 'Other User Finished Editing'
+                    : 'Another User Is Currently Editing This Sheet!'}
+                </h3>
+                {!editConflictModal.resolved && editConflictModal.editors.length > 0 ? (
+                  <div className="mt-3 space-y-2">
+                    {editConflictModal.editors.map((editor, idx) => (
+                      <div
+                        key={`${editor.employeeId || editor.employeeName}-${idx}`}
+                        className="rounded-xl bg-amber-50/80 border border-amber-200 px-3.5 py-2.5 text-xs text-slate-800 space-y-1"
+                      >
+                        <div>
+                          <span className="font-semibold text-slate-600">Employee Name: </span>
+                          <span className="font-bold text-slate-900">{editor.employeeName || 'Unknown'}</span>
+                        </div>
+                        <div>
+                          <span className="font-semibold text-slate-600">Employee ID: </span>
+                          <span className="font-bold text-slate-900">{editor.employeeId || 'N/A'}</span>
+                        </div>
+                        <div>
+                          <span className="font-semibold text-slate-600">Row Number: </span>
+                          <span className="font-bold text-slate-900">{editor.rowNumber || 'N/A'}</span>
+                        </div>
+                      </div>
+                    ))}
+                    <p className="text-xs text-slate-600 leading-relaxed pt-1">
+                      Another user is currently working on this sheet. Please wait until they finish their work before saving. Your changes will remain available on this sheet.
+                    </p>
+                  </div>
+                ) : (
+                  <p className="mt-2 text-xs text-emerald-700 font-medium leading-relaxed">
+                    The other user has stopped editing. You can now save your changes safely.
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setEditConflictModal({ isOpen: false, editors: [], resolved: false })}
+                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+              >
+                Keep Editing
+              </button>
+              {editConflictModal.resolved && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditConflictModal({ isOpen: false, editors: [], resolved: false });
+                    saveSheet();
+                  }}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-xs transition-colors cursor-pointer"
+                >
+                  Save Now
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Upgraded PDCA Alert & Confirmation Modal */}
       <PDCAAlertModal

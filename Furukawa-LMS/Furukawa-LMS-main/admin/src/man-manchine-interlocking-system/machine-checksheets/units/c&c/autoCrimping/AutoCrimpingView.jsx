@@ -3,11 +3,15 @@ import { Cpu } from 'lucide-react';
 import { getMachineModel } from '../../../../utils/machineModels';
 import {
   buildMachineStatusMap,
+  extractMachineNumber,
+  fetchCncDailyProduction,
   fetchMachinesSnapshot,
+  getCurrentProductionDate,
   subscribeMachineStatusStream,
 } from '../../../../services/machineStatusService';
 
 const CONNECTED_MODELS = new Set(['TRD_411F', 'G_448', 'G_253']);
+const EXCLUDED_MACHINES = new Set([13, 20, 21, 22]);
 
 const CARD_THEMES = {
   RUNNING: {
@@ -41,11 +45,23 @@ export default function AutoCrimpingView({
   onSelectMachine,
 }) {
   const [liveRecords, setLiveRecords] = useState([]);
+  const [dbDailyMachines, setDbDailyMachines] = useState([]);
   const [sseConnected, setSseConnected] = useState(false);
 
   useEffect(() => {
     let active = true;
 
+    const loadDaily = () => {
+      fetchCncDailyProduction(getCurrentProductionDate())
+        .then((res) => {
+          if (active && Array.isArray(res?.machines)) {
+            setDbDailyMachines(res.machines);
+          }
+        })
+        .catch(() => {});
+    };
+
+    loadDaily();
     fetchMachinesSnapshot()
       .then((records) => {
         if (active && Array.isArray(records)) {
@@ -82,7 +98,8 @@ export default function AutoCrimpingView({
           }
         })
         .catch(() => {});
-    }, 3000);
+      loadDaily();
+    }, 5000);
 
     return () => {
       active = false;
@@ -96,17 +113,30 @@ export default function AutoCrimpingView({
     [liveRecords]
   );
 
+  const dbStatusMap = useMemo(() => {
+    const map = new Map();
+    for (const row of dbDailyMachines) {
+      const num = extractMachineNumber(row?.machineId);
+      if (num !== null) map.set(num, row);
+    }
+    return map;
+  }, [dbDailyMachines]);
+
   const machines = useMemo(() => {
     return Array.from({ length: 32 }, (_, i) => i + 1)
-      .filter((num) => num !== 13)
+      .filter((num) => !EXCLUDED_MACHINES.has(num))
       .map((num) => {
         const model = getMachineModel(num);
         const isConnectedModel = CONNECTED_MODELS.has(model);
         const live = isConnectedModel ? liveStatusMap.get(num) : null;
+        const db = isConnectedModel ? dbStatusMap.get(num) : null;
 
         let statusKey = 'POWER_OFF';
         let output = 0;
         let stateName = isConnectedModel ? 'Offline' : 'Not Connected';
+        let shiftA = Number(db?.shiftA || 0);
+        let shiftB = Number(db?.shiftB || 0);
+        let shiftC = Number(db?.shiftC || 0);
 
         if (isConnectedModel && live) {
           if (live.status === 'RUNNING') {
@@ -116,9 +146,15 @@ export default function AutoCrimpingView({
           } else {
             statusKey = 'POWER_OFF';
           }
+          shiftA = Math.max(shiftA, Number(live?.shifts?.A?.production_count || 0));
+          shiftB = Math.max(shiftB, Number(live?.shifts?.B?.production_count || 0));
+          shiftC = Math.max(shiftC, Number(live?.shifts?.C?.production_count || 0));
           const prodDay = Number(live.production_count_prod_day);
-          output = Number.isFinite(prodDay) && prodDay >= 0 ? prodDay : 0;
+          const safeProdDay = Number.isFinite(prodDay) && prodDay >= 0 ? prodDay : 0;
+          output = Math.max(safeProdDay, shiftA + shiftB + shiftC);
           stateName = live.state_name || 'Unknown';
+        } else if (isConnectedModel) {
+          output = shiftA + shiftB + shiftC;
         }
 
         return {
@@ -128,10 +164,13 @@ export default function AutoCrimpingView({
           isConnectedModel,
           statusKey,
           output,
+          shiftA,
+          shiftB,
+          shiftC,
           stateName,
         };
       });
-  }, [liveStatusMap]);
+  }, [liveStatusMap, dbStatusMap]);
 
   const runningCount = machines.filter((m) => m.statusKey === 'RUNNING').length;
   const stopCount = machines.filter((m) => m.statusKey === 'IDLE').length;
@@ -178,7 +217,11 @@ export default function AutoCrimpingView({
             num: machineNum,
             name: machineName,
             model: modelName,
+            isConnectedModel,
             output,
+            shiftA,
+            shiftB,
+            shiftC,
             statusKey,
             stateName,
           } = machine;
@@ -215,11 +258,29 @@ export default function AutoCrimpingView({
                 </div>
               </div>
 
-              <div className="my-3">
-                <span className="text-3xl font-black text-slate-900">
-                  {output.toLocaleString()}
-                </span>
-                <span className="text-sm font-bold text-slate-600"> pcs</span>
+              <div className="my-3 flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-3xl font-black text-slate-900">
+                    {output.toLocaleString()}
+                  </span>
+                  <span className="text-sm font-bold text-slate-600"> pcs</span>
+                </div>
+                {isConnectedModel && (
+                  <div className="flex flex-col gap-0.5 text-[11px] font-semibold text-slate-600 bg-white/75 border border-slate-200/80 rounded-lg px-2.5 py-1 min-w-[82px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-blue-700 font-bold">A</span>
+                      <span className="font-bold text-slate-800">{shiftA.toLocaleString()}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-emerald-700 font-bold">B</span>
+                      <span className="font-bold text-slate-800">{shiftB.toLocaleString()}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-amber-700 font-bold">C</span>
+                      <span className="font-bold text-slate-800">{shiftC.toLocaleString()}</span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div

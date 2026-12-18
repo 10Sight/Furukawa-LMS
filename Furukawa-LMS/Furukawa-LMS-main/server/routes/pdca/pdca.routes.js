@@ -15,6 +15,9 @@ import {
     permanentDeletePDCARecord,
     getPDCASheet,
     savePDCASheet,
+    getSheetActiveEditors,
+    heartbeatSheetEditor,
+    releaseSheetEditor,
     createCFTTopic,
     getCFTTopics,
     updateCFTTopic,
@@ -189,6 +192,9 @@ router.get("/cft/:id/members", requirePdca("pdca:read"), getCFTMembers);
 router.put("/cft/:id/members", requirePdca("pdca:update"), updateCFTMembers);
 
 // B. PDCA Sheet Management
+router.get("/:id/edit-lock", requirePdca("pdca:read"), getSheetActiveEditors);
+router.post("/:id/edit-lock/heartbeat", requirePdca("pdca:update"), heartbeatSheetEditor);
+router.post("/:id/edit-lock/release", requirePdca("pdca:read"), releaseSheetEditor);
 router.get("/:id/sheet", requirePdca("pdca:read"), getPDCASheet);
 router.put("/:id/sheet", requirePdca("pdca:update"), savePDCASheet);
 

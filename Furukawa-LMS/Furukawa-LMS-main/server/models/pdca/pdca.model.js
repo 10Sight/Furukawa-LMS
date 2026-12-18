@@ -5,7 +5,55 @@ import {
     readPdcaStore as readFallbackStore,
     writePdcaStore as writeFallbackStore
 } from "../../db/pdca/pdcaDb.js";
+import withTransaction from "../../db/withTransaction.js";
 import logger from "../../logger/winston.logger.js";
+
+const ensureRowIdentity = (row, fallbackIndex = null) => {
+    if (!row || typeof row !== 'object') return row;
+    const existingId = typeof row.rowId === 'string' ? row.rowId.trim() : '';
+    if (existingId) return row;
+    const generated = fallbackIndex !== null && fallbackIndex !== undefined
+        ? `legacy-row-${fallbackIndex}`
+        : `row-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    return { ...row, rowId: generated };
+};
+
+const mergeSheetRowsById = (existingRows = [], changedRows = [], deletedRowIds = [], actor = 'System', nowIso = new Date().toISOString()) => {
+    const base = Array.isArray(existingRows) ? existingRows.map((r, idx) => ensureRowIdentity(r, idx)) : [];
+    const indexById = new Map();
+    base.forEach((r, idx) => {
+        if (r?.rowId) indexById.set(r.rowId, idx);
+    });
+
+    const merged = [...base];
+    const savedChangedRows = [];
+
+    for (const rawIncoming of (Array.isArray(changedRows) ? changedRows : [])) {
+        if (!rawIncoming || typeof rawIncoming !== 'object') continue;
+        const incomingWithId = ensureRowIdentity(rawIncoming);
+        const stamped = {
+            ...incomingWithId,
+            rowUpdatedAt: nowIso,
+            rowUpdatedBy: actor
+        };
+        const existingIdx = indexById.get(stamped.rowId);
+        if (existingIdx !== undefined) {
+            merged[existingIdx] = { ...merged[existingIdx], ...stamped };
+            savedChangedRows.push(merged[existingIdx]);
+        } else {
+            indexById.set(stamped.rowId, merged.length);
+            merged.push(stamped);
+            savedChangedRows.push(stamped);
+        }
+    }
+
+    const deleteSet = new Set(Array.isArray(deletedRowIds) ? deletedRowIds.filter(Boolean) : []);
+    const finalRows = deleteSet.size > 0
+        ? merged.filter((r) => !deleteSet.has(r?.rowId))
+        : merged;
+
+    return { mergedRows: finalRows, savedChangedRows };
+};
 
 export function createEmptyRow(customDefaults = {}) {
     return {
@@ -335,7 +383,7 @@ export class PDCAModel {
     static async findAll({ plant, scope, search, page = 1, limit = 100 } = {}) {
         const dbActive = await isDbConnected();
         if (dbActive) {
-            let whereClauses = ["isDeleted = 0", "recordId NOT IN ('PDCA-LPA-ASSEMBLY-Bawal', 'PDCA-LPA-CC-Bawal')"];
+            let whereClauses = ["isDeleted = 0", "recordId NOT IN ('PDCA-LPA-CC-Bawal')"];
             let params = [];
 
             if (plant && plant !== 'Unit' && plant !== 'All Plants') {
@@ -376,7 +424,7 @@ export class PDCAModel {
 
         // Fallback / in-sync store read
         const store = readFallbackStore();
-        let filtered = store.records.filter(r => !r.isDeleted && r.id !== 'PDCA-LPA-ASSEMBLY-Bawal' && r.id !== 'PDCA-LPA-CC-Bawal');
+        let filtered = store.records.filter(r => !r.isDeleted && r.id !== 'PDCA-LPA-CC-Bawal');
 
         if (plant && plant !== 'Unit' && plant !== 'All Plants') {
             filtered = filtered.filter(r => r.plant === plant);
@@ -628,7 +676,7 @@ export class PDCAModel {
 
     // --- Sheet Management ---
     static async getSheet(recordId) {
-        const defaultRows = createDefaultRows(10);
+        const defaultRows = createDefaultRows(10).map((r, idx) => ensureRowIdentity(r, idx));
         const dbActive = await isDbConnected();
         if (dbActive) {
             const [rows] = await executeQuery(`SELECT headerInfo, sheetData FROM pdca_sheets WHERE pdcaRecordId = ?`, [recordId]);
@@ -637,9 +685,12 @@ export class PDCAModel {
                 let sheetRows = [];
                 try { headerInfo = rows[0].headerInfo ? JSON.parse(rows[0].headerInfo) : null; } catch { }
                 try { sheetRows = rows[0].sheetData ? JSON.parse(rows[0].sheetData) : []; } catch { }
+                const normalized = (Array.isArray(sheetRows) && sheetRows.length > 0)
+                    ? sheetRows.map((r, idx) => ensureRowIdentity(r, idx))
+                    : defaultRows;
                 return {
                     headerInfo,
-                    rows: (Array.isArray(sheetRows) && sheetRows.length > 0) ? sheetRows : defaultRows
+                    rows: normalized
                 };
             }
         }
@@ -647,11 +698,101 @@ export class PDCAModel {
         const store = readFallbackStore();
         const stored = store.sheets[recordId];
         if (stored && Array.isArray(stored.rows) && stored.rows.length > 0) {
-            return stored;
+            return {
+                headerInfo: stored.headerInfo || null,
+                rows: stored.rows.map((r, idx) => ensureRowIdentity(r, idx))
+            };
         }
         return {
             headerInfo: stored?.headerInfo || null,
             rows: defaultRows
+        };
+    }
+
+    static async saveSheetRows(recordId, { changedRows = [], deletedRowIds = [], headerInfo = null, headerChanged = false } = {}, actor = 'System') {
+        const nowIso = new Date().toISOString();
+        let mergedHeader = headerInfo || null;
+        let mergedRows = [];
+        let savedChangedRows = [];
+
+        const dbActive = await isDbConnected();
+        if (dbActive) {
+            await withTransaction(async (conn) => {
+                const [existing] = await conn.query(
+                    `SELECT id, headerInfo, sheetData FROM pdca_sheets WITH (UPDLOCK, HOLDLOCK) WHERE pdcaRecordId = ?`,
+                    [recordId]
+                );
+                let existingHeader = null;
+                let existingRows = createDefaultRows(10);
+                if (existing && existing.length > 0) {
+                    try { existingHeader = existing[0].headerInfo ? JSON.parse(existing[0].headerInfo) : null; } catch { }
+                    try {
+                        const parsedRows = existing[0].sheetData ? JSON.parse(existing[0].sheetData) : [];
+                        if (Array.isArray(parsedRows) && parsedRows.length > 0) {
+                            existingRows = parsedRows;
+                        }
+                    } catch { }
+                }
+
+                mergedHeader = (headerChanged && headerInfo)
+                    ? { ...(existingHeader || {}), ...headerInfo }
+                    : (existingHeader || headerInfo || null);
+
+                const mergeResult = mergeSheetRowsById(existingRows, changedRows, deletedRowIds, actor, nowIso);
+                mergedRows = mergeResult.mergedRows;
+                savedChangedRows = mergeResult.savedChangedRows;
+
+                const headerInfoStr = mergedHeader && typeof mergedHeader === 'object' ? JSON.stringify(mergedHeader) : mergedHeader;
+                const rowsStr = JSON.stringify(mergedRows);
+
+                if (existing && existing.length > 0) {
+                    await conn.query(
+                        `UPDATE pdca_sheets SET headerInfo = ?, sheetData = ?, updatedAt = GETDATE() WHERE pdcaRecordId = ?`,
+                        [headerInfoStr, rowsStr, recordId]
+                    );
+                } else {
+                    await conn.query(
+                        `INSERT INTO pdca_sheets (pdcaRecordId, headerInfo, sheetData, createdAt, updatedAt) VALUES (?, ?, ?, GETDATE(), GETDATE())`,
+                        [recordId, headerInfoStr, rowsStr]
+                    );
+                }
+            });
+        } else {
+            const store = readFallbackStore();
+            const stored = store.sheets[recordId] || {};
+            const existingRows = (Array.isArray(stored.rows) && stored.rows.length > 0) ? stored.rows : createDefaultRows(10);
+            mergedHeader = (headerChanged && headerInfo)
+                ? { ...(stored.headerInfo || {}), ...headerInfo }
+                : (stored.headerInfo || headerInfo || null);
+            const mergeResult = mergeSheetRowsById(existingRows, changedRows, deletedRowIds, actor, nowIso);
+            mergedRows = mergeResult.mergedRows;
+            savedChangedRows = mergeResult.savedChangedRows;
+        }
+
+        // Sync fallback store (non-fatal if MSSQL already committed)
+        try {
+            const store = readFallbackStore();
+            store.sheets[recordId] = {
+                headerInfo: mergedHeader,
+                rows: mergedRows
+            };
+            const rIdx = (store.records || []).findIndex(r => r.recordId === recordId || r.id === recordId);
+            if (rIdx >= 0) {
+                store.records[rIdx].sheet = { headerInfo: mergedHeader, rows: mergedRows };
+            }
+            writeFallbackStore(store);
+        } catch (fallbackErr) {
+            if (!dbActive) throw fallbackErr;
+            logger.warn(`[PDCAModel.saveSheetRows] Fallback store write skipped for ${recordId}:`, fallbackErr?.message || fallbackErr);
+        }
+
+        await PDCAModel.logAudit(recordId, 'SAVE_SHEET_ROWS', actor, `Merged ${savedChangedRows.length} row(s) (total ${mergedRows.length})`);
+        return {
+            headerInfo: mergedHeader,
+            rows: mergedRows,
+            updatedRows: savedChangedRows,
+            headerChanged: Boolean(headerChanged),
+            updatedAt: nowIso
         };
     }
 

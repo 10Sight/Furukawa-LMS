@@ -1,6 +1,7 @@
-import React from 'react';
-import { CalendarDays, Eye, Plus, Search, Trash2 } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { CalendarDays, Eye, Filter, Plus, Search, Trash2 } from 'lucide-react';
 import { resolvePDCASheetRows, getPDCASheetStatusSummary, getUserPrimaryDepartment } from '@pages/pdca/data/recordFilters.js';
+import { PDCA_DEPARTMENTS } from '@pages/pdca/data/pdcaConstants.js';
 
 export default function LpaObservationPdcaView({
   activeSection,
@@ -21,9 +22,20 @@ export default function LpaObservationPdcaView({
   canDeletePdcaSheet,
   handleDeletePdcaSheet,
 }) {
+  const [departmentFilter, setDepartmentFilter] = useState('all');
+
+  const departmentOptions = useMemo(() => {
+    const set = new Set(PDCA_DEPARTMENTS);
+    visiblePdcaSheets.forEach((sh) => {
+      const dept = (sh.department || '').trim();
+      if (dept) set.add(dept);
+    });
+    return Array.from(set);
+  }, [visiblePdcaSheets]);
+
   return (
               <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 p-3 bg-white">
+                <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 bg-white shadow-xs">
                   <div className="flex flex-wrap items-center gap-3 flex-1">
                     {dateRangeControls}
                     <label className="flex items-center gap-2 text-sm font-medium text-slate-600">
@@ -35,6 +47,21 @@ export default function LpaObservationPdcaView({
                         onChange={event => setPdcaDate(event.target.value)}
                         className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100"
                       />
+                    </label>
+                    <label className="flex items-center gap-2 text-sm font-medium text-slate-600">
+                      <Filter size={16} className="text-slate-500" />
+                      <span>Department</span>
+                      <select
+                        value={departmentFilter}
+                        onChange={event => setDepartmentFilter(event.target.value)}
+                        aria-label="Filter by department"
+                        className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100 cursor-pointer"
+                      >
+                        <option value="all">All Departments</option>
+                        {departmentOptions.map((dept) => (
+                          <option key={dept} value={dept}>{dept}</option>
+                        ))}
+                      </select>
                     </label>
                     <label className="relative min-w-[240px] flex-1 max-w-md">
                       <Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -89,7 +116,12 @@ export default function LpaObservationPdcaView({
                     <tbody className="divide-y divide-slate-100">
                       {(() => {
                         const query = searchQuery.trim().toLowerCase();
+                        const selectedDept = departmentFilter.trim().toLowerCase();
                         const filteredSheets = visiblePdcaSheets.filter(sh => {
+                          const sheetDept = (sh.department || (activeSection === 'assembly' ? 'Assembly' : 'C&C')).trim().toLowerCase();
+                          if (selectedDept && selectedDept !== 'all' && sheetDept !== selectedDept) {
+                            return false;
+                          }
                           if (!query) return true;
                           return (
                             sh.title.toLowerCase().includes(query) ||
@@ -102,7 +134,7 @@ export default function LpaObservationPdcaView({
                           return (
                             <tr>
                               <td colSpan={7} className="p-8 text-center text-sm text-slate-500">
-                                No PDCA sheets matching "{searchQuery}".
+                                No PDCA sheets matching current filters.
                               </td>
                             </tr>
                           );

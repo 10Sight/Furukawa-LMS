@@ -55,6 +55,28 @@ export const pdcaApi = {
         return response.data?.data || response.data;
     },
 
+    getEditLockStatus: async (id, sessionId = '') => {
+        const response = await axiosInstance.get(`${BASE_PATH}/${encodeURIComponent(id)}/edit-lock`, {
+            params: sessionId ? { sessionId } : {}
+        });
+        return response.data?.data || response.data;
+    },
+
+    sendEditLockHeartbeat: async (id, { sessionId = '', rowNumber = null } = {}) => {
+        const response = await axiosInstance.post(`${BASE_PATH}/${encodeURIComponent(id)}/edit-lock/heartbeat`, {
+            sessionId,
+            rowNumber
+        });
+        return response.data?.data || response.data;
+    },
+
+    releaseEditLock: async (id, { sessionId = '' } = {}) => {
+        const response = await axiosInstance.post(`${BASE_PATH}/${encodeURIComponent(id)}/edit-lock/release`, {
+            sessionId
+        });
+        return response.data?.data || response.data;
+    },
+
     // C. CFT Topic Management
     getCftTopics: async (params = {}) => {
         const response = await axiosInstance.get(`${BASE_PATH}/cft`, { params });

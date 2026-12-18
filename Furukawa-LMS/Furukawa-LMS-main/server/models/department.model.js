@@ -2,6 +2,7 @@ import { executeQuery } from "../db/mssqlHelper.js";
 import migrationHelper from "../db/migrationHelper.js";
 import { slugify } from "../utils/slugify.js";
 import logger from "../logger/winston.logger.js";
+import { invalidateDepartmentUnits } from "../utils/unitRegistry.js";
 // Imports for cleanup operations - assuming successful migration of these models
 import User from "./auth.model.js";
 import Assignment from "./assignment.model.js";
@@ -76,6 +77,7 @@ class Department {
         this.dojoEligibilityEvaluationId = parseIdArray(data.dojoEligibilityEvaluationId);
         this.dojoInterviewEvaluationId = parseIdArray(data.dojoInterviewEvaluationId);
         this.isDojoSpecificDept = !!data.isDojoSpecificDept;
+        this.unitId = data.unitId ?? null;
 
         this.createdAt = data.createdAt;
         this.updatedAt = data.updatedAt;
@@ -254,10 +256,18 @@ class Department {
             return val;
         });
 
+        // unitId is only written on create; a department changes unit through the Units page
+        // move (which also moves its users), never through save().
+        if (data.unitId) {
+            fields.push("unitId");
+            values.push(Number(data.unitId));
+        }
+
         const placeholders = fields.map(() => "?").join(",");
         const query = `INSERT INTO departments (${fields.join(",")}) OUTPUT INSERTED.id VALUES (${placeholders})`;
 
         const [result] = await executeQuery(query, values);
+        invalidateDepartmentUnits();
         return Department.findById(result[0].id);
     }
 

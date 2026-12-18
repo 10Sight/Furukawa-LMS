@@ -1,11 +1,10 @@
-import jwt from 'jsonwebtoken';
-import ENV from '../../configs/env.config.js';
 import { executeQuery } from '../../db/mssqlHelper.js';
 import { poolPromise } from '../../db/connectDB.js';
 import { findLocalUserById } from '../../db/localUserStore.js';
-import PTMModel from '../../models/ptm/ptm.model.js';
-import { readAccessToken } from '../accessToken.js';
+import { readAccessToken, verifyAccessToken } from '../accessToken.js';
 
+// Reads a token's payload WITHOUT checking its signature. Never use the result to decide
+// what someone may do; it is only good for labels (e.g. whose default mail list to show).
 export function decodeTokenPayload(token) {
   if (!token || typeof token !== 'string') return null;
   const parts = token.split('.');
@@ -18,101 +17,52 @@ export function decodeTokenPayload(token) {
   return null;
 }
 
+const BLOCKED_STATUSES = new Set(['LEFT', 'SUSPENDED', 'BANNED']);
+
 const isAdminRole = (role, isAdminFlag) => {
   const normalized = String(role || '').toUpperCase();
   return Boolean(isAdminFlag === true || isAdminFlag === 1 || normalized === 'ADMIN' || normalized === 'SUPERADMIN');
 };
 
+const isActiveAdmin = (user) =>
+  Boolean(user) &&
+  !(user.isDeleted === true || user.isDeleted === 1) &&
+  !BLOCKED_STATUSES.has(String(user.status || '').toUpperCase()) &&
+  isAdminRole(user.role, user.isAdmin);
+
+// Whether the request comes from an admin. Only proof counts: the user verifyJWT loaded, or a
+// valid access token whose user is an admin right now in the database. Headers such as
+// X-User-Name, X-User-Code, X-User-Id or a ?username= are typed by the client and are never
+// trusted here; nor are role claims inside the token, which go stale when a role changes.
 export async function isUserAdmin(req = {}) {
-  const headers = req.headers || {};
-  const query = req.query || {};
-  const body = req.body || {};
+  if (req.user) return isActiveAdmin(req.user);
 
-  // 1. Direct req.user object if set by JWT or session middleware
-  if (req.user && isAdminRole(req.user.role, req.user.isAdmin)) {
-    return true;
-  }
-
-  // 2. Access token check (cookie, Authorization Bearer, or query token)
   const token = readAccessToken(req);
-  if (token) {
-    try {
-      const decoded = jwt.verify(token, ENV.JWT_ACCESS_SECRET);
-      if (decoded && (!decoded.exp || decoded.exp * 1000 > Date.now())) {
-        if (isAdminRole(decoded.role, decoded.isAdmin)) {
-          return true;
-        }
-        if (decoded.id === 14 && String(decoded.userName || '').toLowerCase() === 'st080014') {
-          return true;
-        }
-        if (decoded.id) {
-          const dbPool = await poolPromise;
-          if (!dbPool) {
-            const localUser = findLocalUserById(decoded.id);
-            if (localUser && isAdminRole(localUser.role, localUser.isAdmin)) {
-              return true;
-            }
-          } else {
-            try {
-              const [userRows] = await executeQuery(
-                'SELECT role, isAdmin FROM dbo.users WHERE id = ?',
-                [decoded.id]
-              );
-              const dbUser = userRows?.[0];
-              if (dbUser && isAdminRole(dbUser.role, dbUser.isAdmin)) {
-                return true;
-              }
-            } catch {}
-          }
-        }
-      }
-    } catch {}
+  if (!token) return false;
+
+  let decoded;
+  try {
+    decoded = verifyAccessToken(token);
+  } catch {
+    return false;
   }
 
-  // 3. Header / Query / Body fallback lookup in dbo.ptm_users and dbo.users
-  const userId = headers['x-user-id'];
-  const userCode = headers['x-user-code'];
-  const username = headers['x-user-name'] || query.username || body?.username;
-  const identifiers = [userCode, username].map((v) => String(v || '').trim()).filter(Boolean);
+  try {
+    const dbPool = await poolPromise;
+    if (!dbPool) return isActiveAdmin(findLocalUserById(decoded.id));
 
-  if (identifiers.length > 0 || userId) {
-    try {
-      await PTMModel.ensureInitialized();
-      for (const ident of identifiers) {
-        const [ptmRows] = await executeQuery(
-          'SELECT role FROM dbo.ptm_users WHERE LOWER(username) = LOWER(?) OR LOWER(employee_id) = LOWER(?)',
-          [ident, ident]
-        );
-        if (ptmRows?.[0] && isAdminRole(ptmRows[0].role, false)) {
-          return true;
-        }
-      }
-
-      const dbPool = await poolPromise;
-      if (dbPool) {
-        if (userId && !Number.isNaN(Number(userId))) {
-          const [idRows] = await executeQuery(
-            'SELECT role, isAdmin FROM dbo.users WHERE id = ?',
-            [Number(userId)]
-          );
-          if (idRows?.[0] && isAdminRole(idRows[0].role, idRows[0].isAdmin)) {
-            return true;
-          }
-        }
-        for (const ident of identifiers) {
-          const [uRows] = await executeQuery(
-            'SELECT role, isAdmin FROM dbo.users WHERE LOWER(userName) = LOWER(?) OR LOWER(empId) = LOWER(?)',
-            [ident, ident]
-          );
-          if (uRows?.[0] && isAdminRole(uRows[0].role, uRows[0].isAdmin)) {
-            return true;
-          }
-        }
-      }
-    } catch {}
+    const id = Number(decoded.id);
+    if (!Number.isSafeInteger(id) || id <= 0) return false;
+    const [rows] = await executeQuery(
+      'SELECT role, isAdmin, isDeleted, status FROM dbo.users WHERE id = ?',
+      [id]
+    );
+    return isActiveAdmin(rows?.[0]);
+  } catch (error) {
+    // Fail closed: when we can't tell, the answer is "not an admin".
+    console.error('[PTM_AUTH] Admin check failed:', error?.message || error);
+    return false;
   }
-
-  return false;
 }
 
 export default {

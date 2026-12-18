@@ -44,6 +44,7 @@ const EmailReports = lazy(() => import("../pages/reports/admin/EmailReports.jsx"
 const RequirementUpdateLogs = lazy(() => import("../pages/requirements/RequirementUpdateLogs.jsx"));
 
 import ProtectedRoute from "./guards/ProtectedRoute.jsx";
+import RequireSuperAdmin from "./guards/RequireSuperAdmin.jsx";
 import PublicRoute from "./guards/PublicRoute.jsx";
 import RequireAccess from "./guards/RequireAccess.jsx";
 
@@ -175,6 +176,8 @@ const StudentOnJobTraining = lazy(() => import("../pages/training/student/OnJobT
 const StudentFeedback = lazy(() => import("../pages/account/Feedback.jsx"));
 const NotFound = lazy(() => import("../pages/system/NotFound.jsx"));
 const AccessDenied = lazy(() => import("../pages/system/AccessDenied.jsx"));
+const UnitsManagement = lazy(() => import("../pages/units/UnitsManagement.jsx"));
+const UnitDetail = lazy(() => import("../pages/units/UnitDetail.jsx"));
 
 // The Daily HR Meeting page now opens as tabs inside the Management Information System page
 // (the morning-meeting route). Old links and bookmarks — under /daily-meeting or
@@ -284,6 +287,9 @@ const AppRoutes = () => {
             <Route path="courses/:courseId" element={<CourseDetailPage pageName="Add Modules" />} />
             <Route path="add-course" element={<AddCourse />} />
             <Route path="departments" element={<Departments pageName="Departments" />} />
+            {/* SuperAdmin only: ADMIN and custom roles are redirected to /access-denied */}
+            <Route path="units" element={<RequireSuperAdmin><UnitsManagement /></RequireSuperAdmin>} />
+            <Route path="units/:unitId" element={<RequireSuperAdmin><UnitDetail /></RequireSuperAdmin>} />
             <Route path="employees" element={<Students pageName="Employees" />} />
             <Route path="employees/import-logs" element={<OperatorImportLogs />} />
             <Route path="employees/comparison" element={<StudentComparison />} />

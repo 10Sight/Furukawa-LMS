@@ -44,6 +44,7 @@ import {
 import { HomeIcon } from "lucide-react";
 import useTranslate from "@/hooks/useTranslate.js";
 import LanguageSelector from "../navbar/LanguageSelector.jsx";
+import UnitBadgeOrSwitcher from "../common/UnitBadgeOrSwitcher.jsx";
 
 const tabs = [
   {
@@ -322,6 +323,7 @@ export function SuperAdminLayout() {
               )}
             </Button>
 
+            <UnitBadgeOrSwitcher className="hidden sm:inline-flex" />
             <LanguageSelector />
             <div className="mr-2 text-right hidden lg:block">
               <p className="text-sm font-medium text-gray-800 truncate max-w-32">

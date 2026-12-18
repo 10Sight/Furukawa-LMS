@@ -1,4 +1,5 @@
 import { authSession } from "../../utils/authSession.js";
+import { getActiveUnitHeaders } from "../../utils/activeUnit.js";
 import axios from "axios";
 
 const ENV_BASE = import.meta?.env?.VITE_BASE_URL;
@@ -57,6 +58,8 @@ axiosInstance.interceptors.request.use(
         if (token) {
             config.headers.Authorization = `Bearer ${token}`;
         }
+        // SuperAdmin's header unit switcher (ignored by the server for everyone else).
+        Object.assign(config.headers, getActiveUnitHeaders());
 
         // Also pass X-User-Code and X-User-Id headers as fallback for iframe context
         try {

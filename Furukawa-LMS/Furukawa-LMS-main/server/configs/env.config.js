@@ -7,11 +7,17 @@ const __dirname = path.dirname(__filename);
 
 config({ path: path.resolve(__dirname, "../.env") });
 
-if (!process.env.JWT_SECRET) {
-    console.error("FATAL: JWT_SECRET is not defined. Check your .env file.");
+// The fallback secrets below are in the source code, so anyone with the code could sign a
+// token for any user. Outside development they are refused: production must set its own.
+const missingJwtSecrets = ["JWT_SECRET", "JWT_REFRESH_SECRET"].filter((name) => !process.env[name]);
+if (missingJwtSecrets.length) {
+    const message = `FATAL: ${missingJwtSecrets.join(" and ")} not defined. Check your .env file.`;
+    if (process.env.NODE_ENV === "production") throw new Error(message);
+    console.error(message);
 }
-if (!process.env.JWT_REFRESH_SECRET) {
-    console.error("FATAL: JWT_REFRESH_SECRET is not defined. Check your .env file.");
+if (process.env.JWT_SECRET && process.env.JWT_SECRET === process.env.JWT_REFRESH_SECRET) {
+    // With one secret, a refresh token would also pass as an access token.
+    console.error("WARNING: JWT_SECRET and JWT_REFRESH_SECRET are the same. Give each its own value.");
 }
 
 const ENV = {

@@ -1,141 +1,139 @@
-import jwt from "jsonwebtoken";
 import User from "../models/auth.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
-import ENV from "../configs/env.config.js";
-import { readAccessToken } from "../utils/accessToken.js";
+import { readAccessToken, verifyAccessToken } from "../utils/accessToken.js";
 import { poolPromise } from "../db/connectDB.js";
 import { findLocalUserById } from "../db/localUserStore.js";
 import { executeQuery } from "../db/mssqlHelper.js";
 import { roleCache } from "../utils/ttlCache.js";
+import { buildUnitScope } from "../utils/unitScope.util.js";
+import { describeUnit, loadUnits } from "../utils/unitRegistry.js";
 
-const verifyJWT = asyncHandler(async (req, res, next) => {
+// Accounts in these states, or deleted, can't use a token they still hold. They get a 401
+// (not a 403) so the client drops the session instead of retrying with it.
+const BLOCKED_STATUSES = new Set(["LEFT", "SUSPENDED", "BANNED"]);
 
-    const token = readAccessToken(req);
+const invalidToken = () => new ApiError("Invalid Access Token!", 401);
 
-    if (!token) {
-        throw new ApiError("You are not logged in!", 401);
+const parseJsonList = (value) => {
+    if (typeof value !== "string") return value || [];
+    try {
+        return JSON.parse(value || "[]");
+    } catch {
+        return [];
     }
+};
+
+const loadCustomRole = async (cacheKey, sql, param) => {
+    let customRole = roleCache.get(cacheKey);
+    if (customRole !== undefined) return customRole;
+    const [rows] = await executeQuery(sql, [param]);
+    customRole = rows.length
+        ? { ...rows[0], allowedPages: parseJsonList(rows[0].allowedPages), permissions: parseJsonList(rows[0].permissions) }
+        : null;
+    roleCache.set(cacheKey, customRole);
+    return customRole;
+};
+
+const CUSTOM_ROLE_COLUMNS = "id, name, description, color, allowedPages, permissions, targetLayout";
+
+const attachCustomRole = async (user) => {
+    try {
+        if (user.customRoleId) {
+            const role = await loadCustomRole(
+                `id:${user.customRoleId}`,
+                `SELECT ${CUSTOM_ROLE_COLUMNS} FROM custom_roles WHERE id = ?`,
+                user.customRoleId
+            );
+            if (role) user.customRole = role;
+            return;
+        }
+        // Operators and trainers without a customRoleId get the default role named after their type.
+        const defaultRoleName = user.isEmployee ? "Operator" : user.isTrainer ? "Trainer" : "";
+        if (!defaultRoleName) return;
+        const role = await loadCustomRole(
+            `name:${defaultRoleName}`,
+            `SELECT ${CUSTOM_ROLE_COLUMNS} FROM custom_roles WHERE name = ?`,
+            defaultRoleName
+        );
+        if (role) user.customRole = role;
+    } catch (e) {
+        // Permissions then come from the role flags alone, which is the more restrictive case.
+        console.error("[AUTH_MIDDLEWARE] Failed to attach customRole:", e);
+    }
+};
+
+const sameUserName = (a, b) =>
+    String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+
+// Refuses accounts that are deleted or blocked, and tokens whose userName (only some tokens
+// carry one) names someone other than the account their id points to.
+const assertAccountUsable = (user, decoded) => {
+    if (!user || user.isDeleted === true || user.isDeleted === 1) throw invalidToken();
+    if (decoded.userName !== undefined && !sameUserName(decoded.userName, user.userName)) throw invalidToken();
+    if (BLOCKED_STATUSES.has(String(user.status || "").toUpperCase())) {
+        throw new ApiError("Your account has been deactivated. Please contact HR.", 401);
+    }
+};
+
+const authenticateOffline = async (decoded) => {
+    const localUser = findLocalUserById(decoded.id);
+    assertAccountUsable(localUser, decoded);
+    const { password, refreshToken, resetPasswordToken, ...safeLocal } = localUser;
+    // Offline mode: the local store predates units, so local users belong to no unit and are
+    // never filtered (buildUnitScope only blocks unit-less users under enforcement, which needs
+    // the database anyway).
+    return safeLocal;
+};
+
+const authenticateWithDatabase = async (decoded) => {
+    const id = Number(decoded.id);
+    if (!Number.isSafeInteger(id) || id <= 0) throw invalidToken();
+
+    const cachedUser = await User.findByIdLight(id);
+    assertAccountUsable(cachedUser, decoded);
+
+    // Clone so attaching customRole never changes the cached User instance.
+    const user = Object.assign(Object.create(Object.getPrototypeOf(cachedUser)), cachedUser);
+    delete user.password;
+    delete user.refreshToken;
+    delete user.resetPasswordToken;
+    await attachCustomRole(user);
+    return user;
+};
+
+// Sets req.user from the access token, or throws ApiError: 401 when the token or account is
+// not acceptable, 503 when the user can't be loaded right now.
+const authenticateRequest = async (req) => {
+    const token = readAccessToken(req);
+    if (!token) throw new ApiError("You are not logged in!", 401);
+
+    const decoded = verifyAccessToken(token);
 
     try {
-        const decodedToken = jwt.verify(token, ENV.JWT_ACCESS_SECRET);
-
-        if (decodedToken.exp * 1000 < Date.now()) {
-            throw new ApiError("Access Token Expired!", 401);
-        }
-
-        if (decodedToken.id === 14 && decodedToken.userName === "st080014") {
-            req.user = {
-                id: 14,
-                fullName: "Joy Dastidar (ST080014)",
-                userName: "st080014",
-                email: "st080014@furukawaminda.com",
-                role: "ADMIN",
-                isAdmin: true,
-                isTrainer: false,
-                isEmployee: false,
-                unit: "UNIT_1",
-                status: "PRESENT",
-                isVerified: true
-            };
-            return next();
-        }
-
         const dbPool = await poolPromise;
-        if (!dbPool) {
-            const localUser = findLocalUserById(decodedToken?.id);
-            if (!localUser) {
-                throw new ApiError("Invalid Access Token!", 401);
-            }
-            if (['LEFT', 'SUSPENDED', 'BANNED'].includes(localUser.status)) {
-                throw new ApiError("Your account has been deactivated. Please contact HR.", 403);
-            }
-            const safeLocal = { ...localUser };
-            delete safeLocal.password;
-            delete safeLocal.refreshToken;
-            req.user = safeLocal;
-            return next();
-        }
-
-        const cachedUser = await User.findByIdLight(decodedToken?.id);
-
-        if (!cachedUser) {
-            throw new ApiError("Invalid Access Token!", 401);
-        }
-
-        if (['LEFT', 'SUSPENDED', 'BANNED'].includes(cachedUser.status)) {
-            throw new ApiError("Your account has been deactivated. Please contact HR.", 403);
-        }
-
-        // Shallow-clone so attaching customRole never mutates the cached User instance
-        const user = Object.assign(Object.create(Object.getPrototypeOf(cachedUser)), cachedUser);
-
-        // Attach customRole details to req.user for fine-grained permissions check in middlewares
-        if (user.customRoleId) {
-            try {
-                const cacheKey = `id:${user.customRoleId}`;
-                let customRole = roleCache.get(cacheKey);
-                if (customRole === undefined) {
-                    const [rows] = await executeQuery(
-                        "SELECT id, name, description, color, allowedPages, permissions, targetLayout FROM custom_roles WHERE id = ?",
-                        [user.customRoleId]
-                    );
-                    customRole = rows.length ? {
-                        ...rows[0],
-                        allowedPages: typeof rows[0].allowedPages === "string"
-                            ? JSON.parse(rows[0].allowedPages || "[]")
-                            : (rows[0].allowedPages || []),
-                        permissions: typeof rows[0].permissions === "string"
-                            ? JSON.parse(rows[0].permissions || "[]")
-                            : (rows[0].permissions || [])
-                    } : null;
-                    roleCache.set(cacheKey, customRole);
-                }
-                if (customRole) user.customRole = customRole;
-            } catch (e) {
-                console.error("[AUTH_MIDDLEWARE] Failed to attach customRole:", e);
-            }
-        } else {
-            // Fallback for default roles based on user type (Operator/Trainer) if they have no customRoleId set
-            let defaultRoleName = "";
-            if (user.isEmployee) defaultRoleName = "Operator";
-            else if (user.isTrainer) defaultRoleName = "Trainer";
-
-            if (defaultRoleName) {
-                try {
-                    const cacheKey = `name:${defaultRoleName}`;
-                    let customRole = roleCache.get(cacheKey);
-                    if (customRole === undefined) {
-                        const [rows] = await executeQuery(
-                            "SELECT id, name, description, color, allowedPages, permissions, targetLayout FROM custom_roles WHERE name = ?",
-                            [defaultRoleName]
-                        );
-                        customRole = rows.length ? {
-                            ...rows[0],
-                            allowedPages: typeof rows[0].allowedPages === "string"
-                                ? JSON.parse(rows[0].allowedPages || "[]")
-                                : (rows[0].allowedPages || []),
-                            permissions: typeof rows[0].permissions === "string"
-                                ? JSON.parse(rows[0].permissions || "[]")
-                                : (rows[0].permissions || [])
-                        } : null;
-                        roleCache.set(cacheKey, customRole);
-                    }
-                    if (customRole) user.customRole = customRole;
-                } catch (e) {
-                    console.error("[AUTH_MIDDLEWARE] Failed to attach fallback customRole:", e);
-                }
-            }
-        }
-
-        req.user = user;
-        next();
+        req.user = dbPool ? await authenticateWithDatabase(decoded) : await authenticateOffline(decoded);
     } catch (error) {
-        if (error.name === "TokenExpiredError") {
-            throw new ApiError("Access Token expired! Please login again.", 401);
-        }
-        throw new ApiError(error?.message || "Invalid Access Token!", 401);
+        if (error instanceof ApiError) throw error;
+        // A database failure is not a bad token: answering 401 here would log everyone out
+        // whenever the database hiccups, and would echo internal error text to the client.
+        console.error("[AUTH_MIDDLEWARE] Could not load the user:", error);
+        throw new ApiError("Authentication is temporarily unavailable. Please try again.", 503);
     }
+};
+
+const verifyJWT = asyncHandler(async (req, res, next) => {
+    await authenticateRequest(req);
+
+    // "Your unit is inactive" is a 403 and is decided after authentication, so it never turns
+    // into a 401 that would log the user out in a loop.
+    // The registry is in memory; after the first load this costs a Map lookup per request.
+    await loadUnits().catch(() => null);
+    if (req.user && req.user.unitId !== undefined) {
+        Object.assign(req.user, describeUnit(req.user.unitId));
+    }
+    req.unitScope = await buildUnitScope(req.user, req.headers["x-active-unit-id"]);
+    next();
 });
 
 export default verifyJWT;

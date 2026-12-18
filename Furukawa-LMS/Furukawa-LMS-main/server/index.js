@@ -94,6 +94,9 @@ import evaluationTestRoutes from "./routes/evaluationTest.routes.js";
 import adminHomeRoutes from "./routes/adminHome.routes.js";
 import abnormalConditionRoutes from "./routes/abnormalCondition.routes.js";
 import contractorRoutes from "./routes/contractor.routes.js";
+import unitRoutes from "./routes/unit.routes.js";
+import Unit from "./models/unit.model.js";
+import { ensureUserUnits, ensureUnitLinks } from "./db/unitMigration.js";
 import revisionRecordRoutes from "./routes/revisionRecord.routes.js";
 import pdcaRoutes from "./routes/pdca/pdca.routes.js";
 import suggestionChecksheetRoutes from "./routes/suggestionChecksheet/suggestionChecksheet.routes.js";
@@ -395,6 +398,7 @@ app.use("/api/evaluation-tests", evaluationTestRoutes);
 app.use("/api/admin-home", adminHomeRoutes);
 app.use("/api/abnormal-conditions", abnormalConditionRoutes);
 app.use("/api/contractors", contractorRoutes);
+app.use("/api/units", unitRoutes);
 app.use("/api/revision-records", revisionRecordRoutes);
 app.use("/api/v1/pdca", pdcaRoutes);
 app.use("/api/pdca", pdcaRoutes);
@@ -604,6 +608,15 @@ const startServer = async () => {
             // creation touch `users` heavily, and letting it run unawaited alongside the later
             // hierarchy/snapshot inits below (which also hit `users`) caused lock-contention timeouts.
             await User.init();
+            // Units next, still before accepting requests: verifyJWT reads users.unitId and the
+            // in-memory unit registry. A failure here is logged, not fatal; requests then behave
+            // as before units existed (no user has a unit, nothing is filtered).
+            try {
+                await Unit.init();
+                await ensureUserUnits();
+            } catch (error) {
+                logger.error("Units initialization failed:", error);
+            }
         } else {
             logger.warn("MSSQL database not connected — skipping initial user migrations.");
         }
@@ -666,6 +679,9 @@ const startServer = async () => {
                 await import("./models/dailyManpowerManualEntry.model.js").then(m => m.default.init()).catch(err => logger.error("Daily HR Meeting manual entry table init error:", err));
                 await import("./models/dailyHrMeetingDaily.model.js").then(m => m.default.init()).catch(err => logger.error("Daily HR Meeting daily table init error:", err));
                 await import("./models/processAudit/processAudit.model.js").then(m => m.default.init()).catch(err => logger.error("Process Audit table init error:", err));
+
+                // Unit links last: needs departments, contractors and the CMS tables to exist.
+                await ensureUnitLinks().catch(err => logger.error("Unit links migration error:", err));
 
                 // Initialize Schedulers only after every table/migration init above has completed, so
                 // their cron ticks can never race a still-running migration for locks on the same tables.

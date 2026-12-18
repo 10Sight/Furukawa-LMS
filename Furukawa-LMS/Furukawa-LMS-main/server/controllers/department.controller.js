@@ -19,6 +19,7 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import sendMail from "../utils/mail.util.js";
 import logAudit from "../utils/auditLogger.js";
 import { formatLocalDate } from "../utils/istDate.util.js";
+import { resolveWriteUnitId } from "../utils/unitScope.util.js";
 import {
     HANDOVER_GLOBAL_KEY,
     resolveHandoverLayout,
@@ -217,7 +218,9 @@ export const createDepartment = asyncHandler(async (req, res) => {
         skillMatrixApproverSafetyLineId: skillMatrixApproverSafetyLineId ? parseInt(skillMatrixApproverSafetyLineId) : null,
         skillMatrixApproverProcessDeptId: skillMatrixApproverProcessDeptId ? parseInt(skillMatrixApproverProcessDeptId) : null,
         skillMatrixApproverProcessSectionId: skillMatrixApproverProcessSectionId ? parseInt(skillMatrixApproverProcessSectionId) : null,
-        skillMatrixApproverProcessLineId: skillMatrixApproverProcessLineId ? parseInt(skillMatrixApproverProcessLineId) : null
+        skillMatrixApproverProcessLineId: skillMatrixApproverProcessLineId ? parseInt(skillMatrixApproverProcessLineId) : null,
+        // Admins create in their own unit; the SuperAdmin picks one (or the header/default unit).
+        unitId: await resolveWriteUnitId(req, req.body.unitId)
     };
     let department = await Department.create(departmentData);
     department = await populateDepartment(department, ['instructor', 'courses', 'course']);

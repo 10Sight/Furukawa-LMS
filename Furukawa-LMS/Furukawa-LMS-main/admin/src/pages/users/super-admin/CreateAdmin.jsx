@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useCreateUserMutation } from "@/services/api/UserApi.js";
+import { useGetUnitOptionsQuery } from "@/services/api/UnitApi.js";
 import { toast } from "sonner";
 import {
     Card,
@@ -17,7 +18,10 @@ import { IconArrowLeft, IconLoader, IconUserShield } from "@tabler/icons-react";
 
 const CreateAdmin = () => {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
     const [createUser, { isLoading }] = useCreateUserMutation();
+    const { data: unitOptionsRes } = useGetUnitOptionsQuery();
+    const unitOptions = unitOptionsRes?.data || [];
 
     const [formData, setFormData] = useState({
         fullName: "",
@@ -25,7 +29,8 @@ const CreateAdmin = () => {
         email: "",
         phoneNumber: "",
         password: "",
-        unit: "",
+        // Prefilled when opened from a unit's page (/superadmin/add-admin?unitId=2).
+        unitId: searchParams.get("unitId") || "",
         role: "ADMIN"
     });
 
@@ -40,13 +45,13 @@ const CreateAdmin = () => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-        if (!formData.fullName || !formData.email || !formData.password || !formData.unit || !formData.userName) {
+        if (!formData.fullName || !formData.email || !formData.password || !formData.unitId || !formData.userName) {
             toast.error("Please fill in all required fields");
             return;
         }
 
         try {
-            await createUser(formData).unwrap();
+            await createUser({ ...formData, unitId: Number(formData.unitId) }).unwrap();
             toast.success("Admin user created successfully");
             navigate("/superadmin/all-users");
         } catch (error) {
@@ -139,16 +144,14 @@ const CreateAdmin = () => {
                             </div>
                             <div className="space-y-2">
                                 <Label htmlFor="unit">Unit *</Label>
-                                <Select value={formData.unit} onValueChange={(val) => handleSelectChange("unit", val)}>
+                                <Select value={String(formData.unitId)} onValueChange={(val) => handleSelectChange("unitId", val)}>
                                     <SelectTrigger>
                                         <SelectValue placeholder="Select Unit" />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        <SelectItem value="UNIT_1">Unit 1</SelectItem>
-                                        <SelectItem value="UNIT_2">Unit 2</SelectItem>
-                                        <SelectItem value="UNIT_3">Unit 3</SelectItem>
-                                        <SelectItem value="UNIT_4">Unit 4</SelectItem>
-                                        <SelectItem value="UNIT_5">Unit 5</SelectItem>
+                                        {unitOptions.map((u) => (
+                                            <SelectItem key={u.id} value={String(u.id)}>{u.name}</SelectItem>
+                                        ))}
                                     </SelectContent>
                                 </Select>
                             </div>

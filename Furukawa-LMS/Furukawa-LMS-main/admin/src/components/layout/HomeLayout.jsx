@@ -50,6 +50,7 @@ import {
 import { HomeIcon, Command } from "lucide-react";
 import NotificationCenter from "../common/NotificationCenter.jsx";
 import LanguageSelector from "../navbar/LanguageSelector.jsx";
+import UnitBadgeOrSwitcher from "../common/UnitBadgeOrSwitcher.jsx";
 import { useUpdateAvatarMutation } from "@/services/api/UserApi.js";
 import { profile as fetchProfile } from "@/context/state/slices/AuthSlice.js";
 import axiosInstance from "@/services/requests/axiosInstance.js";
@@ -574,6 +575,7 @@ export function HomeLayout() {
           {/* Right side (Search, Notifications & Avatar) */}
           <div className="flex items-center gap-2 sm:gap-3">
             {/* Language Selector */}
+            <UnitBadgeOrSwitcher className="hidden sm:inline-flex" />
             <LanguageSelector />
 
             {/* Install App Button - Desktop & Mobile */}

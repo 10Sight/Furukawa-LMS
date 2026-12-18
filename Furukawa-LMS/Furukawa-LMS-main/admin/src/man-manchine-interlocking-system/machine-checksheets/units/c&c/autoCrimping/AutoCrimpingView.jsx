@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Cpu } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Cpu, Settings } from 'lucide-react';
 import { getMachineModel } from '../../../../utils/machineModels';
 import {
   buildMachineStatusMap,
@@ -44,6 +45,7 @@ export default function AutoCrimpingView({
   selectedUnitLocation = 'Bawal',
   onSelectMachine,
 }) {
+  const navigate = useNavigate();
   const [liveRecords, setLiveRecords] = useState([]);
   const [dbDailyMachines, setDbDailyMachines] = useState([]);
   const [sseConnected, setSseConnected] = useState(false);
@@ -207,6 +209,15 @@ export default function AutoCrimpingView({
             <span className="w-2 h-2 rounded-full bg-slate-500"></span>
             {shutDownCount} Shut Down
           </span>
+          <button
+            type="button"
+            onClick={() => navigate(`/cms/man-machine-interlink/${selectedUnitLocation}/CNC/settings`)}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 py-1.5 px-3 rounded-xl cursor-pointer transition-colors"
+            title="Configure Target JPH & Shift Working Hours"
+          >
+            <Settings size={14} className="text-blue-600" />
+            <span>Settings</span>
+          </button>
         </div>
       </div>
 

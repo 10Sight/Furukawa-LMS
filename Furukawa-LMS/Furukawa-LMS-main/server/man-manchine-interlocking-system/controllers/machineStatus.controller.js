@@ -1,5 +1,6 @@
 import machineStatusRegistry from "../services/machineStatusRegistry.service.js";
 import MachineShiftLog from "../models/machineShiftLog.model.js";
+import MachineSettings, { DEFAULT_MACHINE_SETTINGS } from "../models/machineSettings.model.js";
 import {
     getProductionDayAndShift,
     normalizeMachineId,
@@ -116,60 +117,62 @@ export const getCncDailyProduction = async (req, res) => {
     try {
         const { prodDate: defaultProdDate } = getProductionDayAndShift();
         const prodDate = String(req.query.date || defaultProdDate).slice(0, 10);
-        const rows = await MachineShiftLog.getDailyProductionByDate(prodDate);
+        const [rows, settingsMap] = await Promise.all([
+            MachineShiftLog.getDailyProductionByDate(prodDate),
+            MachineSettings.getAllEffectiveByDate(prodDate),
+        ]);
 
-        const defaultTargetJph = 1350;
+        const defaultTargetJph = DEFAULT_MACHINE_SETTINGS.targetJph;
         const defaultTargets = {
-            A: Math.round(defaultTargetJph * (SHIFT_DEFINITIONS.find((s) => s.id === "A")?.defaultWorkingHours || 7.67)),
-            B: Math.round(defaultTargetJph * (SHIFT_DEFINITIONS.find((s) => s.id === "B")?.defaultWorkingHours || 7.67)),
-            C: Math.round(defaultTargetJph * (SHIFT_DEFINITIONS.find((s) => s.id === "C")?.defaultWorkingHours || 6.5)),
+            A: Math.round(defaultTargetJph * DEFAULT_MACHINE_SETTINGS.workingHoursA),
+            B: Math.round(defaultTargetJph * DEFAULT_MACHINE_SETTINGS.workingHoursB),
+            C: Math.round(defaultTargetJph * DEFAULT_MACHINE_SETTINGS.workingHoursC),
         };
         defaultTargets.total = defaultTargets.A + defaultTargets.B + defaultTargets.C;
 
         const byMachine = new Map();
-        for (const row of rows) {
-            const machineId = normalizeMachineId(row.machineId);
+        const ensureEntry = (machineId) => {
             if (!byMachine.has(machineId)) {
+                const eff = settingsMap.get(machineId);
+                const jph = eff?.targetJph || defaultTargetJph;
+                const tA = Math.round(jph * (eff?.workingHoursA || DEFAULT_MACHINE_SETTINGS.workingHoursA));
+                const tB = Math.round(jph * (eff?.workingHoursB || DEFAULT_MACHINE_SETTINGS.workingHoursB));
+                const tC = Math.round(jph * (eff?.workingHoursC || DEFAULT_MACHINE_SETTINGS.workingHoursC));
                 byMachine.set(machineId, {
                     machineId,
                     shiftA: 0,
                     shiftB: 0,
                     shiftC: 0,
-                    targetA: defaultTargets.A,
-                    targetB: defaultTargets.B,
-                    targetC: defaultTargets.C,
-                    targetTotal: defaultTargets.total,
+                    targetA: tA,
+                    targetB: tB,
+                    targetC: tC,
+                    targetTotal: tA + tB + tC,
                     totalProduction: 0,
                     totalRuntimeSec: 0,
                 });
             }
-            const entry = byMachine.get(machineId);
+            return byMachine.get(machineId);
+        };
+
+        for (const machineId of settingsMap.keys()) {
+            ensureEntry(machineId);
+        }
+
+        for (const row of rows) {
+            const machineId = normalizeMachineId(row.machineId);
+            const entry = ensureEntry(machineId);
             const prod = Number(row.totalProduction || 0);
             const rt = Number(row.totalRuntimeSec || 0);
             const sid = String(row.shiftId || "").toUpperCase();
-            const def = SHIFT_DEFINITIONS.find((s) => s.id === sid);
-            const wh =
-                row.workingHours !== undefined && row.workingHours !== null && Number(row.workingHours) > 0
-                    ? Number(row.workingHours)
-                    : (def?.defaultWorkingHours || 7.67);
-            const jph =
-                row.targetJph !== undefined && row.targetJph !== null && Number(row.targetJph) > 0
-                    ? Number(row.targetJph)
-                    : defaultTargetJph;
-            const shiftTarget = Math.round(jph * wh);
 
             if (sid === "A") {
                 entry.shiftA += prod;
-                entry.targetA = shiftTarget;
             } else if (sid === "B") {
                 entry.shiftB += prod;
-                entry.targetB = shiftTarget;
             } else if (sid === "C") {
                 entry.shiftC += prod;
-                entry.targetC = shiftTarget;
             }
             entry.totalProduction = entry.shiftA + entry.shiftB + entry.shiftC;
-            entry.targetTotal = entry.targetA + entry.targetB + entry.targetC;
             entry.totalRuntimeSec += rt;
         }
 
@@ -182,5 +185,56 @@ export const getCncDailyProduction = async (req, res) => {
         });
     } catch (error) {
         return res.status(500).json({ error: error.message || "Failed to load CNC daily production" });
+    }
+};
+
+export const getMachineSettings = async (req, res) => {
+    try {
+        const { prodDate: defaultProdDate } = getProductionDayAndShift();
+        const prodDate = String(req.query.date || defaultProdDate).slice(0, 10);
+        const settingsMap = await MachineSettings.getAllEffectiveByDate(prodDate);
+        return res.status(200).json({
+            ok: true,
+            prodDate,
+            currentProdDate: defaultProdDate,
+            defaults: DEFAULT_MACHINE_SETTINGS,
+            settings: Array.from(settingsMap.values()),
+        });
+    } catch (error) {
+        return res.status(500).json({ error: error.message || "Failed to load machine settings" });
+    }
+};
+
+export const updateMachineSettings = async (req, res) => {
+    try {
+        const { prodDate: defaultProdDate } = getProductionDayAndShift();
+        const body = req.body || {};
+        const effectiveFrom = String(body.effectiveFrom || body.prodDate || defaultProdDate).slice(0, 10);
+        const items = Array.isArray(body.items) ? body.items : [body];
+
+        const updated = [];
+        for (const item of items) {
+            const rawMachineId = String(item?.machineId || "").trim();
+            if (!rawMachineId) {
+                return res.status(400).json({ error: "Missing 'machineId'" });
+            }
+            const saved = await MachineSettings.upsertSetting({
+                machineId: rawMachineId,
+                effectiveFrom,
+                targetJph: Number.parseFloat(item.targetJph),
+                workingHoursA: Number.parseFloat(item.workingHoursA),
+                workingHoursB: Number.parseFloat(item.workingHoursB),
+                workingHoursC: Number.parseFloat(item.workingHoursC),
+            });
+            updated.push(saved);
+        }
+
+        return res.status(200).json({
+            ok: true,
+            effectiveFrom,
+            settings: updated,
+        });
+    } catch (error) {
+        return res.status(500).json({ error: error.message || "Failed to save machine settings" });
     }
 };

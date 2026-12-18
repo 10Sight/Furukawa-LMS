@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Users, Clock, AlertOctagon, Boxes, Calendar, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Users, Clock, AlertOctagon, Boxes, Calendar, Settings } from 'lucide-react';
 import ChecksheetHeaderNav from './ChecksheetHeaderNav';
 import {
   fetchMachineSummary,
   getCurrentProductionDate,
   getCurrentShiftId,
-  saveMachineShiftSummary,
   subscribeMachineStatusStream,
 } from '../../services/machineStatusService';
 
@@ -25,16 +25,10 @@ function formatHrMin(totalSeconds) {
   return `${hrs} hr ${mins} min`;
 }
 
-function splitHoursToHm(decimalHours) {
-  const totalMin = Math.round(Math.max(0, Number(decimalHours || 0)) * 60);
-  return {
-    hours: Math.floor(totalMin / 60),
-    minutes: totalMin % 60,
-  };
-}
-
 function formatHoursAsHm(decimalHours) {
-  const { hours, minutes } = splitHoursToHm(decimalHours);
+  const totalMin = Math.round(Math.max(0, Number(decimalHours || 0)) * 60);
+  const hours = Math.floor(totalMin / 60);
+  const minutes = totalMin % 60;
   return `${hours} hr ${minutes} m`;
 }
 
@@ -74,15 +68,11 @@ export default function OperatorMachineSummary({
   const currentProdDate = useMemo(() => getCurrentProductionDate(), []);
   const currentShiftId = useMemo(() => getCurrentShiftId(), []);
 
+  const navigate = useNavigate();
   const [selectedDate, setSelectedDate] = useState(currentProdDate);
   const [shiftRows, setShiftRows] = useState(() => buildEmptyShifts());
-  const [editingWorkingShiftId, setEditingWorkingShiftId] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [savingShiftId, setSavingShiftId] = useState(null);
-  const saveTimersRef = useRef({});
-  const dirtyFieldsRef = useRef({});
   const loadSeqRef = useRef(0);
-  const savingShiftRef = useRef(null);
 
   const loadSummary = useCallback(
     async (silent = false) => {
@@ -96,25 +86,18 @@ export default function OperatorMachineSummary({
         const data = await fetchMachineSummary(machine.name, selectedDate);
         if (seq !== loadSeqRef.current) return;
         const incoming = Array.isArray(data?.shifts) ? data.shifts : buildEmptyShifts();
-        setShiftRows((prev) =>
+        setShiftRows(
           incoming.map((row) => {
             const isCurrent = selectedDate === currentProdDate && row.shiftId === currentShiftId;
-            const prevRow = prev.find((p) => p.shiftId === row.shiftId);
-            const isDirty = Boolean(dirtyFieldsRef.current[row.shiftId]) || savingShiftRef.current === row.shiftId;
-
             return {
               ...row,
-              operatorName: isDirty && prevRow
-                ? prevRow.operatorName
-                : row.operatorName || (isCurrent && activeSession?.operatorCardNo ? activeSession.operatorCardNo : ''),
-              inspectorName: isDirty && prevRow
-                ? prevRow.inspectorName
-                : row.inspectorName || (isCurrent && activeSession?.inspectorCardNo ? activeSession.inspectorCardNo : ''),
-              breakdownMin: isDirty && prevRow ? prevRow.breakdownMin : row.breakdownMin,
-              workingHours: isDirty && prevRow ? prevRow.workingHours : row.workingHours,
-              targetJph: isDirty && prevRow
-                ? prevRow.targetJph
-                : (Number(row.targetJph) > 0 ? row.targetJph : DEFAULT_TARGET_JPH),
+              operatorName:
+                row.operatorName || (isCurrent && activeSession?.operatorCardNo ? activeSession.operatorCardNo : ''),
+              inspectorName:
+                row.inspectorName || (isCurrent && activeSession?.inspectorCardNo ? activeSession.inspectorCardNo : ''),
+              breakdownMin: row.breakdownMin ?? 0,
+              workingHours: row.workingHours,
+              targetJph: Number(row.targetJph) > 0 ? row.targetJph : DEFAULT_TARGET_JPH,
             };
           })
         );
@@ -128,7 +111,6 @@ export default function OperatorMachineSummary({
   );
 
   useEffect(() => {
-    dirtyFieldsRef.current = {};
     loadSummary(false);
   }, [loadSummary]);
 
@@ -152,56 +134,6 @@ export default function OperatorMachineSummary({
       unsubscribe();
     };
   }, [isConnectedModel, selectedDate, currentProdDate, loadSummary]);
-
-  const persistShiftRow = useCallback(
-    async (row) => {
-      if (!isConnectedModel || !machine?.name) return;
-      const parsedJph = Number.parseFloat(row.targetJph);
-      if (row.targetJph === '' || !Number.isFinite(parsedJph) || parsedJph <= 0) {
-        return;
-      }
-      savingShiftRef.current = row.shiftId;
-      setSavingShiftId(row.shiftId);
-      ++loadSeqRef.current;
-      try {
-        await saveMachineShiftSummary({
-          machineId: machine.name,
-          prodDate: selectedDate,
-          shiftId: row.shiftId,
-          operatorName: row.operatorName ?? '',
-          inspectorName: row.inspectorName ?? '',
-          breakdownMin: Number.parseFloat(row.breakdownMin) || 0,
-          workingHours: Number.parseFloat(row.workingHours) || 0,
-          targetJph: parsedJph,
-        });
-        dirtyFieldsRef.current[row.shiftId] = false;
-      } catch (err) {
-        console.error('Failed to save machine summary:', err);
-      } finally {
-        savingShiftRef.current = null;
-        setSavingShiftId(null);
-      }
-    },
-    [isConnectedModel, machine?.name, selectedDate]
-  );
-
-  const handleFieldChange = (shiftId, field, value) => {
-    dirtyFieldsRef.current[shiftId] = true;
-    setShiftRows((prev) => {
-      const updated = prev.map((r) => {
-        if (r.shiftId !== shiftId) return r;
-        const nextRow = { ...r, [field]: value };
-        if (saveTimersRef.current[shiftId]) {
-          clearTimeout(saveTimersRef.current[shiftId]);
-        }
-        saveTimersRef.current[shiftId] = setTimeout(() => {
-          persistShiftRow(nextRow);
-        }, 450);
-        return nextRow;
-      });
-      return updated;
-    });
-  };
 
   const computedRows = useMemo(() => {
     return shiftRows.map((row) => {
@@ -275,11 +207,6 @@ export default function OperatorMachineSummary({
     };
   }, [computedRows]);
 
-  const inputClass =
-    'w-full min-w-[110px] bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all disabled:bg-slate-100 disabled:text-slate-400';
-  const numInputClass =
-    'w-20 bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all text-right disabled:bg-slate-100 disabled:text-slate-400';
-
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col gap-5 shadow-sm">
       <ChecksheetHeaderNav
@@ -297,6 +224,15 @@ export default function OperatorMachineSummary({
         showReset={false}
         extraActions={
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate('/cms/man-machine-interlink/Bawal/CNC/settings')}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 py-1.5 px-3 rounded-lg border border-slate-200 cursor-pointer transition-colors"
+              title="Configure Target JPH & Shift Working Hours"
+            >
+              <Settings size={14} className="text-blue-600" />
+              <span>Settings</span>
+            </button>
             <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-100 py-1.5 px-3 rounded-lg border border-slate-200">
               <Calendar size={14} className="text-blue-600" />
               <span>Date:</span>
@@ -367,7 +303,7 @@ export default function OperatorMachineSummary({
             <span className="text-xs font-bold text-slate-500">shifts</span>
           </div>
           <span className="text-[11px] text-slate-500">
-            {loading ? 'Loading...' : savingShiftId ? `Saving Shift ${savingShiftId}...` : `Production Date: ${selectedDate}`}
+            {loading ? 'Loading...' : `Production Date: ${selectedDate}`}
           </span>
         </div>
       </div>
@@ -415,25 +351,11 @@ export default function OperatorMachineSummary({
                     key={row.shiftId}
                     className={row.isCurrentShift ? 'bg-blue-50/40' : 'hover:bg-slate-50'}
                   >
-                    <td className="p-2.5">
-                      <input
-                        type="text"
-                        className={inputClass}
-                        placeholder="Enter operator name"
-                        disabled={!isConnectedModel}
-                        value={row.operatorName}
-                        onChange={(e) => handleFieldChange(row.shiftId, 'operatorName', e.target.value)}
-                      />
+                    <td className="p-3 font-semibold text-slate-800 whitespace-nowrap">
+                      {row.operatorName || <span className="text-slate-400">—</span>}
                     </td>
-                    <td className="p-2.5">
-                      <input
-                        type="text"
-                        className={inputClass}
-                        placeholder="Enter inspector name"
-                        disabled={!isConnectedModel}
-                        value={row.inspectorName}
-                        onChange={(e) => handleFieldChange(row.shiftId, 'inspectorName', e.target.value)}
-                      />
+                    <td className="p-3 font-semibold text-slate-800 whitespace-nowrap">
+                      {row.inspectorName || <span className="text-slate-400">—</span>}
                     </td>
                     <td className="p-2.5 whitespace-nowrap">
                       <span
@@ -458,93 +380,23 @@ export default function OperatorMachineSummary({
                     <td className="p-2.5 text-center font-mono font-bold text-slate-800 border-r border-slate-100">
                       {cfmTotal}
                     </td>
-                    <td className="p-2.5 whitespace-nowrap">
-                      {editingWorkingShiftId === row.shiftId && isConnectedModel ? (
-                        (() => {
-                          const { hours: wh, minutes: wm } = splitHoursToHm(row.workingHours);
-                          return (
-                            <div className="inline-flex items-center gap-1 bg-white border border-blue-400 rounded-lg px-1.5 py-1 shadow-sm">
-                              <select
-                                className="bg-slate-50 border border-slate-200 rounded px-1 py-0.5 text-xs font-bold text-slate-800 outline-none"
-                                value={wh}
-                                onChange={(e) => {
-                                  const nextH = Number(e.target.value);
-                                  const dec = Number((nextH + wm / 60).toFixed(2));
-                                  handleFieldChange(row.shiftId, 'workingHours', dec);
-                                }}
-                              >
-                                {Array.from({ length: 13 }, (_, h) => (
-                                  <option key={h} value={h}>
-                                    {h} hr
-                                  </option>
-                                ))}
-                              </select>
-                              <select
-                                className="bg-slate-50 border border-slate-200 rounded px-1 py-0.5 text-xs font-bold text-slate-800 outline-none"
-                                value={wm}
-                                onChange={(e) => {
-                                  const nextM = Number(e.target.value);
-                                  const dec = Number((wh + nextM / 60).toFixed(2));
-                                  handleFieldChange(row.shiftId, 'workingHours', dec);
-                                }}
-                              >
-                                {Array.from({ length: 60 }, (_, m) => (
-                                  <option key={m} value={m}>
-                                    {m} m
-                                  </option>
-                                ))}
-                              </select>
-                              <button
-                                type="button"
-                                onClick={() => setEditingWorkingShiftId(null)}
-                                title="Close"
-                                className="p-0.5 rounded hover:bg-slate-100 text-slate-500 hover:text-slate-800 cursor-pointer border-none bg-transparent"
-                              >
-                                <X size={13} />
-                              </button>
-                            </div>
-                          );
-                        })()
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={!isConnectedModel}
-                          onClick={() => setEditingWorkingShiftId(row.shiftId)}
-                          title={isConnectedModel ? 'Click to select hours & minutes' : ''}
-                          className="bg-white border border-slate-200 hover:border-blue-400 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 cursor-pointer disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed transition-all"
-                        >
-                          {formatHoursAsHm(row.workingHours)}
-                        </button>
-                      )}
+                    <td className="p-3 whitespace-nowrap font-semibold text-slate-800">
+                      {formatHoursAsHm(row.workingHours)}
                     </td>
-                    <td className="p-2.5">
-                      <input
-                        type="number"
-                        min="0"
-                        className={numInputClass}
-                        disabled={!isConnectedModel}
-                        value={row.targetJph}
-                        onChange={(e) => handleFieldChange(row.shiftId, 'targetJph', e.target.value)}
-                      />
+                    <td className="p-3 whitespace-nowrap font-bold text-slate-800">
+                      {row.targetJph}
                     </td>
-                    <td className="p-2.5 whitespace-nowrap font-bold text-slate-800">
+                    <td className="p-3 whitespace-nowrap font-bold text-slate-800">
                       {row.actualJph}
                     </td>
-                    <td className="p-2.5 whitespace-nowrap font-bold text-blue-600">
+                    <td className="p-3 whitespace-nowrap font-bold text-blue-600">
                       {formatHrMin(row.totalRuntimeSec)}
                     </td>
-                    <td className="p-2.5 whitespace-nowrap font-bold text-emerald-600">
+                    <td className="p-3 whitespace-nowrap font-bold text-emerald-600">
                       {row.production.toLocaleString()}
                     </td>
-                    <td className="p-2.5">
-                      <input
-                        type="number"
-                        min="0"
-                        className={numInputClass}
-                        disabled={!isConnectedModel}
-                        value={row.breakdownMin}
-                        onChange={(e) => handleFieldChange(row.shiftId, 'breakdownMin', e.target.value)}
-                      />
+                    <td className="p-3 whitespace-nowrap font-semibold text-rose-600">
+                      {row.breakdownNum} min
                     </td>
                     <td className="p-2.5 whitespace-nowrap">
                       <span

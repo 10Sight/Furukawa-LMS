@@ -6,6 +6,7 @@ import "../styles/mmi.css";
 const UnitSelectionPage = lazy(() => import("../machine-checksheets/UnitSelectionPage.jsx"));
 const OperationalUnitSelectionPage = lazy(() => import("../machine-checksheets/OperationalUnitSelectionPage.jsx"));
 const OperationalUnitRouter = lazy(() => import("../machine-checksheets/OperationalUnitRouter.jsx"));
+const CncMachineSettingsPage = lazy(() => import("../machine-checksheets/units/c&c/autoCrimping/CncMachineSettingsPage.jsx"));
 const MachineDetailPage = lazy(() => import("../machine-checksheets/MachineDetailPage.jsx"));
 const ChecksheetDetailPage = lazy(() => import("../machine-checksheets/ChecksheetDetailPage.jsx"));
 
@@ -45,6 +46,9 @@ export default function ManMachineInterlinkRouter() {
 
           {/* 3. Operational Section View (CNC, Assembly, SRC) with filters */}
           <Route path=":unit/:operationalUnit" element={<OperationalUnitRouter />} />
+
+          {/* 3b. CNC Machine Settings Page */}
+          <Route path=":unit/:operationalUnit/settings" element={<CncMachineSettingsPage />} />
 
           {/* 4. Selected Machine Checksheets Menu */}
           <Route path=":unit/:operationalUnit/:machineId" element={<MachineDetailPage />} />

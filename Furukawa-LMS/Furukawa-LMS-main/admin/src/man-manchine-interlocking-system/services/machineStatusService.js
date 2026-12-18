@@ -238,3 +238,29 @@ export async function fetchCncDailyProduction(date) {
   }
   return res.json();
 }
+
+export async function fetchMachineSettings(date) {
+  const params = new URLSearchParams();
+  if (date) params.set("date", date);
+  const qs = params.toString();
+  const res = await fetch(`${MMI_API_BASE}/machine-settings${qs ? `?${qs}` : ""}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch machine settings (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function saveMachineSettings(payload) {
+  const res = await fetch(`${MMI_API_BASE}/machine-settings`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody?.error || `Failed to save machine settings (${res.status})`);
+  }
+  return res.json();
+}

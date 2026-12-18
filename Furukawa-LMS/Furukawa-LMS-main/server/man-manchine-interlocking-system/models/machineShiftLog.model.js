@@ -2,6 +2,7 @@ import { executeQuery } from "../../db/mssqlHelper.js";
 import migrationHelper from "../../db/migrationHelper.js";
 import logger from "../../logger/winston.logger.js";
 import { getProductionDayAndShift, SHIFT_DEFINITIONS } from "../utils/shiftWindow.util.js";
+import MachineSettings from "./machineSettings.model.js";
 
 const SHIFT_ORDER = { A: 1, B: 2, C: 3 };
 const DEFAULT_TARGET_JPH = 1350;
@@ -221,6 +222,12 @@ class MachineShiftLog {
              WHERE machineId = ? AND prodDate = CAST(? AS DATE)`,
             [machineId, prodDate]
         );
+        const effectiveSettings = await MachineSettings.getEffectiveForMachine(machineId, prodDate);
+        const shiftWorkingMap = {
+            A: effectiveSettings.workingHoursA,
+            B: effectiveSettings.workingHoursB,
+            C: effectiveSettings.workingHoursC,
+        };
 
         const byShift = new Map((rows || []).map((r) => [r.shiftId, r]));
         const { prodDate: currentProdDate, shiftId: currentShiftId } = getProductionDayAndShift();
@@ -233,14 +240,8 @@ class MachineShiftLog {
             const totalRuntimeSec = isFutureShift ? 0 : Number(r?.totalRuntimeSec || 0);
             const totalRuntimeHrs = Number((totalRuntimeSec / 3600).toFixed(2));
             const totalProduction = isFutureShift ? 0 : Number(r?.totalProduction || 0);
-            const workingHours = r?.workingHours !== undefined && r?.workingHours !== null
-                ? Number(r.workingHours)
-                : def.defaultWorkingHours;
-            const rawTargetJph = r?.targetJph;
-            const targetJph =
-                rawTargetJph !== undefined && rawTargetJph !== null && Number(rawTargetJph) > 0
-                    ? Number(rawTargetJph)
-                    : DEFAULT_TARGET_JPH;
+            const workingHours = shiftWorkingMap[def.id] ?? def.defaultWorkingHours;
+            const targetJph = effectiveSettings.targetJph || DEFAULT_TARGET_JPH;
             const breakdownMin = Number(r?.breakdownMin || 0);
             const cfmErrorR = isFutureShift ? 0 : Number(r?.cfmErrorR || 0);
             const cfmErrorF = isFutureShift ? 0 : Number(r?.cfmErrorF || 0);

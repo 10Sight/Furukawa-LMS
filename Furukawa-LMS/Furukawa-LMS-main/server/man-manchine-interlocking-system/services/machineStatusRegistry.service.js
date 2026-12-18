@@ -1,8 +1,10 @@
 import MachineShiftLog from "../models/machineShiftLog.model.js";
+import MachineHourlyLog from "../models/machineHourlyLog.model.js";
 import logger from "../../logger/winston.logger.js";
 import {
     formatYmd,
     getProductionDayAndShift,
+    getShiftHourSlot,
     normalizeMachineId,
 } from "../utils/shiftWindow.util.js";
 
@@ -131,6 +133,17 @@ class MachineStatusRegistry {
             this._prodDayTotals.set(totalKey, nextTotal);
 
             this._enqueueDbWrite(machineId, async () => {
+                if (deltaProduction > 0) {
+                    const hourKey = getShiftHourSlot(shiftId, now);
+                    await MachineHourlyLog.accumulateHourDelta({
+                        machineId,
+                        prodDate,
+                        shiftId,
+                        hourKey,
+                        deltaProduction,
+                    });
+                }
+
                 const hasShiftCfm = allowedShifts.some(
                     (id) =>
                         payload.shifts[id] &&
@@ -209,8 +222,8 @@ class MachineStatusRegistry {
             this._prodDayTotals.set(totalKey, nextTotal);
 
             if (deltaProduction > 0 || deltaRuntimeSec > 0 || deltaCfmR > 0 || deltaCfmF > 0) {
-                this._enqueueDbWrite(machineId, () =>
-                    MachineShiftLog.accumulateShiftDelta({
+                this._enqueueDbWrite(machineId, async () => {
+                    await MachineShiftLog.accumulateShiftDelta({
                         machineId,
                         prodDate,
                         shiftId,
@@ -218,8 +231,18 @@ class MachineStatusRegistry {
                         deltaRuntimeSec,
                         deltaCfmR,
                         deltaCfmF,
-                    })
-                );
+                    });
+                    if (deltaProduction > 0) {
+                        const hourKey = getShiftHourSlot(shiftId, now);
+                        await MachineHourlyLog.accumulateHourDelta({
+                            machineId,
+                            prodDate,
+                            shiftId,
+                            hourKey,
+                            deltaProduction,
+                        });
+                    }
+                });
             }
         }
 

@@ -1,7 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BarChart3, Plus } from 'lucide-react';
 import ChecksheetHeaderNav from './ChecksheetHeaderNav';
-import { getCurrentShiftId } from '../../services/machineStatusService';
+import {
+  fetchCcProcessSummary,
+  getCurrentProductionDate,
+  getCurrentShiftId,
+  subscribeMachineStatusStream,
+} from '../../services/machineStatusService';
 
 const SHIFTS = [
   { id: 'A', label: 'Shift A', timeRange: '06:00 - 14:30' },
@@ -70,7 +75,7 @@ function sumColumn(rows, key) {
 
 function createInitialSheet(shiftId, activeSession) {
   return {
-    date: new Date().toISOString().split('T')[0],
+    date: getCurrentProductionDate(),
     shift: `Shift ${shiftId}`,
     operatorName: activeSession?.operatorCardNo || '',
     inspectorName: activeSession?.inspectorCardNo || '',
@@ -117,6 +122,78 @@ export default function CcProcessProductionSummary({
   }));
 
   const ccSheetData = sheetsByShift[activeShift];
+  const currentProdDate = getCurrentProductionDate();
+
+  const loadCcSummary = useCallback(async () => {
+    if (!machine?.name) return;
+    try {
+      const data = await fetchCcProcessSummary(machine.name, ccSheetData.date, activeShift);
+      const hours = data?.hours || {};
+      setSheetsByShift((prev) => {
+        const currentSheet = prev[activeShift];
+        const nextRows = [...currentSheet.hourlyRows];
+        const firstRow = nextRows[0] || {
+          id: 1,
+          machineProcess: '',
+          plan: '',
+          startTime: '',
+          finishTime: '',
+          hourMeter: '',
+          ...createEmptyHourFields(),
+        };
+        nextRows[0] = {
+          ...firstRow,
+          machineProcess: machine.name,
+          plan: data?.plan != null ? String(data.plan) : firstRow.plan,
+          startTime: data?.startTime || firstRow.startTime,
+          finishTime: data?.finishTime || firstRow.finishTime,
+          hourMeter: data?.hourMeter != null ? String(data.hourMeter) : firstRow.hourMeter,
+          h1: Number(hours.h1 || 0) > 0 ? String(hours.h1) : '',
+          h2: Number(hours.h2 || 0) > 0 ? String(hours.h2) : '',
+          h3: Number(hours.h3 || 0) > 0 ? String(hours.h3) : '',
+          h4: Number(hours.h4 || 0) > 0 ? String(hours.h4) : '',
+          h5: Number(hours.h5 || 0) > 0 ? String(hours.h5) : '',
+          h6: Number(hours.h6 || 0) > 0 ? String(hours.h6) : '',
+          h7: Number(hours.h7 || 0) > 0 ? String(hours.h7) : '',
+          h8: Number(hours.h8 || 0) > 0 ? String(hours.h8) : '',
+        };
+        return {
+          ...prev,
+          [activeShift]: {
+            ...currentSheet,
+            workingTime: data?.workingHours != null ? `${data.workingHours} hr` : currentSheet.workingTime,
+            operatorName: currentSheet.operatorName || data?.operatorName || '',
+            inspectorName: currentSheet.inspectorName || data?.inspectorName || '',
+            hourlyRows: nextRows,
+          },
+        };
+      });
+    } catch (err) {
+      console.error('Failed to load C&C process summary:', err);
+    }
+  }, [machine?.name, ccSheetData.date, activeShift]);
+
+  useEffect(() => {
+    loadCcSummary();
+  }, [loadCcSummary]);
+
+  useEffect(() => {
+    if (!machine?.name || ccSheetData.date !== currentProdDate) return undefined;
+    let active = true;
+    const unsubscribe = subscribeMachineStatusStream({
+      onData: () => {
+        if (active) loadCcSummary();
+      },
+    });
+    const timer = setInterval(() => {
+      if (active) loadCcSummary();
+    }, 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      unsubscribe();
+    };
+  }, [machine?.name, ccSheetData.date, currentProdDate, loadCcSummary]);
 
   const updateActiveSheet = (updater) => {
     setSheetsByShift((prev) => ({

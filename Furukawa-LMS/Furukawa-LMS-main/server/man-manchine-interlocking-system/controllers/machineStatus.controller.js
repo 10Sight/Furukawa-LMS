@@ -1,6 +1,7 @@
 import machineStatusRegistry from "../services/machineStatusRegistry.service.js";
 import MachineShiftLog from "../models/machineShiftLog.model.js";
 import MachineSettings, { DEFAULT_MACHINE_SETTINGS } from "../models/machineSettings.model.js";
+import MachineHourlyLog from "../models/machineHourlyLog.model.js";
 import {
     getProductionDayAndShift,
     normalizeMachineId,
@@ -236,5 +237,52 @@ export const updateMachineSettings = async (req, res) => {
         });
     } catch (error) {
         return res.status(500).json({ error: error.message || "Failed to save machine settings" });
+    }
+};
+
+export const getCcProcessSummary = async (req, res) => {
+    try {
+        const rawMachineId = String(req.query.machineId || "").trim();
+        if (!rawMachineId) {
+            return res.status(400).json({ error: "Missing 'machineId' query parameter" });
+        }
+
+        const machineId = normalizeMachineId(rawMachineId);
+        const { prodDate: defaultProdDate, shiftId: currentShiftId } = getProductionDayAndShift();
+        const prodDate = String(req.query.date || defaultProdDate).slice(0, 10);
+        const shiftId = String(req.query.shiftId || currentShiftId || "A").toUpperCase();
+        const shiftDef = SHIFT_DEFINITIONS.find((s) => s.id === shiftId) || SHIFT_DEFINITIONS[0];
+
+        const [shiftsSummary, hourly] = await Promise.all([
+            MachineShiftLog.getSummaryByDate(machineId, prodDate),
+            MachineHourlyLog.getHourlyByShift(machineId, prodDate, shiftId),
+        ]);
+
+        const shiftRow = shiftsSummary.find((s) => s.shiftId === shiftId) || shiftsSummary[0];
+        const workingHours = Number(shiftRow?.workingHours ?? shiftDef.defaultWorkingHours);
+        const targetJph = Number(shiftRow?.targetJph || DEFAULT_MACHINE_SETTINGS.targetJph);
+        const plan = Math.round(targetJph * workingHours);
+        const totalRuntimeSec = Number(shiftRow?.totalRuntimeSec || 0);
+        const hourMeter = Number((totalRuntimeSec / 3600).toFixed(2));
+
+        return res.status(200).json({
+            ok: true,
+            machineId,
+            prodDate,
+            shiftId,
+            startTime: shiftDef.startTime,
+            finishTime: shiftDef.finishTime,
+            workingHours,
+            targetJph,
+            plan,
+            hourMeter,
+            totalRuntimeSec,
+            shiftTotalProduction: Number(shiftRow?.totalProduction || 0),
+            operatorName: shiftRow?.operatorName || "",
+            inspectorName: shiftRow?.inspectorName || "",
+            hours: hourly,
+        });
+    } catch (error) {
+        return res.status(500).json({ error: error.message || "Failed to load C&C process summary" });
     }
 };

@@ -1,8 +1,26 @@
 export const SHIFT_DEFINITIONS = [
-    { id: "A", label: "Shift A (06:00 - 14:30)", defaultWorkingHours: 7.67 },
-    { id: "B", label: "Shift B (14:30 - 23:00)", defaultWorkingHours: 7.67 },
-    { id: "C", label: "Shift C (23:00 - 06:00)", defaultWorkingHours: 6.5 },
+    { id: "A", label: "Shift A (06:00 - 14:30)", startTime: "06:00", finishTime: "14:30", defaultWorkingHours: 7.67 },
+    { id: "B", label: "Shift B (14:30 - 23:00)", startTime: "14:30", finishTime: "23:00", defaultWorkingHours: 7.67 },
+    { id: "C", label: "Shift C (23:00 - 06:00)", startTime: "23:00", finishTime: "06:00", defaultWorkingHours: 6.5 },
 ];
+
+/**
+ * Return hourly column key ('h1'..'h8') within the given shift for a local timestamp.
+ */
+export function getShiftHourSlot(shiftId, now = new Date()) {
+    const mins = now.getHours() * 60 + now.getMinutes();
+    let elapsedMin = 0;
+    if (shiftId === "A") {
+        elapsedMin = Math.max(0, mins - 360); // 06:00
+    } else if (shiftId === "B") {
+        elapsedMin = Math.max(0, mins - 870); // 14:30
+    } else {
+        // Shift C starts at 23:00 (1380) and wraps past midnight
+        elapsedMin = mins >= 1380 ? mins - 1380 : mins + (1440 - 1380);
+    }
+    const slotIndex = Math.min(8, Math.max(1, Math.floor(elapsedMin / 60) + 1));
+    return `h${slotIndex}`;
+}
 
 export function formatYmd(date) {
     const y = date.getFullYear();

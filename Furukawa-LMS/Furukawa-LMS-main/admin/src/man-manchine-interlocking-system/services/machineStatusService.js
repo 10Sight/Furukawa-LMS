@@ -264,3 +264,16 @@ export async function saveMachineSettings(payload) {
   }
   return res.json();
 }
+
+export async function fetchCcProcessSummary(machineId, date, shiftId) {
+  const params = new URLSearchParams({ machineId });
+  if (date) params.set("date", date);
+  if (shiftId) params.set("shiftId", shiftId);
+  const res = await fetch(`${MMI_API_BASE}/cc-process-summary?${params.toString()}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch C&C process summary (${res.status})`);
+  }
+  return res.json();
+}

@@ -101,9 +101,7 @@ export const isDummyLpaPdcaSheet = (sheet) => {
   if (!sheet) return false;
   const sId = String(sheet.id || sheet.recordId || '').trim().toUpperCase();
   const sTitle = String(sheet.title || sheet.topic || '').trim().toLowerCase();
-  if (sId === 'PDCA-LPA-ASSEMBLY-BAWAL' || sId === 'PDCA-LPA-CC-BAWAL') return true;
-  if (sId === 'PDCA-LPA-ASSEMBLY-GUJRAT' || sId === 'PDCA-LPA-CC-GUJRAT') return true;
-  if (sTitle === 'assembly - lpa observation (pdca)') return true;
+  if (sId === 'PDCA-LPA-CC-BAWAL' || sId === 'PDCA-LPA-CC-GUJRAT') return true;
   if (sTitle === 'c&c - lpa observation (pdca)') return true;
   return false;
 };
@@ -179,8 +177,39 @@ function LpaPageContent({ viewContext }) {
   const loadBackendPdcaSheets = useCallback(async () => {
     try {
       setIsPdcaLoading(true);
-      const res = await pdcaApi.getRecords({ limit: 10 });
+      const res = await pdcaApi.getRecords({ limit: 100 });
       const recordsList = (Array.isArray(res) ? res : (res?.records || [])).filter(r => !isDummyLpaPdcaSheet(r));
+
+      const currentUnit = selectedUnit || 'Bawal';
+      const assemblyId = `PDCA-LPA-ASSEMBLY-${currentUnit}`;
+      const hasAssemblyRecord = recordsList.some(
+        r => String(r?.id || r?.recordId || '').trim().toUpperCase() === assemblyId.toUpperCase()
+      );
+      if (!hasAssemblyRecord) {
+        try {
+          const sh = await pdcaApi.getSheet(assemblyId);
+          const hasContent = Array.isArray(sh?.rows) && sh.rows.some(r => Boolean(
+            r?.date?.trim() || r?.observation?.trim() || r?.rootCause?.trim() || r?.counterMeasure?.trim() ||
+            (r?.status && r?.status !== 'Not-Started') || r?.staffEmployee?.trim() || r?.department?.trim()
+          ));
+          if (hasContent) {
+            recordsList.push({
+              id: assemblyId,
+              recordId: assemblyId,
+              topic: sh?.headerInfo?.topicName || 'Assembly - LPA Observation (PDCA)',
+              plant: currentUnit,
+              department: 'Assembly',
+              category: 'assembly',
+              lpaCategory: 'assembly',
+              date: sh?.rows?.find(r => r?.date?.trim())?.date?.trim() || todayIso,
+              createdBy: sh?.createdBy,
+              createdById: sh?.createdById,
+              sheet: sh
+            });
+          }
+        } catch { /* No fallback Assembly sheet in pdca_sheets */ }
+      }
+
       setBackendPdcaSheets(recordsList);
     } catch (err) {
       console.warn('Could not fetch backend PDCA records:', err);
@@ -960,7 +989,7 @@ function LpaPageContent({ viewContext }) {
 
   useEffect(() => {
     try {
-      ['assembly', 'cc'].forEach(sec => {
+      ['cc'].forEach(sec => {
         ['Bawal', 'Gujrat'].forEach(u => {
           const key = `lpa_custom_pdca_sheets_${sec}_${u}`;
           const raw = localStorage.getItem(key);

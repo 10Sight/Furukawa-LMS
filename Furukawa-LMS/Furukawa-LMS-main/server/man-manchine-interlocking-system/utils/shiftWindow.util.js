@@ -4,11 +4,43 @@ export const SHIFT_DEFINITIONS = [
     { id: "C", label: "Shift C (23:00 - 06:00)", startTime: "23:00", finishTime: "06:00", defaultWorkingHours: 6.5 },
 ];
 
+function parseHmToMin(hm) {
+    const m = String(hm || "").trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) return null;
+    const h = Number.parseInt(m[1], 10);
+    const min = Number.parseInt(m[2], 10);
+    if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+    return h * 60 + min;
+}
+
 /**
  * Return hourly column key ('h1'..'h8') within the given shift for a local timestamp.
+ * Uses customSlots (array of 8 "HH:MM - HH:MM" strings from Settings) when provided.
  */
-export function getShiftHourSlot(shiftId, now = new Date()) {
+export function getShiftHourSlot(shiftId, now = new Date(), customSlots = null) {
     const mins = now.getHours() * 60 + now.getMinutes();
+
+    if (Array.isArray(customSlots) && customSlots.length > 0) {
+        const normNow = shiftId === "C" && mins < 360 ? mins + 1440 : mins;
+        for (let i = 0; i < Math.min(8, customSlots.length); i++) {
+            const raw = String(customSlots[i] || "").trim();
+            if (!raw || !raw.includes("-")) continue;
+            const [sStr, eStr] = raw.split("-");
+            let sMin = parseHmToMin(sStr);
+            let eMin = parseHmToMin(eStr);
+            if (sMin === null || eMin === null) continue;
+            if (shiftId === "C") {
+                if (sMin < 360) sMin += 1440;
+                if (eMin <= 360) eMin += 1440;
+            } else if (eMin <= sMin) {
+                eMin += 1440;
+            }
+            if (normNow >= sMin && normNow < eMin) {
+                return `h${i + 1}`;
+            }
+        }
+    }
+
     let elapsedMin = 0;
     if (shiftId === "A") {
         elapsedMin = Math.max(0, mins - 360); // 06:00

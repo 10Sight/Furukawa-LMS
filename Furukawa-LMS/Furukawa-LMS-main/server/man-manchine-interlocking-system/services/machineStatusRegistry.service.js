@@ -1,5 +1,6 @@
 import MachineShiftLog from "../models/machineShiftLog.model.js";
 import MachineHourlyLog from "../models/machineHourlyLog.model.js";
+import MachineSettings from "../models/machineSettings.model.js";
 import logger from "../../logger/winston.logger.js";
 import {
     formatYmd,
@@ -19,6 +20,7 @@ class MachineStatusRegistry {
         this._prodDayTotals = new Map(); // key: `${machineId}|${prodDate}` -> number
         this._shiftCfmCache = new Map(); // key: `${machineId}|${prodDate}` -> { A: {r,f}, B: {r,f}, C: {r,f} }
         this._hourlyShiftCache = new Map(); // key: `${machineId}|${prodDate}|${shiftId}` -> number
+        this._shiftBreakupCache = new Map(); // prodDate -> { fetchedAt, shiftBreakup }
         this._writeQueues = new Map(); // machineId -> Promise
         this._hydrationPromise = Promise.resolve();
         this._subscribers = new Set();
@@ -39,6 +41,22 @@ class MachineStatusRegistry {
                 logger.error(`MMI DB write failed for ${machineId}: ${err?.message || err}`);
             });
         this._writeQueues.set(machineId, next);
+    }
+
+    async _getShiftSlots(prodDate, shiftId) {
+        const nowMs = Date.now();
+        const cached = this._shiftBreakupCache.get(prodDate);
+        if (cached && nowMs - cached.fetchedAt < 15000) {
+            return cached.shiftBreakup?.[shiftId] || null;
+        }
+        try {
+            const cfg = await MachineSettings.getEffectiveGlobalShiftConfig(prodDate);
+            const breakup = cfg?.shiftBreakup || null;
+            this._shiftBreakupCache.set(prodDate, { fetchedAt: nowMs, shiftBreakup: breakup });
+            return breakup?.[shiftId] || null;
+        } catch {
+            return cached?.shiftBreakup?.[shiftId] || null;
+        }
     }
 
     async hydrateProdDayTotals(now = new Date()) {
@@ -144,7 +162,8 @@ class MachineStatusRegistry {
                 }
                 const hourlyDelta = activeShiftProd > prevHourlyProd ? activeShiftProd - prevHourlyProd : 0;
                 if (hourlyDelta > 0) {
-                    const hourKey = getShiftHourSlot(shiftId, now);
+                    const customSlots = await this._getShiftSlots(prodDate, shiftId);
+                    const hourKey = getShiftHourSlot(shiftId, now, customSlots);
                     await MachineHourlyLog.accumulateHourDelta({
                         machineId,
                         prodDate,
@@ -246,7 +265,8 @@ class MachineStatusRegistry {
                         deltaCfmF,
                     });
                     if (deltaProduction > 0) {
-                        const hourKey = getShiftHourSlot(shiftId, now);
+                        const customSlots = await this._getShiftSlots(prodDate, shiftId);
+                        const hourKey = getShiftHourSlot(shiftId, now, customSlots);
                         await MachineHourlyLog.accumulateHourDelta({
                             machineId,
                             prodDate,

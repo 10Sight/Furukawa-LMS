@@ -887,7 +887,8 @@ export default function PDCASheet({
   isDepartmentView = false,
   targetDepartment = '',
   emailPdcaSheets = undefined,
-  onDelete = undefined
+  onDelete = undefined,
+  companionLpaPdcaSheets = []
 }) {
   const { data, setData, showToast, userContext, refreshData } = usePDCA();
   const lpaSheetIdentity = [
@@ -1043,7 +1044,7 @@ export default function PDCASheet({
   }, []);
 
   // Helper to ensure row has normalized imagesBefore and imagesAfter arrays
-  const normalizeRow = (row, rowIdx = null) => {
+  const normalizeRow = (row, rowIdx = null, defaultDeptOverride = null) => {
     if (!row) return createEmptyRow();
     const existingRowId = typeof row.rowId === 'string' && row.rowId.trim() ? row.rowId.trim() : '';
     const resolvedRowId = existingRowId || (rowIdx !== null && rowIdx !== undefined ? `legacy-row-${rowIdx}` : generateClientRowId());
@@ -1111,10 +1112,15 @@ export default function PDCASheet({
       staffEmployees = [{ name: staffName, code: staffId, department: dept }];
     }
 
-    const departments = Array.isArray(row.departments) && row.departments.length > 0
+    // Guard against Array.prototype.map(normalizeRow) passing the entire rows array as the 3rd argument.
+    const fallbackDept = typeof defaultDeptOverride === 'string' ? defaultDeptOverride : lpaDefaultDepartment;
+    const rawDepts = Array.isArray(row.departments) && row.departments.length > 0
       ? row.departments
-      : (row.department ? [row.department] : (lpaDefaultDepartment ? [lpaDefaultDepartment] : []));
-    const department = departments[0] || row.department || '';
+      : (row.department ? [row.department] : (fallbackDept ? [fallbackDept] : []));
+    const departments = rawDepts
+      .map((d) => (typeof d === 'string' ? d.trim() : (typeof d?.name === 'string' ? d.name.trim() : (typeof d?.department === 'string' ? d.department.trim() : ''))))
+      .filter(Boolean);
+    const department = departments[0] || (typeof row.department === 'string' ? row.department : '') || '';
 
     const section = row.section || '';
     const sectionId = row.sectionId ?? row.lineAreaSectionId ?? null;
@@ -4396,6 +4402,79 @@ export default function PDCASheet({
   const [isRespDeptFilterOpen, setIsRespDeptFilterOpen] = useState(false);
   const [deptFilterSearch, setDeptFilterSearch] = useState('');
   const respDeptFilterRef = useRef(null);
+  const [crossSheetLpaRows, setCrossSheetLpaRows] = useState([]);
+
+  // Hydrate rows from companion LPA PDCA sheets (e.g. C&C when viewing Assembly, or Assembly when viewing C&C)
+  // so assigned departments across both sheets are connected in the Department filter options and cross-sheet results.
+  useEffect(() => {
+    if (!isLpaObservationSheet || !Array.isArray(companionLpaPdcaSheets) || companionLpaPdcaSheets.length === 0) {
+      setCrossSheetLpaRows([]);
+      return undefined;
+    }
+
+    let cancelled = false;
+    const hasMeaningfulContent = (r) => Boolean(
+      r?.date?.trim() ||
+      r?.observation?.trim() ||
+      r?.lineArea?.trim() ||
+      (Array.isArray(r?.lineAreas) && r.lineAreas.some((l) => l?.lineArea?.trim())) ||
+      r?.rootCause?.trim() ||
+      r?.counterMeasure?.trim() ||
+      r?.staffEmployee?.trim() ||
+      r?.responsiblePersonDept?.trim()
+    );
+
+    const loadCompanionRows = async () => {
+      const collected = [];
+      for (const comp of companionLpaPdcaSheets) {
+        if (!comp?.id) continue;
+        let rawRows = Array.isArray(comp.sheet?.rows) && comp.sheet.rows.length > 0 ? comp.sheet.rows : null;
+        if (!rawRows) {
+          try {
+            const cached = localStorage.getItem(`lpa_pdca_saved_${comp.id}`);
+            if (cached) {
+              const parsed = JSON.parse(cached);
+              if (Array.isArray(parsed?.rows) && parsed.rows.length > 0) {
+                rawRows = parsed.rows;
+              }
+            }
+          } catch { }
+        }
+        if (!rawRows) {
+          try {
+            const fetched = await pdcaApi.getSheet(comp.id);
+            if (Array.isArray(fetched?.rows) && fetched.rows.length > 0) {
+              rawRows = fetched.rows;
+            }
+          } catch { }
+        }
+        if (!rawRows) continue;
+
+        const compSectionLabel = comp.sectionLabel || (String(comp.section || '').toLowerCase() === 'cc' ? 'C&C' : 'Assembly');
+        rawRows.forEach((rawRow, rIdx) => {
+          if (!hasMeaningfulContent(rawRow)) return;
+          const normalized = normalizeRow(rawRow, rIdx, compSectionLabel);
+          collected.push({
+            ...normalized,
+            _isCrossSheet: true,
+            _sourceSheetId: comp.id,
+            _sourceSheetTitle: comp.title || compSectionLabel,
+            _sourceSectionLabel: compSectionLabel,
+            _crossSheetKey: `${comp.id}-${normalized.rowId || rIdx}`,
+            _sourceRowIndex: rIdx,
+          });
+        });
+      }
+      if (!cancelled) {
+        setCrossSheetLpaRows(collected);
+      }
+    };
+
+    loadCompanionRows();
+    return () => {
+      cancelled = true;
+    };
+  }, [isLpaObservationSheet, companionLpaPdcaSheets]);
 
   useEffect(() => {
     if (!isRespDeptFilterOpen) return undefined;
@@ -4409,12 +4488,25 @@ export default function PDCASheet({
   }, [isRespDeptFilterOpen]);
 
   const allDepartmentOptions = useMemo(() => {
-    const set = new Set(PDCA_DEPARTMENTS);
+    const set = new Set(isLpaObservationSheet ? [] : PDCA_DEPARTMENTS);
     rows.forEach((r) => {
       getRowResponsibleDepartments(r).forEach((d) => set.add(d));
     });
+    if (isLpaObservationSheet) {
+      crossSheetLpaRows.forEach((r) => {
+        getRowResponsibleDepartments(r).forEach((d) => set.add(d));
+      });
+      if (Array.isArray(companionLpaPdcaSheets)) {
+        companionLpaPdcaSheets.forEach((comp) => {
+          const compRows = Array.isArray(comp?.sheet?.rows) ? comp.sheet.rows : [];
+          compRows.forEach((r) => {
+            getRowResponsibleDepartments(r).forEach((d) => set.add(d));
+          });
+        });
+      }
+    }
     return Array.from(set);
-  }, [rows, getRowResponsibleDepartments]);
+  }, [rows, crossSheetLpaRows, getRowResponsibleDepartments, isLpaObservationSheet, companionLpaPdcaSheets]);
 
   const filteredDeptOptions = useMemo(() => {
     if (!deptFilterSearch.trim()) return allDepartmentOptions;
@@ -6242,9 +6334,75 @@ export default function PDCASheet({
         canEditRemarks,
       });
     }
+
+    // When a Department filter is selected on an LPA Observation PDCA Sheet,
+    // also include matching rows from the companion LPA PDCA sheet(s) (Assembly <-> C&C).
+    if (isLpaObservationSheet && respDeptFilters.length > 0 && crossSheetLpaRows.length > 0) {
+      for (let cIdx = 0; cIdx < crossSheetLpaRows.length; cIdx++) {
+        const row = crossSheetLpaRows[cIdx];
+        const isDone = normalizePDCAStatus(row.status) === 'Done';
+        if (!showDoneRows && isDone) continue;
+
+        if (isSelfView) {
+          const isAssigned = isUserResponsibleForRow(row, effectiveUser);
+          if (!isAssigned) continue;
+        }
+
+        if (isDepartmentView && effectiveDept) {
+          const belongs = doesRowBelongToDepartment(row, effectiveDept, dbEmployees);
+          if (!belongs) continue;
+        }
+
+        if (statusFilters.length > 0) {
+          const rowStatus = getRowStatusForFilter(row);
+          if (!statusFilters.includes(rowStatus)) continue;
+        }
+
+        const rowDepts = getRowResponsibleDepartments(row);
+        if (!rowDepts.some((d) => respDeptFilters.includes(d))) continue;
+
+        let colFilterFailed = false;
+        for (const [filterKey, selectedVals] of Object.entries(colFilters)) {
+          if (selectedVals && selectedVals.length > 0) {
+            const rowVals = getRowFilterValues(row, filterKey);
+            if (!rowVals.some((v) => selectedVals.includes(v))) {
+              colFilterFailed = true;
+              break;
+            }
+          }
+        }
+        if (colFilterFailed) continue;
+
+        const unitSelected = usesCheckboxMultiSelects
+          ? (row.units || (row.unit ? [row.unit] : [])).some(unit => PDCA_UNITS.includes(unit))
+          : ['Bawal', 'Gujrat'].includes(row.unit);
+        const responsibleUnitSelected = usesCheckboxMultiSelects
+          ? (row.respUnits || (row.respUnit || row.responsiblePersonUnit ? [row.respUnit || row.responsiblePersonUnit] : [])).some(unit => PDCA_UNITS.includes(unit))
+          : ['Bawal', 'Gujrat'].includes(row.respUnit || row.responsiblePersonUnit);
+
+        result.push({
+          row,
+          idx: rows.length + cIdx,
+          sNo: (row._sourceRowIndex ?? cIdx) + 1,
+          canEditEntireRow: false,
+          unitSelected,
+          responsibleUnitSelected,
+          canEditActionCols: false,
+          canConfirmThisRow: false,
+          canEditRemarks: false,
+          _isCrossSheet: true,
+          _sourceSectionLabel: row._sourceSectionLabel,
+          _sourceSheetTitle: row._sourceSheetTitle,
+          _crossSheetKey: row._crossSheetKey,
+        });
+      }
+    }
+
     return result;
   }, [
     rows,
+    crossSheetLpaRows,
+    isLpaObservationSheet,
     showDoneRows,
     isSelfView,
     effectiveUser,
@@ -6450,15 +6608,15 @@ export default function PDCASheet({
         {/* Multi-Select Checkbox Department Buttons for LPA Observation PDCA Sheet */}
         {isLpaObservationSheet && allDepartmentOptions.length > 0 && (
           <div
-            className="px-4 py-2 border-t border-slate-200/80 bg-slate-50/70 flex flex-wrap items-center gap-2"
+            className="px-4 py-2 border-t border-slate-200/80 bg-slate-50/70 flex flex-row-reverse flex-wrap items-center gap-2"
             role="group"
             aria-label="Filter by Department"
           >
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1 select-none">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 ml-1 select-none">
               <Filter className="w-3.5 h-3.5 text-blue-600" />
               <span>Departments</span>
             </span>
-            <div className="flex flex-wrap items-center gap-1.5 flex-1">
+            <div className="flex flex-row-reverse flex-wrap items-center gap-1.5 flex-1">
               {allDepartmentOptions.map((dept) => {
                 const isSelected = respDeptFilters.includes(dept);
                 return (
@@ -6474,17 +6632,17 @@ export default function PDCASheet({
                           : [...prev, dept]
                       );
                     }}
-                    className={`group inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs cursor-pointer transition-colors duration-150 select-none ${
+                    className={`group inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg border text-xs cursor-pointer transition-colors duration-150 select-none ${
                       isSelected
-                        ? 'bg-blue-50 border-blue-500 text-blue-700 font-semibold ring-1 ring-blue-500/20 shadow-2xs'
-                        : 'bg-white border-slate-200 text-slate-700 font-medium hover:bg-slate-100/80 hover:border-slate-300'
+                        ? 'bg-blue-50 border-blue-600 text-blue-700 font-semibold ring-1 ring-blue-500/20 shadow-2xs'
+                        : 'bg-white border-blue-500 text-slate-700 font-medium hover:bg-blue-50/50 hover:border-blue-600'
                     }`}
                   >
                     <span
                       className={`w-3.5 h-3.5 rounded-[4px] border flex items-center justify-center transition-colors duration-150 ${
                         isSelected
                           ? 'bg-blue-600 border-blue-600 text-white'
-                          : 'bg-white border-slate-300 group-hover:border-slate-400'
+                          : 'bg-white border-blue-400 group-hover:border-blue-600'
                       }`}
                     >
                       {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
@@ -6497,7 +6655,7 @@ export default function PDCASheet({
                 <button
                   type="button"
                   onClick={() => setRespDeptFilters([])}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-slate-500 text-[11px] font-semibold cursor-pointer transition-colors duration-150"
+                  className="inline-flex items-center gap-1 px-3 py-2 min-h-[36px] rounded-lg border border-blue-500 bg-white hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700 text-slate-600 text-[11px] font-semibold cursor-pointer transition-colors duration-150"
                   title="Clear selected departments"
                 >
                   <X className="w-3 h-3" />
@@ -7338,6 +7496,9 @@ export default function PDCASheet({
                     canEditActionCols,
                     canConfirmThisRow,
                     canEditRemarks,
+                    _isCrossSheet,
+                    _sourceSectionLabel,
+                    _sourceSheetTitle,
                   }) => {
                     return (
                       <tr
@@ -7380,7 +7541,17 @@ export default function PDCASheet({
 
                         {/* 3. S.No (Clean uneditable number, centered) */}
                         <td className="p-1 align-middle text-center border-r border-b border-[#64748B] font-semibold text-slate-600 bg-[#FAFAFA] group-hover/row:bg-[#F1F5F9] select-none w-[34px] min-w-[30px] text-[14px]">
-                          {sNo}
+                          <div className="flex flex-col items-center justify-center gap-0.5">
+                            <span>{sNo}</span>
+                            {_isCrossSheet && _sourceSectionLabel && (
+                              <span
+                                title={`From ${_sourceSheetTitle || _sourceSectionLabel} PDCA Sheet (read-only)`}
+                                className="px-1 py-0.2 rounded bg-blue-100 text-blue-700 border border-blue-200 text-[9px] font-bold leading-tight whitespace-nowrap"
+                              >
+                                {_sourceSectionLabel}
+                              </span>
+                            )}
+                          </div>
                         </td>
 
                         {/* 4. Status (Frozen - clearly visible, vivid & darker colors without browser fade) */}
@@ -8774,7 +8945,7 @@ export default function PDCASheet({
                   const pageStartIdx = (currentPage - 1) * PDCA_ROWS_PER_PAGE;
                   const renderedRows = visiblePdcaRows.slice(pageStartIdx, pageStartIdx + PDCA_ROWS_PER_PAGE).map((item) => (
                     <MemoizedPdcaRow
-                      key={item.idx}
+                      key={item._crossSheetKey || item.idx}
                       renderRowRef={renderRowFnRef}
                       item={item}
                       row={item.row}

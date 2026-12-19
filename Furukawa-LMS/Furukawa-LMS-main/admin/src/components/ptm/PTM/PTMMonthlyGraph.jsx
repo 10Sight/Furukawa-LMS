@@ -835,14 +835,14 @@ export default function PTMMonthlyGraph({
   const slotCount = currentDataset.length;
   const safeSlotCount = Math.max(1, slotCount);
   const minSlotWidth = staffMode ? 145 : viewTimeframe === 'daily' ? 118 : viewTimeframe === 'monthly' ? 124 : 180;
-  const padding = { top: 34, right: 25, bottom: 70, left: 56 };
+  const padding = { top: 28, right: 25, bottom: 56, left: 56 };
   // Size chart to natural content width when there are only a few data-wise slots
   const isCompactChart = (!staffMode && viewTimeframe === 'yearly') || safeSlotCount * minSlotWidth < 880;
   const graphWidth = isCompactChart
     ? Math.max(300, safeSlotCount * minSlotWidth)
     : Math.max(880, safeSlotCount * minSlotWidth);
   const svgWidth = graphWidth + padding.left + padding.right;
-  const svgHeight = 415;
+  const svgHeight = 300;
   const graphHeight = svgHeight - padding.top - padding.bottom;
   const graphBottom = padding.top + graphHeight;
 

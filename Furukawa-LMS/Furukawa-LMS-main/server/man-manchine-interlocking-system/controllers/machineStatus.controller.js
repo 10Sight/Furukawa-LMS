@@ -135,10 +135,13 @@ export const getCncDailyProduction = async (req, res) => {
         const ensureEntry = (machineId) => {
             if (!byMachine.has(machineId)) {
                 const eff = settingsMap.get(machineId);
-                const jph = eff?.targetJph || defaultTargetJph;
-                const tA = Math.round(jph * (eff?.workingHoursA || DEFAULT_MACHINE_SETTINGS.workingHoursA));
-                const tB = Math.round(jph * (eff?.workingHoursB || DEFAULT_MACHINE_SETTINGS.workingHoursB));
-                const tC = Math.round(jph * (eff?.workingHoursC || DEFAULT_MACHINE_SETTINGS.workingHoursC));
+                const fallbackJph = eff?.targetJph || defaultTargetJph;
+                const jphA = eff?.targetJphA || fallbackJph;
+                const jphB = eff?.targetJphB || fallbackJph;
+                const jphC = eff?.targetJphC || fallbackJph;
+                const tA = Math.round(jphA * (eff?.workingHoursA || DEFAULT_MACHINE_SETTINGS.workingHoursA));
+                const tB = Math.round(jphB * (eff?.workingHoursB || DEFAULT_MACHINE_SETTINGS.workingHoursB));
+                const tC = Math.round(jphC * (eff?.workingHoursC || DEFAULT_MACHINE_SETTINGS.workingHoursC));
                 byMachine.set(machineId, {
                     machineId,
                     shiftA: 0,
@@ -241,6 +244,9 @@ export const updateMachineSettings = async (req, res) => {
                 machineId: rawMachineId,
                 effectiveFrom,
                 targetJph: Number.parseFloat(item.targetJph),
+                targetJphA: Number.parseFloat(item.targetJphA),
+                targetJphB: Number.parseFloat(item.targetJphB),
+                targetJphC: Number.parseFloat(item.targetJphC),
                 workingHoursA: savedGlobal.workingHoursA,
                 workingHoursB: savedGlobal.workingHoursB,
                 workingHoursC: savedGlobal.workingHoursC,

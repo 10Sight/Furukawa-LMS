@@ -228,6 +228,12 @@ class MachineShiftLog {
             B: effectiveSettings.workingHoursB,
             C: effectiveSettings.workingHoursC,
         };
+        const fallbackJph = effectiveSettings.targetJph || DEFAULT_TARGET_JPH;
+        const shiftTargetJphMap = {
+            A: effectiveSettings.targetJphA || fallbackJph,
+            B: effectiveSettings.targetJphB || fallbackJph,
+            C: effectiveSettings.targetJphC || fallbackJph,
+        };
 
         const byShift = new Map((rows || []).map((r) => [r.shiftId, r]));
         const { prodDate: currentProdDate, shiftId: currentShiftId } = getProductionDayAndShift();
@@ -241,7 +247,7 @@ class MachineShiftLog {
             const totalRuntimeHrs = Number((totalRuntimeSec / 3600).toFixed(2));
             const totalProduction = isFutureShift ? 0 : Number(r?.totalProduction || 0);
             const workingHours = shiftWorkingMap[def.id] ?? def.defaultWorkingHours;
-            const targetJph = effectiveSettings.targetJph || DEFAULT_TARGET_JPH;
+            const targetJph = shiftTargetJphMap[def.id] ?? fallbackJph;
             const breakdownMin = Number(r?.breakdownMin || 0);
             const cfmErrorR = isFutureShift ? 0 : Number(r?.cfmErrorR || 0);
             const cfmErrorF = isFutureShift ? 0 : Number(r?.cfmErrorF || 0);

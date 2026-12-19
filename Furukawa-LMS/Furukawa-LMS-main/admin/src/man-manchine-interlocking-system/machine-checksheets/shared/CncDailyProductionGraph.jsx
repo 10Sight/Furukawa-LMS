@@ -25,7 +25,7 @@ import {
   subscribeMachineStatusStream,
 } from '../../services/machineStatusService';
 
-const CONNECTED_MODELS = new Set(['Alpha_355', 'TRD_301', 'TRD_411F', 'G_448', 'G_253']);
+const CONNECTED_MODELS = new Set(['Alpha_355', 'TRD_411F', 'G_448', 'G_253']);
 
 const CONNECTED_CNC_MACHINES = Object.entries(MACHINE_MODEL_MAP)
   .filter(([, model]) => CONNECTED_MODELS.has(model))

@@ -13,6 +13,9 @@ export const GLOBAL_SHIFT_MACHINE_ID = "__GLOBAL__";
 
 export const DEFAULT_MACHINE_SETTINGS = {
     targetJph: 1350,
+    targetJphA: 1350,
+    targetJphB: 1350,
+    targetJphC: 1350,
     workingHoursA: SHIFT_DEFINITIONS.find((s) => s.id === "A")?.defaultWorkingHours || 7.67,
     workingHoursB: SHIFT_DEFINITIONS.find((s) => s.id === "B")?.defaultWorkingHours || 7.67,
     workingHoursC: SHIFT_DEFINITIONS.find((s) => s.id === "C")?.defaultWorkingHours || 6.5,
@@ -42,6 +45,9 @@ class MachineSettings {
                         machineId NVARCHAR(50) NOT NULL,
                         effectiveFrom DATE NOT NULL,
                         targetJph FLOAT NOT NULL DEFAULT 1350,
+                        targetJphA FLOAT NOT NULL DEFAULT 1350,
+                        targetJphB FLOAT NOT NULL DEFAULT 1350,
+                        targetJphC FLOAT NOT NULL DEFAULT 1350,
                         workingHoursA FLOAT NOT NULL DEFAULT 7.67,
                         workingHoursB FLOAT NOT NULL DEFAULT 7.67,
                         workingHoursC FLOAT NOT NULL DEFAULT 6.5,
@@ -59,6 +65,12 @@ class MachineSettings {
                 await executeQuery(`
                     IF COL_LENGTH('mmi_machine_settings', 'shiftBreakupJson') IS NULL
                         ALTER TABLE mmi_machine_settings ADD shiftBreakupJson NVARCHAR(MAX) NULL;
+                    IF COL_LENGTH('mmi_machine_settings', 'targetJphA') IS NULL
+                        ALTER TABLE mmi_machine_settings ADD targetJphA FLOAT NULL;
+                    IF COL_LENGTH('mmi_machine_settings', 'targetJphB') IS NULL
+                        ALTER TABLE mmi_machine_settings ADD targetJphB FLOAT NULL;
+                    IF COL_LENGTH('mmi_machine_settings', 'targetJphC') IS NULL
+                        ALTER TABLE mmi_machine_settings ADD targetJphC FLOAT NULL;
                 `);
             }
             logger.info("mmi_machine_settings table verified/created in MSSQL.");
@@ -142,6 +154,9 @@ class MachineSettings {
                     machineId,
                     CONVERT(VARCHAR(10), effectiveFrom, 23) AS effectiveFrom,
                     targetJph,
+                    targetJphA,
+                    targetJphB,
+                    targetJphC,
                     workingHoursA,
                     workingHoursB,
                     workingHoursC,
@@ -154,10 +169,14 @@ class MachineSettings {
             this.getEffectiveGlobalShiftConfig(prodDate),
         ]);
         const row = rows?.[0];
+        const baseJph = Number(row?.targetJph) > 0 ? Number(row.targetJph) : DEFAULT_MACHINE_SETTINGS.targetJph;
         return {
             machineId,
             effectiveFrom: row?.effectiveFrom || globalCfg.effectiveFrom || null,
-            targetJph: Number(row?.targetJph) > 0 ? Number(row.targetJph) : DEFAULT_MACHINE_SETTINGS.targetJph,
+            targetJph: baseJph,
+            targetJphA: Number(row?.targetJphA) > 0 ? Number(row.targetJphA) : baseJph,
+            targetJphB: Number(row?.targetJphB) > 0 ? Number(row.targetJphB) : baseJph,
+            targetJphC: Number(row?.targetJphC) > 0 ? Number(row.targetJphC) : baseJph,
             workingHoursA: globalCfg.workingHoursA,
             workingHoursB: globalCfg.workingHoursB,
             workingHoursC: globalCfg.workingHoursC,
@@ -172,6 +191,9 @@ class MachineSettings {
                     machineId,
                     CONVERT(VARCHAR(10), effectiveFrom, 23) AS effectiveFrom,
                     targetJph,
+                    targetJphA,
+                    targetJphB,
+                    targetJphC,
                     workingHoursA,
                     workingHoursB,
                     workingHoursC,
@@ -180,7 +202,7 @@ class MachineSettings {
                 FROM mmi_machine_settings
                 WHERE effectiveFrom <= CAST(? AS DATE)
             )
-            SELECT machineId, effectiveFrom, targetJph, workingHoursA, workingHoursB, workingHoursC, updatedAt
+            SELECT machineId, effectiveFrom, targetJph, targetJphA, targetJphB, targetJphC, workingHoursA, workingHoursB, workingHoursC, updatedAt
             FROM Ranked
             WHERE rn = 1`,
             [prodDate]
@@ -195,10 +217,14 @@ class MachineSettings {
         for (const row of rows || []) {
             if (row.machineId === GLOBAL_SHIFT_MACHINE_ID) continue;
             const machineId = normalizeMachineId(row.machineId);
+            const baseJph = Number(row.targetJph) > 0 ? Number(row.targetJph) : DEFAULT_MACHINE_SETTINGS.targetJph;
             map.set(machineId, {
                 machineId,
                 effectiveFrom: row.effectiveFrom || null,
-                targetJph: Number(row.targetJph) > 0 ? Number(row.targetJph) : DEFAULT_MACHINE_SETTINGS.targetJph,
+                targetJph: baseJph,
+                targetJphA: Number(row.targetJphA) > 0 ? Number(row.targetJphA) : baseJph,
+                targetJphB: Number(row.targetJphB) > 0 ? Number(row.targetJphB) : baseJph,
+                targetJphC: Number(row.targetJphC) > 0 ? Number(row.targetJphC) : baseJph,
                 workingHoursA: globalWhA,
                 workingHoursB: globalWhB,
                 workingHoursC: globalWhC,
@@ -212,12 +238,19 @@ class MachineSettings {
         machineId: rawMachineId,
         effectiveFrom,
         targetJph,
+        targetJphA,
+        targetJphB,
+        targetJphC,
         workingHoursA,
         workingHoursB,
         workingHoursC,
     }) {
         const machineId = normalizeMachineId(rawMachineId);
-        const safeJph = Number(targetJph) > 0 ? Number(targetJph) : DEFAULT_MACHINE_SETTINGS.targetJph;
+        const fallbackJph = Number(targetJph) > 0 ? Number(targetJph) : DEFAULT_MACHINE_SETTINGS.targetJph;
+        const safeJphA = Number(targetJphA) > 0 ? Number(targetJphA) : fallbackJph;
+        const safeJphB = Number(targetJphB) > 0 ? Number(targetJphB) : fallbackJph;
+        const safeJphC = Number(targetJphC) > 0 ? Number(targetJphC) : fallbackJph;
+        const safeJph = Number(targetJph) > 0 ? Number(targetJph) : safeJphA;
         const safeA = Number(workingHoursA) > 0 ? Number(workingHoursA) : DEFAULT_MACHINE_SETTINGS.workingHoursA;
         const safeB = Number(workingHoursB) > 0 ? Number(workingHoursB) : DEFAULT_MACHINE_SETTINGS.workingHoursB;
         const safeC = Number(workingHoursC) > 0 ? Number(workingHoursC) : DEFAULT_MACHINE_SETTINGS.workingHoursC;
@@ -229,17 +262,20 @@ class MachineSettings {
              WHEN MATCHED THEN
                  UPDATE SET
                      targetJph = ?,
+                     targetJphA = ?,
+                     targetJphB = ?,
+                     targetJphC = ?,
                      workingHoursA = ?,
                      workingHoursB = ?,
                      workingHoursC = ?,
                      updatedAt = GETDATE()
              WHEN NOT MATCHED THEN
-                 INSERT (machineId, effectiveFrom, targetJph, workingHoursA, workingHoursB, workingHoursC, updatedAt)
-                 VALUES (src.machineId, src.effectiveFrom, ?, ?, ?, ?, GETDATE());`,
+                 INSERT (machineId, effectiveFrom, targetJph, targetJphA, targetJphB, targetJphC, workingHoursA, workingHoursB, workingHoursC, updatedAt)
+                 VALUES (src.machineId, src.effectiveFrom, ?, ?, ?, ?, ?, ?, ?, GETDATE());`,
             [
                 machineId, effectiveFrom,
-                safeJph, safeA, safeB, safeC,
-                safeJph, safeA, safeB, safeC,
+                safeJph, safeJphA, safeJphB, safeJphC, safeA, safeB, safeC,
+                safeJph, safeJphA, safeJphB, safeJphC, safeA, safeB, safeC,
             ]
         );
 
@@ -247,7 +283,12 @@ class MachineSettings {
         await executeQuery(
             `UPDATE mmi_machine_shift_logs
              SET
-                 targetJph = ?,
+                 targetJph = CASE shiftId
+                     WHEN 'A' THEN ?
+                     WHEN 'B' THEN ?
+                     WHEN 'C' THEN ?
+                     ELSE targetJph
+                 END,
                  workingHours = CASE shiftId
                      WHEN 'A' THEN ?
                      WHEN 'B' THEN ?
@@ -256,7 +297,7 @@ class MachineSettings {
                  END,
                  updatedAt = GETDATE()
              WHERE machineId = ? AND prodDate = CAST(? AS DATE)`,
-            [safeJph, safeA, safeB, safeC, machineId, effectiveFrom]
+            [safeJphA, safeJphB, safeJphC, safeA, safeB, safeC, machineId, effectiveFrom]
         );
 
         return this.getEffectiveForMachine(machineId, effectiveFrom);

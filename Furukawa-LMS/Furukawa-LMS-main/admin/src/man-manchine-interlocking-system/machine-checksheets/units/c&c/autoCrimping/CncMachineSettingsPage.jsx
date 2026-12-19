@@ -10,7 +10,7 @@ import {
 } from '../../../../services/machineStatusService';
 
 const EXCLUDED_MACHINES = new Set([13, 20, 21, 22]);
-const CONNECTED_MODELS = new Set(['Alpha_355', 'TRD_301', 'TRD_411F', 'G_448', 'G_253']);
+const CONNECTED_MODELS = new Set(['Alpha_355', 'TRD_411F', 'G_448', 'G_253']);
 
 const DEFAULT_SHIFT_BREAKUP = {
   A: ['06:00 - 07:00', '07:00 - 08:00', '08:00 - 09:00', '09:00 - 10:00', '10:00 - 11:00', '11:00 - 12:00', '12:00 - 13:00', '13:00 - 14:30'],
@@ -63,7 +63,9 @@ function buildInitialRows() {
         machineId: `C&C ${String(num).padStart(2, '0')}`,
         model,
         isConnected: CONNECTED_MODELS.has(model),
-        targetJph: DEFAULT_TARGET_JPH,
+        targetJphA: DEFAULT_TARGET_JPH,
+        targetJphB: DEFAULT_TARGET_JPH,
+        targetJphC: DEFAULT_TARGET_JPH,
         dirty: false,
       };
     });
@@ -119,9 +121,12 @@ export default function CncMachineSettingsPage() {
       setRows(
         buildInitialRows().map((base) => {
           const found = byNum.get(base.num);
+          const fallbackJph = found?.targetJph ?? defaults.targetJph ?? DEFAULT_TARGET_JPH;
           return {
             ...base,
-            targetJph: found?.targetJph ?? defaults.targetJph ?? DEFAULT_TARGET_JPH,
+            targetJphA: found?.targetJphA ?? fallbackJph,
+            targetJphB: found?.targetJphB ?? fallbackJph,
+            targetJphC: found?.targetJphC ?? fallbackJph,
             dirty: false,
           };
         })
@@ -157,10 +162,10 @@ export default function CncMachineSettingsPage() {
     });
   };
 
-  const handleTargetJphChange = (num, value) => {
+  const handleTargetJphChange = (num, field, value) => {
     setSavedNotice('');
     setRows((prev) =>
-      prev.map((row) => (row.num === num ? { ...row, targetJph: value, dirty: true } : row))
+      prev.map((row) => (row.num === num ? { ...row, [field]: value, dirty: true } : row))
     );
   };
 
@@ -182,10 +187,18 @@ export default function CncMachineSettingsPage() {
           workingHoursC: Number.parseFloat(globalShiftConfig.workingHoursC) || 6.5,
           shiftBreakup: globalShiftConfig.shiftBreakup,
         },
-        items: visibleRows.map((row) => ({
-          machineId: row.machineId,
-          targetJph: Number.parseFloat(row.targetJph) || DEFAULT_TARGET_JPH,
-        })),
+        items: visibleRows.map((row) => {
+          const jphA = Number.parseFloat(row.targetJphA) || DEFAULT_TARGET_JPH;
+          const jphB = Number.parseFloat(row.targetJphB) || DEFAULT_TARGET_JPH;
+          const jphC = Number.parseFloat(row.targetJphC) || DEFAULT_TARGET_JPH;
+          return {
+            machineId: row.machineId,
+            targetJph: jphA,
+            targetJphA: jphA,
+            targetJphB: jphB,
+            targetJphC: jphC,
+          };
+        }),
       });
       setRows((prev) => prev.map((r) => ({ ...r, dirty: false })));
       setSavedNotice(
@@ -433,14 +446,21 @@ export default function CncMachineSettingsPage() {
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[11px] tracking-wider">
                 <th className="p-3 whitespace-nowrap">Machine</th>
                 <th className="p-3 whitespace-nowrap">Model</th>
-                <th className="p-3 whitespace-nowrap">Target JPH (All Shifts)</th>
+                <th className="p-3 whitespace-nowrap">Shift A Target JPH</th>
+                <th className="p-3 whitespace-nowrap">Shift B Target JPH</th>
+                <th className="p-3 whitespace-nowrap">Shift C Target JPH</th>
                 <th className="p-3 whitespace-nowrap">Daily Target</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {visibleRows.map((row) => {
-                const jph = Number.parseFloat(row.targetJph) || 0;
-                const dailyTarget = Math.round(jph * totalWorkingHours);
+                const jphA = Number.parseFloat(row.targetJphA) || 0;
+                const jphB = Number.parseFloat(row.targetJphB) || 0;
+                const jphC = Number.parseFloat(row.targetJphC) || 0;
+                const whA = Number.parseFloat(globalShiftConfig.workingHoursA) || 0;
+                const whB = Number.parseFloat(globalShiftConfig.workingHoursB) || 0;
+                const whC = Number.parseFloat(globalShiftConfig.workingHoursC) || 0;
+                const dailyTarget = Math.round(jphA * whA + jphB * whB + jphC * whC);
 
                 return (
                   <tr key={row.num} className={row.dirty ? 'bg-blue-50/40' : 'hover:bg-slate-50/70'}>
@@ -457,8 +477,28 @@ export default function CncMachineSettingsPage() {
                         type="number"
                         min="0"
                         step="1"
-                        value={row.targetJph}
-                        onChange={(e) => handleTargetJphChange(row.num, e.target.value)}
+                        value={row.targetJphA}
+                        onChange={(e) => handleTargetJphChange(row.num, 'targetJphA', e.target.value)}
+                        className="w-28 bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-2.5 text-xs font-bold text-slate-800 outline-none focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                      />
+                    </td>
+                    <td className="p-3">
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={row.targetJphB}
+                        onChange={(e) => handleTargetJphChange(row.num, 'targetJphB', e.target.value)}
+                        className="w-28 bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-2.5 text-xs font-bold text-slate-800 outline-none focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                      />
+                    </td>
+                    <td className="p-3">
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={row.targetJphC}
+                        onChange={(e) => handleTargetJphChange(row.num, 'targetJphC', e.target.value)}
                         className="w-28 bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-2.5 text-xs font-bold text-slate-800 outline-none focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                       />
                     </td>

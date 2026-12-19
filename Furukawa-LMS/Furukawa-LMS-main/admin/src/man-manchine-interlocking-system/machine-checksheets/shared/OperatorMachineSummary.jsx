@@ -9,7 +9,7 @@ import {
   subscribeMachineStatusStream,
 } from '../../services/machineStatusService';
 
-const CONNECTED_MODELS = new Set(['Alpha_355', 'TRD_301', 'TRD_411F', 'G_448', 'G_253']);
+const CONNECTED_MODELS = new Set(['Alpha_355', 'TRD_411F', 'G_448', 'G_253']);
 const DEFAULT_TARGET_JPH = 1350;
 
 const DEFAULT_SHIFTS = [

@@ -873,6 +873,10 @@ function DurationMinCell({ value, readOnly, onChange, cellRef, requiredActionAll
 
 
 
+const METADATA_CACHE_TTL_MS = 5 * 60 * 1000;
+let cachedMetadataEmployees = null;
+let cachedMetadataTimestamp = 0;
+
 export default function PDCASheet({
   topic,
   onBack,
@@ -999,7 +1003,11 @@ export default function PDCASheet({
   // Database-backed employee master records
   // Database-backed employee master records (initialized above)
 
-  const [dbEmployees, setDbEmployees] = useState(VERIFIED_EMPLOYEE_MASTER);
+  const [dbEmployees, setDbEmployees] = useState(() =>
+    cachedMetadataEmployees && (Date.now() - cachedMetadataTimestamp < METADATA_CACHE_TTL_MS)
+      ? cachedMetadataEmployees
+      : VERIFIED_EMPLOYEE_MASTER
+  );
   const isSameDepartmentAsSheet = useMemo(
     () => Boolean(topic?.id && isUserInSameDepartmentAsRecord(topic, authUser || effectiveUser, dbEmployees)),
     [topic, authUser, effectiveUser, dbEmployees]
@@ -1029,13 +1037,20 @@ export default function PDCASheet({
   // Database-backed employee master records
   // Database-backed employee master records (initialized above)
 
-  // Fetch verified employee records from database via metadata API
+  // Fetch verified employee records from database via metadata API (cached across opens)
   useEffect(() => {
+    if (cachedMetadataEmployees && (Date.now() - cachedMetadataTimestamp < METADATA_CACHE_TTL_MS)) {
+      return undefined;
+    }
     let active = true;
     pdcaApi.getMetadata().then(meta => {
       if (!active || !meta) return;
       if (Array.isArray(meta.employees) && meta.employees.length > 0) {
-        setDbEmployees(meta.employees);
+        cachedMetadataEmployees = meta.employees;
+        cachedMetadataTimestamp = Date.now();
+        startTransition(() => {
+          setDbEmployees(meta.employees);
+        });
       }
     }).catch(err => {
       console.warn('Could not fetch employee metadata from database:', err);
@@ -1331,7 +1346,7 @@ export default function PDCASheet({
   const canShowRowActions = Boolean(canEditEntireSheet || canAddRow || canDeleteRow);
   const hasEditAccess = Boolean(!readOnly && (isSheetManager || hasAnyRowResponsible));
   const effectiveReadOnly = Boolean(readOnly || !hasEditAccess);
-  const missingRequiredInputs = rows.flatMap((row, rowIndex) => {
+  const missingRequiredInputs = useMemo(() => rows.flatMap((row, rowIndex) => {
     if (!row.date?.trim()) return [];
     const missing = [];
     if (['Not - Confirmed', 'Not-Confirmed'].includes((row.confirmation || '').trim()) && getMissingConfirmationMandatoryFields(row).length === 0 && !row.instruction?.trim()) {
@@ -1345,7 +1360,7 @@ export default function PDCASheet({
       if (!reason.trim()) missing.push({ type: 'revision', rowIndex, revisionIndex, key: `revision:${rowIndex}:${revisionIndex}` });
     });
     return missing;
-  });
+  }), [rows]);
   const mustCompleteRequiredInput = missingRequiredInputs.length > 0;
   const requiredInputKey = missingRequiredInputs.map((item) => item.key).join('|');
 
@@ -2582,18 +2597,25 @@ export default function PDCASheet({
 
       if (backendHasContent) {
         finalRows = savedSheet.rows.map(normalizeRow);
-        setRows(finalRows);
+        startTransition(() => {
+          setRows(finalRows);
+        });
         try {
           if (typeof window !== 'undefined' && window.localStorage && topic?.id) {
-            window.localStorage.setItem(`lpa_pdca_saved_${topic.id}`, JSON.stringify({
+            const payload = JSON.stringify({
               rows: finalRows,
               headerInfo: finalHeader
-            }));
+            });
+            if (payload.length <= 1500000) {
+              window.localStorage.setItem(`lpa_pdca_saved_${topic.id}`, payload);
+            }
           }
         } catch { }
       } else if (!localHasContent && Array.isArray(savedSheet.rows) && savedSheet.rows.length > 0) {
         finalRows = savedSheet.rows.map(normalizeRow);
-        setRows(finalRows);
+        startTransition(() => {
+          setRows(finalRows);
+        });
       } else if (localHasContent && !backendHasContent) {
         finalRows = rows.map(normalizeRow);
         // Sync local populated rows to backend fallback so server persists them
@@ -2602,7 +2624,9 @@ export default function PDCASheet({
         });
       } else {
         finalRows = Array.isArray(rows) && rows.length > 0 ? rows.map(normalizeRow) : Array.from({ length: 10 }, createTopicDefaultRow);
-        setRows(finalRows);
+        startTransition(() => {
+          setRows(finalRows);
+        });
       }
       // Update baseline after successful backend load
       syncBaselineFromSheet(finalRows, finalHeader);
@@ -4404,16 +4428,66 @@ export default function PDCASheet({
   const [deptFilterSearch, setDeptFilterSearch] = useState('');
   const respDeptFilterRef = useRef(null);
   const [crossSheetLpaRows, setCrossSheetLpaRows] = useState([]);
+  const [companionRawSheets, setCompanionRawSheets] = useState([]);
 
-  // Hydrate rows from companion LPA PDCA sheets (e.g. C&C when viewing Assembly, or Assembly when viewing C&C)
-  // so assigned departments across both sheets are connected in the Department filter options and cross-sheet results.
+  // Defer and parallelize companion sheet loading so the main sheet paints immediately.
   useEffect(() => {
     if (!isLpaObservationSheet || !Array.isArray(companionLpaPdcaSheets) || companionLpaPdcaSheets.length === 0) {
+      setCompanionRawSheets([]);
       setCrossSheetLpaRows([]);
       return undefined;
     }
 
     let cancelled = false;
+    const timer = setTimeout(async () => {
+      const results = await Promise.all(
+        companionLpaPdcaSheets.map(async (comp) => {
+          if (!comp?.id) return null;
+          let rawRows = Array.isArray(comp.sheet?.rows) && comp.sheet.rows.length > 0 ? comp.sheet.rows : null;
+          if (!rawRows) {
+            try {
+              const cached = localStorage.getItem(`lpa_pdca_saved_${comp.id}`);
+              if (cached) {
+                const parsed = JSON.parse(cached);
+                if (Array.isArray(parsed?.rows) && parsed.rows.length > 0) {
+                  rawRows = parsed.rows;
+                }
+              }
+            } catch { }
+          }
+          if (!rawRows) {
+            try {
+              const fetched = await pdcaApi.getSheet(comp.id);
+              if (Array.isArray(fetched?.rows) && fetched.rows.length > 0) {
+                rawRows = fetched.rows;
+              }
+            } catch { }
+          }
+          if (!rawRows) return null;
+          return { comp, rawRows };
+        })
+      );
+
+      if (!cancelled) {
+        startTransition(() => {
+          setCompanionRawSheets(results.filter(Boolean));
+        });
+      }
+    }, 0);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isLpaObservationSheet, companionLpaPdcaSheets]);
+
+  // Only run heavy normalizeRow on companion rows when a Department filter is actually selected.
+  useEffect(() => {
+    if (!isLpaObservationSheet || respDeptFilters.length === 0 || companionRawSheets.length === 0) {
+      setCrossSheetLpaRows([]);
+      return;
+    }
+
     const hasMeaningfulContent = (r) => Boolean(
       r?.date?.trim() ||
       r?.observation?.trim() ||
@@ -4425,57 +4499,25 @@ export default function PDCASheet({
       r?.responsiblePersonDept?.trim()
     );
 
-    const loadCompanionRows = async () => {
-      const collected = [];
-      for (const comp of companionLpaPdcaSheets) {
-        if (!comp?.id) continue;
-        let rawRows = Array.isArray(comp.sheet?.rows) && comp.sheet.rows.length > 0 ? comp.sheet.rows : null;
-        if (!rawRows) {
-          try {
-            const cached = localStorage.getItem(`lpa_pdca_saved_${comp.id}`);
-            if (cached) {
-              const parsed = JSON.parse(cached);
-              if (Array.isArray(parsed?.rows) && parsed.rows.length > 0) {
-                rawRows = parsed.rows;
-              }
-            }
-          } catch { }
-        }
-        if (!rawRows) {
-          try {
-            const fetched = await pdcaApi.getSheet(comp.id);
-            if (Array.isArray(fetched?.rows) && fetched.rows.length > 0) {
-              rawRows = fetched.rows;
-            }
-          } catch { }
-        }
-        if (!rawRows) continue;
-
-        const compSectionLabel = comp.sectionLabel || (String(comp.section || '').toLowerCase() === 'cc' ? 'C&C' : 'Assembly');
-        rawRows.forEach((rawRow, rIdx) => {
-          if (!hasMeaningfulContent(rawRow)) return;
-          const normalized = normalizeRow(rawRow, rIdx, compSectionLabel);
-          collected.push({
-            ...normalized,
-            _isCrossSheet: true,
-            _sourceSheetId: comp.id,
-            _sourceSheetTitle: comp.title || compSectionLabel,
-            _sourceSectionLabel: compSectionLabel,
-            _crossSheetKey: `${comp.id}-${normalized.rowId || rIdx}`,
-            _sourceRowIndex: rIdx,
-          });
+    const collected = [];
+    for (const { comp, rawRows } of companionRawSheets) {
+      const compSectionLabel = comp.sectionLabel || (String(comp.section || '').toLowerCase() === 'cc' ? 'C&C' : 'Assembly');
+      rawRows.forEach((rawRow, rIdx) => {
+        if (!hasMeaningfulContent(rawRow)) return;
+        const normalized = normalizeRow(rawRow, rIdx, compSectionLabel);
+        collected.push({
+          ...normalized,
+          _isCrossSheet: true,
+          _sourceSheetId: comp.id,
+          _sourceSheetTitle: comp.title || compSectionLabel,
+          _sourceSectionLabel: compSectionLabel,
+          _crossSheetKey: `${comp.id}-${normalized.rowId || rIdx}`,
+          _sourceRowIndex: rIdx,
         });
-      }
-      if (!cancelled) {
-        setCrossSheetLpaRows(collected);
-      }
-    };
-
-    loadCompanionRows();
-    return () => {
-      cancelled = true;
-    };
-  }, [isLpaObservationSheet, companionLpaPdcaSheets]);
+      });
+    }
+    setCrossSheetLpaRows(collected);
+  }, [isLpaObservationSheet, respDeptFilters.length, companionRawSheets]);
 
   useEffect(() => {
     if (!isRespDeptFilterOpen) return undefined;
@@ -4494,8 +4536,10 @@ export default function PDCASheet({
       getRowResponsibleDepartments(r).forEach((d) => set.add(d));
     });
     if (isLpaObservationSheet) {
-      crossSheetLpaRows.forEach((r) => {
-        getRowResponsibleDepartments(r).forEach((d) => set.add(d));
+      companionRawSheets.forEach(({ rawRows }) => {
+        rawRows.forEach((r) => {
+          getRowResponsibleDepartments(r).forEach((d) => set.add(d));
+        });
       });
       if (Array.isArray(companionLpaPdcaSheets)) {
         companionLpaPdcaSheets.forEach((comp) => {
@@ -4507,7 +4551,7 @@ export default function PDCASheet({
       }
     }
     return Array.from(set);
-  }, [rows, crossSheetLpaRows, getRowResponsibleDepartments, isLpaObservationSheet, companionLpaPdcaSheets]);
+  }, [rows, companionRawSheets, getRowResponsibleDepartments, isLpaObservationSheet, companionLpaPdcaSheets]);
 
   const filteredDeptOptions = useMemo(() => {
     if (!deptFilterSearch.trim()) return allDepartmentOptions;

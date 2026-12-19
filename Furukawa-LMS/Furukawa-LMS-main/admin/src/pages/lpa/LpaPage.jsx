@@ -220,7 +220,7 @@ function LpaPageContent({ viewContext }) {
 
   useEffect(() => {
     loadBackendPdcaSheets();
-  }, [loadBackendPdcaSheets, activeSection, selectedUnit, pdcaSaveVersion]);
+  }, [loadBackendPdcaSheets, selectedUnit, pdcaSaveVersion]);
   const [searchQuery, setSearchQuery] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');

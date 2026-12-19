@@ -1112,11 +1112,15 @@ export default function PDCASheet({
       staffEmployees = [{ name: staffName, code: staffId, department: dept }];
     }
 
-    const fallbackDept = defaultDeptOverride !== null ? defaultDeptOverride : lpaDefaultDepartment;
-    const departments = Array.isArray(row.departments) && row.departments.length > 0
+    // Guard against Array.prototype.map(normalizeRow) passing the entire rows array as the 3rd argument.
+    const fallbackDept = typeof defaultDeptOverride === 'string' ? defaultDeptOverride : lpaDefaultDepartment;
+    const rawDepts = Array.isArray(row.departments) && row.departments.length > 0
       ? row.departments
       : (row.department ? [row.department] : (fallbackDept ? [fallbackDept] : []));
-    const department = departments[0] || row.department || '';
+    const departments = rawDepts
+      .map((d) => (typeof d === 'string' ? d.trim() : (typeof d?.name === 'string' ? d.name.trim() : (typeof d?.department === 'string' ? d.department.trim() : ''))))
+      .filter(Boolean);
+    const department = departments[0] || (typeof row.department === 'string' ? row.department : '') || '';
 
     const section = row.section || '';
     const sectionId = row.sectionId ?? row.lineAreaSectionId ?? null;

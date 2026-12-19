@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ComposedChart,
   BarChart,
@@ -151,6 +151,29 @@ export default function CncDailyProductionGraph({
   const [hourlySummary, setHourlySummary] = useState(null);
   const [hourlyBreakupSlots, setHourlyBreakupSlots] = useState(null);
   const [hourlyLoading, setHourlyLoading] = useState(false);
+  const hoveredMachineRef = useRef(null);
+  const hoveredShiftRef = useRef(null);
+
+  const openHourlyBreakup = useCallback(
+    (sid, machineLabel) => {
+      if (!sid || !machineLabel) return;
+      setSelectedHourlyShift(sid);
+      setHourlyLoading(true);
+      Promise.all([
+        fetchCcProcessSummary(machineLabel, selectedDate, sid),
+        fetchMachineSettings(selectedDate).catch(() => null),
+      ])
+        .then(([sumRes, setRes]) => {
+          setHourlySummary(sumRes);
+          setHourlyBreakupSlots(setRes?.globalShiftConfig?.shiftBreakup?.[sid] || null);
+        })
+        .catch(() => {
+          setHourlySummary(null);
+        })
+        .finally(() => setHourlyLoading(false));
+    },
+    [selectedDate]
+  );
 
   const isFullScreen = externalFullScreen ?? internalFullScreen;
   const setIsFullScreen = useCallback(
@@ -485,11 +508,23 @@ export default function CncDailyProductionGraph({
         </div>
       ) : (
         <div className="w-full overflow-x-auto pt-2 pb-1">
+          <style>{`
+            .cnc-target-line, .cnc-target-line * { pointer-events: none !important; }
+            .recharts-label-list, .recharts-label-list * { pointer-events: none !important; }
+          `}</style>
           <div
             style={{
               minWidth: `${Math.max(480, chartData.length * 58)}px`,
               height: isFullScreen ? 'calc(100vh - 300px)' : 390,
               minHeight: isFullScreen ? 420 : undefined,
+              cursor: 'pointer',
+            }}
+            onClick={() => {
+              const num = hoveredMachineRef.current;
+              if (num != null) {
+                setSelectedHourlyShift(null);
+                setSelectedMachineNum(num);
+              }
             }}
           >
             <ResponsiveContainer width="100%" height="100%">
@@ -497,13 +532,11 @@ export default function CncDailyProductionGraph({
                 data={chartData}
                 barCategoryGap="12%"
                 margin={{ top: 32, right: 16, left: 6, bottom: 8 }}
-                style={{ cursor: 'pointer' }}
-                onClick={(chartState) => {
-                  const clicked = chartState?.activePayload?.[0]?.payload;
-                  if (clicked?.num != null) {
-                    setSelectedHourlyShift(null);
-                    setSelectedMachineNum(clicked.num);
-                  }
+                onMouseMove={(chartState) => {
+                  hoveredMachineRef.current = chartState?.activePayload?.[0]?.payload?.num ?? null;
+                }}
+                onMouseLeave={() => {
+                  hoveredMachineRef.current = null;
                 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
@@ -534,14 +567,6 @@ export default function CncDailyProductionGraph({
                   radius={[6, 6, 0, 0]}
                   maxBarSize={48}
                   isAnimationActive={false}
-                  className="cursor-pointer"
-                  onClick={(barData) => {
-                    const num = barData?.payload?.num ?? barData?.num;
-                    if (num != null) {
-                      setSelectedHourlyShift(null);
-                      setSelectedMachineNum(num);
-                    }
-                  }}
                 >
                   {chartData.map((entry) => {
                     const met = entry.activeValue >= entry.activeTarget;
@@ -563,6 +588,7 @@ export default function CncDailyProductionGraph({
                   />
                 </Bar>
                 <Line
+                  className="cnc-target-line"
                   key={`target-line-${selectedShift}-${selectedDate}-${onlyG448}`}
                   type="monotone"
                   dataKey="activeTarget"
@@ -640,7 +666,14 @@ export default function CncDailyProductionGraph({
               </button>
             </div>
 
-            <div className="w-full h-[300px]">
+            <div
+              className="w-full h-[300px]"
+              style={{ cursor: 'pointer' }}
+              onClick={() => {
+                const sid = hoveredShiftRef.current;
+                if (sid) openHourlyBreakup(sid, selectedMachine.label);
+              }}
+            >
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart
                   data={[
@@ -664,24 +697,11 @@ export default function CncDailyProductionGraph({
                     },
                   ]}
                   margin={{ top: 32, right: 24, left: 8, bottom: 8 }}
-                  style={{ cursor: 'pointer' }}
-                  onClick={(chartState) => {
-                    const sid = chartState?.activePayload?.[0]?.payload?.shiftId;
-                    if (!sid) return;
-                    setSelectedHourlyShift(sid);
-                    setHourlyLoading(true);
-                    Promise.all([
-                      fetchCcProcessSummary(selectedMachine.label, selectedDate, sid),
-                      fetchMachineSettings(selectedDate).catch(() => null),
-                    ])
-                      .then(([sumRes, setRes]) => {
-                        setHourlySummary(sumRes);
-                        setHourlyBreakupSlots(setRes?.globalShiftConfig?.shiftBreakup?.[sid] || null);
-                      })
-                      .catch(() => {
-                        setHourlySummary(null);
-                      })
-                      .finally(() => setHourlyLoading(false));
+                  onMouseMove={(chartState) => {
+                    hoveredShiftRef.current = chartState?.activePayload?.[0]?.payload?.shiftId ?? null;
+                  }}
+                  onMouseLeave={() => {
+                    hoveredShiftRef.current = null;
                   }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
@@ -709,24 +729,6 @@ export default function CncDailyProductionGraph({
                     maxBarSize={68}
                     isAnimationActive={false}
                     className="cursor-pointer"
-                    onClick={(barData) => {
-                      const sid = barData?.payload?.shiftId ?? barData?.shiftId;
-                      if (!sid) return;
-                      setSelectedHourlyShift(sid);
-                      setHourlyLoading(true);
-                      Promise.all([
-                        fetchCcProcessSummary(selectedMachine.label, selectedDate, sid),
-                        fetchMachineSettings(selectedDate).catch(() => null),
-                      ])
-                        .then(([sumRes, setRes]) => {
-                          setHourlySummary(sumRes);
-                          setHourlyBreakupSlots(setRes?.globalShiftConfig?.shiftBreakup?.[sid] || null);
-                        })
-                        .catch(() => {
-                          setHourlySummary(null);
-                        })
-                        .finally(() => setHourlyLoading(false));
-                    }}
                   >
                     {[
                       { val: selectedMachine.shiftA, tgt: selectedMachine.targetA, key: 'A' },
@@ -746,6 +748,7 @@ export default function CncDailyProductionGraph({
                     />
                   </Bar>
                   <Line
+                    className="cnc-target-line"
                     type="monotone"
                     dataKey="activeTarget"
                     name="Target"

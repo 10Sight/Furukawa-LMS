@@ -97,7 +97,13 @@ const addToBucket = (bucket, category) => {
   bucket[category] += 1;
 };
 // A leading cumulative slot ('prev' or 'live') shown before the period's own bars
-const makeCumulSlot = (cumulKind, label, fullDateStr) => ({ cumulKind, label, fullDateStr, ...emptyCounts() });
+const makeCumulSlot = (cumulKind, label, fullDateStr, filterMeta = null) => ({
+  cumulKind,
+  label,
+  fullDateStr,
+  filterMeta,
+  ...emptyCounts()
+});
 
 function FilterSelect({ label, value, onChange, options }) {
   return (
@@ -132,6 +138,8 @@ export default function PDCAMonthlyGraph({
   rows = [],
   currentDate = '',
   topic = null,
+  graphFilter = null,
+  setGraphFilter = null,
   onHide
 }) {
   const [viewTimeframe, setViewTimeframe] = useState('daily'); // 'daily' | 'monthly' | 'yearly'
@@ -139,6 +147,10 @@ export default function PDCAMonthlyGraph({
   const [showCumulativeSection, setShowCumulativeSection] = useState(false);
   const [isCumulativeCollapsed, setIsCumulativeCollapsed] = useState(false);
   const scrollContainerRef = useRef(null);
+
+  useEffect(() => {
+    setGraphFilter?.(null);
+  }, [topic?.id, setGraphFilter]);
 
   // Bar series visibility toggles
   const [visibleSeries, setVisibleSeries] = useState({
@@ -275,7 +287,7 @@ export default function PDCAMonthlyGraph({
     if (!pdcaStart) return slots;
     for (let y = pdcaStart.year; y < uptoYear; y++) {
       const from = y === pdcaStart.year && pdcaStart.month > 0 ? ` (from ${FULL_MONTH_NAMES[pdcaStart.month]})` : '';
-      slots.set(y, makeCumulSlot('prev', `${y} Cumul`, `${y} Cumulative${from}`));
+      slots.set(y, makeCumulSlot('prev', `${y} Cumul`, `${y} Cumulative${from}`, { kind: 'year', year: y, label: `${y} Cumul` }));
     }
     return slots;
   };
@@ -293,7 +305,8 @@ export default function PDCAMonthlyGraph({
         monthSlots.set(m, makeCumulSlot(
           'prev',
           `${MONTH_NAMES[m]} Cumul`,
-          `${FULL_MONTH_NAMES[m]} ${selectedYear} Cumulative`
+          `${FULL_MONTH_NAMES[m]} ${selectedYear} Cumulative`,
+          { kind: 'month', year: selectedYear, month: m, label: `${MONTH_NAMES[m]} ${selectedYear}` }
         ));
       }
     }
@@ -301,18 +314,21 @@ export default function PDCAMonthlyGraph({
     const liveSlot = makeCumulSlot(
       'live',
       `${MONTH_NAMES[selectedMonth]} Live`,
-      `Live Cumulative (${FULL_MONTH_NAMES[selectedMonth]} ${selectedYear})`
+      `Live Cumulative (${FULL_MONTH_NAMES[selectedMonth]} ${selectedYear})`,
+      { kind: 'month', year: selectedYear, month: selectedMonth, label: `${MONTH_NAMES[selectedMonth]} ${selectedYear}` }
     );
 
     const days = [];
     for (let d = 1; d <= daysInSelectedMonth; d++) {
       const dateKey = toDateKey(selectedYear, selectedMonth, d);
+      const dayLabel = `${d} ${MONTH_NAMES[selectedMonth]}`;
       days.push({
         isCurrentDate: dateKey === targetTodayStr || dateKey === realTodayStr,
         isYesterday: dateKey === yesterdayStr,
         day: d,
-        label: `${d} ${MONTH_NAMES[selectedMonth]}`,
+        label: dayLabel,
         fullDateStr: dateKey,
+        filterMeta: { kind: 'day', dateKey, label: dayLabel },
         ...emptyCounts()
       });
     }
@@ -341,6 +357,7 @@ export default function PDCAMonthlyGraph({
       fullName: FULL_MONTH_NAMES[idx],
       label: name,
       monthIndex: idx,
+      filterMeta: { kind: 'month', year: selectedYear, month: idx, label: `${name} ${selectedYear}` },
       ...emptyCounts()
     }));
     activeItems.forEach(item => {
@@ -354,7 +371,12 @@ export default function PDCAMonthlyGraph({
   // Monthly view dataset: [Past year cumulatives (from PDCA start)…, Live current year, Jan … Dec]
   const monthlyDataset = useMemo(() => {
     const yearSlots = buildPastYearSlots(selectedYear);
-    const liveSlot = makeCumulSlot('live', `${selectedYear} Live`, `Live Cumulative (${selectedYear})`);
+    const liveSlot = makeCumulSlot(
+      'live',
+      `${selectedYear} Live`,
+      `Live Cumulative (${selectedYear})`,
+      { kind: 'year', year: selectedYear, label: `${selectedYear} Live` }
+    );
     activeItems.forEach(item => {
       const slot = yearSlots.get(item.year);
       if (slot) addToBucket(slot, item.category);
@@ -371,7 +393,7 @@ export default function PDCAMonthlyGraph({
     const years = [...availableYears].sort((a, b) => a - b);
     const byYear = new Map();
     const data = years.map(y => {
-      const entry = { year: y, label: String(y), ...emptyCounts() };
+      const entry = { year: y, label: String(y), filterMeta: { kind: 'year', year: y, label: String(y) }, ...emptyCounts() };
       byYear.set(y, entry);
       return entry;
     });
@@ -446,7 +468,7 @@ export default function PDCAMonthlyGraph({
 
   // SVG Chart Geometry
   const slotCount = currentDataset.length;
-  const minSlotWidth = viewTimeframe === 'daily' ? 118 : viewTimeframe === 'monthly' ? 124 : 180;
+  const minSlotWidth = viewTimeframe === 'daily' ? 155 : viewTimeframe === 'monthly' ? 160 : 220;
   const padding = { top: 28, right: 25, bottom: 56, left: 52 };
   // Yearly usually has only a few slots: size it to its content (drawn at natural size,
   // centered) instead of stretching one or two columns across the whole card.
@@ -462,6 +484,32 @@ export default function PDCAMonthlyGraph({
   const getY = (val) => padding.top + graphHeight - (val / maxChartValue) * graphHeight;
   const slotWidth = graphWidth / slotCount;
   const getXCenter = (idx) => padding.left + idx * slotWidth + slotWidth / 2;
+
+  const isSlotSelected = (meta) => {
+    if (!graphFilter || !meta) return false;
+    if (graphFilter.kind !== meta.kind) return false;
+    if (meta.kind === 'day') return graphFilter.dateKey === meta.dateKey;
+    if (meta.kind === 'month') return graphFilter.year === meta.year && graphFilter.month === meta.month;
+    if (meta.kind === 'year') return graphFilter.year === meta.year;
+    return meta.kind === 'all';
+  };
+
+  const handleGraphFilterToggle = (meta, seriesKey = null) => {
+    if (!setGraphFilter || !meta) return;
+    const normalizedStatus = seriesKey && seriesKey !== 'total' ? seriesKey : null;
+    const statusObj = normalizedStatus ? SERIES.find((s) => s.key === normalizedStatus) : null;
+    const sameSlot = isSlotSelected(meta);
+    const sameStatus = (graphFilter?.statusKey || null) === normalizedStatus;
+    if (sameSlot && sameStatus) {
+      setGraphFilter(null);
+      return;
+    }
+    setGraphFilter({
+      ...meta,
+      statusKey: normalizedStatus,
+      statusLabel: normalizedStatus ? (statusObj?.label || normalizedStatus) : 'Total'
+    });
+  };
 
   const yTicks = useMemo(() => {
     const ticks = [];
@@ -512,6 +560,20 @@ export default function PDCAMonthlyGraph({
               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-50 text-slate-600 border border-slate-200">
                 {activeItems.length} Observations
               </span>
+              {graphFilter && setGraphFilter && (
+                <button
+                  type="button"
+                  onClick={() => setGraphFilter(null)}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 cursor-pointer shadow-xs transition-colors"
+                  title="Clear graph filter"
+                >
+                  <span>
+                    Filtered: {graphFilter.label}
+                    {graphFilter.statusLabel ? ` · ${graphFilter.statusLabel}` : ''}
+                  </span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
             </CardTitle>
             <CardDescription className="text-xs text-slate-500">
               {viewTimeframe === 'daily'
@@ -802,6 +864,7 @@ export default function PDCAMonthlyGraph({
                       {currentDataset.map((item, idx) => {
                         const xCenter = getXCenter(idx);
                         const isHovered = hoveredIndex === idx;
+                        const isSlotActive = isSlotSelected(item.filterMeta);
                         const colX = padding.left + idx * slotWidth;
 
                         // Only series with data (> 0) and enabled get a bar
@@ -810,10 +873,10 @@ export default function PDCAMonthlyGraph({
                           .map(s => ({ key: s.key, val: item[s.key], grad: s.grad, textClass: s.textClass }));
 
                         const barCount = activeBarsForSlot.length;
-                        const maxBarGroupW = slotWidth * 0.86;
+                        const maxBarGroupW = slotWidth * 0.90;
                         const barGap = 4;
                         const calculatedBarW = barCount > 0
-                          ? Math.min(28, Math.max(10, (maxBarGroupW - (barCount - 1) * barGap) / barCount))
+                          ? Math.min(44, Math.max(16, (maxBarGroupW - (barCount - 1) * barGap) / barCount))
                           : 0;
                         const totalBarsW = barCount > 0 ? barCount * calculatedBarW + (barCount - 1) * barGap : 0;
                         const barStartX = xCenter - totalBarsW / 2;
@@ -821,13 +884,16 @@ export default function PDCAMonthlyGraph({
                         let colFill = 'transparent';
                         let colStroke = 'none';
                         let colDash = 'none';
-                        if (isHovered) colFill = 'rgba(59, 130, 246, 0.12)';
+                        if (isSlotActive) {
+                          colFill = 'rgba(37, 99, 235, 0.14)';
+                          colStroke = '#2563EB';
+                        } else if (isHovered) colFill = 'rgba(59, 130, 246, 0.12)';
                         else if (item.cumulKind === 'prev') colFill = 'rgba(148, 163, 184, 0.12)';
                         else if (item.cumulKind === 'live') colFill = 'rgba(99, 102, 241, 0.08)';
-                        if (item.cumulKind === 'prev') {
+                        if (!isSlotActive && item.cumulKind === 'prev') {
                           colStroke = 'rgba(100, 116, 139, 0.35)';
                           colDash = '3 3';
-                        } else if (item.cumulKind === 'live') {
+                        } else if (!isSlotActive && item.cumulKind === 'live') {
                           colStroke = 'rgba(99, 102, 241, 0.35)';
                         }
 
@@ -835,7 +901,7 @@ export default function PDCAMonthlyGraph({
                           ? 'fill-slate-600 font-extrabold'
                           : item.cumulKind === 'live'
                           ? 'fill-indigo-700 font-extrabold'
-                          : isHovered
+                          : isSlotActive || isHovered
                           ? 'fill-blue-600 font-bold'
                           : item.total > 0
                           ? 'fill-slate-700 font-bold'
@@ -846,6 +912,7 @@ export default function PDCAMonthlyGraph({
                             key={idx}
                             onMouseEnter={() => setHoveredIndex(idx)}
                             onMouseLeave={() => setHoveredIndex(null)}
+                            onClick={() => handleGraphFilterToggle(item.filterMeta, null)}
                             className="cursor-pointer"
                           >
                             {/* Column background (full height to prevent hover gaps) */}
@@ -877,14 +944,31 @@ export default function PDCAMonthlyGraph({
                               const bx = barStartX + bIdx * (calculatedBarW + barGap);
                               const by = getY(b.val);
                               const bh = Math.max(2, graphHeight - (by - padding.top));
+                              const isBarDimmed =
+                                isSlotActive &&
+                                graphFilter?.statusKey &&
+                                graphFilter.statusKey !== b.key;
+                              const isBarSelected =
+                                isSlotActive &&
+                                graphFilter?.statusKey === b.key;
                               return (
-                                <g key={b.key}>
+                                <g
+                                  key={b.key}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleGraphFilterToggle(item.filterMeta, b.key);
+                                  }}
+                                  style={{ opacity: isBarDimmed ? 0.35 : 1 }}
+                                  className="cursor-pointer"
+                                >
                                   <rect
                                     x={bx}
                                     y={by}
                                     width={calculatedBarW}
                                     height={bh}
                                     fill={b.grad}
+                                    stroke={isBarSelected ? '#1E40AF' : 'none'}
+                                    strokeWidth={isBarSelected ? 2 : 0}
                                     rx="3"
                                     className="transition-all duration-200 hover:brightness-110"
                                   />

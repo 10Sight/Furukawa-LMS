@@ -6,7 +6,13 @@ import PDCAMonthlyGraph from './PDCAMonthlyGraph';
  * PDCA status graph shown above the PDCA sheet,
  * with a Hide / Show toggle.
  */
-export default function PDCAGraphSection({ rows = [], currentDate = '', topic = null }) {
+export default function PDCAGraphSection({
+  rows = [],
+  currentDate = '',
+  topic = null,
+  graphFilter = null,
+  setGraphFilter = null
+}) {
   const [isVisible, setIsVisible] = useState(true);
 
   if (!isVisible) {
@@ -35,6 +41,8 @@ export default function PDCAGraphSection({ rows = [], currentDate = '', topic = 
       rows={rows}
       currentDate={currentDate}
       topic={topic}
+      graphFilter={graphFilter}
+      setGraphFilter={setGraphFilter}
       onHide={() => setIsVisible(false)}
     />
   );

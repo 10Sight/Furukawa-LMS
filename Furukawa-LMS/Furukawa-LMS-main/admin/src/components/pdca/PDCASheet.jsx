@@ -1356,6 +1356,7 @@ export default function PDCASheet({
   // Status Column Header multi-select filter state
   const STATUS_FILTER_OPTIONS = useMemo(() => ['In-Progress', 'Done', 'Delay', 'Not-Started'], []);
   const [statusFilters, setStatusFilters] = useState([]);
+  const [graphFilter, setGraphFilter] = useState(null);
   const [isStatusFilterOpen, setIsStatusFilterOpen] = useState(false);
   const statusFilterRef = useRef(null);
 
@@ -6267,12 +6268,65 @@ export default function PDCASheet({
     )
   );
 
+  const matchesGraphFilter = useCallback((row) => {
+    if (!graphFilter) return true;
+    const hasContent = Boolean(
+      row?.observation ||
+      row?.counterMeasure ||
+      row?.rootCause ||
+      row?.lineArea ||
+      row?.department ||
+      row?.staffEmployee ||
+      row?.date ||
+      row?.responseDate ||
+      row?.status
+    );
+    if (!hasContent && !row?.date) return false;
+
+    const defaultDateStr = formDate || topic?.date;
+    const dateStr = row?.date || defaultDateStr || new Date().toISOString().slice(0, 10);
+    let parsedDate = new Date(dateStr);
+    if (isNaN(parsedDate.getTime())) {
+      const parts = String(dateStr).split(/[-/]/);
+      if (parts.length === 3) {
+        if (parts[0].length === 4) {
+          parsedDate = new Date(parts[0], parseInt(parts[1], 10) - 1, parts[2]);
+        } else {
+          const y = parts[2].length === 2 ? 2000 + parseInt(parts[2], 10) : parseInt(parts[2], 10);
+          parsedDate = new Date(y, parseInt(parts[1], 10) - 1, parts[0]);
+        }
+      }
+    }
+    const valid = !isNaN(parsedDate.getTime());
+    const fallbackD = defaultDateStr ? new Date(defaultDateStr) : new Date();
+    const safeFallback = !isNaN(fallbackD.getTime()) ? fallbackD : new Date();
+    const year = valid ? parsedDate.getFullYear() : safeFallback.getFullYear();
+    const month = valid ? parsedDate.getMonth() : safeFallback.getMonth();
+    const day = valid ? parsedDate.getDate() : 1;
+    const dateKey = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+    if (graphFilter.kind === 'day' && dateKey !== graphFilter.dateKey) return false;
+    if (graphFilter.kind === 'month' && (year !== graphFilter.year || month !== graphFilter.month)) return false;
+    if (graphFilter.kind === 'year' && year !== graphFilter.year) return false;
+
+    if (graphFilter.statusKey) {
+      const rawStatus = normalizePDCAStatus(row?.status);
+      let category = 'notStarted';
+      if (rawStatus === 'Done') category = 'done';
+      else if (rawStatus === 'In- Progress') category = 'inProgress';
+      else if (rawStatus === 'Delay') category = 'delay';
+      if (category !== graphFilter.statusKey) return false;
+    }
+    return true;
+  }, [graphFilter, formDate, topic?.date]);
+
   const visiblePdcaRows = useMemo(() => {
     const result = [];
     for (let idx = 0; idx < rows.length; idx++) {
       const row = rows[idx];
       const isDone = normalizePDCAStatus(row.status) === 'Done';
-      if (!showDoneRows && isDone) continue;
+      if (!showDoneRows && isDone && (!graphFilter || (graphFilter.statusKey && graphFilter.statusKey !== 'done'))) continue;
+      if (!matchesGraphFilter(row)) continue;
 
       if (isSelfView) {
         const isAssigned = isUserResponsibleForRow(row, effectiveUser);
@@ -6341,7 +6395,8 @@ export default function PDCASheet({
       for (let cIdx = 0; cIdx < crossSheetLpaRows.length; cIdx++) {
         const row = crossSheetLpaRows[cIdx];
         const isDone = normalizePDCAStatus(row.status) === 'Done';
-        if (!showDoneRows && isDone) continue;
+        if (!showDoneRows && isDone && (!graphFilter || (graphFilter.statusKey && graphFilter.statusKey !== 'done'))) continue;
+        if (!matchesGraphFilter(row)) continue;
 
         if (isSelfView) {
           const isAssigned = isUserResponsibleForRow(row, effectiveUser);
@@ -6413,6 +6468,8 @@ export default function PDCASheet({
     effectiveDept,
     dbEmployees,
     statusFilters,
+    graphFilter,
+    matchesGraphFilter,
     respDeptFilters,
     colFilters,
     readOnly,
@@ -6430,7 +6487,7 @@ export default function PDCASheet({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [topic?.id, showDoneRows, sheetSearch, statusFilters, respDeptFilters, colFilters]);
+  }, [topic?.id, showDoneRows, sheetSearch, statusFilters, graphFilter, respDeptFilters, colFilters]);
 
   useEffect(() => {
     if (currentPage > totalPages) {
@@ -6674,6 +6731,8 @@ export default function PDCASheet({
           rows={rows}
           currentDate={formDate}
           topic={topic}
+          graphFilter={graphFilter}
+          setGraphFilter={setGraphFilter}
         />
 
         {/* Self PDCA Notice Banner */}
@@ -8983,6 +9042,28 @@ export default function PDCASheet({
                       candidateRows = rows.filter(r => isUserResponsibleForRow(r, effectiveUser) || (isCreatorOrAdmin && (topic?.scope === 'Self PDCA' || topic?.isSelf) && !r.staffName && !r.staffEmployee));
                     } else if (isDepartmentView && effectiveDept) {
                       candidateRows = rows.filter(r => doesRowBelongToDepartment(r, effectiveDept, dbEmployees));
+                    }
+
+                    if (graphFilter && candidateRows.length > 0) {
+                      return (
+                        <tr>
+                          <td colSpan={totalCols} className="py-8 text-center text-slate-500 bg-slate-50/50">
+                            <div className="flex flex-col items-center justify-center gap-2">
+                              <Filter className="w-8 h-8 text-blue-500" />
+                              <span className="font-semibold text-slate-700">
+                                No PDCA points match the selected graph filter ({graphFilter.label}{graphFilter.statusLabel ? ` · ${graphFilter.statusLabel}` : ''}).
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setGraphFilter(null)}
+                                className="mt-1 px-3 py-1 text-xs font-semibold text-blue-600 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 cursor-pointer"
+                              >
+                                Clear Graph Filter
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
                     }
 
                     if (statusFilters.length > 0 && candidateRows.length > 0) {

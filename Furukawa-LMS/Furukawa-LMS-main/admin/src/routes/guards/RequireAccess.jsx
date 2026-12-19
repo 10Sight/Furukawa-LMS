@@ -16,7 +16,9 @@ const RequireAccess = ({ children, allow }) => {
     // string or an array of alternatives (any one of which grants access).
     const allowList = Array.isArray(allow) ? allow : [allow];
     const isAdmin = !!user.isAdmin;
-    const hasRoleFlag = isAdmin || allowList.some((a) => !!user[a]);
+    // SUPERADMIN is above every portal role (its account may not carry the isAdmin flag).
+    const isSuperAdmin = String(user.role || '').toUpperCase() === 'SUPERADMIN';
+    const hasRoleFlag = isSuperAdmin || isAdmin || allowList.some((a) => !!user[a]);
     const hasGranularPermission = allowList.some((a) => user.customRole?.permissions?.includes(a));
 
     // Layout-based permission fallback

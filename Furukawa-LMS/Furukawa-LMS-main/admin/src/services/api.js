@@ -1,4 +1,6 @@
 // PTM API Service
+import { getActiveUnitHeaders } from '../utils/activeUnit.js';
+
 function getApiBase() {
   if (typeof window !== 'undefined') {
     const envBase = (typeof import.meta !== 'undefined' && import.meta?.env?.VITE_BASE_URL) || '';
@@ -21,7 +23,7 @@ function getAuthHeaders() {
     const token = localStorage.getItem('token') || sessionStorage.getItem('token');
     if (token) headers['Authorization'] = `Bearer ${token}`;
   } catch {}
-  return headers;
+  return { ...headers, ...getActiveUnitHeaders() };
 }
 
 async function request(url, options = {}) {

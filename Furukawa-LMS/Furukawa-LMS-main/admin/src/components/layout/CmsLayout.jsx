@@ -35,6 +35,7 @@ import {
 import { HomeIcon, Command } from "lucide-react";
 import NotificationCenter from "../common/NotificationCenter.jsx";
 import LanguageSelector from "../navbar/LanguageSelector.jsx";
+import UnitBadgeOrSwitcher from "../common/UnitBadgeOrSwitcher.jsx";
 import { useUpdateAvatarMutation } from "@/services/api/UserApi.js";
 import { profile as fetchProfile } from "@/context/state/slices/AuthSlice.js";
 import useTranslate from "@/hooks/useTranslate.js";
@@ -330,6 +331,7 @@ export function CmsLayout() {
                     </div>
 
                     <div className="flex items-center gap-2 sm:gap-3">
+                        <UnitBadgeOrSwitcher className="hidden sm:inline-flex" />
                         <LanguageSelector />
                         <Button variant="ghost" size="icon" onClick={() => dispatch(toggleTheme())}>
                             {darkMode ? <IconSun className="h-4 w-4" /> : <IconMoon className="h-4 w-4" />}

@@ -13,6 +13,7 @@ const modelsDir = path.join(__dirname, '../models');
 // Priority models that should be initialized first to satisfy foreign key constraints
 const PRIORITY_MODELS = [
     'auth.model.js',           // Creates 'users' table
+    'unit.model.js',           // Units (plants); users/departments.unitId point here
     'department.model.js',     // Referenced by sections
     'section.model.js', 
     'customRole.model.js',        // Referenced by lines

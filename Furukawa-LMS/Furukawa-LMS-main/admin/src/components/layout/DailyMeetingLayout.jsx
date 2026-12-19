@@ -18,6 +18,7 @@ import { toggleTheme } from "@/context/state/slices/ThemeSlice.js";
 import { IconArrowLeft, IconLogout, IconMoon, IconSun } from "@tabler/icons-react";
 import NotificationCenter from "@/components/common/NotificationCenter.jsx";
 import LanguageSelector from "@/components/navbar/LanguageSelector.jsx";
+import UnitBadgeOrSwitcher from "@/components/common/UnitBadgeOrSwitcher.jsx";
 import useTranslate from "@/hooks/useTranslate.js";
 import { isPathAllowedForUser } from "@/constants/navigation/pageRegistry.js";
 
@@ -87,6 +88,7 @@ export function DailyMeetingLayout() {
                 </div>
 
                 <div className="flex items-center gap-1 sm:gap-2">
+                    <UnitBadgeOrSwitcher className="hidden sm:inline-flex" />
                     <LanguageSelector />
 
                     <Button variant="ghost" size="icon" onClick={() => dispatch(toggleTheme())}>

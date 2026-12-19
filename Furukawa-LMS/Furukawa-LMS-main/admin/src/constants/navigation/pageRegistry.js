@@ -54,7 +54,21 @@ const normalizeAllowedPages = (user) => {
 export const isQuizRoute = (pathname = "") =>
     pathname.includes("/quiz/") || pathname.includes("/take-test/");
 
-export const canOpenPage = (key, user) => key === 'cms-ptm' || !hasRestrictions(user) || normalizeAllowedPages(user).includes(key);
+// Only role === 'SUPERADMIN'. ADMIN / isAdmin / custom roles are NOT super admins, even though
+// hasRestrictions() treats them as unrestricted for every other page.
+export const isSuperAdminUser = (user) => String(user?.role || "").toUpperCase() === "SUPERADMIN";
+
+// Keys of pages flagged superAdminOnly, built once on first use (O(1) lookups after that).
+let superAdminOnlyKeys = null;
+const isSuperAdminOnlyKey = (key) => {
+    if (!superAdminOnlyKeys) superAdminOnlyKeys = new Set(PAGE_REGISTRY.filter(p => p.superAdminOnly && p.key).map(p => p.key));
+    return superAdminOnlyKeys.has(key);
+};
+
+export const canOpenPage = (key, user) => {
+    if (isSuperAdminOnlyKey(key)) return isSuperAdminUser(user);
+    return key === 'cms-ptm' || !hasRestrictions(user) || normalizeAllowedPages(user).includes(key);
+};
 
 export const hasRestrictions = (user) => {
     if (!user) return false;
@@ -79,8 +93,10 @@ export const hasRestrictions = (user) => {
     return false;
 };
 
+// SuperAdmin-only pages are left out: this list feeds the custom-role page picker and the
+// "allowed pages" of unrestricted admins, and neither may include them.
 export const getPagesByLayout = (layout) =>
-    PAGE_REGISTRY.filter((p) => p.layout === layout && p.label && p.link);
+    PAGE_REGISTRY.filter((p) => p.layout === layout && p.label && p.link && !p.superAdminOnly);
 
 export const getPageByLink = (link, layout) =>
     PAGE_REGISTRY
@@ -151,6 +167,9 @@ export const filterTabsByAllowedPages = (tabs, layout, user) => {
 
 export const isPathAllowedForUser = (pathname, layout, user) => {
     if (pathname === '/cms/ptm' || pathname.startsWith('/cms/ptm/') || pathname === '/portal/ptm' || pathname.startsWith('/portal/ptm/')) return true;
+    // Checked before the "unrestricted admin" shortcut below, which would otherwise let any ADMIN in.
+    const requestedKey = getKeyByPath(pathname, layout);
+    if (requestedKey && isSuperAdminOnlyKey(requestedKey)) return isSuperAdminUser(user);
     if (!hasRestrictions(user)) return true;
     if (layout === 'student' && user?.isEmployee) return true;
     if (layout === 'trainer' && user?.isTrainer) return true;
@@ -220,6 +239,7 @@ export const getSidebarTabs = (currentLayout, user, t, hasPrivilege = () => true
     // 4. The user has the required privilege (if any)
 
     const tabs = sidebarPages.filter(p => {
+        if (p.superAdminOnly && !isSuperAdminUser(user)) return false;
         const isCurrentLayout = p.layout === currentLayout;
         const isPtm = p.key === "cms-ptm";
         const isAllowed = !isRestricted || isPtm || allowedKeys.has(p.key) || (p.layout === 'student' && user?.isEmployee) || (p.layout === 'trainer' && user?.isTrainer);
@@ -287,6 +307,8 @@ export const PAGE_REGISTRY = [
     { key: "multi-skilling", label: "Multi Skilling", labelKey: "nav.multiSkilling", layout: "admin", link: "/admin/multi-skilling", icon: "IconStars" },
     { key: "employees", label: "Operator", labelKey: "nav.trainees", layout: "admin", link: "/admin/employees", icon: "IconUsers" },
     { key: "contractors", label: "Contractors", labelKey: "nav.contractors", layout: "admin", link: "/admin/contractors", icon: "IconBuilding" },
+    // SuperAdmin only: hidden from ADMIN and custom roles, and never grantable through a custom role.
+    { key: "units", label: "Units", labelKey: "nav.units", layout: "admin", link: "/admin/units", icon: "IconBuildingFactory2", superAdminOnly: true },
     { key: "designations", label: "Designations", labelKey: "nav.designations", layout: "admin", link: "/admin/designations", icon: "IconId" },
     { key: "student-levels", layout: "admin", link: "/admin/student-levels" },
     { key: "quiz-monitoring", layout: "admin", link: "/admin/quiz-monitoring" },
@@ -346,6 +368,7 @@ export const PAGE_REGISTRY = [
     { layout: "admin", prefix: "/admin/dojo-hiring/", key: "dojo-hiring" },
     { layout: "admin", prefix: "/admin/employees/", key: "employees" },
     { layout: "admin", prefix: "/admin/contractors/", key: "contractors" },
+    { layout: "admin", prefix: "/admin/units/", key: "units" },
     { layout: "admin", prefix: "/admin/designations/", key: "designations" },
     { layout: "admin", prefix: "/admin/departments/", key: "departments" },
     { layout: "admin", prefix: "/admin/learning/", key: "learning" },

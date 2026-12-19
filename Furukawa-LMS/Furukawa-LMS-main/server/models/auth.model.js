@@ -8,6 +8,7 @@ import { slugify } from "../utils/slugify.js";
 import { buildStatusHistoryEntry } from "../utils/statusHistory.js";
 import { fixJoiningAfterLeavingDates } from "../utils/joiningLeavingDateFix.js";
 import { userAuthCache } from "../utils/ttlCache.js";
+import { resolveUserUnit, findUnitByKey, legacyUnitText } from "../utils/unitRegistry.js";
 
 // Cascades NULLs down the section -> line -> subSection -> station hierarchy (and the
 // mirrored target* chain used for temporary users) on a plain object carrying those keys.
@@ -87,6 +88,8 @@ class User {
         this.lines = typeof data.lines === 'string' ? JSON.parse(data.lines) : (data.lines || []);
         this.subSections = typeof data.subSections === 'string' ? JSON.parse(data.subSections) : (data.subSections || []);
         this.unit = data.unit;
+        // undefined (not null) when the row was read without the column, so nothing writes it back by accident
+        this.unitId = data.unitId;
         this.empId = data.empId || null;
         this.isEmployee = !!data.isEmployee;
         this.isAdmin = !!data.isAdmin;
@@ -997,6 +1000,15 @@ class User {
 
         applyHierarchyCascade(dataToInsert);
         await resolveHierarchyNames(dataToInsert);
+
+        // Keep unitId and the legacy `unit` text in step (unit text is NOT NULL on the table).
+        const unit = await resolveUserUnit({ unitId: dataToInsert.unitId, unit: dataToInsert.unit });
+        if (unit) {
+            dataToInsert.unitId = unit.id;
+            const unitMatchesText = dataToInsert.unit && (await findUnitByKey(dataToInsert.unit))?.id === unit.id;
+            if (!unitMatchesText) dataToInsert.unit = legacyUnitText(unit);
+            fields.push("unitId");
+        }
 
         const values = fields.map(field => {
             let val = dataToInsert[field];

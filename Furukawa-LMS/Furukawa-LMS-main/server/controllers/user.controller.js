@@ -35,6 +35,8 @@ import {
 } from "../utils/employeeFields.js";
 import { assertEmpIdAvailable } from "../utils/employeeLookup.js";
 import { resolveActiveContractor } from "../utils/contractorLookup.js";
+import { resolveUserUnit, findUnitByKey, legacyUnitText, getDepartmentUnitId } from "../utils/unitRegistry.js";
+import { isSuperAdmin, isUnitIsolationEnforced, resolveWriteUnitId, assertDepartmentInScope } from "../utils/unitScope.util.js";
 
 // Kept in sync with LEAVING_REASONS in admin/src/pages/Admin/DojoHiring.jsx.
 // A "reasonOfLeaving" filter value of "Other" means "any custom reason not in this list".
@@ -1148,7 +1150,9 @@ export const getUserById = asyncHandler(async (req, res) => {
 export const createUser = asyncHandler(async (req, res) => {
   const data = req.body;
   data.userName = typeof data.userName === "string" ? data.userName.trim() : data.userName;
-  if (!data.fullName || !data.userName || !data.password || !data.unit) {
+  const dbPool = await poolPromise;
+  // `unit` (legacy text) or `unitId`; with the database up, a missing one means "my unit".
+  if (!data.fullName || !data.userName || !data.password || (!dbPool && !data.unit)) {
     throw new ApiError("Missing required fields (fullName, userName, password, unit)", 400);
   }
 
@@ -1158,7 +1162,23 @@ export const createUser = asyncHandler(async (req, res) => {
   data.isTrainer = roleFlags.isTrainer;
   data.isEmployee = roleFlags.isEmployee;
 
-  const dbPool = await poolPromise;
+  if (dbPool) {
+    // Non-SuperAdmins always create in their own unit (403 under enforcement if they ask for
+    // another); a SuperAdmin picks the unit, falling back to the header unit, then the default.
+    const requestedUnitId = data.unitId ?? (data.unit ? (await findUnitByKey(data.unit).catch(() => null))?.id : undefined);
+    const writeUnitId = await resolveWriteUnitId(req, requestedUnitId).catch((err) => {
+      if (err?.statuscode) throw err;
+      return null; // units unavailable: fall back to the legacy text only
+    });
+    const unit = await resolveUserUnit({ unitId: writeUnitId, unit: data.unit });
+    if (unit) {
+      data.unitId = unit.id;
+      if (!data.unit || (await findUnitByKey(data.unit))?.id !== unit.id) data.unit = legacyUnitText(unit);
+    }
+    if (!data.unit) throw new ApiError("Missing required fields (fullName, userName, password, unit)", 400);
+    await assertDepartmentInScope(req, data.departmentId ?? parseArray(data.departments)[0]);
+  }
+
   if (!dbPool) {
     assertJoiningNotAfterLeaving(data.joiningDate, data.leavingDate);
     const localUser = await createLocalUser({
@@ -1247,6 +1267,7 @@ export const createUser = asyncHandler(async (req, res) => {
     "reasonOfLeaving", "mentor", "designation", "supervisor", "incharge", "isMentor", "isSupervisor", "isIncharge", "mentorLimit",
     "currentLevel", "isTemporary", "createdAt", "updatedAt", "departments", "stations", "sections", "lines", "subSections", "contractorId", "shiftSchedule", "statusHistory"
   ];
+  if (data.unitId) fields.push("unitId");
 
   const values = fields.map(f => {
     if (f === 'password') return hashedPassword;
@@ -1433,7 +1454,7 @@ export const updateUser = asyncHandler(async (req, res) => {
   let values = [];
 
   const fieldsToUpdate = [
-    "fullName", "userName", "email", "phoneNumber", "role", "status", "unit",
+    "fullName", "userName", "email", "phoneNumber", "role", "status", "unit", "unitId",
     "empId", "isEmployee", "isAdmin", "isTrainer", "shift", "idCard", "privileges", "joiningDate", "leavingDate",
     "sectionId", "subSectionId", "lineId", "stationId", "departmentId",
     "fatherHusbandName", "gender", "dob", "education", "district", "state", "pin", "busRoute",
@@ -1646,6 +1667,28 @@ export const updateUser = asyncHandler(async (req, res) => {
   if (updatedStatusHistory) {
     updates.push("statusHistory = ?");
     values.push(JSON.stringify(updatedStatusHistory));
+  }
+
+  // Unit: keep unitId and the legacy `unit` text in step. Under enforcement only the SuperAdmin
+  // may change a user's unit, and only when the user's department belongs to the new unit
+  // (otherwise the Units page transfer, which clears the old unit's hierarchy, is the way).
+  if (data.unit !== undefined || data.unitId !== undefined) {
+    const newUnit = await resolveUserUnit({ unitId: data.unitId, unit: data.unit ?? oldUser.unit });
+    const oldUnitId = oldUser.unitId === null || oldUser.unitId === undefined ? null : Number(oldUser.unitId);
+    if (!newUnit || newUnit.id === oldUnitId) {
+      delete data.unitId;
+      if (newUnit && data.unit !== undefined && (await findUnitByKey(data.unit))?.id !== newUnit.id) delete data.unit;
+    } else {
+      if (isUnitIsolationEnforced()) {
+        if (!isSuperAdmin(req.user)) throw new ApiError("Only the SuperAdmin can move a user to another unit.", 403);
+        const effectiveDeptId = data.departmentId !== undefined ? data.departmentId : oldUser.departmentId;
+        if (effectiveDeptId && (await getDepartmentUnitId(effectiveDeptId)) !== newUnit.id) {
+          throw new ApiError(`This user's department is not in ${newUnit.name}. Use Units > move user, which also clears the old unit's assignments.`, 400);
+        }
+      }
+      data.unitId = newUnit.id;
+      data.unit = legacyUnitText(newUnit);
+    }
   }
 
   for (const f of fieldsToUpdate) {

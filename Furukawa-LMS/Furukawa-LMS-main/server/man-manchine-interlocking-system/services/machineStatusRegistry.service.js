@@ -18,6 +18,7 @@ class MachineStatusRegistry {
         this._baselines = new Map();
         this._prodDayTotals = new Map(); // key: `${machineId}|${prodDate}` -> number
         this._shiftCfmCache = new Map(); // key: `${machineId}|${prodDate}` -> { A: {r,f}, B: {r,f}, C: {r,f} }
+        this._hourlyShiftCache = new Map(); // key: `${machineId}|${prodDate}|${shiftId}` -> number
         this._writeQueues = new Map(); // machineId -> Promise
         this._hydrationPromise = Promise.resolve();
         this._subscribers = new Set();
@@ -133,15 +134,27 @@ class MachineStatusRegistry {
             this._prodDayTotals.set(totalKey, nextTotal);
 
             this._enqueueDbWrite(machineId, async () => {
-                if (deltaProduction > 0) {
+                const activeShiftObj = payload.shifts[shiftId];
+                const activeShiftProd = Number.parseInt(activeShiftObj?.production_count, 10) || 0;
+                const hKey = `${machineId}|${prodDate}|${shiftId}`;
+                let prevHourlyProd = this._hourlyShiftCache.get(hKey);
+                if (prevHourlyProd === undefined) {
+                    const existingH = await MachineHourlyLog.getHourlyByShift(machineId, prodDate, shiftId);
+                    prevHourlyProd = Object.values(existingH).reduce((sum, v) => sum + Number(v || 0), 0);
+                }
+                const hourlyDelta = activeShiftProd > prevHourlyProd ? activeShiftProd - prevHourlyProd : 0;
+                if (hourlyDelta > 0) {
                     const hourKey = getShiftHourSlot(shiftId, now);
                     await MachineHourlyLog.accumulateHourDelta({
                         machineId,
                         prodDate,
                         shiftId,
                         hourKey,
-                        deltaProduction,
+                        deltaProduction: hourlyDelta,
                     });
+                    this._hourlyShiftCache.set(hKey, prevHourlyProd + hourlyDelta);
+                } else {
+                    this._hourlyShiftCache.set(hKey, prevHourlyProd);
                 }
 
                 const hasShiftCfm = allowedShifts.some(

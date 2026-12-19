@@ -283,6 +283,27 @@ export const getCcProcessSummary = async (req, res) => {
         const plan = Math.round(targetJph * workingHours);
         const totalRuntimeSec = Number(shiftRow?.totalRuntimeSec || 0);
         const hourMeter = Number((totalRuntimeSec / 3600).toFixed(2));
+        const shiftTotalProduction = Number(shiftRow?.totalProduction || 0);
+
+        // Reconcile hourly buckets if historical restarts inflated sum(h1..h8) above shiftTotalProduction
+        const hourKeys = ["h1", "h2", "h3", "h4", "h5", "h6", "h7", "h8"];
+        const hourlySum = hourKeys.reduce((sum, k) => sum + Number(hourly?.[k] || 0), 0);
+        let reconciledHours = { ...hourly };
+        if (shiftTotalProduction >= 0 && hourlySum > shiftTotalProduction && hourlySum > 0) {
+            const ratio = shiftTotalProduction / hourlySum;
+            let running = 0;
+            reconciledHours = {};
+            hourKeys.forEach((k, idx) => {
+                if (idx === hourKeys.length - 1) {
+                    reconciledHours[k] = Math.max(0, shiftTotalProduction - running);
+                } else {
+                    const scaled = Math.round(Number(hourly?.[k] || 0) * ratio);
+                    const clamped = Math.min(scaled, Math.max(0, shiftTotalProduction - running));
+                    reconciledHours[k] = clamped;
+                    running += clamped;
+                }
+            });
+        }
 
         return res.status(200).json({
             ok: true,
@@ -296,10 +317,10 @@ export const getCcProcessSummary = async (req, res) => {
             plan,
             hourMeter,
             totalRuntimeSec,
-            shiftTotalProduction: Number(shiftRow?.totalProduction || 0),
+            shiftTotalProduction,
             operatorName: shiftRow?.operatorName || "",
             inspectorName: shiftRow?.inspectorName || "",
-            hours: hourly,
+            hours: reconciledHours,
         });
     } catch (error) {
         return res.status(500).json({ error: error.message || "Failed to load C&C process summary" });

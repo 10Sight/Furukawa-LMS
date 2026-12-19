@@ -60,7 +60,7 @@ function TargetMarkerDot(props) {
   if (targetVal <= 0) return null;
 
   return (
-    <g>
+    <g style={{ pointerEvents: 'none' }}>
       <text
         x={cx}
         y={cy - 8}
@@ -497,6 +497,14 @@ export default function CncDailyProductionGraph({
                 data={chartData}
                 barCategoryGap="12%"
                 margin={{ top: 32, right: 16, left: 6, bottom: 8 }}
+                style={{ cursor: 'pointer' }}
+                onClick={(chartState) => {
+                  const clicked = chartState?.activePayload?.[0]?.payload;
+                  if (clicked?.num != null) {
+                    setSelectedHourlyShift(null);
+                    setSelectedMachineNum(clicked.num);
+                  }
+                }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                 <XAxis
@@ -515,7 +523,11 @@ export default function CncDailyProductionGraph({
                   tickLine={false}
                   tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v)}
                 />
-                <Tooltip content={<CustomTooltip />} cursor={{ fill: '#f1f5f9' }} />
+                <Tooltip
+                  content={<CustomTooltip />}
+                  cursor={{ fill: '#f1f5f9' }}
+                  wrapperStyle={{ pointerEvents: 'none', zIndex: 50 }}
+                />
                 <Bar
                   dataKey="activeValue"
                   name={selectedShift === 'ALL' ? 'Total Production' : `Shift ${selectedShift}`}
@@ -526,7 +538,8 @@ export default function CncDailyProductionGraph({
                   onClick={(barData) => {
                     const num = barData?.payload?.num ?? barData?.num;
                     if (num != null) {
-                      setSelectedMachineNum((prev) => (prev === num ? null : num));
+                      setSelectedHourlyShift(null);
+                      setSelectedMachineNum(num);
                     }
                   }}
                 >
@@ -546,7 +559,7 @@ export default function CncDailyProductionGraph({
                     dataKey="activeValue"
                     position="center"
                     formatter={(v) => Number(v || 0).toLocaleString()}
-                    style={{ fontSize: '13px', fontWeight: 800, fill: '#ffffff' }}
+                    style={{ fontSize: '13px', fontWeight: 800, fill: '#ffffff', pointerEvents: 'none' }}
                   />
                 </Bar>
                 <Line
@@ -650,7 +663,26 @@ export default function CncDailyProductionGraph({
                       activeTarget: selectedMachine.targetC,
                     },
                   ]}
-                  margin={{ top: 28, right: 24, left: 8, bottom: 8 }}
+                  margin={{ top: 32, right: 24, left: 8, bottom: 8 }}
+                  style={{ cursor: 'pointer' }}
+                  onClick={(chartState) => {
+                    const sid = chartState?.activePayload?.[0]?.payload?.shiftId;
+                    if (!sid) return;
+                    setSelectedHourlyShift(sid);
+                    setHourlyLoading(true);
+                    Promise.all([
+                      fetchCcProcessSummary(selectedMachine.label, selectedDate, sid),
+                      fetchMachineSettings(selectedDate).catch(() => null),
+                    ])
+                      .then(([sumRes, setRes]) => {
+                        setHourlySummary(sumRes);
+                        setHourlyBreakupSlots(setRes?.globalShiftConfig?.shiftBreakup?.[sid] || null);
+                      })
+                      .catch(() => {
+                        setHourlySummary(null);
+                      })
+                      .finally(() => setHourlyLoading(false));
+                  }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                   <XAxis
@@ -668,6 +700,7 @@ export default function CncDailyProductionGraph({
                   <Tooltip
                     formatter={(val, name) => [Number(val || 0).toLocaleString(), name]}
                     cursor={{ fill: '#f1f5f9' }}
+                    wrapperStyle={{ pointerEvents: 'none', zIndex: 50 }}
                   />
                   <Bar
                     dataKey="activeValue"
@@ -707,9 +740,9 @@ export default function CncDailyProductionGraph({
                     ))}
                     <LabelList
                       dataKey="activeValue"
-                      position="center"
+                      position="top"
                       formatter={(v) => Number(v || 0).toLocaleString()}
-                      style={{ fontSize: '13px', fontWeight: 800, fill: '#ffffff' }}
+                      style={{ fontSize: '13px', fontWeight: 800, fill: '#1e293b' }}
                     />
                   </Bar>
                   <Line

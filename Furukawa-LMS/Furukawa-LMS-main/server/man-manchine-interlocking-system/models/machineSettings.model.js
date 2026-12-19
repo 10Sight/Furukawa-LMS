@@ -3,12 +3,34 @@ import migrationHelper from "../../db/migrationHelper.js";
 import logger from "../../logger/winston.logger.js";
 import { normalizeMachineId, SHIFT_DEFINITIONS } from "../utils/shiftWindow.util.js";
 
+export const DEFAULT_SHIFT_BREAKUP = {
+    A: ["06:00 - 07:00", "07:00 - 08:00", "08:00 - 09:00", "09:00 - 10:00", "10:00 - 11:00", "11:00 - 12:00", "12:00 - 13:00", "13:00 - 14:30"],
+    B: ["14:30 - 15:30", "15:30 - 16:30", "16:30 - 17:30", "17:30 - 18:30", "18:30 - 19:30", "19:30 - 20:30", "20:30 - 21:30", "21:30 - 23:00"],
+    C: ["23:00 - 00:00", "00:00 - 01:00", "01:00 - 02:00", "02:00 - 03:00", "03:00 - 04:00", "04:00 - 05:00", "05:00 - 06:00", ""],
+};
+
+export const GLOBAL_SHIFT_MACHINE_ID = "__GLOBAL__";
+
 export const DEFAULT_MACHINE_SETTINGS = {
     targetJph: 1350,
     workingHoursA: SHIFT_DEFINITIONS.find((s) => s.id === "A")?.defaultWorkingHours || 7.67,
     workingHoursB: SHIFT_DEFINITIONS.find((s) => s.id === "B")?.defaultWorkingHours || 7.67,
     workingHoursC: SHIFT_DEFINITIONS.find((s) => s.id === "C")?.defaultWorkingHours || 6.5,
 };
+
+function parseBreakupJson(raw) {
+    if (!raw) return DEFAULT_SHIFT_BREAKUP;
+    try {
+        const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+        return {
+            A: Array.isArray(parsed?.A) && parsed.A.length === 8 ? parsed.A : DEFAULT_SHIFT_BREAKUP.A,
+            B: Array.isArray(parsed?.B) && parsed.B.length === 8 ? parsed.B : DEFAULT_SHIFT_BREAKUP.B,
+            C: Array.isArray(parsed?.C) && parsed.C.length === 8 ? parsed.C : DEFAULT_SHIFT_BREAKUP.C,
+        };
+    } catch {
+        return DEFAULT_SHIFT_BREAKUP;
+    }
+}
 
 class MachineSettings {
     static async init() {
@@ -23,6 +45,7 @@ class MachineSettings {
                         workingHoursA FLOAT NOT NULL DEFAULT 7.67,
                         workingHoursB FLOAT NOT NULL DEFAULT 7.67,
                         workingHoursC FLOAT NOT NULL DEFAULT 6.5,
+                        shiftBreakupJson NVARCHAR(MAX) NULL,
                         updatedAt DATETIME DEFAULT GETDATE(),
                         CONSTRAINT UQ_mmi_machine_settings UNIQUE (machineId, effectiveFrom)
                     )
@@ -32,6 +55,11 @@ class MachineSettings {
                     "IX_mmi_machine_settings_lookup",
                     "CREATE INDEX IX_mmi_machine_settings_lookup ON mmi_machine_settings(machineId, effectiveFrom DESC)"
                 );
+            } else {
+                await executeQuery(`
+                    IF COL_LENGTH('mmi_machine_settings', 'shiftBreakupJson') IS NULL
+                        ALTER TABLE mmi_machine_settings ADD shiftBreakupJson NVARCHAR(MAX) NULL;
+                `);
             }
             logger.info("mmi_machine_settings table verified/created in MSSQL.");
         } catch (err) {
@@ -39,38 +67,101 @@ class MachineSettings {
         }
     }
 
-    static async getEffectiveForMachine(rawMachineId, prodDate) {
-        const machineId = normalizeMachineId(rawMachineId);
+    static async getEffectiveGlobalShiftConfig(prodDate) {
         const [rows] = await executeQuery(
             `SELECT TOP 1
-                machineId,
                 CONVERT(VARCHAR(10), effectiveFrom, 23) AS effectiveFrom,
-                targetJph,
                 workingHoursA,
                 workingHoursB,
                 workingHoursC,
-                updatedAt
+                shiftBreakupJson
              FROM mmi_machine_settings
              WHERE machineId = ? AND effectiveFrom <= CAST(? AS DATE)
              ORDER BY effectiveFrom DESC`,
-            [machineId, prodDate]
+            [GLOBAL_SHIFT_MACHINE_ID, prodDate]
         );
         const row = rows?.[0];
-        if (!row) {
-            return {
-                machineId,
-                effectiveFrom: null,
-                ...DEFAULT_MACHINE_SETTINGS,
-            };
-        }
+        return {
+            effectiveFrom: row?.effectiveFrom || null,
+            workingHoursA: Number(row?.workingHoursA) > 0 ? Number(row.workingHoursA) : DEFAULT_MACHINE_SETTINGS.workingHoursA,
+            workingHoursB: Number(row?.workingHoursB) > 0 ? Number(row.workingHoursB) : DEFAULT_MACHINE_SETTINGS.workingHoursB,
+            workingHoursC: Number(row?.workingHoursC) > 0 ? Number(row.workingHoursC) : DEFAULT_MACHINE_SETTINGS.workingHoursC,
+            shiftBreakup: parseBreakupJson(row?.shiftBreakupJson),
+        };
+    }
+
+    static async upsertGlobalShiftConfig({ effectiveFrom, workingHoursA, workingHoursB, workingHoursC, shiftBreakup }) {
+        const safeA = Number(workingHoursA) > 0 ? Number(workingHoursA) : DEFAULT_MACHINE_SETTINGS.workingHoursA;
+        const safeB = Number(workingHoursB) > 0 ? Number(workingHoursB) : DEFAULT_MACHINE_SETTINGS.workingHoursB;
+        const safeC = Number(workingHoursC) > 0 ? Number(workingHoursC) : DEFAULT_MACHINE_SETTINGS.workingHoursC;
+        const jsonStr = JSON.stringify(parseBreakupJson(shiftBreakup));
+
+        await executeQuery(
+            `MERGE mmi_machine_settings AS target
+             USING (SELECT ? AS machineId, CAST(? AS DATE) AS effectiveFrom) AS src
+             ON target.machineId = src.machineId AND target.effectiveFrom = src.effectiveFrom
+             WHEN MATCHED THEN
+                 UPDATE SET
+                     workingHoursA = ?,
+                     workingHoursB = ?,
+                     workingHoursC = ?,
+                     shiftBreakupJson = ?,
+                     updatedAt = GETDATE()
+             WHEN NOT MATCHED THEN
+                 INSERT (machineId, effectiveFrom, targetJph, workingHoursA, workingHoursB, workingHoursC, shiftBreakupJson, updatedAt)
+                 VALUES (src.machineId, src.effectiveFrom, ?, ?, ?, ?, ?, GETDATE());`,
+            [
+                GLOBAL_SHIFT_MACHINE_ID, effectiveFrom,
+                safeA, safeB, safeC, jsonStr,
+                DEFAULT_MACHINE_SETTINGS.targetJph, safeA, safeB, safeC, jsonStr,
+            ]
+        );
+
+        await executeQuery(
+            `UPDATE mmi_machine_shift_logs
+             SET
+                 workingHours = CASE shiftId
+                     WHEN 'A' THEN ?
+                     WHEN 'B' THEN ?
+                     WHEN 'C' THEN ?
+                     ELSE workingHours
+                 END,
+                 updatedAt = GETDATE()
+             WHERE prodDate = CAST(? AS DATE)`,
+            [safeA, safeB, safeC, effectiveFrom]
+        );
+
+        return this.getEffectiveGlobalShiftConfig(effectiveFrom);
+    }
+
+    static async getEffectiveForMachine(rawMachineId, prodDate) {
+        const machineId = normalizeMachineId(rawMachineId);
+        const [[rows], globalCfg] = await Promise.all([
+            executeQuery(
+                `SELECT TOP 1
+                    machineId,
+                    CONVERT(VARCHAR(10), effectiveFrom, 23) AS effectiveFrom,
+                    targetJph,
+                    workingHoursA,
+                    workingHoursB,
+                    workingHoursC,
+                    updatedAt
+                 FROM mmi_machine_settings
+                 WHERE machineId = ? AND effectiveFrom <= CAST(? AS DATE)
+                 ORDER BY effectiveFrom DESC`,
+                [machineId, prodDate]
+            ),
+            this.getEffectiveGlobalShiftConfig(prodDate),
+        ]);
+        const row = rows?.[0];
         return {
             machineId,
-            effectiveFrom: row.effectiveFrom || null,
-            targetJph: Number(row.targetJph) > 0 ? Number(row.targetJph) : DEFAULT_MACHINE_SETTINGS.targetJph,
-            workingHoursA: Number(row.workingHoursA) > 0 ? Number(row.workingHoursA) : DEFAULT_MACHINE_SETTINGS.workingHoursA,
-            workingHoursB: Number(row.workingHoursB) > 0 ? Number(row.workingHoursB) : DEFAULT_MACHINE_SETTINGS.workingHoursB,
-            workingHoursC: Number(row.workingHoursC) > 0 ? Number(row.workingHoursC) : DEFAULT_MACHINE_SETTINGS.workingHoursC,
-            updatedAt: row.updatedAt || null,
+            effectiveFrom: row?.effectiveFrom || globalCfg.effectiveFrom || null,
+            targetJph: Number(row?.targetJph) > 0 ? Number(row.targetJph) : DEFAULT_MACHINE_SETTINGS.targetJph,
+            workingHoursA: globalCfg.workingHoursA,
+            workingHoursB: globalCfg.workingHoursB,
+            workingHoursC: globalCfg.workingHoursC,
+            updatedAt: row?.updatedAt || null,
         };
     }
 
@@ -95,16 +186,22 @@ class MachineSettings {
             [prodDate]
         );
 
+        const globalRow = rows?.find((r) => r.machineId === GLOBAL_SHIFT_MACHINE_ID);
+        const globalWhA = Number(globalRow?.workingHoursA) > 0 ? Number(globalRow.workingHoursA) : DEFAULT_MACHINE_SETTINGS.workingHoursA;
+        const globalWhB = Number(globalRow?.workingHoursB) > 0 ? Number(globalRow.workingHoursB) : DEFAULT_MACHINE_SETTINGS.workingHoursB;
+        const globalWhC = Number(globalRow?.workingHoursC) > 0 ? Number(globalRow.workingHoursC) : DEFAULT_MACHINE_SETTINGS.workingHoursC;
+
         const map = new Map();
         for (const row of rows || []) {
+            if (row.machineId === GLOBAL_SHIFT_MACHINE_ID) continue;
             const machineId = normalizeMachineId(row.machineId);
             map.set(machineId, {
                 machineId,
                 effectiveFrom: row.effectiveFrom || null,
                 targetJph: Number(row.targetJph) > 0 ? Number(row.targetJph) : DEFAULT_MACHINE_SETTINGS.targetJph,
-                workingHoursA: Number(row.workingHoursA) > 0 ? Number(row.workingHoursA) : DEFAULT_MACHINE_SETTINGS.workingHoursA,
-                workingHoursB: Number(row.workingHoursB) > 0 ? Number(row.workingHoursB) : DEFAULT_MACHINE_SETTINGS.workingHoursB,
-                workingHoursC: Number(row.workingHoursC) > 0 ? Number(row.workingHoursC) : DEFAULT_MACHINE_SETTINGS.workingHoursC,
+                workingHoursA: globalWhA,
+                workingHoursB: globalWhB,
+                workingHoursC: globalWhC,
                 updatedAt: row.updatedAt || null,
             });
         }

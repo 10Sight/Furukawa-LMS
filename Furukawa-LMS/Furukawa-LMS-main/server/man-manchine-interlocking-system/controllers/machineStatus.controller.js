@@ -193,13 +193,20 @@ export const getMachineSettings = async (req, res) => {
     try {
         const { prodDate: defaultProdDate } = getProductionDayAndShift();
         const prodDate = String(req.query.date || defaultProdDate).slice(0, 10);
-        const settingsMap = await MachineSettings.getAllEffectiveByDate(prodDate);
+        const [settingsMap, globalShiftConfig] = await Promise.all([
+            MachineSettings.getAllEffectiveByDate(prodDate),
+            MachineSettings.getEffectiveGlobalShiftConfig(prodDate),
+        ]);
+        const filtered = Array.from(settingsMap.values()).filter(
+            (s) => s.machineId !== "__GLOBAL__"
+        );
         return res.status(200).json({
             ok: true,
             prodDate,
             currentProdDate: defaultProdDate,
             defaults: DEFAULT_MACHINE_SETTINGS,
-            settings: Array.from(settingsMap.values()),
+            globalShiftConfig,
+            settings: filtered,
         });
     } catch (error) {
         return res.status(500).json({ error: error.message || "Failed to load machine settings" });
@@ -211,21 +218,32 @@ export const updateMachineSettings = async (req, res) => {
         const { prodDate: defaultProdDate } = getProductionDayAndShift();
         const body = req.body || {};
         const effectiveFrom = String(body.effectiveFrom || body.prodDate || defaultProdDate).slice(0, 10);
-        const items = Array.isArray(body.items) ? body.items : [body];
 
+        let savedGlobal = null;
+        if (body.globalShiftConfig && typeof body.globalShiftConfig === "object") {
+            savedGlobal = await MachineSettings.upsertGlobalShiftConfig({
+                effectiveFrom,
+                workingHoursA: Number.parseFloat(body.globalShiftConfig.workingHoursA),
+                workingHoursB: Number.parseFloat(body.globalShiftConfig.workingHoursB),
+                workingHoursC: Number.parseFloat(body.globalShiftConfig.workingHoursC),
+                shiftBreakup: body.globalShiftConfig.shiftBreakup,
+            });
+        } else {
+            savedGlobal = await MachineSettings.getEffectiveGlobalShiftConfig(effectiveFrom);
+        }
+
+        const items = Array.isArray(body.items) ? body.items : (body.machineId ? [body] : []);
         const updated = [];
         for (const item of items) {
             const rawMachineId = String(item?.machineId || "").trim();
-            if (!rawMachineId) {
-                return res.status(400).json({ error: "Missing 'machineId'" });
-            }
+            if (!rawMachineId) continue;
             const saved = await MachineSettings.upsertSetting({
                 machineId: rawMachineId,
                 effectiveFrom,
                 targetJph: Number.parseFloat(item.targetJph),
-                workingHoursA: Number.parseFloat(item.workingHoursA),
-                workingHoursB: Number.parseFloat(item.workingHoursB),
-                workingHoursC: Number.parseFloat(item.workingHoursC),
+                workingHoursA: savedGlobal.workingHoursA,
+                workingHoursB: savedGlobal.workingHoursB,
+                workingHoursC: savedGlobal.workingHoursC,
             });
             updated.push(saved);
         }
@@ -233,6 +251,7 @@ export const updateMachineSettings = async (req, res) => {
         return res.status(200).json({
             ok: true,
             effectiveFrom,
+            globalShiftConfig: savedGlobal,
             settings: updated,
         });
     } catch (error) {

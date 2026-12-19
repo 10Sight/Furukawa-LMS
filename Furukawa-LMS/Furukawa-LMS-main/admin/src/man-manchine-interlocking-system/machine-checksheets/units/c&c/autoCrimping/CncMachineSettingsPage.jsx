@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Calendar, Check, Save, Settings, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Calendar, Check, Clock, Save, Settings, RefreshCw } from 'lucide-react';
 import { getMachineModel } from '../../../../utils/machineModels';
 import {
   extractMachineNumber,
@@ -12,12 +12,46 @@ import {
 const EXCLUDED_MACHINES = new Set([13, 20, 21, 22]);
 const CONNECTED_MODELS = new Set(['Alpha_355', 'TRD_301', 'TRD_411F', 'G_448', 'G_253']);
 
-const DEFAULT_SETTINGS = {
-  targetJph: 1350,
-  workingHoursA: 7.67,
-  workingHoursB: 7.67,
-  workingHoursC: 6.5,
+const DEFAULT_SHIFT_BREAKUP = {
+  A: ['06:00 - 07:00', '07:00 - 08:00', '08:00 - 09:00', '09:00 - 10:00', '10:00 - 11:00', '11:00 - 12:00', '12:00 - 13:00', '13:00 - 14:30'],
+  B: ['14:30 - 15:30', '15:30 - 16:30', '16:30 - 17:30', '17:30 - 18:30', '18:30 - 19:30', '19:30 - 20:30', '20:30 - 21:30', '21:30 - 23:00'],
+  C: ['23:00 - 00:00', '00:00 - 01:00', '01:00 - 02:00', '02:00 - 03:00', '03:00 - 04:00', '04:00 - 05:00', '05:00 - 06:00', ''],
 };
+
+const HOUR_LABELS = ['1st Hr', '2nd Hr', '3rd Hr', '4th Hr', '5th Hr', '6th Hr', '7th Hr', '8th Hr'];
+
+const SHIFT_META = [
+  { id: 'A', label: 'Shift A', field: 'workingHoursA', defaultHrs: 7.67 },
+  { id: 'B', label: 'Shift B', field: 'workingHoursB', defaultHrs: 7.67 },
+  { id: 'C', label: 'Shift C', field: 'workingHoursC', defaultHrs: 6.5 },
+];
+
+const DEFAULT_TARGET_JPH = 1350;
+
+function splitHoursToHm(decimalHours) {
+  const totalMin = Math.round(Math.max(0, Number(decimalHours || 0)) * 60);
+  return {
+    hours: Math.floor(totalMin / 60),
+    minutes: totalMin % 60,
+  };
+}
+
+function formatHoursAsHm(decimalHours) {
+  const { hours, minutes } = splitHoursToHm(decimalHours);
+  return `${hours} hr ${minutes} min`;
+}
+
+function parseTimeRange(rangeStr) {
+  const parts = String(rangeStr || '').split('-').map((p) => p.trim());
+  const start = /^\d{2}:\d{2}$/.test(parts[0] || '') ? parts[0] : '';
+  const end = /^\d{2}:\d{2}$/.test(parts[1] || '') ? parts[1] : '';
+  return { start, end };
+}
+
+function formatTimeRange(start, end) {
+  if (!start && !end) return '';
+  return `${start || ''} - ${end || ''}`.trim();
+}
 
 function buildInitialRows() {
   return Array.from({ length: 32 }, (_, i) => i + 1)
@@ -29,8 +63,7 @@ function buildInitialRows() {
         machineId: `C&C ${String(num).padStart(2, '0')}`,
         model,
         isConnected: CONNECTED_MODELS.has(model),
-        ...DEFAULT_SETTINGS,
-        effectiveFrom: null,
+        targetJph: DEFAULT_TARGET_JPH,
         dirty: false,
       };
     });
@@ -45,9 +78,15 @@ export default function CncMachineSettingsPage() {
 
   const [effectiveDate, setEffectiveDate] = useState(currentProdDate);
   const [rows, setRows] = useState(buildInitialRows);
+  const [globalShiftConfig, setGlobalShiftConfig] = useState({
+    workingHoursA: 7.67,
+    workingHoursB: 7.67,
+    workingHoursC: 6.5,
+    shiftBreakup: DEFAULT_SHIFT_BREAKUP,
+  });
+  const [activeShiftTab, setActiveShiftTab] = useState('A');
   const [loading, setLoading] = useState(false);
-  const [savingId, setSavingId] = useState(null);
-  const [savingAll, setSavingAll] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
   const [error, setError] = useState('');
   const [onlyConnected, setOnlyConnected] = useState(true);
@@ -57,7 +96,20 @@ export default function CncMachineSettingsPage() {
     setError('');
     try {
       const data = await fetchMachineSettings(dateStr);
-      const defaults = data?.defaults || DEFAULT_SETTINGS;
+      const defaults = data?.defaults || {};
+      const g = data?.globalShiftConfig || {};
+
+      setGlobalShiftConfig({
+        workingHoursA: g.workingHoursA ?? defaults.workingHoursA ?? 7.67,
+        workingHoursB: g.workingHoursB ?? defaults.workingHoursB ?? 7.67,
+        workingHoursC: g.workingHoursC ?? defaults.workingHoursC ?? 6.5,
+        shiftBreakup: {
+          A: Array.isArray(g.shiftBreakup?.A) && g.shiftBreakup.A.length === 8 ? g.shiftBreakup.A : [...DEFAULT_SHIFT_BREAKUP.A],
+          B: Array.isArray(g.shiftBreakup?.B) && g.shiftBreakup.B.length === 8 ? g.shiftBreakup.B : [...DEFAULT_SHIFT_BREAKUP.B],
+          C: Array.isArray(g.shiftBreakup?.C) && g.shiftBreakup.C.length === 8 ? g.shiftBreakup.C : [...DEFAULT_SHIFT_BREAKUP.C],
+        },
+      });
+
       const byNum = new Map();
       for (const item of data?.settings || []) {
         const num = extractMachineNumber(item?.machineId);
@@ -69,11 +121,7 @@ export default function CncMachineSettingsPage() {
           const found = byNum.get(base.num);
           return {
             ...base,
-            targetJph: found?.targetJph ?? defaults.targetJph ?? DEFAULT_SETTINGS.targetJph,
-            workingHoursA: found?.workingHoursA ?? defaults.workingHoursA ?? DEFAULT_SETTINGS.workingHoursA,
-            workingHoursB: found?.workingHoursB ?? defaults.workingHoursB ?? DEFAULT_SETTINGS.workingHoursB,
-            workingHoursC: found?.workingHoursC ?? defaults.workingHoursC ?? DEFAULT_SETTINGS.workingHoursC,
-            effectiveFrom: found?.effectiveFrom || null,
+            targetJph: found?.targetJph ?? defaults.targetJph ?? DEFAULT_TARGET_JPH,
             dirty: false,
           };
         })
@@ -89,72 +137,31 @@ export default function CncMachineSettingsPage() {
     loadSettings(effectiveDate);
   }, [effectiveDate, loadSettings]);
 
-  const handleFieldChange = (num, field, value) => {
+  const handleGlobalWorkingHoursChange = (field, value) => {
+    setSavedNotice('');
+    setGlobalShiftConfig((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handleBreakupChange = (shiftId, hourIdx, value) => {
+    setSavedNotice('');
+    setGlobalShiftConfig((prev) => {
+      const nextSlots = [...(prev.shiftBreakup[shiftId] || DEFAULT_SHIFT_BREAKUP[shiftId])];
+      nextSlots[hourIdx] = value;
+      return {
+        ...prev,
+        shiftBreakup: {
+          ...prev.shiftBreakup,
+          [shiftId]: nextSlots,
+        },
+      };
+    });
+  };
+
+  const handleTargetJphChange = (num, value) => {
     setSavedNotice('');
     setRows((prev) =>
-      prev.map((row) => (row.num === num ? { ...row, [field]: value, dirty: true } : row))
+      prev.map((row) => (row.num === num ? { ...row, targetJph: value, dirty: true } : row))
     );
-  };
-
-  const handleSaveRow = async (row) => {
-    setSavingId(row.num);
-    setError('');
-    setSavedNotice('');
-    try {
-      await saveMachineSettings({
-        machineId: row.machineId,
-        effectiveFrom: effectiveDate,
-        targetJph: Number.parseFloat(row.targetJph) || DEFAULT_SETTINGS.targetJph,
-        workingHoursA: Number.parseFloat(row.workingHoursA) || DEFAULT_SETTINGS.workingHoursA,
-        workingHoursB: Number.parseFloat(row.workingHoursB) || DEFAULT_SETTINGS.workingHoursB,
-        workingHoursC: Number.parseFloat(row.workingHoursC) || DEFAULT_SETTINGS.workingHoursC,
-      });
-      setRows((prev) =>
-        prev.map((r) =>
-          r.num === row.num ? { ...r, effectiveFrom: effectiveDate, dirty: false } : r
-        )
-      );
-      setSavedNotice(`Saved ${row.machineId} settings effective from ${effectiveDate} (carries forward until edited again).`);
-    } catch (err) {
-      setError(err?.message || `Failed to save ${row.machineId}`);
-    } finally {
-      setSavingId(null);
-    }
-  };
-
-  const handleSaveAll = async () => {
-    const dirtyRows = rows.filter((r) => r.dirty);
-    const targetRows = dirtyRows.length > 0 ? dirtyRows : visibleRows;
-    if (targetRows.length === 0) return;
-
-    setSavingAll(true);
-    setError('');
-    setSavedNotice('');
-    try {
-      await saveMachineSettings({
-        effectiveFrom: effectiveDate,
-        items: targetRows.map((row) => ({
-          machineId: row.machineId,
-          targetJph: Number.parseFloat(row.targetJph) || DEFAULT_SETTINGS.targetJph,
-          workingHoursA: Number.parseFloat(row.workingHoursA) || DEFAULT_SETTINGS.workingHoursA,
-          workingHoursB: Number.parseFloat(row.workingHoursB) || DEFAULT_SETTINGS.workingHoursB,
-          workingHoursC: Number.parseFloat(row.workingHoursC) || DEFAULT_SETTINGS.workingHoursC,
-        })),
-      });
-      const savedNums = new Set(targetRows.map((r) => r.num));
-      setRows((prev) =>
-        prev.map((r) =>
-          savedNums.has(r.num) ? { ...r, effectiveFrom: effectiveDate, dirty: false } : r
-        )
-      );
-      setSavedNotice(
-        `Saved ${targetRows.length} machine(s) effective from ${effectiveDate} across all shifts (carries forward until edited again).`
-      );
-    } catch (err) {
-      setError(err?.message || 'Failed to save machine settings');
-    } finally {
-      setSavingAll(false);
-    }
   };
 
   const visibleRows = useMemo(
@@ -162,7 +169,39 @@ export default function CncMachineSettingsPage() {
     [rows, onlyConnected]
   );
 
-  const dirtyCount = rows.filter((r) => r.dirty).length;
+  const handleSaveSettings = async () => {
+    setSaving(true);
+    setError('');
+    setSavedNotice('');
+    try {
+      await saveMachineSettings({
+        effectiveFrom: effectiveDate,
+        globalShiftConfig: {
+          workingHoursA: Number.parseFloat(globalShiftConfig.workingHoursA) || 7.67,
+          workingHoursB: Number.parseFloat(globalShiftConfig.workingHoursB) || 7.67,
+          workingHoursC: Number.parseFloat(globalShiftConfig.workingHoursC) || 6.5,
+          shiftBreakup: globalShiftConfig.shiftBreakup,
+        },
+        items: visibleRows.map((row) => ({
+          machineId: row.machineId,
+          targetJph: Number.parseFloat(row.targetJph) || DEFAULT_TARGET_JPH,
+        })),
+      });
+      setRows((prev) => prev.map((r) => ({ ...r, dirty: false })));
+      setSavedNotice(
+        `Saved global shift working hours, 8-hour breakup, and ${visibleRows.length} machine Target JPH settings effective from ${effectiveDate} (carries forward until edited again).`
+      );
+    } catch (err) {
+      setError(err?.message || 'Failed to save machine settings');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const totalWorkingHours =
+    (Number.parseFloat(globalShiftConfig.workingHoursA) || 0) +
+    (Number.parseFloat(globalShiftConfig.workingHoursB) || 0) +
+    (Number.parseFloat(globalShiftConfig.workingHoursC) || 0);
 
   return (
     <div className="flex flex-col gap-5 w-full">
@@ -185,7 +224,7 @@ export default function CncMachineSettingsPage() {
               </h2>
             </div>
             <p className="text-xs text-slate-500 mt-0.5 mb-0">
-              Setting Target JPH &amp; Working Hours for a date automatically applies to all 3 shifts (A, B, C) and carries forward to future days until updated.
+              Shift working hours &amp; 8-hour breakup apply to all machines; Target JPH carries forward from the selected date until edited again.
             </p>
           </div>
         </div>
@@ -228,12 +267,12 @@ export default function CncMachineSettingsPage() {
 
           <button
             type="button"
-            onClick={handleSaveAll}
-            disabled={savingAll}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl cursor-pointer transition-colors disabled:opacity-50"
+            onClick={handleSaveSettings}
+            disabled={saving}
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl cursor-pointer transition-colors disabled:opacity-50 shadow-sm"
           >
             <Save size={13} />
-            <span>{savingAll ? 'Saving...' : dirtyCount > 0 ? `Save Changes (${dirtyCount})` : 'Save All'}</span>
+            <span>{saving ? 'Saving...' : 'Save Settings'}</span>
           </button>
         </div>
       </div>
@@ -251,7 +290,142 @@ export default function CncMachineSettingsPage() {
         </div>
       )}
 
-      {/* Table */}
+      {/* Global Shift Working Hours & 8-Hour Breakup */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2">
+            <Clock size={16} className="text-blue-600" />
+            <h3 className="text-sm font-extrabold text-slate-900 m-0">
+              Shift Working Hours &amp; 8-Hour Breakup (Applies to All Machines)
+            </h3>
+          </div>
+          <div className="text-xs font-bold text-slate-600">
+            Total Daily Working Hours:{' '}
+            <span className="text-blue-700 font-extrabold">{formatHoursAsHm(totalWorkingHours)}</span>
+          </div>
+        </div>
+
+        {/* Shift Working Hours Row */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {SHIFT_META.map((s) => {
+            const { hours: wh, minutes: wm } = splitHoursToHm(globalShiftConfig[s.field]);
+            return (
+              <div
+                key={s.id}
+                onClick={() => setActiveShiftTab(s.id)}
+                className={`rounded-xl border p-3.5 flex items-center justify-between gap-2 cursor-pointer transition-all ${
+                  activeShiftTab === s.id
+                    ? 'border-blue-400 bg-blue-50/50 shadow-sm'
+                    : 'border-slate-200 bg-slate-50/60 hover:bg-slate-50'
+                }`}
+              >
+                <div>
+                  <div className="text-xs font-extrabold text-slate-900">{s.label}</div>
+                  <div className="text-[11px] text-slate-500 font-medium">
+                    {wh} hr {wm} min
+                  </div>
+                </div>
+                <div
+                  className="inline-flex items-center gap-1.5"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <select
+                    value={wh}
+                    onChange={(e) => {
+                      const nextH = Number(e.target.value);
+                      const dec = Number((nextH + wm / 60).toFixed(2));
+                      handleGlobalWorkingHoursChange(s.field, dec);
+                    }}
+                    className="bg-white border border-slate-300 rounded-lg py-1.5 px-2 text-xs font-bold text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 cursor-pointer"
+                  >
+                    {Array.from({ length: 13 }, (_, h) => (
+                      <option key={h} value={h}>
+                        {h} hr
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={wm}
+                    onChange={(e) => {
+                      const nextM = Number(e.target.value);
+                      const dec = Number((wh + nextM / 60).toFixed(2));
+                      handleGlobalWorkingHoursChange(s.field, dec);
+                    }}
+                    className="bg-white border border-slate-300 rounded-lg py-1.5 px-2 text-xs font-bold text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 cursor-pointer"
+                  >
+                    {Array.from({ length: 60 }, (_, m) => (
+                      <option key={m} value={m}>
+                        {m} min
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* 8-Hour Breakup for Selected Shift */}
+        <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-4 flex flex-col gap-3">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <span className="text-xs font-extrabold text-slate-800">
+              {SHIFT_META.find((s) => s.id === activeShiftTab)?.label} — 8-Hour Slot Timings
+            </span>
+            <div className="inline-flex bg-white border border-slate-200 rounded-lg p-0.5">
+              {SHIFT_META.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setActiveShiftTab(s.id)}
+                  className={`px-3 py-1 text-xs font-bold rounded-md cursor-pointer transition-colors ${
+                    activeShiftTab === s.id
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {HOUR_LABELS.map((lbl, idx) => {
+              const rawRange = globalShiftConfig.shiftBreakup[activeShiftTab]?.[idx] ?? '';
+              const { start, end } = parseTimeRange(rawRange);
+              return (
+                <div
+                  key={lbl}
+                  className="bg-white border border-slate-200 rounded-xl p-2.5 flex flex-col gap-1.5"
+                >
+                  <label className="text-[11px] font-bold text-slate-600">{lbl}</label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="time"
+                      value={start}
+                      onChange={(e) =>
+                        handleBreakupChange(activeShiftTab, idx, formatTimeRange(e.target.value, end))
+                      }
+                      className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-lg py-1 px-1.5 text-xs font-semibold text-slate-800 outline-none focus:bg-white focus:border-blue-500"
+                    />
+                    <span className="text-[11px] font-bold text-slate-400">to</span>
+                    <input
+                      type="time"
+                      value={end}
+                      onChange={(e) =>
+                        handleBreakupChange(activeShiftTab, idx, formatTimeRange(start, e.target.value))
+                      }
+                      className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-lg py-1 px-1.5 text-xs font-semibold text-slate-800 outline-none focus:bg-white focus:border-blue-500"
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Machine-wise Target JPH Table */}
       <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs">
@@ -260,23 +434,13 @@ export default function CncMachineSettingsPage() {
                 <th className="p-3 whitespace-nowrap">Machine</th>
                 <th className="p-3 whitespace-nowrap">Model</th>
                 <th className="p-3 whitespace-nowrap">Target JPH (All Shifts)</th>
-                <th className="p-3 whitespace-nowrap">Shift A Hrs</th>
-                <th className="p-3 whitespace-nowrap">Shift B Hrs</th>
-                <th className="p-3 whitespace-nowrap">Shift C Hrs</th>
                 <th className="p-3 whitespace-nowrap">Daily Target</th>
-                <th className="p-3 whitespace-nowrap">Active Since</th>
-                <th className="p-3 whitespace-nowrap text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {visibleRows.map((row) => {
                 const jph = Number.parseFloat(row.targetJph) || 0;
-                const wA = Number.parseFloat(row.workingHoursA) || 0;
-                const wB = Number.parseFloat(row.workingHoursB) || 0;
-                const wC = Number.parseFloat(row.workingHoursC) || 0;
-                const dailyTarget = Math.round(jph * (wA + wB + wC));
-                const inputCls =
-                  'w-24 bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-2.5 text-xs font-bold text-slate-800 outline-none focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100';
+                const dailyTarget = Math.round(jph * totalWorkingHours);
 
                 return (
                   <tr key={row.num} className={row.dirty ? 'bg-blue-50/40' : 'hover:bg-slate-50/70'}>
@@ -294,63 +458,12 @@ export default function CncMachineSettingsPage() {
                         min="0"
                         step="1"
                         value={row.targetJph}
-                        onChange={(e) => handleFieldChange(row.num, 'targetJph', e.target.value)}
-                        className={inputCls}
-                      />
-                    </td>
-                    <td className="p-3">
-                      <input
-                        type="number"
-                        min="0"
-                        max="24"
-                        step="0.01"
-                        value={row.workingHoursA}
-                        onChange={(e) => handleFieldChange(row.num, 'workingHoursA', e.target.value)}
-                        className={inputCls}
-                      />
-                    </td>
-                    <td className="p-3">
-                      <input
-                        type="number"
-                        min="0"
-                        max="24"
-                        step="0.01"
-                        value={row.workingHoursB}
-                        onChange={(e) => handleFieldChange(row.num, 'workingHoursB', e.target.value)}
-                        className={inputCls}
-                      />
-                    </td>
-                    <td className="p-3">
-                      <input
-                        type="number"
-                        min="0"
-                        max="24"
-                        step="0.01"
-                        value={row.workingHoursC}
-                        onChange={(e) => handleFieldChange(row.num, 'workingHoursC', e.target.value)}
-                        className={inputCls}
+                        onChange={(e) => handleTargetJphChange(row.num, e.target.value)}
+                        className="w-28 bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-2.5 text-xs font-bold text-slate-800 outline-none focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                       />
                     </td>
                     <td className="p-3 font-extrabold text-emerald-700 whitespace-nowrap">
                       {dailyTarget.toLocaleString()} pcs
-                    </td>
-                    <td className="p-3 text-slate-500 font-medium whitespace-nowrap">
-                      {row.effectiveFrom || 'Default'}
-                    </td>
-                    <td className="p-3 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => handleSaveRow(row)}
-                        disabled={savingId === row.num}
-                        className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold rounded-lg cursor-pointer transition-colors disabled:opacity-50 ${
-                          row.dirty
-                            ? 'bg-blue-600 text-white hover:bg-blue-700'
-                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                        }`}
-                      >
-                        <Save size={12} />
-                        <span>{savingId === row.num ? 'Saving...' : 'Save'}</span>
-                      </button>
                     </td>
                   </tr>
                 );

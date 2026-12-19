@@ -533,10 +533,25 @@ export default function CncDailyProductionGraph({
                 barCategoryGap="12%"
                 margin={{ top: 32, right: 16, left: 6, bottom: 8 }}
                 onMouseMove={(chartState) => {
-                  hoveredMachineRef.current = chartState?.activePayload?.[0]?.payload?.num ?? null;
+                  const rawIdx = chartState?.activeTooltipIndex;
+                  const idx = rawIdx !== undefined && rawIdx !== null ? Number(rawIdx) : -1;
+                  const fromIdx = Number.isInteger(idx) && idx >= 0 ? chartData[idx]?.num : null;
+                  const fromPayload = chartState?.activePayload?.[0]?.payload?.num ?? null;
+                  hoveredMachineRef.current = fromPayload ?? fromIdx ?? null;
                 }}
                 onMouseLeave={() => {
                   hoveredMachineRef.current = null;
+                }}
+                onClick={(chartState) => {
+                  const rawIdx = chartState?.activeTooltipIndex;
+                  const idx = rawIdx !== undefined && rawIdx !== null ? Number(rawIdx) : -1;
+                  const fromIdx = Number.isInteger(idx) && idx >= 0 ? chartData[idx]?.num : null;
+                  const fromPayload = chartState?.activePayload?.[0]?.payload?.num ?? null;
+                  const num = fromPayload ?? fromIdx ?? hoveredMachineRef.current;
+                  if (num != null) {
+                    setSelectedHourlyShift(null);
+                    setSelectedMachineNum(num);
+                  }
                 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
@@ -698,10 +713,24 @@ export default function CncDailyProductionGraph({
                   ]}
                   margin={{ top: 32, right: 24, left: 8, bottom: 8 }}
                   onMouseMove={(chartState) => {
-                    hoveredShiftRef.current = chartState?.activePayload?.[0]?.payload?.shiftId ?? null;
+                    const shiftIds = ['A', 'B', 'C'];
+                    const rawIdx = chartState?.activeTooltipIndex;
+                    const idx = rawIdx !== undefined && rawIdx !== null ? Number(rawIdx) : -1;
+                    const fromIdx = Number.isInteger(idx) && idx >= 0 && idx < 3 ? shiftIds[idx] : null;
+                    const fromPayload = chartState?.activePayload?.[0]?.payload?.shiftId ?? null;
+                    hoveredShiftRef.current = fromPayload ?? fromIdx ?? null;
                   }}
                   onMouseLeave={() => {
                     hoveredShiftRef.current = null;
+                  }}
+                  onClick={(chartState) => {
+                    const shiftIds = ['A', 'B', 'C'];
+                    const rawIdx = chartState?.activeTooltipIndex;
+                    const idx = rawIdx !== undefined && rawIdx !== null ? Number(rawIdx) : -1;
+                    const fromIdx = Number.isInteger(idx) && idx >= 0 && idx < 3 ? shiftIds[idx] : null;
+                    const fromPayload = chartState?.activePayload?.[0]?.payload?.shiftId ?? null;
+                    const sid = fromPayload ?? fromIdx ?? hoveredShiftRef.current;
+                    if (sid) openHourlyBreakup(sid, selectedMachine.label);
                   }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />

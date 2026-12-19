@@ -8,18 +8,27 @@ import {
   MapPin,
   ChevronDown,
   ChevronRight,
-  ArrowLeft,
   Factory,
   Wrench,
-  GitBranch
+  GitBranch,
+  BarChart3
 } from 'lucide-react';
 
 const SUB_SIDEBAR_ITEMS = [
   {
+    id: 'Dashboard',
+    label: 'Dashboard',
+    fullName: 'C&C Production Dashboard',
+    description: 'Full-screen daily production count & shift analysis',
+    icon: BarChart3,
+    color: '#2563eb',
+    bg: '#dbeafe'
+  },
+  {
     id: 'CNC',
-    label: 'CNC',
-    fullName: 'CNC Machining Section',
-    description: '31 high-precision cutting, stripping & crimping machines',
+    label: 'C&C',
+    fullName: 'C&C Machining Section',
+    description: 'High-precision cutting, stripping & crimping machines',
     icon: Cpu,
     color: '#0284c7',
     bg: '#e0f2fe'
@@ -66,8 +75,10 @@ export default function OperationalUnitSelectionPage() {
   const { unit } = useParams();
   const navigate = useNavigate();
   const selectedUnitLocation = unit || 'Bawal';
+  const [dashboardFullScreen, setDashboardFullScreen] = React.useState(false);
 
   const handleUnitChange = (newUnit) => {
+    setDashboardFullScreen(false);
     if (newUnit) {
       navigate(`/cms/man-machine-interlink/${newUnit}`);
     } else {
@@ -76,6 +87,10 @@ export default function OperationalUnitSelectionPage() {
   };
 
   const handleSelectSection = (sectionId) => {
+    if (sectionId === 'Dashboard') {
+      setDashboardFullScreen(true);
+      return;
+    }
     navigate(`/cms/man-machine-interlink/${selectedUnitLocation}/${sectionId}`);
   };
 
@@ -112,6 +127,7 @@ export default function OperationalUnitSelectionPage() {
         <div className="flex flex-col gap-2">
           {SUB_SIDEBAR_ITEMS.filter((item) => {
             const isGujratUnit = selectedUnitLocation.toLowerCase() === 'gujrat';
+            if (item.id === 'Dashboard' && isGujratUnit) return false;
             if ((item.id === 'Y2V' || item.id === 'YY8') && !isGujratUnit) return false;
             if (item.id === 'SRC' && isGujratUnit) return false;
             return true;
@@ -167,28 +183,31 @@ export default function OperationalUnitSelectionPage() {
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col gap-6 w-full min-w-0">
-        {selectedUnitLocation.toLowerCase() === 'bawal' ? (
-          <CncDailyProductionGraph />
-        ) : (
-          <div className="flex items-center justify-center h-[420px]">
-            <div className="bg-white border border-slate-200 rounded-3xl p-8 max-w-[680px] w-full h-full text-center shadow-sm flex flex-col items-center justify-center gap-2.5">
-              <div className="w-14 h-14 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mb-1">
-                <Factory size={28} />
-              </div>
-              <h3 className="text-lg font-bold text-slate-900 m-0">
-                Please Select a Section for {selectedUnitLocation} Unit
-              </h3>
-              <p className="text-xs text-slate-500 leading-relaxed m-0">
-                Select an operational section (
-                {selectedUnitLocation.toLowerCase() === 'gujrat'
-                  ? 'CNC, Assembly, Y2V Line, or YY8 Line'
-                  : 'CNC, Assembly, or SRC'}
-                ) below to view its machine checksheets and real-time telemetry.
-              </p>
+        <div className="flex items-center justify-center h-[420px]">
+          <div className="bg-white border border-slate-200 rounded-3xl p-8 max-w-[680px] w-full h-full text-center shadow-sm flex flex-col items-center justify-center gap-2.5">
+            <div className="w-14 h-14 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mb-1">
+              <Factory size={28} />
             </div>
+            <h3 className="text-lg font-bold text-slate-900 m-0">
+              Please Select a Section for {selectedUnitLocation} Unit
+            </h3>
+            <p className="text-xs text-slate-500 leading-relaxed m-0">
+              Select an operational section (
+              {selectedUnitLocation.toLowerCase() === 'gujrat'
+                ? 'C&C, Assembly, Y2V Line, or YY8 Line'
+                : 'Dashboard, C&C, Assembly, or SRC'}
+              ) below to view its machine checksheets and real-time telemetry.
+            </p>
           </div>
-        )}
+        </div>
       </div>
+
+      {dashboardFullScreen && selectedUnitLocation.toLowerCase() === 'bawal' && (
+        <CncDailyProductionGraph
+          externalFullScreen={true}
+          onExternalFullScreenChange={setDashboardFullScreen}
+        />
+      )}
     </div>
   );
 }

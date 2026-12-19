@@ -201,8 +201,8 @@ export default function LpaPerformanceChartCard({
 
     return {
       chart: {
-        height: 420,
-        marginBottom: isBoth ? 105 : 80,
+        height: 300,
+        marginBottom: isBoth ? 85 : 65,
         // Room right of the plot for the target label(s)
         marginRight: TARGET_LABEL_MARGIN,
         style: { fontFamily: 'inherit' },
@@ -299,7 +299,7 @@ export default function LpaPerformanceChartCard({
         rules: [{
           condition: { maxWidth: 767 },
           chartOptions: {
-            chart: { height: 400 }
+            chart: { height: 280 }
           }
         }]
       },

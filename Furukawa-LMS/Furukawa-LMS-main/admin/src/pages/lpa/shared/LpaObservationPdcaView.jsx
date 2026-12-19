@@ -21,6 +21,7 @@ export default function LpaObservationPdcaView({
   handleOpenSpecificPdcaSheet,
   canDeletePdcaSheet,
   handleDeletePdcaSheet,
+  tableOnly = false,
 }) {
   const [departmentFilter, setDepartmentFilter] = useState('all');
 
@@ -35,6 +36,7 @@ export default function LpaObservationPdcaView({
 
   return (
               <div className="space-y-4">
+                {!tableOnly && (
                 <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 bg-white shadow-xs">
                   <div className="flex flex-wrap items-center gap-3 flex-1">
                     {dateRangeControls}
@@ -99,6 +101,7 @@ export default function LpaObservationPdcaView({
                     </button>
                   </div>
                 </div>
+                )}
 
                 <div className="overflow-x-auto rounded-2xl border border-[#ECEFF3] bg-white shadow-[0_2px_8px_rgba(0,0,0,0.03)]">
                   <table className="w-full text-sm table-fixed">

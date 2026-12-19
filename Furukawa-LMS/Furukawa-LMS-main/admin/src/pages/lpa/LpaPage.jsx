@@ -1074,6 +1074,51 @@ function LpaPageContent({ viewContext }) {
   }, [activeSection, selectedUnit, pdcaDate, backendPdcaSheets, customPdcaSheets, pdcaDeleteRevision, isAdmin, effectiveAuthUser]);
   const visiblePdcaSheets = allPdcaSheets.filter(item => matchesLpaDateRange(item.date, fromDate, toDate));
 
+  const companionLpaPdcaSheets = useMemo(() => {
+    const otherSection = activeSection === 'assembly' ? 'cc' : 'assembly';
+    const unitKey = selectedUnit || 'Bawal';
+    const map = new Map();
+
+    const matchingBackend = (backendPdcaSheets || [])
+      .filter(rec => isLpaRecordForSection(rec, otherSection, selectedUnit))
+      .filter(rec => !isDummyLpaPdcaSheet(rec))
+      .map(rec => ({
+        id: rec.id || rec.recordId,
+        title: rec.topic || `${otherSection === 'assembly' ? 'Assembly' : 'C&C'} Observation Sheet`,
+        section: otherSection,
+        sectionLabel: otherSection === 'assembly' ? 'Assembly' : 'C&C',
+        unit: rec.plant || unitKey,
+        department: rec.department || (otherSection === 'assembly' ? 'Assembly' : 'C&C'),
+        sheet: rec.sheet || null
+      }));
+
+    for (const b of matchingBackend) {
+      if (b.id) map.set(b.id, b);
+    }
+
+    try {
+      const saved = localStorage.getItem(`lpa_custom_pdca_sheets_${otherSection}_${unitKey}`);
+      const list = saved ? JSON.parse(saved) : [];
+      if (Array.isArray(list)) {
+        for (const c of list) {
+          if (c?.id && !isDummyLpaPdcaSheet(c) && !map.has(c.id)) {
+            map.set(c.id, {
+              id: c.id,
+              title: c.title || c.topic || `${otherSection === 'assembly' ? 'Assembly' : 'C&C'} Observation Sheet`,
+              section: otherSection,
+              sectionLabel: otherSection === 'assembly' ? 'Assembly' : 'C&C',
+              unit: c.unit || unitKey,
+              department: c.department || (otherSection === 'assembly' ? 'Assembly' : 'C&C'),
+              sheet: c.sheet || null
+            });
+          }
+        }
+      }
+    } catch { }
+
+    return Array.from(map.values());
+  }, [activeSection, selectedUnit, backendPdcaSheets, pdcaSaveVersion]);
+
   const emailPdcaSheets = useMemo(() => allPdcaSheets.map(item => {
     let sheetData = null;
     try {
@@ -1440,6 +1485,7 @@ function LpaPageContent({ viewContext }) {
           currentUser={effectiveAuthUser}
           isAdmin={isAdmin}
           isCreator={isRecordCreator(pdcaTopic, effectiveAuthUser)}
+          companionLpaPdcaSheets={companionLpaPdcaSheets}
           emailPdcaSheets={[{
             id: pdcaTopic.id,
             title: pdcaTopic.topic,
@@ -1544,8 +1590,8 @@ function LpaPageContent({ viewContext }) {
 
   return <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm text-slate-800">
     <div className="p-6 space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4 pb-2 border-b border-slate-100">
-        <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-3 border-b border-slate-100">
+        <div className="flex flex-wrap items-end gap-4">
           {/* Unit Option */}
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Unit</label>
@@ -1562,8 +1608,112 @@ function LpaPageContent({ viewContext }) {
               <ChevronDown size={16} className="pointer-events-none absolute right-3 text-slate-400" />
             </div>
           </div>
+
+          {/* Pages (Assembly / C&C) and LPA Observation (PDCA) placed beside Unit */}
+          {selectedUnit && (
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="bg-white rounded-2xl p-1.5 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3] inline-flex flex-wrap items-center gap-1.5 max-w-full" role="tablist" aria-label="LPA pages">
+                {SECTIONS.filter(s => (s.id === 'assembly' ? canAccessAssembly : s.id === 'cc' ? canAccessCc : true)).map(section => {
+                  const isActive = activeSection === section.id;
+                  return (
+                    <button
+                      key={section.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => {
+                        setActiveSection(section.id);
+                        setActiveSubTab('lpa');
+                        setCustomPdcaTopic(null);
+                        setIsPdcaSheetOpen(false);
+                      }}
+                      className={`flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer ${isActive
+                        ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 ring-1 ring-black/5 font-bold'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
+                        }`}
+                    >
+                      <span>{section.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {['assembly', 'cc'].includes(activeSection) && (
+                <div className="bg-white rounded-2xl p-1.5 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3] inline-flex flex-wrap items-center gap-1.5 max-w-full" role="tablist" aria-label={`${activeSection === 'assembly' ? 'Assembly' : 'C&C'} form views`}>
+                  {[
+                    { id: 'lpa', label: 'LPA' },
+                    { id: 'pdca', label: 'LPA Observation (PDCA)' }
+                  ].filter(tab => (tab.id === 'pdca' ? canAccessPdcaTab : true)).map(tab => {
+                    const isActive = activeSubTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => {
+                          setActiveSubTab(tab.id);
+                          setCustomPdcaTopic(null);
+                          setIsPdcaSheetOpen(false);
+                        }}
+                        className={`flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer ${isActive
+                          ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 ring-1 ring-black/5 font-bold'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
+                          }`}
+                      >
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
+      {!loading && selectedUnit && ['assembly', 'cc'].includes(activeSection) && activeSubTab === 'pdca' && (
+        activeSection === 'assembly' ? (
+          <LpaAssemblyPdcaPage
+            selectedUnit={selectedUnit}
+            searchQuery={searchQuery}
+            setSearchQuery={setSearchQuery}
+            pdcaDate={pdcaDate}
+            setPdcaDate={setPdcaDate}
+            todayIso={todayIso}
+            canCreatePdca={canCreatePdca}
+            setNewPdcaForm={setNewPdcaForm}
+            setIsCreatePdcaModalOpen={setIsCreatePdcaModalOpen}
+            visiblePdcaSheets={visiblePdcaSheets}
+            dateRangeControls={dateRangeControls}
+            effectiveAuthUser={effectiveAuthUser}
+            pdcaTopic={pdcaTopic}
+            handleOpenSpecificPdcaSheet={handleOpenSpecificPdcaSheet}
+            canDeletePdcaSheet={canDeletePdcaSheet}
+            handleDeletePdcaSheet={handleDeletePdcaSheet}
+            tableOnly
+          />
+        ) : (
+          <LpaCcPdcaPage
+            selectedUnit={selectedUnit}
+            searchQuery={searchQuery}
+            setSearchQuery={setSearchQuery}
+            pdcaDate={pdcaDate}
+            setPdcaDate={setPdcaDate}
+            todayIso={todayIso}
+            canCreatePdca={canCreatePdca}
+            setNewPdcaForm={setNewPdcaForm}
+            setIsCreatePdcaModalOpen={setIsCreatePdcaModalOpen}
+            visiblePdcaSheets={visiblePdcaSheets}
+            dateRangeControls={dateRangeControls}
+            effectiveAuthUser={effectiveAuthUser}
+            pdcaTopic={pdcaTopic}
+            handleOpenSpecificPdcaSheet={handleOpenSpecificPdcaSheet}
+            canDeletePdcaSheet={canDeletePdcaSheet}
+            handleDeletePdcaSheet={handleDeletePdcaSheet}
+            tableOnly
+          />
+        )
+      )}
       <LpaGraphPage
         records={graphRecords}
         loading={loading}
@@ -1580,32 +1730,7 @@ function LpaPageContent({ viewContext }) {
             Please select Unit to view data.
           </p>
         ) : <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="bg-white rounded-2xl p-2 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3] inline-flex flex-wrap items-center gap-1.5 max-w-full" role="tablist" aria-label="LPA pages">
-              {SECTIONS.filter(s => (s.id === 'assembly' ? canAccessAssembly : s.id === 'cc' ? canAccessCc : true)).map(section => {
-                const isActive = activeSection === section.id;
-                return (
-                  <button
-                    key={section.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => {
-                      setActiveSection(section.id);
-                      setActiveSubTab('lpa');
-                      setCustomPdcaTopic(null);
-                      setIsPdcaSheetOpen(false);
-                    }}
-                    className={`flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-6 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer ${isActive
-                      ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 ring-1 ring-black/5 font-bold'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
-                      }`}
-                  >
-                    <span>{section.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+          <div className="flex flex-wrap items-center justify-end gap-3">
             <button
               type="button"
               onClick={openRecycleBin}
@@ -1618,77 +1743,8 @@ function LpaPageContent({ viewContext }) {
           </div>
 
           <div className="space-y-5">
-            {['assembly', 'cc'].includes(activeSection) && (
-              <div className="bg-white rounded-2xl p-2 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3] inline-flex flex-wrap items-center gap-1.5 max-w-full" role="tablist" aria-label={`${activeSection === 'assembly' ? 'Assembly' : 'C&C'} form views`}>
-                {[
-                  { id: 'lpa', label: 'LPA' },
-                  { id: 'pdca', label: 'LPA Observation (PDCA)' }
-                ].filter(tab => (tab.id === 'pdca' ? canAccessPdcaTab : true)).map(tab => {
-                  const isActive = activeSubTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      onClick={() => {
-                        setActiveSubTab(tab.id);
-                        setCustomPdcaTopic(null);
-                        setIsPdcaSheetOpen(false);
-                      }}
-                      className={`flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-6 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer ${isActive
-                        ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 ring-1 ring-black/5 font-bold'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
-                        }`}
-                    >
-                      <span>{tab.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
 
-            {['assembly', 'cc'].includes(activeSection) && activeSubTab === 'pdca' ? (
-              activeSection === 'assembly' ? (
-                <LpaAssemblyPdcaPage
-                  selectedUnit={selectedUnit}
-                  searchQuery={searchQuery}
-                  setSearchQuery={setSearchQuery}
-                  pdcaDate={pdcaDate}
-                  setPdcaDate={setPdcaDate}
-                  todayIso={todayIso}
-                  canCreatePdca={canCreatePdca}
-                  setNewPdcaForm={setNewPdcaForm}
-                  setIsCreatePdcaModalOpen={setIsCreatePdcaModalOpen}
-                  visiblePdcaSheets={visiblePdcaSheets}
-                  dateRangeControls={dateRangeControls}
-                  effectiveAuthUser={effectiveAuthUser}
-                  pdcaTopic={pdcaTopic}
-                  handleOpenSpecificPdcaSheet={handleOpenSpecificPdcaSheet}
-                  canDeletePdcaSheet={canDeletePdcaSheet}
-                  handleDeletePdcaSheet={handleDeletePdcaSheet}
-                />
-              ) : (
-                <LpaCcPdcaPage
-                  selectedUnit={selectedUnit}
-                  searchQuery={searchQuery}
-                  setSearchQuery={setSearchQuery}
-                  pdcaDate={pdcaDate}
-                  setPdcaDate={setPdcaDate}
-                  todayIso={todayIso}
-                  canCreatePdca={canCreatePdca}
-                  setNewPdcaForm={setNewPdcaForm}
-                  setIsCreatePdcaModalOpen={setIsCreatePdcaModalOpen}
-                  visiblePdcaSheets={visiblePdcaSheets}
-                  dateRangeControls={dateRangeControls}
-                  effectiveAuthUser={effectiveAuthUser}
-                  pdcaTopic={pdcaTopic}
-                  handleOpenSpecificPdcaSheet={handleOpenSpecificPdcaSheet}
-                  canDeletePdcaSheet={canDeletePdcaSheet}
-                  handleDeletePdcaSheet={handleDeletePdcaSheet}
-                />
-              )
-            ) : activeSection === 'assembly' ? (
+            {activeSection === 'assembly' ? (
               <LpaAssemblyPage
                 selectedUnit={selectedUnit}
                 dateRangeControls={dateRangeControls}

@@ -447,7 +447,7 @@ export default function PDCAMonthlyGraph({
   // SVG Chart Geometry
   const slotCount = currentDataset.length;
   const minSlotWidth = viewTimeframe === 'daily' ? 118 : viewTimeframe === 'monthly' ? 124 : 180;
-  const padding = { top: 34, right: 25, bottom: 70, left: 52 };
+  const padding = { top: 28, right: 25, bottom: 56, left: 52 };
   // Yearly usually has only a few slots: size it to its content (drawn at natural size,
   // centered) instead of stretching one or two columns across the whole card.
   const isCompactChart = viewTimeframe === 'yearly';
@@ -455,7 +455,7 @@ export default function PDCAMonthlyGraph({
     ? Math.max(300, slotCount * minSlotWidth)
     : Math.max(880, slotCount * minSlotWidth);
   const svgWidth = graphWidth + padding.left + padding.right;
-  const svgHeight = 415;
+  const svgHeight = 300;
   const graphHeight = svgHeight - padding.top - padding.bottom;
   const graphBottom = padding.top + graphHeight;
 
@@ -747,7 +747,7 @@ export default function PDCAMonthlyGraph({
                       width={isCompactChart ? svgWidth : undefined}
                       height={isCompactChart ? svgHeight : undefined}
                       className={isCompactChart ? 'select-none' : 'w-full h-auto select-none flex-1'}
-                      style={isCompactChart ? undefined : { minHeight: '395px' }}
+                      style={isCompactChart ? undefined : { minHeight: '285px' }}
                     >
                       <defs>
                         <linearGradient id="totalGrad" x1="0" y1="0" x2="0" y2="1">

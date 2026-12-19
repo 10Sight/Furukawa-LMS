@@ -4405,9 +4405,9 @@ export default function PDCASheet({
   const [crossSheetLpaRows, setCrossSheetLpaRows] = useState([]);
 
   // Hydrate rows from companion LPA PDCA sheets (e.g. C&C when viewing Assembly, or Assembly when viewing C&C)
-  // only when Department filter is active on an LPA Observation PDCA Sheet.
+  // so assigned departments across both sheets are connected in the Department filter options and cross-sheet results.
   useEffect(() => {
-    if (!isLpaObservationSheet || respDeptFilters.length === 0 || !Array.isArray(companionLpaPdcaSheets) || companionLpaPdcaSheets.length === 0) {
+    if (!isLpaObservationSheet || !Array.isArray(companionLpaPdcaSheets) || companionLpaPdcaSheets.length === 0) {
       setCrossSheetLpaRows([]);
       return undefined;
     }
@@ -4474,7 +4474,7 @@ export default function PDCASheet({
     return () => {
       cancelled = true;
     };
-  }, [isLpaObservationSheet, respDeptFilters.length, companionLpaPdcaSheets]);
+  }, [isLpaObservationSheet, companionLpaPdcaSheets]);
 
   useEffect(() => {
     if (!isRespDeptFilterOpen) return undefined;
@@ -4488,20 +4488,25 @@ export default function PDCASheet({
   }, [isRespDeptFilterOpen]);
 
   const allDepartmentOptions = useMemo(() => {
-    const set = new Set(PDCA_DEPARTMENTS);
+    const set = new Set(isLpaObservationSheet ? [] : PDCA_DEPARTMENTS);
     rows.forEach((r) => {
       getRowResponsibleDepartments(r).forEach((d) => set.add(d));
     });
-    if (isLpaObservationSheet && Array.isArray(companionLpaPdcaSheets)) {
-      companionLpaPdcaSheets.forEach((comp) => {
-        const compRows = Array.isArray(comp?.sheet?.rows) ? comp.sheet.rows : [];
-        compRows.forEach((r) => {
-          getRowResponsibleDepartments(r).forEach((d) => set.add(d));
-        });
+    if (isLpaObservationSheet) {
+      crossSheetLpaRows.forEach((r) => {
+        getRowResponsibleDepartments(r).forEach((d) => set.add(d));
       });
+      if (Array.isArray(companionLpaPdcaSheets)) {
+        companionLpaPdcaSheets.forEach((comp) => {
+          const compRows = Array.isArray(comp?.sheet?.rows) ? comp.sheet.rows : [];
+          compRows.forEach((r) => {
+            getRowResponsibleDepartments(r).forEach((d) => set.add(d));
+          });
+        });
+      }
     }
     return Array.from(set);
-  }, [rows, getRowResponsibleDepartments, isLpaObservationSheet, companionLpaPdcaSheets]);
+  }, [rows, crossSheetLpaRows, getRowResponsibleDepartments, isLpaObservationSheet, companionLpaPdcaSheets]);
 
   const filteredDeptOptions = useMemo(() => {
     if (!deptFilterSearch.trim()) return allDepartmentOptions;
@@ -6603,15 +6608,15 @@ export default function PDCASheet({
         {/* Multi-Select Checkbox Department Buttons for LPA Observation PDCA Sheet */}
         {isLpaObservationSheet && allDepartmentOptions.length > 0 && (
           <div
-            className="px-4 py-2 border-t border-slate-200/80 bg-slate-50/70 flex flex-wrap items-center gap-2"
+            className="px-4 py-2 border-t border-slate-200/80 bg-slate-50/70 flex flex-row-reverse flex-wrap items-center gap-2"
             role="group"
             aria-label="Filter by Department"
           >
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1 select-none">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 ml-1 select-none">
               <Filter className="w-3.5 h-3.5 text-blue-600" />
               <span>Departments</span>
             </span>
-            <div className="flex flex-wrap items-center gap-1.5 flex-1">
+            <div className="flex flex-row-reverse flex-wrap items-center gap-1.5 flex-1">
               {allDepartmentOptions.map((dept) => {
                 const isSelected = respDeptFilters.includes(dept);
                 return (

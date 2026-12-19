@@ -10,7 +10,7 @@ import {
 } from '../../../../services/machineStatusService';
 
 const EXCLUDED_MACHINES = new Set([13, 20, 21, 22]);
-const CONNECTED_MODELS = new Set(['TRD_411F', 'G_448', 'G_253']);
+const CONNECTED_MODELS = new Set(['Alpha_355', 'TRD_301', 'TRD_411F', 'G_448', 'G_253']);
 
 const DEFAULT_SETTINGS = {
   targetJph: 1350,
@@ -200,7 +200,9 @@ export default function CncMachineSettingsPage() {
                 : 'bg-slate-50 text-slate-700 border-slate-200'
             }`}
           >
-            {onlyConnected ? 'Connected Only (19)' : 'All Machines (28)'}
+            {onlyConnected
+              ? `Connected Only (${rows.filter((r) => r.isConnected).length})`
+              : `All Machines (${rows.length})`}
           </button>
 
           <div className="relative flex items-center">

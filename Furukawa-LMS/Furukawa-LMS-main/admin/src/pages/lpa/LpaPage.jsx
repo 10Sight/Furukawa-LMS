@@ -1608,70 +1608,9 @@ function LpaPageContent({ viewContext }) {
               <ChevronDown size={16} className="pointer-events-none absolute right-3 text-slate-400" />
             </div>
           </div>
-
-          {/* Pages (Assembly / C&C) and LPA Observation (PDCA) placed beside Unit */}
-          {selectedUnit && (
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="bg-white rounded-2xl p-1.5 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3] inline-flex flex-wrap items-center gap-1.5 max-w-full" role="tablist" aria-label="LPA pages">
-                {SECTIONS.filter(s => (s.id === 'assembly' ? canAccessAssembly : s.id === 'cc' ? canAccessCc : true)).map(section => {
-                  const isActive = activeSection === section.id;
-                  return (
-                    <button
-                      key={section.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      onClick={() => {
-                        setActiveSection(section.id);
-                        setActiveSubTab('lpa');
-                        setCustomPdcaTopic(null);
-                        setIsPdcaSheetOpen(false);
-                      }}
-                      className={`flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer ${isActive
-                        ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 ring-1 ring-black/5 font-bold'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
-                        }`}
-                    >
-                      <span>{section.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {['assembly', 'cc'].includes(activeSection) && (
-                <div className="bg-white rounded-2xl p-1.5 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3] inline-flex flex-wrap items-center gap-1.5 max-w-full" role="tablist" aria-label={`${activeSection === 'assembly' ? 'Assembly' : 'C&C'} form views`}>
-                  {[
-                    { id: 'lpa', label: 'LPA' },
-                    { id: 'pdca', label: 'LPA Observation (PDCA)' }
-                  ].filter(tab => (tab.id === 'pdca' ? canAccessPdcaTab : true)).map(tab => {
-                    const isActive = activeSubTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={isActive}
-                        onClick={() => {
-                          setActiveSubTab(tab.id);
-                          setCustomPdcaTopic(null);
-                          setIsPdcaSheetOpen(false);
-                        }}
-                        className={`flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer ${isActive
-                          ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 ring-1 ring-black/5 font-bold'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
-                          }`}
-                      >
-                        <span>{tab.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
         </div>
       </div>
-      {!loading && selectedUnit && ['assembly', 'cc'].includes(activeSection) && activeSubTab === 'pdca' && (
+      {!loading && selectedUnit && canAccessPdcaTab && ['assembly', 'cc'].includes(activeSection) && (
         activeSection === 'assembly' ? (
           <LpaAssemblyPdcaPage
             selectedUnit={selectedUnit}
@@ -1730,11 +1669,37 @@ function LpaPageContent({ viewContext }) {
             Please select Unit to view data.
           </p>
         ) : <>
-          <div className="flex flex-wrap items-center justify-end gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="bg-white rounded-2xl p-1.5 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3] inline-flex flex-wrap items-center gap-1.5 max-w-full" role="tablist" aria-label="LPA pages">
+              {SECTIONS.filter(s => (s.id === 'assembly' ? canAccessAssembly : s.id === 'cc' ? canAccessCc : true)).map(section => {
+                const isActive = activeSection === section.id;
+                return (
+                  <button
+                    key={section.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => {
+                      setActiveSection(section.id);
+                      setActiveSubTab('lpa');
+                      setCustomPdcaTopic(null);
+                      setIsPdcaSheetOpen(false);
+                    }}
+                    className={`flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer ${isActive
+                      ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 ring-1 ring-black/5 font-bold'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
+                      }`}
+                  >
+                    <span>{section.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
             <button
               type="button"
               onClick={openRecycleBin}
-              className="flex items-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-xs sm:text-sm font-bold text-rose-600 border border-rose-200 shadow-[0_2px_8px_rgba(0,0,0,0.04)] hover:bg-rose-50 transition-all cursor-pointer"
+              className="ml-auto flex items-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-xs sm:text-sm font-bold text-rose-600 border border-rose-200 shadow-[0_2px_8px_rgba(0,0,0,0.04)] hover:bg-rose-50 transition-all cursor-pointer"
               title="Open Recycle Bin"
             >
               <Trash2 className="w-4 h-4" />
@@ -1917,9 +1882,9 @@ function LpaPageContent({ viewContext }) {
       <SendMailModal
         isOpen={isSendMailOpen}
         onClose={() => setIsSendMailOpen(false)}
-        formType={activeSubTab === 'pdca' ? 'pdca' : (activeSection === 'cc' ? 'cc' : 'assembly')}
-        pdcaOnly={activeSubTab === 'pdca'}
-        title={`${activeSection === 'cc' ? 'C&C' : 'Assembly'} ${activeSubTab === 'pdca' ? 'PDCA' : 'LPA'} Sheet`}
+        formType={activeSection === 'cc' ? 'cc' : 'assembly'}
+        pdcaOnly={false}
+        title={`${activeSection === 'cc' ? 'C&C' : 'Assembly'} LPA Sheet`}
         metadata={{ auditDate: pdcaDate, unit: selectedUnit, section: activeSection, sectionName: activeSection === 'cc' ? 'C&C' : 'Assembly' }}
         pdcaLabel="LPA Observation PDCA"
         assemblySheets={visibleRecords}

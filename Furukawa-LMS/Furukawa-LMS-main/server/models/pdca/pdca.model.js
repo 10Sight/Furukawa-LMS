@@ -847,7 +847,7 @@ export class PDCAModel {
             const dbActive = await isDbConnected();
             if (dbActive) {
                 let sql = `
-                    SELECT u.id, u.fullName, u.userName, u.empId, u.email,
+                    SELECT u.id, u.fullName, u.userName, u.empId, u.email, u.unit, u.joiningDate,
                            COALESCE(d.name, u.department) as department
                     FROM users u
                     LEFT JOIN departments d ON u.departmentId = d.id
@@ -867,6 +867,8 @@ export class PDCAModel {
                         name: u.fullName || u.userName,
                         code: u.empId || u.userName || String(u.id),
                         department: u.department || '',
+                        plant: u.unit || '',
+                        joiningDate: u.joiningDate || null,
                         email: u.email || ''
                     }));
                 }

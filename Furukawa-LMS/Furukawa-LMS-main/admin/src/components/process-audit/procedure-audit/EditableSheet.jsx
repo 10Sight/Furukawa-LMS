@@ -6,11 +6,13 @@ import StdDurationWatchModal from '../../ptm/PTM/StdDurationWatchModal';
 import FlowchartDrawing from './FlowchartDrawing';
 import ProcedureRichTextCell from './ProcedureRichTextCell';
 import AuditorListCell from '../auditor-list/AuditorListCell';
+import AuditorNameSearchCell, { computeExperienceYears } from '../auditor-list/AuditorNameSearchCell';
 import AuditerPlanArrows, { StarIcon } from '../auditor-plan/AuditerPlanArrows';
 import {
   FORM_ASSETS,
   cellPosition,
   cssBorder,
+  getCurrentAuditUser,
   getNaturalTextWidth,
   loadPeControlPlanModels,
   mergeRange,
@@ -86,7 +88,7 @@ export default function EditableSheet({
       .then((rows) => {
         if (active && Array.isArray(rows)) setPlanActuals(rows);
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => { active = false; };
   }, [name]);
   const [auditorPicker, setAuditorPicker] = useState({
@@ -153,7 +155,7 @@ export default function EditableSheet({
           ? JSON.parse(values.__procOverlays)
           : values.__procOverlays;
         if (Array.isArray(parsed)) return parsed;
-      } catch {}
+      } catch { }
     }
     return [];
   });
@@ -176,6 +178,47 @@ export default function EditableSheet({
     setExtraRows(next);
     onExtraRowsChange?.(next);
   };
+  const getNextAuditorSrNo = (section) => {
+    const startRow = section === 'left' ? 16 : 7;
+    const endRow = section === 'left' ? 33 : 14;
+    const removedSet = new Set(
+      section === 'left' ? (extraRows.removedLeftRows || []) : (extraRows.removedActiveRows || [])
+    );
+    const cellMap = new Map((form?.cells || []).map((c) => [c[0], c[1]]));
+    let baseCount = 0;
+    for (let rIdx = startRow; rIdx <= endRow; rIdx += 1) {
+      if (removedSet.has(rIdx)) continue;
+      const hasData = Array.from({ length: 19 }, (_, colIdx) => {
+        const colAddr = `${String.fromCharCode(65 + colIdx)}${rIdx + 1}`;
+        return String(values[colAddr] ?? cellMap.get(colAddr) ?? '').trim();
+      }).some(Boolean);
+      if (hasData) baseCount += 1;
+    }
+    return baseCount + (extraRows[section]?.length || 0) + 1;
+  };
+
+  const buildNewAuditorRow = (section) => {
+    const nextRow = Array(19).fill('');
+    nextRow[0] = String(getNextAuditorSrNo(section));
+    const loginUser = getCurrentAuditUser();
+    const loginEmpId = String(loginUser?.employeeId || '').trim().toLowerCase();
+    const loginName = String(loginUser?.name || '').trim();
+    const loginNameLower = loginName.toLowerCase();
+    const matchedEmp = (Array.isArray(employees) ? employees : []).find((emp) => {
+      const eCode = String(emp?.code || '').trim().toLowerCase();
+      const eName = String(emp?.name || '').trim().toLowerCase();
+      return (loginEmpId && eCode && eCode === loginEmpId) || (loginNameLower && eName && eName === loginNameLower);
+    });
+    if (matchedEmp) {
+      nextRow[1] = matchedEmp.name;
+      nextRow[2] = matchedEmp.plant || '';
+      nextRow[4] = computeExperienceYears(matchedEmp.joiningDate);
+    } else if (loginName && loginName !== 'User') {
+      nextRow[1] = loginName;
+    }
+    return nextRow;
+  };
+
   const extraSection = (section) => <>
     {extraRows[section].map((row, index) => {
       const hasExtraRowData = row.slice(0, 19).some((v) => String(v ?? '').trim() !== '');
@@ -186,10 +229,41 @@ export default function EditableSheet({
             const address = `${String.fromCharCode(65 + column)}${section === 'left' ? 17 : 8}`;
             const sourceCell = form.cells.find(cell => cell[0] === address);
             const sourceStyle = form.styles[sourceCell?.[2]] || {};
+            const cellTextStyle = {
+              fontFamily: sourceStyle.fontName || 'Calibri',
+              fontSize: `${Math.max(sourceStyle.fontSize || 11, 14)}pt`,
+              textAlign: sourceStyle.horizontal || 'left',
+              paddingLeft: 3,
+              paddingRight: 3,
+              background: 'transparent',
+            };
             return <td key={column} style={{ border: '1px solid #000', padding: 0, verticalAlign: sourceStyle.vertical || 'middle' }}>
-              <AuditorListCell aria-label={`${section === 'left' ? 'Left auditors' : 'Process auditors'} row ${index + 1}, column ${column + 1}`} value={value} readOnly={readOnly}
-                style={{ fontFamily: sourceStyle.fontName || 'Calibri', fontSize: `${Math.max(sourceStyle.fontSize || 11, 14)}pt`, textAlign: sourceStyle.horizontal || 'left', paddingLeft: 3, paddingRight: 3, background: 'transparent' }}
-                onChange={event => saveExtraRows({ ...extraRows, [section]: extraRows[section].map((r, i) => i === index ? r.map((v, c) => c === column ? event.target.value : v) : r) })} />
+              {column === 1 ? (
+                <AuditorNameSearchCell
+                  aria-label={`${section === 'left' ? 'Left auditors' : 'Process auditors'} row ${index + 1}, Name`}
+                  value={value}
+                  readOnly={readOnly}
+                  employees={employees}
+                  style={cellTextStyle}
+                  onChange={(nextName) => saveExtraRows({
+                    ...extraRows,
+                    [section]: extraRows[section].map((r, i) => i === index ? r.map((v, c) => c === 1 ? nextName : v) : r),
+                  })}
+                  onSelectEmployee={(emp) => {
+                    const expYrs = computeExperienceYears(emp.joiningDate);
+                    saveExtraRows({
+                      ...extraRows,
+                      [section]: extraRows[section].map((r, i) => i === index
+                        ? r.map((v, c) => (c === 1 ? emp.name : c === 2 ? (emp.plant || '') : c === 4 ? expYrs : v))
+                        : r),
+                    });
+                  }}
+                />
+              ) : (
+                <AuditorListCell aria-label={`${section === 'left' ? 'Left auditors' : 'Process auditors'} row ${index + 1}, column ${column + 1}`} value={value} readOnly={readOnly}
+                  style={cellTextStyle}
+                  onChange={event => saveExtraRows({ ...extraRows, [section]: extraRows[section].map((r, i) => i === index ? r.map((v, c) => c === column ? event.target.value : v) : r) })} />
+              )}
             </td>;
           })}
           <td style={{ border: '1px solid #000', padding: '2px 4px', textAlign: 'center', verticalAlign: 'middle' }}>
@@ -237,7 +311,7 @@ export default function EditableSheet({
     })}
     {!readOnly && (
       <tr><td colSpan={form.columns} style={{ padding: 4, textAlign: 'right' }}>
-        <button type="button" className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1 text-sm font-bold text-blue-700 hover:bg-blue-100" onClick={() => saveExtraRows({ ...extraRows, [section]: [...extraRows[section], Array(19).fill('')] })}>+ Add Row â€” {section === 'left' ? 'Left Auditors' : 'Process Auditor List'}</button>
+        <button type="button" className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1 text-sm font-bold text-blue-700 hover:bg-blue-100" onClick={() => saveExtraRows({ ...extraRows, [section]: [...extraRows[section], buildNewAuditorRow(section)] })}>+ Add Row — {section === 'left' ? 'Left Auditors' : 'Process Auditor List'}</button>
       </td></tr>
     )}
   </>;
@@ -269,7 +343,7 @@ export default function EditableSheet({
     const raw = String(rawValue ?? '');
     if (raw.startsWith('Approved | ')) {
       const [, personName = '', actionDateTime = ''] = raw.split(' | ');
-            return (
+      return (
         <td key={address} rowSpan={rowSpan} colSpan={colSpan} style={{ ...style, verticalAlign: 'middle' }}>
           <div className="flex flex-col items-start justify-center gap-0.5 px-2.5 py-1.5 text-[11px] bg-emerald-50/80 w-full h-full">
             <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">Approved</span>
@@ -283,7 +357,7 @@ export default function EditableSheet({
       const [firstLine = '', ...restLines] = raw.split('\n');
       const [, personName = '', actionDateTime = ''] = firstLine.split(' | ');
       const reason = restLines.join(' ').replace(/^reason\s*(?:of rejection)?\s*:\s*/i, '');
-            return (
+      return (
         <td key={address} rowSpan={rowSpan} colSpan={colSpan} style={{ ...style, verticalAlign: 'middle' }}>
           <div className="flex flex-col items-start justify-center gap-0.5 px-2.5 py-1.5 text-[11px] bg-rose-50/80 w-full h-full">
             <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold">Rejected</span>
@@ -298,7 +372,7 @@ export default function EditableSheet({
     }
     const isHorizontalPlanApproval = name === 'Auditer Plan';
     if (canApprovePendingRevision && stepActive) {
-            return (
+      return (
         <td key={address} rowSpan={rowSpan} colSpan={colSpan} style={{ ...style, textAlign: isHorizontalPlanApproval ? 'left' : 'center', verticalAlign: 'middle', overflow: 'hidden', padding: 0 }}>
           {isHorizontalPlanApproval ? (
             <div className="flex flex-row items-center justify-between gap-4 px-5 py-2.5 w-full h-full box-border">
@@ -352,7 +426,7 @@ export default function EditableSheet({
       );
     }
     if (canApprovePendingRevision && !stepActive) {
-            return (
+      return (
         <td key={address} rowSpan={rowSpan} colSpan={colSpan} style={{ ...style, textAlign: isHorizontalPlanApproval ? 'left' : 'center', verticalAlign: 'middle', overflow: 'hidden', padding: 0 }}>
           {isHorizontalPlanApproval ? (
             <div className="flex flex-row items-center justify-between gap-4 px-5 py-2.5 text-xs text-slate-500 bg-slate-50/80 w-full h-full box-border">
@@ -432,8 +506,8 @@ export default function EditableSheet({
         address === 'C50'
           ? !isStepStamped(rawVal)
           : address === 'E50'
-          ? c50Approved && !isStepStamped(rawVal)
-          : c50Approved && e50Approved && !isStepStamped(rawVal);
+            ? c50Approved && !isStepStamped(rawVal)
+            : c50Approved && e50Approved && !isStepStamped(rawVal);
       const rendered = renderApprovalCell({
         address,
         rawValue: rawVal,
@@ -514,7 +588,7 @@ export default function EditableSheet({
     try {
       const parsed = values?.__procColWidths ? JSON.parse(values.__procColWidths) : null;
       if (Array.isArray(parsed) && parsed.length === form.columnWidths.length) return parsed;
-    } catch {}
+    } catch { }
     return form.columnWidths;
   }, [name, form.columnWidths, values?.__procColWidths]);
 
@@ -523,7 +597,7 @@ export default function EditableSheet({
     try {
       const parsed = values?.__procRowHeights ? JSON.parse(values.__procRowHeights) : null;
       if (Array.isArray(parsed) && parsed.length === form.rowHeights.length) return parsed;
-    } catch {}
+    } catch { }
     return form.rowHeights;
   }, [name, form.rowHeights, values?.__procRowHeights]);
 
@@ -623,7 +697,7 @@ export default function EditableSheet({
           setProcOverlays(parsed);
           return;
         }
-      } catch {}
+      } catch { }
     }
     if (isRevisionSnapshot) {
       setProcOverlays([]);
@@ -1134,15 +1208,15 @@ export default function EditableSheet({
                         : effectiveRowHeights[rowIndex],
                     display:
                       hiddenRows.has(rowIndex + 1) ||
-                      (name === 'Procedure' && procHiddenRows.has(rowIndex)) ||
-                      (name === 'Auditer List' &&
-                        ((extraRows.removedActiveRows || []).includes(rowIndex) ||
-                          (extraRows.removedLeftRows || []).includes(rowIndex) ||
-                          (((rowIndex >= 7 && rowIndex <= 14) || (rowIndex >= 16 && rowIndex <= 33)) &&
-                            !Array.from({ length: 19 }, (_, colIdx) => {
-                              const colAddr = `${String.fromCharCode(65 + colIdx)}${rowIndex + 1}`;
-                              return String(values[colAddr] ?? rowCells[colIdx]?.value ?? '').trim();
-                            }).some(Boolean))))
+                        (name === 'Procedure' && procHiddenRows.has(rowIndex)) ||
+                        (name === 'Auditer List' &&
+                          ((extraRows.removedActiveRows || []).includes(rowIndex) ||
+                            (extraRows.removedLeftRows || []).includes(rowIndex) ||
+                            (((rowIndex >= 7 && rowIndex <= 14) || (rowIndex >= 16 && rowIndex <= 33)) &&
+                              !Array.from({ length: 19 }, (_, colIdx) => {
+                                const colAddr = `${String.fromCharCode(65 + colIdx)}${rowIndex + 1}`;
+                                return String(values[colAddr] ?? rowCells[colIdx]?.value ?? '').trim();
+                              }).some(Boolean))))
                         ? 'none'
                         : undefined,
                   }}
@@ -1159,7 +1233,7 @@ export default function EditableSheet({
                     const merge = sheet.merges.get(address);
                     if (name === 'Auditer List' && columnIndex === 19) {
                       if (address === 'T6') {
-            return (
+                        return (
                           <td
                             key={address}
                             rowSpan={2}
@@ -1181,7 +1255,7 @@ export default function EditableSheet({
                       const isActiveAuditorRow = rowIndex >= 7 && rowIndex <= 14;
                       const isLeftAuditorRow = rowIndex >= 16 && rowIndex <= 33;
                       if (!isActiveAuditorRow && !isLeftAuditorRow) {
-            return (
+                        return (
                           <td
                             key={address}
                             rowSpan={merge?.rows || 1}
@@ -1195,7 +1269,7 @@ export default function EditableSheet({
                         return String(values[colAddr] ?? rowCells[colIdx]?.value ?? '');
                       });
                       const hasRowData = rowData.some((v) => v.trim() !== '');
-            return (
+                      return (
                         <td
                           key={address}
                           rowSpan={merge?.rows || 1}
@@ -1420,7 +1494,7 @@ export default function EditableSheet({
                         return 'Week';
                       };
 
-            return (
+                      return (
                         <td
                           key={address}
                           rowSpan={merge?.rows || 1}
@@ -1501,7 +1575,7 @@ export default function EditableSheet({
                     }
 
                     if (isInSheetLegendPlan && !value) {
-            return (
+                      return (
                         <td
                           key={address}
                           rowSpan={merge?.rows || 1}
@@ -1519,7 +1593,7 @@ export default function EditableSheet({
                     }
 
                     if (isInSheetLegendActual && !value) {
-            return (
+                      return (
                         <td
                           key={address}
                           rowSpan={merge?.rows || 1}
@@ -1537,7 +1611,7 @@ export default function EditableSheet({
                     }
 
                     if (isInSheetLegendDelay && !value) {
-            return (
+                      return (
                         <td
                           key={address}
                           rowSpan={merge?.rows || 1}
@@ -1561,8 +1635,8 @@ export default function EditableSheet({
                         address === 'D9'
                           ? !isStepStamped(value)
                           : address === 'E9'
-                          ? d9Approved && !isStepStamped(value)
-                          : d9Approved && e9Approved && !isStepStamped(value);
+                            ? d9Approved && !isStepStamped(value)
+                            : d9Approved && e9Approved && !isStepStamped(value);
                       const rendered = renderApprovalCell({
                         address,
                         rawValue: value,
@@ -1605,16 +1679,16 @@ export default function EditableSheet({
                         (String(value ?? '').trim() === 'Standard Operating Procedure (PRC-WH-QA-009)' || String(value ?? '').trim() === 'CONFIDENTIAL')
                         ? ''
                         : name === 'Procedure' && ['D9', 'E9', 'G9'].includes(address)
-                        ? isStepStamped(value)
-                          ? value
-                          : ''
-                        : name === 'Auditer Plan' && [planCheckedAddr, planApprovedAddr].includes(address)
-                        ? isStepStamped(value)
-                          ? value
-                          : address === planCheckedAddr
-                          ? 'Checked By:'
-                          : 'Approved By:'
-                        : value;
+                          ? isStepStamped(value)
+                            ? value
+                            : ''
+                          : name === 'Auditer Plan' && [planCheckedAddr, planApprovedAddr].includes(address)
+                            ? isStepStamped(value)
+                              ? value
+                              : address === planCheckedAddr
+                                ? 'Checked By:'
+                                : 'Approved By:'
+                            : value;
 
                     const isSignatureLockedCell =
                       (name === 'Procedure' && ['D9', 'E9', 'G9'].includes(address)) ||
@@ -1652,7 +1726,7 @@ export default function EditableSheet({
                         ? attachedSheet.title || attachedSheet.partName || value || 'Control Plan Sheet'
                         : String(value ?? '').trim();
 
-            return (
+                      return (
                         <td
                           key={address}
                           rowSpan={merge?.rows || 1}
@@ -1709,7 +1783,7 @@ export default function EditableSheet({
 
                     if (isAuditorHourDataCell) {
                       const { auditorNum, timeStr } = parseAuditorHourValue(value);
-            return (
+                      return (
                         <td
                           key={address}
                           rowSpan={merge?.rows || 1}
@@ -1757,7 +1831,7 @@ export default function EditableSheet({
 
                     if (isAuditorsNameDataCell) {
                       const selectedList = parseSelectedAuditors(value);
-            return (
+                      return (
                         <td
                           key={address}
                           rowSpan={merge?.rows || 1}
@@ -1797,7 +1871,7 @@ export default function EditableSheet({
                       );
                     }
 
-            return (
+                    return (
                       <td
                         key={address}
                         rowSpan={merge?.rows || 1}
@@ -1843,14 +1917,31 @@ export default function EditableSheet({
                           </button>
                         )}
                         {name === 'Auditer List' ? (
-                          <AuditorListCell
-                            aria-label={`${name} ${address}`}
-                            value={cellDisplayValue}
-                            readOnly={readOnly}
-                            onChange={(event) => onCellChange(address, event.target.value)}
-                            style={textStyle}
-                            spellCheck="false"
-                          />
+                          columnIndex === 1 && ((rowIndex >= 7 && rowIndex <= 14) || (rowIndex >= 16 && rowIndex <= 33)) ? (
+                            <AuditorNameSearchCell
+                              aria-label={`${name} ${address}`}
+                              value={cellDisplayValue}
+                              readOnly={readOnly}
+                              employees={employees}
+                              style={textStyle}
+                              onChange={(nextName) => onCellChange(address, nextName)}
+                              onSelectEmployee={(emp) => {
+                                const rowNum = rowIndex + 1;
+                                onCellChange(`B${rowNum}`, emp.name);
+                                onCellChange(`C${rowNum}`, emp.plant || '');
+                                onCellChange(`E${rowNum}`, computeExperienceYears(emp.joiningDate));
+                              }}
+                            />
+                          ) : (
+                            <AuditorListCell
+                              aria-label={`${name} ${address}`}
+                              value={cellDisplayValue}
+                              readOnly={readOnly}
+                              onChange={(event) => onCellChange(address, event.target.value)}
+                              style={textStyle}
+                              spellCheck="false"
+                            />
+                          )
                         ) : name === 'Procedure' && !isSuppressedProcedureLink ? (
                           <ProcedureRichTextCell
                             aria-label={`${name} ${address}`}
@@ -1883,7 +1974,7 @@ export default function EditableSheet({
                 {((name === 'Procedure' && rowIndex === 102) || (name === 'Auditer List' && rowIndex === 48)) && (() => {
                   const [c1, c2, c3, c4] = name === 'Auditer List' ? [2, 2, 2, 14] : [3, 1, 2, 5];
                   const cellFontSize = name === 'Auditer List' ? '12pt' : '10pt';
-            return (
+                  return (
                     <>
                       {(approvedDynamicRevisions || []).map((revRow, revIdx) => (
                         <tr key={`${name}-dyn-rev-${revRow.revNo || revIdx}`} style={{ height: 28 }}>
@@ -2329,7 +2420,7 @@ export default function EditableSheet({
                 {cpPicker.selectedModelId && (() => {
                   const chosenModel = peControlPlanModels.find((m) => m.id === cpPicker.selectedModelId);
                   const modelSheets = chosenModel?.sheets || [];
-            return (
+                  return (
                     <div className="space-y-2">
                       <div className="flex items-center justify-between text-xs font-bold text-slate-600">
                         <span>Sheets across all Lines ({modelSheets.length})</span>
@@ -2463,7 +2554,7 @@ export default function EditableSheet({
               : [...selectedNames, empName];
             onCellChange(auditorPicker.address, next.join(', '));
           };
-            return (
+          return (
             <div
               className="fixed inset-0 z-[320] flex items-center justify-center bg-slate-900/45 backdrop-blur-[1px] p-4"
               onClick={(e) => {
@@ -2521,14 +2612,13 @@ export default function EditableSheet({
                         const isChecked = selectedNames.some(
                           (n) => n.toLowerCase() === emp.name.toLowerCase()
                         );
-            return (
+                        return (
                           <label
                             key={`${emp.id || emp.code || emp.name}-${idx}`}
-                            className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl cursor-pointer transition border ${
-                              isChecked
-                                ? 'bg-blue-50/80 border-blue-200'
-                                : 'bg-white border-transparent hover:bg-slate-50'
-                            }`}
+                            className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl cursor-pointer transition border ${isChecked
+                              ? 'bg-blue-50/80 border-blue-200'
+                              : 'bg-white border-transparent hover:bg-slate-50'
+                              }`}
                           >
                             <input
                               type="checkbox"
@@ -2645,7 +2735,7 @@ export default function EditableSheet({
             imgTop = 34;
           }
 
-            return (
+          return (
             <img
               key={image.key}
               src={FORM_ASSETS[image.asset]}
@@ -2682,14 +2772,14 @@ export default function EditableSheet({
               : ov.y;
           const renderShapeSvg = () => {
             if (ov.type === 'diamond') {
-            return (
+              return (
                 <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none">
                   <polygon points="50,2 98,50 50,98 2,50" fill="#ffffff" stroke="#1e293b" strokeWidth="2" vectorEffect="non-scaling-stroke" />
                 </svg>
               );
             }
             if (ov.type === 'arrow-right') {
-            return (
+              return (
                 <svg viewBox="0 0 100 24" preserveAspectRatio="none" className="w-full h-full pointer-events-none">
                   <line x1="2" y1="12" x2="90" y2="12" stroke="#1e293b" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
                   <polygon points="88,5 99,12 88,19" fill="#1e293b" />
@@ -2697,7 +2787,7 @@ export default function EditableSheet({
               );
             }
             if (ov.type === 'arrow-down') {
-            return (
+              return (
                 <svg viewBox="0 0 24 100" preserveAspectRatio="none" className="w-full h-full pointer-events-none">
                   <line x1="12" y1="2" x2="12" y2="90" stroke="#1e293b" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
                   <polygon points="5,88 12,99 19,88" fill="#1e293b" />
@@ -2705,7 +2795,7 @@ export default function EditableSheet({
               );
             }
             if (ov.type === 'line') {
-            return (
+              return (
                 <svg viewBox="0 0 100 10" preserveAspectRatio="none" className="w-full h-full pointer-events-none">
                   <line x1="0" y1="5" x2="100" y2="5" stroke="#1e293b" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
                 </svg>
@@ -2714,7 +2804,7 @@ export default function EditableSheet({
             return null;
           };
 
-            return (
+          return (
             <div
               key={ov.id}
               onMouseDown={(e) => {

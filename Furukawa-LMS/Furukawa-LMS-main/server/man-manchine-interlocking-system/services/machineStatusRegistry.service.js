@@ -176,6 +176,31 @@ class MachineStatusRegistry {
                     this._hourlyShiftCache.set(hKey, prevHourlyProd);
                 }
 
+                // Also flush any final pieces from the just-ended shift into its last hour slot
+                const prevSid = shiftId === "B" ? "A" : shiftId === "C" ? "B" : null;
+                if (prevSid && payload.shifts[prevSid]) {
+                    const prevShiftProd = Number.parseInt(payload.shifts[prevSid]?.production_count, 10) || 0;
+                    const prevHKey = `${machineId}|${prodDate}|${prevSid}`;
+                    let prevShiftHourly = this._hourlyShiftCache.get(prevHKey);
+                    if (prevShiftHourly === undefined) {
+                        const existingPrevH = await MachineHourlyLog.getHourlyByShift(machineId, prodDate, prevSid);
+                        prevShiftHourly = Object.values(existingPrevH).reduce((sum, v) => sum + Number(v || 0), 0);
+                    }
+                    const prevDelta = prevShiftProd > prevShiftHourly ? prevShiftProd - prevShiftHourly : 0;
+                    if (prevDelta > 0) {
+                        await MachineHourlyLog.accumulateHourDelta({
+                            machineId,
+                            prodDate,
+                            shiftId: prevSid,
+                            hourKey: "h8",
+                            deltaProduction: prevDelta,
+                        });
+                        this._hourlyShiftCache.set(prevHKey, prevShiftHourly + prevDelta);
+                    } else {
+                        this._hourlyShiftCache.set(prevHKey, prevShiftHourly);
+                    }
+                }
+
                 const hasShiftCfm = allowedShifts.some(
                     (id) =>
                         payload.shifts[id] &&

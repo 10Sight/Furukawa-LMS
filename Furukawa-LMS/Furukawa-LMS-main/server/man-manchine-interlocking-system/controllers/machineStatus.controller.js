@@ -291,24 +291,38 @@ export const getCcProcessSummary = async (req, res) => {
         const hourMeter = Number((totalRuntimeSec / 3600).toFixed(2));
         const shiftTotalProduction = Number(shiftRow?.totalProduction || 0);
 
-        // Reconcile hourly buckets if historical restarts inflated sum(h1..h8) above shiftTotalProduction
+        // Reconcile hourly buckets so sum(h1..h8) always matches shiftTotalProduction
         const hourKeys = ["h1", "h2", "h3", "h4", "h5", "h6", "h7", "h8"];
         const hourlySum = hourKeys.reduce((sum, k) => sum + Number(hourly?.[k] || 0), 0);
         let reconciledHours = { ...hourly };
-        if (shiftTotalProduction >= 0 && hourlySum > shiftTotalProduction && hourlySum > 0) {
-            const ratio = shiftTotalProduction / hourlySum;
-            let running = 0;
-            reconciledHours = {};
-            hourKeys.forEach((k, idx) => {
-                if (idx === hourKeys.length - 1) {
-                    reconciledHours[k] = Math.max(0, shiftTotalProduction - running);
-                } else {
-                    const scaled = Math.round(Number(hourly?.[k] || 0) * ratio);
-                    const clamped = Math.min(scaled, Math.max(0, shiftTotalProduction - running));
-                    reconciledHours[k] = clamped;
-                    running += clamped;
-                }
-            });
+        if (shiftTotalProduction >= 0 && hourlySum !== shiftTotalProduction) {
+            if (hourlySum > 0) {
+                const ratio = shiftTotalProduction / hourlySum;
+                let running = 0;
+                let lastNonZeroIdx = -1;
+                hourKeys.forEach((k, idx) => {
+                    if (Number(hourly?.[k] || 0) > 0) lastNonZeroIdx = idx;
+                });
+                reconciledHours = {};
+                hourKeys.forEach((k, idx) => {
+                    const rawVal = Number(hourly?.[k] || 0);
+                    if (rawVal <= 0) {
+                        reconciledHours[k] = 0;
+                    } else if (idx === lastNonZeroIdx) {
+                        reconciledHours[k] = Math.max(0, shiftTotalProduction - running);
+                    } else {
+                        const scaled = Math.round(rawVal * ratio);
+                        const clamped = Math.min(scaled, Math.max(0, shiftTotalProduction - running));
+                        reconciledHours[k] = clamped;
+                        running += clamped;
+                    }
+                });
+            } else if (shiftTotalProduction > 0) {
+                reconciledHours = {
+                    h1: shiftTotalProduction,
+                    h2: 0, h3: 0, h4: 0, h5: 0, h6: 0, h7: 0, h8: 0,
+                };
+            }
         }
 
         return res.status(200).json({

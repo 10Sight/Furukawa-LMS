@@ -573,10 +573,17 @@ export default function CncDailyProductionGraph({
       ) : (
         <div className="w-full overflow-x-auto pt-2 pb-1">
           <style>{`
+            .cnc-chart-area, .cnc-chart-area *,
+            .recharts-wrapper, .recharts-wrapper *,
+            .recharts-surface, .recharts-surface * {
+              outline: none !important;
+              -webkit-tap-highlight-color: transparent;
+            }
             .cnc-target-line, .cnc-target-line * { pointer-events: none !important; }
             .recharts-label-list, .recharts-label-list * { pointer-events: none !important; }
           `}</style>
           <div
+            className="cnc-chart-area"
             style={{
               minWidth: `${Math.max(480, chartData.length * 66)}px`,
               height: isFullScreen ? 'calc(100vh - 300px)' : 390,
@@ -645,6 +652,18 @@ export default function CncDailyProductionGraph({
                   radius={[6, 6, 0, 0]}
                   maxBarSize={48}
                   isAnimationActive={false}
+                  cursor="pointer"
+                  onClick={(barData, index) => {
+                    const num =
+                      barData?.payload?.num ??
+                      barData?.num ??
+                      chartData[index]?.num ??
+                      hoveredMachineRef.current;
+                    if (num != null) {
+                      setSelectedHourlyShift(null);
+                      setSelectedMachineNum(num);
+                    }
+                  }}
                 >
                   {chartData.map((entry) => {
                     const met = entry.activeValue >= entry.activeTarget;
@@ -652,9 +671,14 @@ export default function CncDailyProductionGraph({
                     return (
                       <Cell
                         key={entry.label}
+                        cursor="pointer"
                         fill={met ? '#059669' : '#e11d48'}
                         stroke={isSelected ? '#0f172a' : 'none'}
                         strokeWidth={isSelected ? 2 : 0}
+                        onClick={() => {
+                          setSelectedHourlyShift(null);
+                          setSelectedMachineNum(entry.num);
+                        }}
                       />
                     );
                   })}
@@ -745,7 +769,7 @@ export default function CncDailyProductionGraph({
             </div>
 
             <div
-              className="w-full h-[300px]"
+              className="w-full h-[300px] cnc-chart-area"
               style={{ cursor: 'pointer' }}
               onClick={() => {
                 const sid = hoveredShiftRef.current;
@@ -820,7 +844,17 @@ export default function CncDailyProductionGraph({
                     radius={[6, 6, 0, 0]}
                     maxBarSize={68}
                     isAnimationActive={false}
+                    cursor="pointer"
                     className="cursor-pointer"
+                    onClick={(barData, index) => {
+                      const shiftIds = ['A', 'B', 'C'];
+                      const sid =
+                        barData?.payload?.shiftId ??
+                        barData?.shiftId ??
+                        shiftIds[index] ??
+                        hoveredShiftRef.current;
+                      if (sid) openHourlyBreakup(sid, selectedMachine.label);
+                    }}
                   >
                     {[
                       { val: selectedMachine.shiftA, tgt: selectedMachine.targetA, key: 'A' },
@@ -829,7 +863,9 @@ export default function CncDailyProductionGraph({
                     ].map((s) => (
                       <Cell
                         key={s.key}
+                        cursor="pointer"
                         fill={s.val >= s.tgt ? '#059669' : '#e11d48'}
+                        onClick={() => openHourlyBreakup(s.key, selectedMachine.label)}
                       />
                     ))}
                     <LabelList

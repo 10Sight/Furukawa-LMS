@@ -1,10 +1,13 @@
 import { confirmFormDeletion } from '../../components/shared/confirmFormDeletion';
 import FormZoomControls from '../../components/shared/FormZoomControls';
 import ExcelClone from '@/components/tables/spreadsheet/ExcelClone.jsx';
+import { Provider, ReactReduxContext } from 'react-redux';
+import { configureStore } from '@reduxjs/toolkit';
+import { departmentApi } from '@/services/api/DepartmentApi.js';
 import ProcessAuditSendMailModal from '../../components/process-audit/shared/ProcessAuditSendMailModal';
 import processAuditApi from '../../components/process-audit/shared/processAuditApi';
 import auditSummaryChecksheets from './auditSummaryChecksheets.json';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
   ArrowLeft,
@@ -95,6 +98,32 @@ import NcListPage from './nc-list/NcListPage';
 import PfmeaPage from './pfmea/PfmeaPage';
 import ControlPlanYhbFloorPage from './control-plan-yhb-floor/ControlPlanYhbFloorPage';
 import ProcessFlowChartPage from './process-flow-chart/ProcessFlowChartPage';
+let fallbackProcExcelStore = null;
+function getFallbackProcExcelStore() {
+  if (!fallbackProcExcelStore) {
+    fallbackProcExcelStore = configureStore({
+      reducer: {
+        [departmentApi.reducerPath]: departmentApi.reducer,
+        auth: (state = { user: getCurrentAuditUser() }) => state,
+      },
+      middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(departmentApi.middleware),
+    });
+  }
+  return fallbackProcExcelStore;
+}
+
+function InlineExcelClone(props) {
+  const reduxCtx = useContext(ReactReduxContext);
+  if (reduxCtx?.store) {
+    return <ExcelClone {...props} />;
+  }
+  return (
+    <Provider store={getFallbackProcExcelStore()}>
+      <ExcelClone {...props} />
+    </Provider>
+  );
+}
+
 export default function ProcessAudit({ showToast, onFormOpenChange }) {
   const [documents, setDocuments] = useState(() => {
     try {
@@ -2448,7 +2477,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
           </header>
           <div className="flex-1 p-3 flex flex-col min-h-0">
             <div className="flex-1 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-              <ExcelClone
+              <InlineExcelClone
                 initialWorkbookBuffer={procExcelEditor.buffer}
                 readOnly={false}
                 onSaveToPtm={handleSaveInlineProcExcel}

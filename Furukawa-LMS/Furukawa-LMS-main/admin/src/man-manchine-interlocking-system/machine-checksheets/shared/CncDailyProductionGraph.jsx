@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ComposedChart,
-  BarChart,
   Bar,
   Line,
   Cell,
@@ -52,6 +51,63 @@ const FALLBACK_DEFAULT_TARGETS = {
   C: Math.round(1350 * 6.5),
   total: Math.round(1350 * (7.67 + 7.67 + 6.5)),
 };
+
+const DEFAULT_SHIFT_BREAKUP = {
+  A: ['06:00 - 07:00', '07:00 - 08:00', '08:00 - 09:00', '09:00 - 10:00', '10:00 - 11:00', '11:00 - 12:00', '12:00 - 13:00', '13:00 - 14:30'],
+  B: ['14:30 - 15:30', '15:30 - 16:30', '16:30 - 17:30', '17:30 - 18:30', '18:30 - 19:30', '19:30 - 20:30', '20:30 - 21:30', '21:30 - 23:00'],
+  C: ['23:00 - 00:00', '00:00 - 01:00', '01:00 - 02:00', '02:00 - 03:00', '03:00 - 04:00', '04:00 - 05:00', '05:00 - 06:00', ''],
+};
+
+function getSlotDurationHours(slotStr) {
+  if (!slotStr || typeof slotStr !== 'string') return 0;
+  const parts = slotStr.split('-').map((p) => p.trim());
+  if (parts.length !== 2) return 1;
+  const parseMin = (hm) => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(hm);
+    if (!m) return null;
+    return Number(m[1]) * 60 + Number(m[2]);
+  };
+  const s = parseMin(parts[0]);
+  const e = parseMin(parts[1]);
+  if (s === null || e === null) return 1;
+  const diff = e >= s ? e - s : (24 * 60 - s) + e;
+  return diff > 0 ? diff / 60 : 1;
+}
+
+function MachineAxisTick({ x, y, payload, modelByLabel }) {
+  const label = payload?.value || '';
+  const rawModel = modelByLabel?.get(label) || '';
+  const displayModel = rawModel ? `(${rawModel.replace(/_/g, ' ')})` : '';
+  return (
+    <g transform={`translate(${x},${y})`}>
+      <text x={0} y={0} dy={12} textAnchor="middle" fill="#1e293b" fontSize={12.5} fontWeight={700}>
+        {label}
+      </text>
+      {displayModel && (
+        <text x={0} y={0} dy={26} textAnchor="middle" fill="#64748b" fontSize={10} fontWeight={600}>
+          {displayModel}
+        </text>
+      )}
+    </g>
+  );
+}
+
+function HourlyAxisTick({ x, y, payload, slotByHour }) {
+  const shortHour = payload?.value || '';
+  const slotTime = slotByHour?.get(shortHour) || '';
+  return (
+    <g transform={`translate(${x},${y})`}>
+      <text x={0} y={0} dy={12} textAnchor="middle" fill="#1e293b" fontSize={12.5} fontWeight={700}>
+        {shortHour}
+      </text>
+      {slotTime && (
+        <text x={0} y={0} dy={26} textAnchor="middle" fill="#64748b" fontSize={10} fontWeight={600}>
+          ({slotTime})
+        </text>
+      )}
+    </g>
+  );
+}
 
 function TargetMarkerDot(props) {
   const { cx, cy, payload } = props;
@@ -311,6 +367,14 @@ export default function CncDailyProductionGraph({
     }).filter((item) => item.activeValue > 0);
   }, [dbMachines, defaultTargets, liveRecords, isToday, selectedShift, onlyG448]);
 
+  const modelByLabel = useMemo(() => {
+    const map = new Map();
+    for (const item of chartData) {
+      map.set(item.label, item.model);
+    }
+    return map;
+  }, [chartData]);
+
   const selectedMachine = useMemo(
     () => chartData.find((item) => item.num === selectedMachineNum) || null,
     [chartData, selectedMachineNum]
@@ -514,7 +578,7 @@ export default function CncDailyProductionGraph({
           `}</style>
           <div
             style={{
-              minWidth: `${Math.max(480, chartData.length * 58)}px`,
+              minWidth: `${Math.max(480, chartData.length * 66)}px`,
               height: isFullScreen ? 'calc(100vh - 300px)' : 390,
               minHeight: isFullScreen ? 420 : undefined,
               cursor: 'pointer',
@@ -557,11 +621,10 @@ export default function CncDailyProductionGraph({
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                 <XAxis
                   dataKey="label"
-                  tick={{ fontSize: 13, fill: '#1e293b', fontWeight: 700 }}
+                  tick={<MachineAxisTick modelByLabel={modelByLabel} />}
                   interval={0}
                   angle={0}
-                  textAnchor="middle"
-                  height={36}
+                  height={46}
                   axisLine={{ stroke: '#cbd5e1' }}
                   tickLine={false}
                 />
@@ -771,9 +834,9 @@ export default function CncDailyProductionGraph({
                     ))}
                     <LabelList
                       dataKey="activeValue"
-                      position="top"
+                      position="center"
                       formatter={(v) => Number(v || 0).toLocaleString()}
-                      style={{ fontSize: '13px', fontWeight: 800, fill: '#1e293b' }}
+                      style={{ fontSize: '13px', fontWeight: 800, fill: '#ffffff', pointerEvents: 'none' }}
                     />
                   </Bar>
                   <Line
@@ -837,60 +900,94 @@ export default function CncDailyProductionGraph({
               <div className="w-full h-[360px] flex items-center justify-center text-sm font-semibold text-slate-500">
                 Loading hourly production breakup...
               </div>
-            ) : (
-              <div className="w-full h-[360px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    data={['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7', 'h8'].map((hk, idx) => {
-                      const slot = hourlyBreakupSlots?.[idx];
-                      const ord = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'][idx];
-                      return {
-                        hour: slot ? `${ord} Hr (${slot})` : `${ord} Hr`,
-                        shortHour: `${ord} Hr`,
-                        slotTime: slot || '',
-                        production: Number(hourlySummary?.hours?.[hk] || 0),
-                      };
-                    })}
-                    barCategoryGap="16%"
-                    margin={{ top: 28, right: 20, left: 8, bottom: 12 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                    <XAxis
-                      dataKey="shortHour"
-                      tick={{ fontSize: 13, fill: '#1e293b', fontWeight: 700 }}
-                      axisLine={{ stroke: '#cbd5e1' }}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      tick={{ fontSize: 12, fill: '#475569', fontWeight: 600 }}
-                      axisLine={false}
-                      tickLine={false}
-                      tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v)}
-                    />
-                    <Tooltip
-                      labelFormatter={(_, items) => items?.[0]?.payload?.hour || ''}
-                      formatter={(val) => [`${Number(val || 0).toLocaleString()} pcs`, 'Production']}
-                      cursor={{ fill: '#f1f5f9' }}
-                    />
-                    <Bar
-                      dataKey="production"
-                      name="Hourly Production"
-                      fill="#2563eb"
-                      radius={[6, 6, 0, 0]}
-                      maxBarSize={56}
-                      isAnimationActive={false}
-                    >
-                      <LabelList
-                        dataKey="production"
-                        position="top"
-                        formatter={(v) => Number(v || 0).toLocaleString()}
-                        style={{ fontSize: '12px', fontWeight: 800, fill: '#1e293b' }}
-                      />
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            )}
+            ) : (() => {
+              const shiftSlots = hourlyBreakupSlots || DEFAULT_SHIFT_BREAKUP[selectedHourlyShift] || [];
+              const targetJph = Number(hourlySummary?.targetJph || 1350);
+              const hourlyRows = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7', 'h8'].map((hk, idx) => {
+                const slot = (shiftSlots[idx] ?? '').trim();
+                const ord = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'][idx];
+                const slotHrs = slot ? getSlotDurationHours(slot) : 0;
+                return {
+                  hour: slot ? `${ord} Hr (${slot})` : `${ord} Hr`,
+                  shortHour: `${ord} Hr`,
+                  slotTime: slot,
+                  production: Number(hourlySummary?.hours?.[hk] || 0),
+                  activeTarget: slotHrs > 0 ? Math.round(targetJph * slotHrs) : 0,
+                };
+              });
+              const slotByHour = new Map(hourlyRows.map((r) => [r.shortHour, r.slotTime]));
+
+              return (
+                <>
+                  <div className="w-full h-[360px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <ComposedChart
+                        data={hourlyRows}
+                        barCategoryGap="16%"
+                        margin={{ top: 32, right: 20, left: 8, bottom: 12 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                        <XAxis
+                          dataKey="shortHour"
+                          tick={<HourlyAxisTick slotByHour={slotByHour} />}
+                          interval={0}
+                          height={46}
+                          axisLine={{ stroke: '#cbd5e1' }}
+                          tickLine={false}
+                        />
+                        <YAxis
+                          tick={{ fontSize: 12, fill: '#475569', fontWeight: 600 }}
+                          axisLine={false}
+                          tickLine={false}
+                          tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v)}
+                        />
+                        <Tooltip
+                          labelFormatter={(_, items) => items?.[0]?.payload?.hour || ''}
+                          formatter={(val, name) => [`${Number(val || 0).toLocaleString()} pcs`, name]}
+                          cursor={{ fill: '#f1f5f9' }}
+                          wrapperStyle={{ pointerEvents: 'none', zIndex: 50 }}
+                        />
+                        <Bar
+                          dataKey="production"
+                          name="Production"
+                          fill="#2563eb"
+                          radius={[6, 6, 0, 0]}
+                          maxBarSize={56}
+                          isAnimationActive={false}
+                        >
+                          <LabelList
+                            dataKey="production"
+                            position="center"
+                            formatter={(v) => Number(v || 0).toLocaleString()}
+                            style={{ fontSize: '12px', fontWeight: 800, fill: '#ffffff', pointerEvents: 'none' }}
+                          />
+                        </Bar>
+                        <Line
+                          className="cnc-target-line"
+                          type="monotone"
+                          dataKey="activeTarget"
+                          name="Target"
+                          stroke="none"
+                          dot={(dotProps) => <TargetMarkerDot key={`hr-dot-${dotProps.index}`} {...dotProps} />}
+                          activeDot={false}
+                          isAnimationActive={false}
+                        />
+                      </ComposedChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-6 pt-1 text-xs font-semibold text-slate-600">
+                    <span className="inline-flex items-center gap-2">
+                      <span className="w-3 h-3 rounded-full bg-blue-600 inline-block" />
+                      Hourly Production
+                    </span>
+                    <span className="inline-flex items-center gap-2">
+                      <span className="w-5 h-[3.5px] rounded bg-slate-900 inline-block" />
+                      Hourly Target ({targetJph.toLocaleString()} JPH &times; Slot Hrs)
+                    </span>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}

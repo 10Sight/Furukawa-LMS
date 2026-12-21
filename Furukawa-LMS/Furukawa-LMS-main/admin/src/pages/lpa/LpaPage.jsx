@@ -1588,6 +1588,34 @@ function LpaPageContent({ viewContext }) {
 
   </div>;
 
+  const renderSectionTabs = (ariaLabel) => (
+    <div className="bg-white rounded-2xl p-1.5 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3] inline-flex flex-wrap items-center gap-1.5 max-w-full" role="tablist" aria-label={ariaLabel}>
+      {SECTIONS.filter(s => (s.id === 'assembly' ? canAccessAssembly : s.id === 'cc' ? canAccessCc : true)).map(section => {
+        const isActive = activeSection === section.id;
+        return (
+          <button
+            key={section.id}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            onClick={() => {
+              setActiveSection(section.id);
+              setActiveSubTab('lpa');
+              setCustomPdcaTopic(null);
+              setIsPdcaSheetOpen(false);
+            }}
+            className={`flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer ${isActive
+              ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 ring-1 ring-black/5 font-bold'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
+              }`}
+          >
+            <span>{section.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm text-slate-800">
     <div className="p-6 space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4 pb-3 border-b border-slate-100">
@@ -1608,6 +1636,8 @@ function LpaPageContent({ viewContext }) {
               <ChevronDown size={16} className="pointer-events-none absolute right-3 text-slate-400" />
             </div>
           </div>
+
+          {selectedUnit && renderSectionTabs('LPA Observation PDCA pages')}
         </div>
       </div>
       {!loading && selectedUnit && canAccessPdcaTab && ['assembly', 'cc'].includes(activeSection) && (
@@ -1670,31 +1700,7 @@ function LpaPageContent({ viewContext }) {
           </p>
         ) : <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="bg-white rounded-2xl p-1.5 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-[#ECEFF3] inline-flex flex-wrap items-center gap-1.5 max-w-full" role="tablist" aria-label="LPA pages">
-              {SECTIONS.filter(s => (s.id === 'assembly' ? canAccessAssembly : s.id === 'cc' ? canAccessCc : true)).map(section => {
-                const isActive = activeSection === section.id;
-                return (
-                  <button
-                    key={section.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => {
-                      setActiveSection(section.id);
-                      setActiveSubTab('lpa');
-                      setCustomPdcaTopic(null);
-                      setIsPdcaSheetOpen(false);
-                    }}
-                    className={`flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer ${isActive
-                      ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 ring-1 ring-black/5 font-bold'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
-                      }`}
-                  >
-                    <span>{section.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {renderSectionTabs('LPA pages')}
 
             <button
               type="button"

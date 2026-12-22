@@ -139,11 +139,38 @@ export const getRecordById = asyncHandler(async (req, res) => {
   return res.status(200).json(new ApiResponse(200, record, "LPA record retrieved successfully."));
 });
 
+const isQualityDepartmentUser = (user) => {
+  if (!user || typeof user !== 'object') return false;
+  const candidates = [
+    user.deptName,
+    user.departmentName,
+    typeof user.department === 'string' ? user.department : user.department?.name,
+    ...(Array.isArray(user.departments)
+      ? user.departments.map(d => (typeof d === 'string' ? d : d?.name || d?.department || d?.deptName))
+      : [])
+  ].filter(Boolean);
+
+  return candidates.some((val) => {
+    const low = String(val).trim().toLowerCase();
+    return low.includes('quality') || low === 'qa' || low === 'qc' || low.includes('qa ') || low.includes('qc ');
+  });
+};
+
 /**
  * Create a new LPA record with authoritative score calculations
  */
 export const createRecord = asyncHandler(async (req, res) => {
   const user = getUserContext(req);
+  const isAdminUser = Boolean(
+    user?.isAdmin === true ||
+    user?.isAdmin === 1 ||
+    String(user?.role || '').toUpperCase() === 'ADMIN' ||
+    String(user?.role || '').toUpperCase() === 'SUPERADMIN'
+  );
+  if (!isAdminUser && !isQualityDepartmentUser(user)) {
+    throw new ApiError("Only Quality Department employees or administrators can create LPA sheets.", 403);
+  }
+
   const payload = req.body;
 
   if (!payload || typeof payload !== "object") {

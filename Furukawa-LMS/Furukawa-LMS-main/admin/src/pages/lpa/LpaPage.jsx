@@ -22,7 +22,7 @@ import CreateLpaModal from '../../components/lpa/CreateLpaModal';
 import { usePDCA } from '@hooks/pdca/usePDCA.js';
 import { PDCAProvider } from '../pdca/context/PDCAContext';
 import { getLpaPdcaTopic, saveLpaPdcaSnapshot, extractObservationsFromSheet, createEmptyPdcaRow, getWorksheetScore, getWorksheetScoresList } from './lpaPdcaUtils';
-import { isRecordCreator, isUserInSameDepartmentAsRecord, canEditRecord, resolvePDCASheetRows, getPDCASheetStatusSummary, getUserPrimaryDepartment, getUserPrimarySection } from '@pages/pdca/data/recordFilters.js';
+import { isRecordCreator, isUserInSameDepartmentAsRecord, canEditRecord, resolvePDCASheetRows, getPDCASheetStatusSummary, getUserDepartments, getUserPrimaryDepartment, getUserPrimarySection } from '@pages/pdca/data/recordFilters.js';
 import LpaTable from '../../components/lpa/LpaTable';
 import LpaGraphSection from '../../components/lpa/LpaGraphSection';
 import LpaGraphPage from './graph/LpaGraphPage';
@@ -464,7 +464,17 @@ function LpaPageContent({ viewContext }) {
   const hasExplicitPdcaTab = userPermissions.includes('lpa:observation_pdca');
   const canAccessPdcaTab = Boolean(isAdmin || hasPermission('lpa:manage') || hasPermission('pdca:read') || hasExplicitPdcaTab || (!hasExplicitPdcaTab && !userPermissions.includes('lpa:lpa_tab_only')));
 
-  const canCreateLpa = Boolean(isAdmin || hasPermission('lpa:manage') || hasPermission('lpa:create') || (!userPermissions.includes('lpa:no_create') && !userPermissions.includes('lpa:read_only')));
+  const isQualityDepartmentUser = useMemo(() => {
+    if (!effectiveAuthUser) return false;
+    return getUserDepartments(effectiveAuthUser).includes('quality');
+  }, [effectiveAuthUser]);
+
+  const canCreateLpa = Boolean(
+    isAdmin ||
+    (isQualityDepartmentUser &&
+      !userPermissions.includes('lpa:no_create') &&
+      !userPermissions.includes('lpa:read_only'))
+  );
   const canCreatePdca = Boolean(isAdmin || hasPermission('lpa:manage') || hasPermission('pdca:create') || hasPermission('pdca:create_sheet') || hasPermission('lpa:create') || (!userPermissions.includes('pdca:no_create') && !userPermissions.includes('pdca:read_only')));
 
   useEffect(() => {
@@ -678,7 +688,7 @@ function LpaPageContent({ viewContext }) {
 
   const handleOpenCreateModal = () => {
     if (!canCreateLpa) {
-      setMessage({ error: true, text: 'You do not have permission to create LPA check sheets.' });
+      setMessage({ error: true, text: 'Only Quality Department employees or administrators can create LPA check sheets.' });
       return;
     }
     if (!selectedUnit) {
@@ -689,6 +699,10 @@ function LpaPageContent({ viewContext }) {
   };
 
   const handleConfirmCreateLPA = async (formData) => {
+    if (!canCreateLpa) {
+      setMessage({ error: true, text: 'Only Quality Department employees or administrators can create LPA check sheets.' });
+      return;
+    }
     setIsCreateModalOpen(false);
     const targetUnit = selectedUnit || formData.unit || 'Bawal';
     const isAssembly = formData.section === 'assembly';

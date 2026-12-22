@@ -2561,6 +2561,7 @@ export default function PDCASheet({
 
   const [isHydratingSheet, setIsHydratingSheet] = useState(false);
   const [serverDoneCount, setServerDoneCount] = useState(0);
+  const [serverGraphRows, setServerGraphRows] = useState(null);
   const hasLoadedFullSheetRef = useRef(false);
 
   // Load saved sheet from backend on mount or when topic ID changes
@@ -2569,6 +2570,7 @@ export default function PDCASheet({
     let active = true;
     hasLoadedFullSheetRef.current = false;
     setServerDoneCount(0);
+    setServerGraphRows(null);
     setIsHydratingSheet(true);
     const initialParams = isLpaObservationSheet && !showDoneRows
       ? { limit: 200, excludeDone: true }
@@ -2579,6 +2581,7 @@ export default function PDCASheet({
         setServerDoneCount(savedSheet.doneCount);
       }
       hasLoadedFullSheetRef.current = !savedSheet.isPartial;
+      setServerGraphRows(savedSheet.isPartial && Array.isArray(savedSheet.graphRows) ? savedSheet.graphRows : null);
       // If user has already started typing in this session, protect their in-progress work
       if (isDirtyRef.current || userHasEditedRef.current) return;
       isInternalUpdateRef.current = true;
@@ -6437,7 +6440,7 @@ export default function PDCASheet({
         : ['Bawal', 'Gujrat'].includes(row.respUnit || row.responsiblePersonUnit);
       const canEditActionCols = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere) || isRowResponsible));
       const canConfirmThisRow = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere)) && !isResponsiblePerson);
-      const sNo = idx + 1;
+      const sNo = row._originalRowNumber || (idx + 1);
       const canEditRemarks = Boolean(canConfirmThisRow && !(isRowResponsible && !isAdmin && !isCreator));
 
       result.push({
@@ -6559,6 +6562,32 @@ export default function PDCASheet({
     }
   }, [currentPage, totalPages]);
 
+  const graphRowsForChart = useMemo(() => {
+    if (!Array.isArray(serverGraphRows) || serverGraphRows.length === 0) return rows;
+    const liveByRowId = new Map();
+    const liveByRowNum = new Map();
+    const extraRows = [];
+    for (const r of (rows || [])) {
+      if (r?.rowId) liveByRowId.set(r.rowId, r);
+      else if (r?._originalRowNumber) liveByRowNum.set(r._originalRowNumber, r);
+    }
+    const seenIds = new Set();
+    const merged = serverGraphRows.map((gr) => {
+      const live = (gr?.rowId && liveByRowId.get(gr.rowId)) || (gr?._originalRowNumber && liveByRowNum.get(gr._originalRowNumber));
+      if (live) {
+        if (live.rowId) seenIds.add(live.rowId);
+        return live;
+      }
+      return gr;
+    });
+    for (const r of (rows || [])) {
+      if (r?.rowId && !seenIds.has(r.rowId) && !serverGraphRows.some(g => g?.rowId === r.rowId)) {
+        extraRows.push(r);
+      }
+    }
+    return extraRows.length > 0 ? [...merged, ...extraRows] : merged;
+  }, [serverGraphRows, rows]);
+
   const renderRowFnRef = useRef(null);
 
   return (
@@ -6673,6 +6702,7 @@ export default function PDCASheet({
                           setRows(merged);
                         });
                         hasLoadedFullSheetRef.current = true;
+                        setServerGraphRows(null);
                         if (typeof fullSheet.doneCount === 'number') {
                           setServerDoneCount(fullSheet.doneCount);
                         }
@@ -6839,7 +6869,7 @@ export default function PDCASheet({
       <div ref={bodyScrollRef} className="pdca-body-scroll-container w-full min-w-0 flex-1 min-h-0 flex flex-col gap-2 overflow-x-hidden overflow-y-auto">
         {/* Monthly PDCA Status Analytics Graph */}
         <PDCAGraphSection
-          rows={rows}
+          rows={graphRowsForChart}
           currentDate={formDate}
           topic={topic}
           graphFilter={graphFilter}

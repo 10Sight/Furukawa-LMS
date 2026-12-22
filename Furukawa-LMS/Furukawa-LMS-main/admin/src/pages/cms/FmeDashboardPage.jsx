@@ -123,7 +123,7 @@ export default function FmeDashboardPage({ page }) {
                 const targetPath = `/cms/${page}`;
                 if (location.pathname !== targetPath) {
                     internalNavRef.current = true;
-                    navigate(targetPath, { replace: false });
+                    navigate(targetPath, { replace: true });
                 }
                 return;
             }

@@ -1,5 +1,6 @@
 import FormZoomControls from '../../shared/FormZoomControls';
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   Printer,
@@ -176,12 +177,21 @@ function PlanAttachmentCell({
     : String(labelValue ?? '').trim();
 
   return (
-    <div className="flex items-center justify-between gap-2 w-full min-h-[26px]">
+    <div
+      onClick={(e) => {
+        if (!attachedSheet) onOpenPicker?.(e.currentTarget);
+      }}
+      title={!attachedSheet ? selectTitle : undefined}
+      className={`flex items-center justify-between gap-2 w-full min-h-[26px] ${!attachedSheet ? 'cursor-pointer hover:bg-blue-50/40 rounded px-1 py-0.5 transition' : ''}`}
+    >
       {attachedSheet ? (
         <>
           <button
             type="button"
-            onClick={() => onOpenViewer(attachedSheet)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenViewer(attachedSheet);
+            }}
             className="text-left font-bold text-blue-600 hover:text-blue-800 underline underline-offset-2 whitespace-normal break-words leading-snug cursor-pointer flex-1 min-w-0"
             title={`Open ${displayLabel}${attachedSheet.line ? ` (${attachedSheet.line})` : ''}`}
           >
@@ -190,7 +200,10 @@ function PlanAttachmentCell({
           </button>
           <button
             type="button"
-            onClick={onRequestRemove}
+            onClick={(e) => {
+              e.stopPropagation();
+              onRequestRemove();
+            }}
             className="shrink-0 inline-flex items-center justify-center w-6 h-6 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer transition print:hidden"
             title={removeTitle}
           >
@@ -198,34 +211,25 @@ function PlanAttachmentCell({
           </button>
         </>
       ) : (
-        <>
-          <span
-            className={`whitespace-normal break-words leading-snug flex-1 min-w-0 text-left px-1 ${
-              displayLabel ? 'font-semibold text-slate-800' : 'text-slate-400 font-normal'
-            }`}
-            title={displayLabel}
-          >
-            {displayLabel || placeholder}
-          </span>
-          <button
-            type="button"
-            onClick={onOpenPicker}
-            className="shrink-0 inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-blue-50 hover:border-blue-400 px-2 py-1 text-xs font-bold text-slate-700 cursor-pointer shadow-2xs transition print:hidden"
-            title={selectTitle}
-          >
-            <ChevronDown className="w-4 h-4" />
-          </button>
-        </>
+        <span
+          className={`whitespace-normal break-words leading-snug flex-1 min-w-0 text-left ${
+            displayLabel ? 'font-semibold text-slate-800' : 'text-slate-400 font-normal'
+          }`}
+          title={displayLabel || selectTitle}
+        >
+          {displayLabel || placeholder}
+        </span>
       )}
     </div>
   );
 }
 
 /**
- * Shared PE-Documents Model & Sheet attachment picker modal.
+ * Shared PE-Documents Model & Sheet attachment cell-anchored dropdown.
  */
 function PlanAttachmentPickerModal({
   isOpen,
+  anchorEl,
   title,
   subtitle,
   models,
@@ -235,93 +239,135 @@ function PlanAttachmentPickerModal({
   onAttach,
   onClose,
 }) {
-  if (!isOpen) return null;
+  const dropdownRef = useRef(null);
+  const [coords, setCoords] = useState({ top: 0, left: 0, width: 340, openUp: false });
+
+  useEffect(() => {
+    if (!isOpen || !anchorEl) return;
+    const updatePos = () => {
+      const rect = anchorEl.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const openUp = spaceBelow < 280 && rect.top > 280;
+      const w = Math.min(380, Math.max(280, rect.width));
+      setCoords({
+        top: openUp ? rect.top - 4 : rect.bottom + 4,
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - w - 8)),
+        width: w,
+        openUp,
+      });
+    };
+    updatePos();
+    const onMouseDown = (e) => {
+      if (anchorEl?.contains(e.target) || dropdownRef.current?.contains(e.target)) return;
+      onClose?.();
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('scroll', updatePos, true);
+    window.addEventListener('resize', updatePos);
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('scroll', updatePos, true);
+      window.removeEventListener('resize', updatePos);
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isOpen, anchorEl, onClose]);
+
+  if (!isOpen || !anchorEl) return null;
 
   const chosenModel = models.find((m) => m.id === selectedModelId);
   const modelSheets = chosenModel?.sheets || [];
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[310] flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4 print:hidden"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+      ref={dropdownRef}
+      style={{
+        position: 'fixed',
+        top: coords.openUp ? undefined : coords.top,
+        bottom: coords.openUp ? window.innerHeight - coords.top : undefined,
+        left: coords.left,
+        width: coords.width,
+        zIndex: 9999,
       }}
+      className="rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden print:hidden"
     >
-      <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">{title}</h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">{subtitle}</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-200 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+      <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+        <div className="min-w-0">
+          <h3 className="text-xs font-bold text-slate-900 truncate">{title}</h3>
+          <p className="text-[10px] text-slate-500 truncate">{subtitle}</p>
         </div>
-        <div className="p-5 space-y-4">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">Select Model</label>
-            <select
-              value={selectedModelId}
-              onChange={(e) => onSelectModel(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">-- Choose a Model --</option>
-              {models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} ({m.lines.length} {m.lines.length === 1 ? 'Line' : 'Lines'})
-                </option>
-              ))}
-            </select>
-            {models.length === 0 && (
-              <p className="mt-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-                {emptyMessage}
-              </p>
-            )}
-          </div>
-
-          {selectedModelId && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-600">
-                <span>Sheets across all Lines ({modelSheets.length})</span>
-              </div>
-              {modelSheets.length === 0 ? (
-                <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-3 text-center">
-                  No lines or sheets found for this Model.
-                </p>
-              ) : (
-                <div className="max-h-64 overflow-y-auto space-y-2 pr-1">
-                  {modelSheets.map((sheet) => (
-                    <div
-                      key={sheet.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 hover:bg-blue-50/40 transition"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-bold text-slate-800 truncate">{sheet.title}</div>
-                        <div className="text-[11px] text-slate-500 truncate">
-                          Line: <span className="font-semibold text-slate-700">{sheet.line || '—'}</span>
-                          {sheet.controlPlanNo ? ` • ${sheet.controlPlanNo}` : ''}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => onAttach(sheet)}
-                        className="shrink-0 rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 text-xs font-bold shadow-xs cursor-pointer transition active:scale-95"
-                      >
-                        Attach
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-200 cursor-pointer"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+      <div className="p-3 space-y-3">
+        <div>
+          <label className="block text-[11px] font-bold text-slate-700 mb-1">Select Model</label>
+          <select
+            value={selectedModelId}
+            onChange={(e) => onSelectModel(e.target.value)}
+            className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <option value="">-- Choose a Model --</option>
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name} ({m.lines.length} {m.lines.length === 1 ? 'Line' : 'Lines'})
+              </option>
+            ))}
+          </select>
+          {models.length === 0 && (
+            <p className="mt-1.5 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+              {emptyMessage}
+            </p>
           )}
         </div>
+
+        {selectedModelId && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
+              <span>Sheets across all Lines ({modelSheets.length})</span>
+            </div>
+            {modelSheets.length === 0 ? (
+              <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 text-center">
+                No lines or sheets found for this Model.
+              </p>
+            ) : (
+              <div className="max-h-52 overflow-y-auto space-y-1.5 pr-0.5">
+                {modelSheets.map((sheet) => (
+                  <div
+                    key={sheet.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 hover:bg-blue-50/40 transition"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-slate-800 truncate">{sheet.title}</div>
+                      <div className="text-[10px] text-slate-500 truncate">
+                        Line: <span className="font-semibold text-slate-700">{sheet.line || '—'}</span>
+                        {sheet.controlPlanNo ? ` • ${sheet.controlPlanNo}` : ''}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onAttach(sheet)}
+                      className="shrink-0 rounded-md bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 text-[11px] font-bold shadow-xs cursor-pointer transition"
+                    >
+                      Select
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -680,14 +726,74 @@ export default function ProcessAuditCheckSheet({
 
   const [dbEmployees, setDbEmployees] = useState([]);
   const [employeesLoading, setEmployeesLoading] = useState(false);
+  const [auditorPlanEntries, setAuditorPlanEntries] = useState([]);
 
-  const [cpPicker, setCpPicker] = useState({ isOpen: false, selectedModelId: '' });
+  const [cpPicker, setCpPicker] = useState({ isOpen: false, selectedModelId: '', anchorEl: null });
   const [cpRemoveConfirmOpen, setCpRemoveConfirmOpen] = useState(false);
   const [cpViewerDoc, setCpViewerDoc] = useState(null);
 
-  const [pfmeaPicker, setPfmeaPicker] = useState({ isOpen: false, selectedModelId: '' });
+  const [pfmeaPicker, setPfmeaPicker] = useState({ isOpen: false, selectedModelId: '', anchorEl: null });
   const [pfmeaRemoveConfirmOpen, setPfmeaRemoveConfirmOpen] = useState(false);
   const [pfmeaViewerDoc, setPfmeaViewerDoc] = useState(null);
+
+  useEffect(() => {
+    const unit = selectedUnit || doc?.unit || 'Bawal';
+    let mounted = true;
+    processAuditApi
+      .getAuditorPlanEntries({ unit })
+      .then((rows) => {
+        if (mounted && Array.isArray(rows)) setAuditorPlanEntries(rows);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [selectedUnit, doc?.unit]);
+
+  const departmentOptions = useMemo(() => {
+    const set = new Set();
+    dbEmployees.forEach((emp) => {
+      if (emp.department) set.add(emp.department.trim());
+    });
+    if (data.department && String(data.department).trim()) {
+      set.add(String(data.department).trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [dbEmployees, data.department]);
+
+  const connectedPlanAuditors = useMemo(() => {
+    const targetProcess = String(data.processName || doc?.processName || doc?.manufacturingProcessModel || '').trim().toLowerCase();
+    const targetCp = String(data.controlPlanLink?.title || data.controlPlan || doc?.controlPlan || '').trim().toLowerCase();
+    const matchedNames = new Set();
+
+    const extractNamesFromSheetValues = (sheetValues) => {
+      if (!sheetValues || typeof sheetValues !== 'object') return;
+      for (let r = 4; r <= 50; r += 1) {
+        const rowProcess = String(sheetValues[`B${r}`] || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        const rowCp = String(sheetValues[`C${r}`] || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        const rowAuditors = String(sheetValues[`E${r}`] || '').trim();
+        if (!rowAuditors) continue;
+        const processMatch = targetProcess && rowProcess && (rowProcess === targetProcess || targetProcess.includes(rowProcess) || rowProcess.includes(targetProcess));
+        const cpMatch = targetCp && rowCp && (rowCp === targetCp || targetCp.includes(rowCp) || rowCp.includes(targetCp));
+        if (processMatch || cpMatch) {
+          rowAuditors.split(',').map((s) => s.trim()).filter(Boolean).forEach((n) => matchedNames.add(n));
+        }
+      }
+    };
+
+    auditorPlanEntries.forEach((entry) => {
+      extractNamesFromSheetValues(entry?.sheet_values || entry?.sheetValues);
+    });
+
+    if (matchedNames.size === 0 && doc?.auditorName) {
+      String(doc.auditorName).split(',').map((s) => s.trim()).filter(Boolean).forEach((n) => matchedNames.add(n));
+    }
+
+    return Array.from(matchedNames).map((name, idx) => {
+      const empMatch = dbEmployees.find((e) => e.name.toLowerCase() === name.toLowerCase());
+      return empMatch || { id: `plan-auditor-${idx}-${name}`, name, code: '', department: '' };
+    });
+  }, [auditorPlanEntries, dbEmployees, data.processName, data.controlPlan, data.controlPlanLink, doc?.processName, doc?.manufacturingProcessModel, doc?.controlPlan, doc?.auditorName]);
 
   useEffect(() => {
     let mounted = true;
@@ -894,13 +1000,76 @@ export default function ProcessAuditCheckSheet({
     }));
   };
 
+  const forwardCheckPointToNcList = useCallback(async (cp) => {
+    if (!cp || !cp.checkPoint) return;
+    const unit = selectedUnit || doc?.unit || 'Bawal';
+    const sheetUid = `nc_weekly_forwarded_${unit}`;
+    const sourceCheckSheetId = String(doc?.id || 'default_check_sheet');
+    const sourceCheckPointId = String(cp.id);
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+    try {
+      const existingSheets = await processAuditApi.getNcSheets({ unit }).catch(() => []);
+      const foundSheet = Array.isArray(existingSheets)
+        ? existingSheets.find((s) => (s.sheet_uid || s.id) === sheetUid || s.topic === 'Process Audit Check Sheet - Forwarded NCs')
+        : null;
+      const targetSheetUid = foundSheet ? (foundSheet.sheet_uid || foundSheet.id) : sheetUid;
+
+      if (!foundSheet) {
+        await processAuditApi.createNcSheet({
+          sheetUid: targetSheetUid,
+          unit,
+          topic: 'Process Audit Check Sheet - Forwarded NCs',
+          description: 'Automatically forwarded observations from Process Audit Check Sheet',
+          date: todayStr,
+          time: timeStr,
+          isForwardedFromCheckSheet: true,
+        });
+      }
+
+      const existingRows = await processAuditApi.getNcRows({ sheetUid: targetSheetUid, unit }).catch(() => []);
+      const alreadyForwarded = Array.isArray(existingRows) && existingRows.some((r) => {
+        const meta = r.row_data || r.rowData || r;
+        return (
+          String(meta?.sourceCheckSheetId || '') === sourceCheckSheetId &&
+          String(meta?.sourceCheckPointId || '') === sourceCheckPointId
+        );
+      });
+
+      if (alreadyForwarded) return;
+
+      await processAuditApi.createNcRow({
+        rowUid: `nc_fwd_${unit}_${sourceCheckSheetId}_${sourceCheckPointId}`,
+        sheetUid: targetSheetUid,
+        unit,
+        scope: 'weekly',
+        auditDate: todayStr,
+        observations: String(cp.checkPoint || '').trim(),
+        statusCA: 'Open',
+        sourceCheckSheetId,
+        sourceCheckPointId,
+      });
+
+      showToast?.('✓ Observation forwarded to NC-List → Weekly');
+    } catch (err) {
+      console.warn('NC-List forwarding warning:', err);
+    }
+  }, [selectedUnit, doc?.unit, doc?.id, showToast]);
+
   const setNcrStatus = (id, status) => {
+    const targetCp = data.checkPoints.find((cp) => cp.id === id);
+    const nextStatus = targetCp && targetCp.ncrStatus === status ? '' : status;
     setData((prev) => ({
       ...prev,
       checkPoints: prev.checkPoints.map((cp) =>
-        cp.id === id ? { ...cp, ncrStatus: cp.ncrStatus === status ? '' : status } : cp
+        cp.id === id ? { ...cp, ncrStatus: nextStatus } : cp
       ),
     }));
+    if (targetCp && ['Major', 'Minor', 'Improvement'].includes(nextStatus)) {
+      forwardCheckPointToNcList(targetCp);
+    }
   };
 
   const handleAddCheckPoint = () => {
@@ -1116,14 +1285,19 @@ export default function ProcessAuditCheckSheet({
                   Department:
                 </td>
                 <td className="border border-black p-1.5">
-                  <input
-                    type="text"
+                  <select
                     value={data.department}
                     onChange={(e) => updateField('department', e.target.value)}
-                    className="w-full font-semibold focus:outline-none bg-transparent px-1 uppercase"
-                    placeholder="e.g. STORE"
+                    className="w-full font-semibold focus:outline-none bg-transparent px-1 uppercase cursor-pointer"
                     aria-label="Department"
-                  />
+                  >
+                    <option value="">-- Select Department --</option>
+                    {departmentOptions.map((dept) => (
+                      <option key={dept} value={dept}>
+                        {dept}
+                      </option>
+                    ))}
+                  </select>
                 </td>
                 <td colSpan={2} className="border border-black p-2 text-center font-bold bg-slate-50/50">
                   Date:
@@ -1204,9 +1378,9 @@ export default function ProcessAuditCheckSheet({
                   <EmployeeMultiSelectDropdown
                     value={data.auditor}
                     onChange={(val) => updateField('auditor', val)}
-                    employees={dbEmployees}
+                    employees={connectedPlanAuditors}
                     loading={employeesLoading}
-                    placeholder="Select Auditor(s)..."
+                    placeholder={connectedPlanAuditors.length > 0 ? 'Select Auditor(s)...' : 'No auditors assigned in Auditor Plan row'}
                     ariaLabel="Auditor Name"
                   />
                 </td>
@@ -1303,7 +1477,7 @@ export default function ProcessAuditCheckSheet({
                     selectTitle="Select PFMEA Plan from PE-Documents"
                     removeTitle="Remove attached PFMEA Plan sheet"
                     onOpenViewer={(sheet) => setPfmeaViewerDoc(sheet)}
-                    onOpenPicker={() => setPfmeaPicker({ isOpen: true, selectedModelId: '' })}
+                    onOpenPicker={(el) => setPfmeaPicker({ isOpen: true, selectedModelId: '', anchorEl: el })}
                     onRequestRemove={() => setPfmeaRemoveConfirmOpen(true)}
                   />
                 </td>
@@ -1322,7 +1496,7 @@ export default function ProcessAuditCheckSheet({
                     selectTitle="Select Control Plan from PE-Documents"
                     removeTitle="Remove attached Control Plan sheet"
                     onOpenViewer={(sheet) => setCpViewerDoc(sheet)}
-                    onOpenPicker={() => setCpPicker({ isOpen: true, selectedModelId: '' })}
+                    onOpenPicker={(el) => setCpPicker({ isOpen: true, selectedModelId: '', anchorEl: el })}
                     onRequestRemove={() => setCpRemoveConfirmOpen(true)}
                   />
                 </td>
@@ -1677,7 +1851,52 @@ export default function ProcessAuditCheckSheet({
                 </td>
               </tr>
 
-              {/* 18. DOCUMENT FOOTER ROW (Enclosed inside the table border at the very bottom) */}
+              {/* 18. REVISION RECORDS SECTION */}
+              <tr>
+                <td colSpan={8} className="border border-black p-0">
+                  <table className="w-full border-collapse text-[11px]">
+                    <tbody>
+                      <tr>
+                        <td colSpan={4} className="p-2 pl-3 font-bold text-slate-900 border-b border-black bg-slate-50/50">
+                          Revision Records:
+                        </td>
+                      </tr>
+                      <tr className="bg-slate-50 font-bold text-center">
+                        <td rowSpan={2} className="border-r border-b border-black p-1.5 w-[12%] align-middle">
+                          Revision No.
+                        </td>
+                        <td rowSpan={2} className="border-r border-b border-black p-1.5 w-[16%] align-middle">
+                          Revision Date
+                        </td>
+                        <td colSpan={2} className="border-b border-black p-1 align-middle">
+                          Details of Change
+                        </td>
+                      </tr>
+                      <tr className="bg-slate-50 font-bold text-center">
+                        <td className="border-r border-b border-black p-1 w-[24%] align-middle">
+                          Affected Sr. No. / page
+                        </td>
+                        <td className="border-b border-black p-1 w-[48%] align-middle">
+                          Change details
+                        </td>
+                      </tr>
+                      {(Array.isArray(data.revisionRecords) && data.revisionRecords.length > 0
+                        ? data.revisionRecords
+                        : [{ revNo: '00', revDate: '02.08.09', affectedSection: 'All', changeDetails: 'Original issue' }]
+                      ).map((rev, rIdx) => (
+                        <tr key={rIdx}>
+                          <td className="border-r border-t border-black p-1.5 text-center">{rev.revNo}</td>
+                          <td className="border-r border-t border-black p-1.5 text-center">{rev.revDate}</td>
+                          <td className="border-r border-t border-black p-1.5 text-center">{rev.affectedSection}</td>
+                          <td className="border-t border-black p-1.5">{rev.changeDetails}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </td>
+              </tr>
+
+              {/* 19. DOCUMENT FOOTER ROW (Enclosed inside the table border at the very bottom) */}
               <tr className="bg-slate-50/40 text-[10px] text-slate-700 font-semibold">
                 <td colSpan={2} className="border border-black p-2 pl-3">
                   {data.footerRefCode}
@@ -1701,6 +1920,7 @@ export default function ProcessAuditCheckSheet({
 
       <PlanAttachmentPickerModal
         isOpen={cpPicker.isOpen}
+        anchorEl={cpPicker.anchorEl}
         title="Attach Control Plan (PE-Documents)"
         subtitle="Select a Model from Control Plan YHB Floor to view all Line sheets"
         models={peControlPlanModels}
@@ -1710,9 +1930,9 @@ export default function ProcessAuditCheckSheet({
         onAttach={(sheet) => {
           const label = sheet.line ? `${sheet.title} (${sheet.line})` : sheet.title;
           setData((prev) => ({ ...prev, controlPlanLink: sheet, controlPlan: label }));
-          setCpPicker({ isOpen: false, selectedModelId: '' });
+          setCpPicker({ isOpen: false, selectedModelId: '', anchorEl: null });
         }}
-        onClose={() => setCpPicker({ isOpen: false, selectedModelId: '' })}
+        onClose={() => setCpPicker({ isOpen: false, selectedModelId: '', anchorEl: null })}
       />
 
       <PlanRemoveConfirmModal
@@ -1741,6 +1961,7 @@ export default function ProcessAuditCheckSheet({
 
       <PlanAttachmentPickerModal
         isOpen={pfmeaPicker.isOpen}
+        anchorEl={pfmeaPicker.anchorEl}
         title="Attach PFMEA Plan (PE-Documents)"
         subtitle="Select a Model from PFMEA to view all Line sheets"
         models={pePfmeaModels}
@@ -1750,9 +1971,9 @@ export default function ProcessAuditCheckSheet({
         onAttach={(sheet) => {
           const label = sheet.line ? `${sheet.title} (${sheet.line})` : sheet.title;
           setData((prev) => ({ ...prev, pfmeaPlanLink: sheet, pfmeaPlan: label }));
-          setPfmeaPicker({ isOpen: false, selectedModelId: '' });
+          setPfmeaPicker({ isOpen: false, selectedModelId: '', anchorEl: null });
         }}
-        onClose={() => setPfmeaPicker({ isOpen: false, selectedModelId: '' })}
+        onClose={() => setPfmeaPicker({ isOpen: false, selectedModelId: '', anchorEl: null })}
       />
 
       <PlanRemoveConfirmModal

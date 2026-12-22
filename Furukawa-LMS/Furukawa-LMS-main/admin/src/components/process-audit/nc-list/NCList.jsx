@@ -616,6 +616,49 @@ function emptyRow(id) {
   };
 }
 
+function filterNcRowsByTab(rows = [], statusTab = 'opened') {
+  return (rows || []).filter((r) => {
+    const eff = computeEffectiveNcStatus(r.auditDate, r.targetDateCA, r.statusCA);
+    return statusTab === 'closed' ? eff === 'Closed' : eff !== 'Closed';
+  });
+}
+
+function NcStatusSubTabs({ statusTab = 'opened', onChange, rows = null }) {
+  const openCount = Array.isArray(rows) ? filterNcRowsByTab(rows, 'opened').length : null;
+  const closedCount = Array.isArray(rows) ? filterNcRowsByTab(rows, 'closed').length : null;
+  return (
+    <div className="inline-flex items-center gap-1.5 rounded-xl bg-white p-1 border border-slate-200 shadow-2xs shrink-0">
+      {[
+        { id: 'opened', label: 'Opened', count: openCount },
+        { id: 'closed', label: 'Closed', count: closedCount },
+      ].map((tab) => {
+        const active = statusTab === tab.id;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => onChange?.(tab.id)}
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+              active
+                ? tab.id === 'opened'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'bg-emerald-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <span>{tab.label}</span>
+            {tab.count !== null && (
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${active ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'}`}>
+                {tab.count}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function computeEffectiveNcStatus(auditDate, targetDate, currentStatus) {
   let st = String(currentStatus || '').trim();
   if (st.toLowerCase() === 'in progress' || st.toLowerCase() === 'in-progress') {
@@ -1598,9 +1641,10 @@ function NCDataTable({
 /* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
    MONTH DATA ENTRY FORM
 â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€*/
-function MonthForm({ unit, year, monthIdx, onBack, onViewChange, employees = [] }) {
+function MonthForm({ unit, year, monthIdx, onBack, onViewChange, employees = [], statusTab = 'opened', onStatusTabChange }) {
   const monthLabel = `${MONTHS[monthIdx]} ${year}`;
   const [rows, setRows] = useState(() => loadMonthRows(unit, year, monthIdx) || []);
+  const filteredRows = useMemo(() => filterNcRowsByTab(rows, statusTab), [rows, statusTab]);
 
   useEffect(() => {
     setRows(loadMonthRows(unit, year, monthIdx) || []);
@@ -1630,12 +1674,15 @@ function MonthForm({ unit, year, monthIdx, onBack, onViewChange, employees = [] 
         <FormZoomControls />
       </header>
 
-      <div className="flex flex-1 min-h-0 flex-col overflow-hidden p-2 md:p-3">
+      <div className="flex flex-1 min-h-0 flex-col overflow-hidden p-2 md:p-3 gap-2.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap shrink-0">
+          <NcStatusSubTabs statusTab={statusTab} onChange={onStatusTabChange} rows={rows} />
+        </div>
         <NCDataTable
-          rows={rows}
+          rows={filteredRows}
           readOnly={true}
           employees={employees}
-          emptyMessage={`No NC records found for ${monthLabel}. Update the Weekly sheet to populate Monthly records.`}
+          emptyMessage={`No ${statusTab} NC records found for ${monthLabel}.`}
         />
       </div>
     </main>
@@ -1645,7 +1692,7 @@ function MonthForm({ unit, year, monthIdx, onBack, onViewChange, employees = [] 
 /* ─────────────────────────────────────────────────────────
    YEARLY VIEW  (reads all months and shows aggregated table — Read-Only)
 ──────────────────────────────────────────────────────────*/
-function YearlyView({ unit, index, year, onBack, onViewChange, employees = [] }) {
+function YearlyView({ unit, index, year, onBack, onViewChange, employees = [], statusTab = 'opened', onStatusTabChange }) {
   const allRows = useMemo(() => {
     const monthEntries = (index || []).filter((e) => e.year === year);
     const seenMonths = new Set(monthEntries.map((e) => e.monthIdx));
@@ -1664,6 +1711,7 @@ function YearlyView({ unit, index, year, onBack, onViewChange, employees = [] })
       return rows.map((r) => ({ ...r, _monthLabel: entry.label, _monthIdx: entry.monthIdx }));
     });
   }, [index, unit, year]);
+  const filteredRows = useMemo(() => filterNcRowsByTab(allRows, statusTab), [allRows, statusTab]);
 
   return (
     <main className="nc-form fixed inset-0 z-[200] flex h-screen w-screen flex-col overflow-hidden bg-slate-100">
@@ -1688,13 +1736,16 @@ function YearlyView({ unit, index, year, onBack, onViewChange, employees = [] })
         <FormZoomControls />
       </header>
 
-      <div className="flex flex-1 min-h-0 flex-col overflow-hidden p-2 md:p-3 gap-3">
+      <div className="flex flex-1 min-h-0 flex-col overflow-hidden p-2 md:p-3 gap-2.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap shrink-0">
+          <NcStatusSubTabs statusTab={statusTab} onChange={onStatusTabChange} rows={allRows} />
+        </div>
         <NCDataTable
-          rows={allRows}
+          rows={filteredRows}
           readOnly={true}
           showMonthColumn={true}
           employees={employees}
-          emptyMessage={`No data found for ${year}. Add or update records in the Weekly sheet.`}
+          emptyMessage={`No ${statusTab} NC records found for ${year}.`}
         />
       </div>
     </main>
@@ -2256,7 +2307,7 @@ function WeeklyFolderView({
   );
 }
 
-function TodayNCView({ unit, sheet, onBack, onViewChange, employees = [], onUpdateSheetRows }) {
+function TodayNCView({ unit, sheet, onBack, onViewChange, employees = [], onUpdateSheetRows, statusTab = 'opened', onStatusTabChange }) {
   const sheetDateStr = sheet?.date || getTodayDateStr();
   const sheetDateHuman = formatHumanSheetDate(sheetDateStr);
   const [rows, setRows] = useState(() => (Array.isArray(sheet?.rows) ? sheet.rows : []));
@@ -2557,9 +2608,12 @@ function TodayNCView({ unit, sheet, onBack, onViewChange, employees = [], onUpda
         </div>
       )}
 
-      <div className="flex flex-1 min-h-0 flex-col overflow-hidden p-2 md:p-3">
+      <div className="flex flex-1 min-h-0 flex-col overflow-hidden p-2 md:p-3 gap-2.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap shrink-0">
+          <NcStatusSubTabs statusTab={statusTab} onChange={onStatusTabChange} rows={rows} />
+        </div>
         <NCDataTable
-          rows={rows}
+          rows={filterNcRowsByTab(rows, statusTab)}
           sheet={sheet}
           readOnly={false}
           employees={employees}
@@ -2568,7 +2622,7 @@ function TodayNCView({ unit, sheet, onBack, onViewChange, employees = [], onUpda
           onDeleteRow={deleteRow}
           onAddRow={addRow}
           addRowLabel="Add NC Row"
-          emptyMessage="No NC records in this sheet yet. Click &quot;Add NC Row&quot; to log a non-conformance."
+          emptyMessage={`No ${statusTab} NC records in this sheet yet.`}
         />
       </div>
     </main>
@@ -2586,6 +2640,7 @@ export default function NCList({
   onClearPrefill = null,
   onSubViewChange,
 }) {
+  const [ncStatusTab, setNcStatusTab] = useState('opened');
   const [index, setIndex] = useState(() => {
     const saved = loadIndex(unit);
     if (saved && saved.length > 0) return saved;
@@ -2892,6 +2947,8 @@ export default function NCList({
         year={activeMonthEntry.year}
         monthIdx={activeMonthEntry.monthIdx}
         employees={allEmployees}
+        statusTab={ncStatusTab}
+        onStatusTabChange={setNcStatusTab}
         onBack={() => {
           setView('monthly');
           setActiveMonthEntry(null);
@@ -2909,6 +2966,8 @@ export default function NCList({
         index={index}
         year={selectedYear}
         employees={allEmployees}
+        statusTab={ncStatusTab}
+        onStatusTabChange={setNcStatusTab}
         onBack={() => setView('yearly')}
       />
     );
@@ -2921,6 +2980,8 @@ export default function NCList({
         unit={unit}
         sheet={activeWeeklySheet}
         employees={allEmployees}
+        statusTab={ncStatusTab}
+        onStatusTabChange={setNcStatusTab}
         onBack={() => setActiveWeeklySheetId(null)}
         onViewChange={handleSubViewSwitch}
         onUpdateSheetRows={handleUpdateWeeklySheetRows}
@@ -2979,10 +3040,13 @@ export default function NCList({
 
       {/* 1. Linked Top Navigation Bar: [ Monthly | Yearly | Today ] ONLY */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
-      <SubNavTabs
-        currentView={currentActiveTab}
-        onViewChange={handleSubViewSwitch}
-      />
+      <div className="flex items-center gap-3 flex-wrap">
+        <SubNavTabs
+          currentView={currentActiveTab}
+          onViewChange={handleSubViewSwitch}
+        />
+        <NcStatusSubTabs statusTab={ncStatusTab} onChange={setNcStatusTab} />
+      </div>
       <FormZoomControls rootSelector=".nc-root" />
       </div>
 

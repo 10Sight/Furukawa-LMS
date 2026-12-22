@@ -105,16 +105,16 @@ function LpaObservationPdcaView({
                 )}
 
                 <div className="overflow-x-auto rounded-2xl border border-[#ECEFF3] bg-white shadow-[0_2px_8px_rgba(0,0,0,0.03)]">
-                  <table className="w-full text-sm table-fixed">
+                  <table className="w-full text-sm">
                     <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                       <tr>
-                        <th className="px-4 py-3 text-left">S.NO.</th>
+                        <th className="px-4 py-3 text-left w-16">S.NO.</th>
                         <th className="px-4 py-3 text-left">Worksheet</th>
-                        <th className="px-4 py-3 text-left">Unit</th>
-                        <th className="px-4 py-3 text-left">department</th>
+                        <th className="px-4 py-3 text-left w-24">Unit</th>
+                        <th className="px-4 py-3 text-left w-28">department</th>
                         <th className="px-4 py-3 text-left">Observations</th>
-                        <th className="px-4 py-3 text-left">Status</th>
-                        <th className="px-3 py-3 text-center">Actions</th>
+                        <th className="px-4 py-3 text-left min-w-[230px]">Status</th>
+                        <th className="px-3 py-3 text-center w-28">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -135,23 +135,10 @@ function LpaObservationPdcaView({
                         });
 
                         if (filteredSheets.length === 0) {
-                          if (isPdcaLoading) {
-                            return Array.from({ length: 3 }).map((_, skIdx) => (
-                              <tr key={`pdca-skeleton-${skIdx}`} className="animate-pulse">
-                                <td className="px-4 py-4"><div className="h-4 w-6 rounded bg-slate-200" /></td>
-                                <td className="px-4 py-4"><div className="h-4 w-44 rounded bg-slate-200" /></td>
-                                <td className="px-4 py-4"><div className="h-4 w-16 rounded bg-slate-200" /></td>
-                                <td className="px-4 py-4"><div className="h-4 w-20 rounded bg-slate-200" /></td>
-                                <td className="px-4 py-4"><div className="h-6 w-36 rounded-full bg-slate-200" /></td>
-                                <td className="px-4 py-4"><div className="h-10 w-full rounded bg-slate-200" /></td>
-                                <td className="px-3 py-3"><div className="h-7 w-16 mx-auto rounded-lg bg-slate-200" /></td>
-                              </tr>
-                            ));
-                          }
                           return (
                             <tr>
                               <td colSpan={7} className="p-8 text-center text-sm text-slate-500">
-                                No PDCA sheets matching current filters.
+                                {isPdcaLoading ? 'Fetching LPA Observation sheets...' : 'No PDCA sheets matching current filters.'}
                               </td>
                             </tr>
                           );
@@ -209,25 +196,39 @@ function LpaObservationPdcaView({
                                 )}
                               </td>
                               <td className="px-4 py-4 text-slate-700">
-                                <div className="grid grid-cols-2 gap-1.5 w-full">
+                                <div className="grid grid-cols-2 gap-1.5 min-w-[215px]">
                                   {(() => {
-                                    const resolvedRows = resolvePDCASheetRows(sh, rows.length > 0 ? rows : (sh.isDefault ? (pdcaTopic?.sheet?.rows || []) : []));
-                                    const statusSummary = getPDCASheetStatusSummary(resolvedRows.length > 0 ? resolvedRows : rows, pdcaDate);
+                                    const sourceRows = rows.length > 0
+                                      ? rows
+                                      : resolvePDCASheetRows(sh, sh.isDefault ? (pdcaTopic?.sheet?.rows || []) : []);
+                                    const activeRows = (sourceRows || []).filter((r) =>
+                                      Boolean(
+                                        r?.observation?.trim() ||
+                                        r?.lineArea?.trim() ||
+                                        (Array.isArray(r?.lineAreas) && r.lineAreas.some((l) => l?.lineArea?.trim())) ||
+                                        r?.rootCause?.trim() ||
+                                        r?.counterMeasure?.trim() ||
+                                        r?.department?.trim() ||
+                                        r?.staffEmployee?.trim() ||
+                                        r?.date?.trim()
+                                      )
+                                    );
+                                    const statusSummary = getPDCASheetStatusSummary(activeRows, pdcaDate);
                                     return (
                                       <>
-                                        <span className="inline-flex items-center justify-between gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+                                        <span className="inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
                                           <span>In-progress</span>
                                           <span className="px-1.5 py-0.5 rounded bg-amber-100/80 text-amber-900 font-bold text-[10px] leading-none">{statusSummary.inProgress}</span>
                                         </span>
-                                        <span className="inline-flex items-center justify-between gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                                        <span className="inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
                                           <span>Done</span>
                                           <span className="px-1.5 py-0.5 rounded bg-emerald-100/80 text-emerald-900 font-bold text-[10px] leading-none">{statusSummary.done}</span>
                                         </span>
-                                        <span className="inline-flex items-center justify-between gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
+                                        <span className="inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
                                           <span>Delay</span>
                                           <span className="px-1.5 py-0.5 rounded bg-rose-100/80 text-rose-900 font-bold text-[10px] leading-none">{statusSummary.delay}</span>
                                         </span>
-                                        <span className="inline-flex items-center justify-between gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">
+                                        <span className="inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">
                                           <span>Not-Started</span>
                                           <span className="px-1.5 py-0.5 rounded bg-blue-100/80 text-blue-900 font-bold text-[10px] leading-none">{statusSummary.notStarted}</span>
                                         </span>
@@ -235,9 +236,6 @@ function LpaObservationPdcaView({
                                     );
                                   })()}
                                 </div>
-                                <span className="hidden">
-                                  Active
-                                </span>
                               </td>
                               <td className="px-3 py-3 text-center whitespace-nowrap">
                                 <div className="flex flex-col items-center justify-center gap-1 w-fit mx-auto">

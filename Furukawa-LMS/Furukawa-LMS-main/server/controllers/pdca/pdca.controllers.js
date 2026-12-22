@@ -1172,7 +1172,7 @@ export const createPDCARecord = asyncHandler(async (req, res) => {
  * GET /api/v1/pdca
  */
 export const getPDCARecords = asyncHandler(async (req, res) => {
-    const { plant, scope, search, lpaOnly, omitImages, page, limit } = req.query;
+    const { plant, scope, search, lpaOnly, omitImages, summaryOnly, page, limit } = req.query;
 
     let user = req.user;
     if (!user) {
@@ -1185,6 +1185,7 @@ export const getPDCARecords = asyncHandler(async (req, res) => {
         search,
         lpaOnly: lpaOnly === 'true' || lpaOnly === true,
         omitImages: omitImages === 'true' || omitImages === true,
+        summaryOnly: summaryOnly === 'true' || summaryOnly === true,
         page: page ? parseInt(page, 10) : 1,
         limit: limit ? parseInt(limit, 10) : 100
     });
@@ -1381,7 +1382,10 @@ export const getPDCASheet = asyncHandler(async (req, res) => {
 
 
 
-    const sheet = await PDCAModel.getSheet(record.id);
+    const limitNum = req.query.limit ? Math.max(0, parseInt(req.query.limit, 10) || 0) : 0;
+    const excludeDone = req.query.excludeDone === 'true' || req.query.excludeDone === true;
+
+    const sheet = await PDCAModel.getSheet(record.id, { limit: limitNum, excludeDone });
     return res.status(200).json(new ApiResponse(200, sheet, "PDCA sheet retrieved successfully"));
 });
 

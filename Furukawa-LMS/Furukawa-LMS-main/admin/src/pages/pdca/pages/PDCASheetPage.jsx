@@ -113,14 +113,10 @@ export default function PDCASheetPage() {
         targetDepartment={targetDepartment}
         currentUser={userContext?.user}
         onBack={() => {
-          window.parent?.postMessage?.({
-            type: 'fme-cms-sheet-closed',
-            page: 'pdca'
-          }, window.location.origin);
           if (location.state?.returnTo) {
-            navigate(location.state.returnTo);
+            navigate(location.state.returnTo, { replace: true });
           } else {
-            navigate('/');
+            navigate('/', { replace: true });
           }
         }}
       />

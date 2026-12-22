@@ -224,11 +224,18 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   const [auditorLiveMenuOpen, setAuditorLiveMenuOpen] = useState(false);
   const [auditorRevisions, setAuditorRevisions] = useState([]);
   const [oldAuditorLists, setOldAuditorLists] = useState([]);
-  const [isAuditorEditOpen, setIsAuditorEditOpen] = useState(false);
+  const [auditorEditMode, setAuditorEditMode] = useState(null); // null | 'user' | 'sheet'
+  const [auditorEditMenuOpen, setAuditorEditMenuOpen] = useState(false);
   const [auditorDynamicRevisionsByUnit, setAuditorDynamicRevisionsByUnit] = useState({});
   const [auditorPendingRevision, setAuditorPendingRevision] = useState(null);
   const auditorBaselineValuesRef = useRef(null);
   const auditorBaselineExtraRowsRef = useRef(null);
+  const [auditorPlanEditMode, setAuditorPlanEditMode] = useState(null); // null | 'create-plan' | 'edit-sheet'
+  const [auditorPlanEditMenuOpen, setAuditorPlanEditMenuOpen] = useState(false);
+  const [auditorPlanPendingRevision, setAuditorPlanPendingRevision] = useState(null);
+  const [auditorPlanDynamicRevisionsByUnit, setAuditorPlanDynamicRevisionsByUnit] = useState({});
+  const auditorPlanBaselineValuesRef = useRef(null);
+  const [unsavedBackModalOpen, setUnsavedBackModalOpen] = useState(false);
   const currentAuditUser = getCurrentAuditUser();
   const [userLoginDepartment, setUserLoginDepartment] = useState(currentAuditUser.department || '');
   const [allEmployees, setAllEmployees] = useState([]);
@@ -486,7 +493,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     });
     return () => { active = false; };
   }, [selectedUnit]);
-  const [auditorPlanView, setAuditorPlanView] = useState('monthly');
+  const [auditorPlanView, setAuditorPlanView] = useState('yearly');
   const [auditorPlanSection, setAuditorPlanSection] = useState('live');
   const [auditorPlanRevisionStatusTab, setAuditorPlanRevisionStatusTab] = useState('approved');
   const [checkSheetMainPage, setCheckSheetMainPage] = useState('summary'); // 'summary' | 'all-sheets'
@@ -725,8 +732,13 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   useEffect(() => {
     setIsProcEditOpen(false);
     setProcPendingRevision(null);
-    setIsAuditorEditOpen(false);
+    setAuditorEditMode(null);
+    setAuditorEditMenuOpen(false);
     setAuditorPendingRevision(null);
+    setAuditorPlanEditMode(null);
+    setAuditorPlanEditMenuOpen(false);
+    setAuditorPlanPendingRevision(null);
+    setUnsavedBackModalOpen(false);
     if (activeDoc) {
       const liveEntry = liveDocumentsByKey[activeDoc.id];
       const loaded = activeDoc.valuesSnapshot
@@ -746,20 +758,12 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
         auditorBaselineExtraRowsRef.current = null;
         setDocValues(withPreparedBy);
       } else if (activeDoc.formKey === 'Auditer List' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure) {
-        const rawName = String(currentAuditUser.name || '').trim();
-        const empId = String(currentAuditUser.employeeId || '').trim();
-        const loginLabel = empId && !rawName.toLowerCase().includes(empId.toLowerCase())
-          ? `${rawName} (${empId})`
-          : rawName;
-        const preparedText = loginLabel ? `Prepared By: ${loginLabel}` : loaded.A50;
-        const withPreparedBy = preparedText && !String(loaded.A50 || '').includes(loginLabel)
-          ? { ...loaded, A50: preparedText }
-          : loaded;
-        auditorBaselineValuesRef.current = { ...withPreparedBy };
+        auditorBaselineValuesRef.current = { ...loaded };
         auditorBaselineExtraRowsRef.current =
           liveDocumentsByKey[activeDoc.id]?.extraConfig?.extraRowsSnapshot || { active: [], left: [] };
         procBaselineValuesRef.current = null;
-        setDocValues(withPreparedBy);
+        auditorPlanBaselineValuesRef.current = null;
+        setDocValues(loaded);
       } else if (activeDoc.formKey === 'Auditer Plan' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure) {
         const rawName = String(currentAuditUser.name || '').trim();
         const empId = String(currentAuditUser.employeeId || '').trim();
@@ -771,6 +775,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
         procBaselineValuesRef.current = null;
         auditorBaselineValuesRef.current = null;
         auditorBaselineExtraRowsRef.current = null;
+        auditorPlanBaselineValuesRef.current = { ...withPreparedBy };
         setDocValues(withPreparedBy);
       } else {
         procBaselineValuesRef.current = null;
@@ -828,26 +833,24 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       targetDoc.formKey === 'Auditer List' &&
       !targetDoc.isRevisionSnapshot &&
       !targetDoc.isOldProcedure &&
+      auditorEditMode === 'sheet' &&
       auditorBaselineValuesRef.current &&
       String(auditorBaselineValuesRef.current[address] ?? '') !== String(value ?? '')
     ) {
       setAuditorPendingRevision((prev) => prev || getNextAuditorRevMeta(targetDoc.unit || selectedUnit || 'Bawal'));
     }
+    if (
+      targetDoc.formKey === 'Auditer Plan' &&
+      !targetDoc.isRevisionSnapshot &&
+      !targetDoc.isOldProcedure &&
+      auditorPlanEditMode === 'edit-sheet' &&
+      auditorPlanBaselineValuesRef.current &&
+      String(auditorPlanBaselineValuesRef.current[address] ?? '') !== String(value ?? '')
+    ) {
+      setAuditorPlanPendingRevision((prev) => prev || getNextRevMeta(auditorPlanDynamicRevisionsByUnit[targetDoc.unit || selectedUnit || 'Bawal'], 0));
+    }
     setDocValues((current) => {
       const next = { ...current, [address]: value };
-      if (targetDoc.formKey === 'Auditer Plan' && !targetDoc.isRevisionSnapshot && !targetDoc.isOldProcedure) {
-        setLiveDocumentsByKey((prev) => ({
-          ...prev,
-          [targetDoc.id]: { ...(prev[targetDoc.id] || {}), sheetValues: next },
-        }));
-        processAuditApi.upsertAuditorPlanEntry(String(targetDoc.id), {
-          unit: targetDoc.unit || selectedUnit || 'Bawal',
-          scope: targetDoc.planLayout || 'yearly',
-          title: targetDoc.title || 'PROCESS AUDIT PLAN',
-          code: targetDoc.code || '',
-          sheetValues: next,
-        }).catch((err) => console.warn('Auditor plan DB save warning:', err));
-      }
       return next;
     });
   };
@@ -1245,14 +1248,6 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     setActiveDoc(getSingleAuditorListDoc());
   };
 
-  const canSubmitAuditorList = Boolean(
-    auditorPendingRevision &&
-    String(auditorPendingRevision.revNo || '').trim() &&
-    String(auditorPendingRevision.revDate || '').trim() &&
-    String(auditorPendingRevision.affectedSection || '').trim() &&
-    String(auditorPendingRevision.changeDetails || '').trim()
-  );
-
   const auditorDraftExtraRowsRef = useRef(null);
   const readExtraAuditorRows = (docId) => {
     return (
@@ -1261,6 +1256,37 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       { active: [], left: [] }
     );
   };
+
+  const hasAuditorUnsavedChanges = Boolean(
+    activeDoc?.formKey === 'Auditer List' &&
+    !activeDoc.isRevisionSnapshot &&
+    !activeDoc.isOldProcedure &&
+    auditorBaselineValuesRef.current &&
+    (JSON.stringify(docValues) !== JSON.stringify(auditorBaselineValuesRef.current) ||
+      (auditorDraftExtraRowsRef.current &&
+        JSON.stringify(auditorDraftExtraRowsRef.current) !== JSON.stringify(auditorBaselineExtraRowsRef.current || { active: [], left: [] })))
+  );
+
+  const hasAuditorPlanUnsavedChanges = Boolean(
+    activeDoc?.formKey === 'Auditer Plan' &&
+    !activeDoc.isRevisionSnapshot &&
+    !activeDoc.isOldProcedure &&
+    auditorPlanBaselineValuesRef.current &&
+    JSON.stringify(docValues) !== JSON.stringify(auditorPlanBaselineValuesRef.current)
+  );
+
+  const canSubmitAuditorList =
+    auditorEditMode === 'user'
+      ? hasAuditorUnsavedChanges
+      : auditorEditMode === 'sheet'
+        ? Boolean(
+            auditorPendingRevision &&
+            String(auditorPendingRevision.revNo || '').trim() &&
+            String(auditorPendingRevision.revDate || '').trim() &&
+            String(auditorPendingRevision.affectedSection || '').trim() &&
+            String(auditorPendingRevision.changeDetails || '').trim()
+          )
+        : false;
 
   const handleAuditorDirectSubmitAndMail = () => {
     const doc = activeDoc || getSingleAuditorListDoc();
@@ -1312,7 +1338,8 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       revisionRecordRow: auditorPendingRevision ? { ...auditorPendingRevision } : null,
     }).catch((err) => console.warn('Auditor list revision submit DB error:', err));
     setAuditorPendingRevision(null);
-    setIsAuditorEditOpen(false);
+    setAuditorEditMode(null);
+    setAuditorEditMenuOpen(false);
     if (auditorBaselineValuesRef.current) {
       setDocValues({ ...auditorBaselineValuesRef.current });
     }
@@ -2314,6 +2341,39 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   const handleSubmitAuditorPlanDoc = () => {
     if (!activeDoc) return;
     const unit = activeDoc.unit || selectedUnit || 'Bawal';
+    if (auditorPlanEditMode === 'edit-sheet') {
+      const hasRev = Boolean(
+        auditorPlanPendingRevision &&
+        String(auditorPlanPendingRevision.revNo || '').trim() &&
+        String(auditorPlanPendingRevision.revDate || '').trim() &&
+        String(auditorPlanPendingRevision.affectedSection || '').trim() &&
+        String(auditorPlanPendingRevision.changeDetails || '').trim()
+      );
+      if (!hasRev) {
+        showToast?.('⚠ Please fill mandatory Revision Records fields (Affected Sr. No. / page and Change Details) before submitting.');
+        return;
+      }
+    }
+
+    setLiveDocumentsByKey((prev) => ({
+      ...prev,
+      [activeDoc.id]: { ...(prev[activeDoc.id] || {}), sheetValues: { ...docValues } },
+    }));
+    processAuditApi.upsertAuditorPlanEntry(String(activeDoc.id), {
+      unit,
+      scope: activeDoc.planLayout || 'yearly',
+      title: activeDoc.title || 'PROCESS AUDIT PLAN',
+      code: activeDoc.code || '',
+      sheetValues: { ...docValues },
+    }).catch((err) => console.warn('Auditor plan DB save warning:', err));
+
+    if (auditorPlanEditMode === 'edit-sheet' && auditorPlanPendingRevision) {
+      setAuditorPlanDynamicRevisionsByUnit((prev) => ({
+        ...prev,
+        [unit]: [...(prev[unit] || []), { ...auditorPlanPendingRevision }],
+      }));
+    }
+
     const actorName = getLoggedInActorLabel();
     const revEntry = {
       id: `ap_rev_${Date.now()}`,
@@ -2326,9 +2386,14 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       submittedBy: actorName,
       submittedAt: new Date().toLocaleString('en-GB'),
       status: 'Pending',
+      pendingRevisionRecord: auditorPlanEditMode === 'edit-sheet' && auditorPlanPendingRevision ? { ...auditorPlanPendingRevision } : null,
       valuesSnapshot: { ...docValues },
     };
     pushAuditorPlanRevision(revEntry);
+    auditorPlanBaselineValuesRef.current = { ...docValues };
+    setAuditorPlanPendingRevision(null);
+    setAuditorPlanEditMode(null);
+    setAuditorPlanEditMenuOpen(false);
     showToast?.('✓ Auditor Plan submitted to Revision -> Pending');
     setSendMailModalState({
       isOpen: true,
@@ -2502,7 +2567,16 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={() => setActiveDoc(null)}
+              onClick={() => {
+                const shouldConfirmUnsaved =
+                  (activeDoc.formKey === 'Auditer List' && auditorEditMode === 'user' && hasAuditorUnsavedChanges) ||
+                  (activeDoc.formKey === 'Auditer Plan' && auditorPlanEditMode === 'create-plan' && hasAuditorPlanUnsavedChanges);
+                if (shouldConfirmUnsaved) {
+                  setUnsavedBackModalOpen(true);
+                  return;
+                }
+                setActiveDoc(null);
+              }}
               className="flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 hover:text-slate-900 transition active:scale-95 cursor-pointer shadow-xs"
               title="Back"
             >
@@ -2849,18 +2923,47 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
           )}
           {activeDoc.formKey === 'Auditer List' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure && (
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIsAuditorEditOpen((prev) => !prev)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer shadow-xs ${isAuditorEditOpen
-                  ? 'bg-blue-600 text-white border-blue-600'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-                  }`}
-                title="Toggle editing mode"
-              >
-                <Edit3 className="h-3.5 w-3.5" />
-                <span>Edit</span>
-              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setAuditorEditMenuOpen((prev) => !prev)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer shadow-xs ${auditorEditMode
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                    }`}
+                  title="Select editing mode"
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                  <span>{auditorEditMode === 'user' ? 'Edit: User' : auditorEditMode === 'sheet' ? 'Edit: Sheet' : 'Edit'}</span>
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </button>
+                {auditorEditMenuOpen && (
+                  <div className="absolute left-0 top-full mt-1.5 w-40 rounded-xl border border-slate-200 bg-white shadow-lg py-1 z-50">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuditorEditMode('user');
+                        setAuditorEditMenuOpen(false);
+                      }}
+                      className={`w-full text-left px-3.5 py-2 text-xs font-semibold flex items-center justify-between cursor-pointer ${auditorEditMode === 'user' ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-50'}`}
+                    >
+                      <span>User</span>
+                      {auditorEditMode === 'user' && <CheckCircle2 className="h-3.5 w-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuditorEditMode('sheet');
+                        setAuditorEditMenuOpen(false);
+                      }}
+                      className={`w-full text-left px-3.5 py-2 text-xs font-semibold flex items-center justify-between cursor-pointer ${auditorEditMode === 'sheet' ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-50'}`}
+                    >
+                      <span>Sheet</span>
+                      {auditorEditMode === 'sheet' && <CheckCircle2 className="h-3.5 w-3.5" />}
+                    </button>
+                  </div>
+                )}
+              </div>
 
               <button
                 type="button"
@@ -2872,27 +2975,99 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                   }`}
                 title={
                   canSubmitAuditorList
-                    ? 'Submit Auditor List for Approval'
-                    : 'Click Edit, make changes, and fill mandatory Revision Records fields to unlock Submit & Mail'
+                    ? 'Submit Sheet'
+                    : auditorEditMode === 'user'
+                      ? 'Make changes in User sections to enable Submit Sheet'
+                      : 'Select Edit -> User or Sheet, make changes, and fill required fields'
                 }
               >
                 <Send className="h-3.5 w-3.5" />
-                <span>Submit &amp; Mail</span>
+                <span>Submit Sheet</span>
               </button>
             </div>
           )}
           {activeDoc.formKey === 'Auditer Plan' && (
             <div className="flex flex-wrap items-center gap-2">
               {!activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure && (
-                <button
-                  type="button"
-                  onClick={handleSubmitAuditorPlanDoc}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#2563EB] hover:bg-blue-700 text-white shadow-xs transition active:scale-95 cursor-pointer"
-                  title="Submit Auditor Plan for Approval & Mail"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  <span>Submit &amp; Mail</span>
-                </button>
+                <>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setAuditorPlanEditMenuOpen((prev) => !prev)}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer shadow-xs ${auditorPlanEditMode
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                        }`}
+                      title="Select Auditor Plan editing mode"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                      <span>
+                        {auditorPlanEditMode === 'create-plan'
+                          ? 'Edit: Create Plan'
+                          : auditorPlanEditMode === 'edit-sheet'
+                            ? 'Edit: Edit Sheet'
+                            : 'Edit'}
+                      </span>
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    </button>
+                    {auditorPlanEditMenuOpen && (
+                      <div className="absolute left-0 top-full mt-1.5 w-44 rounded-xl border border-slate-200 bg-white shadow-lg py-1 z-50">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAuditorPlanEditMode('create-plan');
+                            setAuditorPlanEditMenuOpen(false);
+                          }}
+                          className={`w-full text-left px-3.5 py-2 text-xs font-semibold flex items-center justify-between cursor-pointer ${auditorPlanEditMode === 'create-plan' ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-50'}`}
+                        >
+                          <span>Create Plan</span>
+                          {auditorPlanEditMode === 'create-plan' && <CheckCircle2 className="h-3.5 w-3.5" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAuditorPlanEditMode('edit-sheet');
+                            setAuditorPlanEditMenuOpen(false);
+                          }}
+                          className={`w-full text-left px-3.5 py-2 text-xs font-semibold flex items-center justify-between cursor-pointer ${auditorPlanEditMode === 'edit-sheet' ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-50'}`}
+                        >
+                          <span>Edit Sheet</span>
+                          {auditorPlanEditMode === 'edit-sheet' && <CheckCircle2 className="h-3.5 w-3.5" />}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSubmitAuditorPlanDoc}
+                    disabled={
+                      !auditorPlanEditMode ||
+                      (auditorPlanEditMode === 'edit-sheet' &&
+                        !(
+                          auditorPlanPendingRevision &&
+                          String(auditorPlanPendingRevision.revNo || '').trim() &&
+                          String(auditorPlanPendingRevision.revDate || '').trim() &&
+                          String(auditorPlanPendingRevision.affectedSection || '').trim() &&
+                          String(auditorPlanPendingRevision.changeDetails || '').trim()
+                        ))
+                    }
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs transition ${
+                      auditorPlanEditMode &&
+                      (auditorPlanEditMode === 'create-plan' ||
+                        (auditorPlanPendingRevision &&
+                          String(auditorPlanPendingRevision.revNo || '').trim() &&
+                          String(auditorPlanPendingRevision.revDate || '').trim() &&
+                          String(auditorPlanPendingRevision.affectedSection || '').trim() &&
+                          String(auditorPlanPendingRevision.changeDetails || '').trim()))
+                        ? 'bg-[#2563EB] hover:bg-blue-700 text-white active:scale-95 cursor-pointer'
+                        : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                    }`}
+                    title="Submit Sheet"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>Submit Sheet</span>
+                  </button>
+                </>
               )}
               <SubNavTabs currentView={activeDoc.planLayout === 'weekly' ? 'today' : 'yearly'} onViewChange={view => {
                 setAuditorPlanView(view);
@@ -2915,8 +3090,17 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
               activeDoc.formKey === 'Procedure'
                 ? Boolean(activeDoc.isRevisionSnapshot || activeDoc.isOldProcedure || !isProcEditOpen)
                 : activeDoc.formKey === 'Auditer List'
-                  ? Boolean(activeDoc.isRevisionSnapshot || activeDoc.isOldProcedure || !isAuditorEditOpen)
-                  : Boolean(activeDoc.isRevisionSnapshot || activeDoc.isOldProcedure)
+                  ? Boolean(activeDoc.isRevisionSnapshot || activeDoc.isOldProcedure || !auditorEditMode)
+                  : activeDoc.formKey === 'Auditer Plan'
+                    ? Boolean(activeDoc.isRevisionSnapshot || activeDoc.isOldProcedure || !auditorPlanEditMode)
+                    : Boolean(activeDoc.isRevisionSnapshot || activeDoc.isOldProcedure)
+            }
+            editMode={
+              activeDoc.formKey === 'Auditer List'
+                ? auditorEditMode
+                : activeDoc.formKey === 'Auditer Plan'
+                  ? auditorPlanEditMode
+                  : null
             }
             employees={allEmployees}
             isRevisionSnapshot={Boolean(activeDoc.isRevisionSnapshot)}
@@ -2955,20 +3139,26 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
               activeDoc.dynamicRevisionsSnapshot ||
               (activeDoc.formKey === 'Auditer List'
                 ? auditorDynamicRevisionsByUnit[activeDoc.unit || selectedUnit || 'Bawal']
-                : procDynamicRevisionsByUnit[activeDoc.unit || selectedUnit || 'Bawal']) ||
+                : activeDoc.formKey === 'Auditer Plan'
+                  ? auditorPlanDynamicRevisionsByUnit[activeDoc.unit || selectedUnit || 'Bawal']
+                  : procDynamicRevisionsByUnit[activeDoc.unit || selectedUnit || 'Bawal']) ||
               []
             }
             pendingRevisionRow={
               activeDoc.formKey === 'Procedure' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure && isProcEditOpen
                 ? procPendingRevision
-                : activeDoc.formKey === 'Auditer List' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure && isAuditorEditOpen
+                : activeDoc.formKey === 'Auditer List' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure && auditorEditMode === 'sheet'
                   ? auditorPendingRevision
-                  : null
+                  : activeDoc.formKey === 'Auditer Plan' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure && auditorPlanEditMode === 'edit-sheet'
+                    ? auditorPlanPendingRevision
+                    : null
             }
             onPendingRevisionChange={(field, val) =>
               activeDoc.formKey === 'Auditer List'
                 ? setAuditorPendingRevision((prev) => (prev ? { ...prev, [field]: val } : prev))
-                : setProcPendingRevision((prev) => (prev ? { ...prev, [field]: val } : prev))
+                : activeDoc.formKey === 'Auditer Plan'
+                  ? setAuditorPlanPendingRevision((prev) => (prev ? { ...prev, [field]: val } : prev))
+                  : setProcPendingRevision((prev) => (prev ? { ...prev, [field]: val } : prev))
             }
             initialExtraRows={
               activeDoc.extraRowsSnapshot ||
@@ -2983,7 +3173,9 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
             onExtraRowsChange={(nextExtra) => {
               if (activeDoc.formKey === 'Auditer List' && !activeDoc.isRevisionSnapshot && !activeDoc.isOldProcedure) {
                 auditorDraftExtraRowsRef.current = nextExtra;
-                setAuditorPendingRevision((prev) => prev || getNextAuditorRevMeta(activeDoc.unit || selectedUnit || 'Bawal'));
+                if (auditorEditMode === 'sheet') {
+                  setAuditorPendingRevision((prev) => prev || getNextAuditorRevMeta(activeDoc.unit || selectedUnit || 'Bawal'));
+                }
               }
             }}
             procDrawTool={procDrawTool}
@@ -3038,6 +3230,48 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                   isWeeklyDatePickerEnabled
                   employees={allEmployees}
                 />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {unsavedBackModalOpen && (
+          <div className="fixed inset-0 z-[350] flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4">
+            <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-100 bg-slate-50">
+                <h3 className="text-sm font-bold text-slate-900">Unsaved Changes</h3>
+              </div>
+              <div className="p-5">
+                <p className="text-sm font-semibold text-slate-700">
+                  You have not submitted the sheet yet.
+                </p>
+              </div>
+              <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeDoc.formKey === 'Auditer List' && auditorBaselineValuesRef.current) {
+                      setDocValues({ ...auditorBaselineValuesRef.current });
+                      auditorDraftExtraRowsRef.current = auditorBaselineExtraRowsRef.current || null;
+                    } else if (activeDoc.formKey === 'Auditer Plan' && auditorPlanBaselineValuesRef.current) {
+                      setDocValues({ ...auditorPlanBaselineValuesRef.current });
+                    }
+                    setAuditorEditMode(null);
+                    setAuditorPlanEditMode(null);
+                    setUnsavedBackModalOpen(false);
+                    setActiveDoc(null);
+                  }}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 transition cursor-pointer"
+                >
+                  Discard Changes and Go Back
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUnsavedBackModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 transition cursor-pointer"
+                >
+                  Stay on Sheet
+                </button>
               </div>
             </div>
           </div>

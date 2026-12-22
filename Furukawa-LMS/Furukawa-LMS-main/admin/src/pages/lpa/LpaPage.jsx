@@ -1117,6 +1117,23 @@ function LpaPageContent({ viewContext }) {
       }
     }
 
+    if (activeSection === 'assembly') {
+      const unitName = selectedUnit || 'Bawal';
+      const defaultId = `PDCA-LPA-ASSEMBLY-${unitName}`;
+      if (!map.has(defaultId)) {
+        map.set(defaultId, {
+          id: defaultId,
+          title: 'Assembly - LPA Observation (PDCA)',
+          date: todayIso,
+          unit: unitName,
+          department: 'Assembly',
+          section: 'assembly',
+          isDefault: true,
+          sheet: null,
+        });
+      }
+    }
+
     const result = Array.from(map.values());
     return result.sort((a, b) => {
       const dateA = a.createdAt || a.date || '';

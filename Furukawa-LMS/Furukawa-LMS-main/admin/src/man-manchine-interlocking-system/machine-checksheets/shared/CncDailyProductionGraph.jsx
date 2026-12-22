@@ -203,17 +203,9 @@ function CfmTooltip({ active, payload }) {
         </span>
       </div>
       <div className="flex flex-col gap-1 text-slate-600">
-        <div className="flex justify-between">
-          <span className="text-amber-600 font-semibold">CFM Error (R):</span>
-          <span className="font-bold text-slate-800">{row.cfmR.toLocaleString()}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-rose-600 font-semibold">CFM Error (F):</span>
-          <span className="font-bold text-slate-800">{row.cfmF.toLocaleString()}</span>
-        </div>
-        <div className="flex justify-between pt-1 mt-1 border-t border-slate-100 font-bold text-slate-900">
+        <div className="flex justify-between font-bold text-slate-900">
           <span>Total CFM Errors:</span>
-          <span>{row.cfmTotal.toLocaleString()}</span>
+          <span className="text-blue-600">{row.cfmTotal.toLocaleString()}</span>
         </div>
       </div>
     </div>
@@ -710,7 +702,7 @@ export default function CncDailyProductionGraph({
           No connected machines have production count &gt; 0 for the selected filter.
         </div>
       ) : (
-        <div className="w-full overflow-x-auto pt-2 pb-1">
+        <div className="w-full overflow-x-auto overflow-y-hidden pt-2 pb-1">
           <style>{`
             .cnc-chart-area, .cnc-chart-area *,
             .recharts-wrapper, .recharts-wrapper *,
@@ -722,10 +714,10 @@ export default function CncDailyProductionGraph({
             .recharts-label-list, .recharts-label-list * { pointer-events: none !important; }
           `}</style>
           <div
-            className="cnc-chart-area"
+            className="cnc-chart-area overflow-hidden"
             style={{
-              minWidth: `${Math.max(480, chartData.length * 66)}px`,
-              height: isFullScreen ? 330 : 320,
+              minWidth: `${Math.max(480, chartData.length * 52)}px`,
+              height: isFullScreen ? 390 : 380,
               cursor: 'pointer',
             }}
             onClick={() => {
@@ -874,17 +866,11 @@ export default function CncDailyProductionGraph({
               CFA Graph — Machine-wise CFM Errors
             </h4>
             <p className="text-xs text-slate-500 mt-0.5 mb-0">
-              CFM R &amp; F error counts across machines ({selectedDate} • {SHIFT_OPTIONS.find((s) => s.id === selectedShift)?.label || 'All Shifts'})
+              Total CFM error counts across machines ({selectedDate} • {SHIFT_OPTIONS.find((s) => s.id === selectedShift)?.label || 'All Shifts'})
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-            <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">
-              R: {cfmStats.totalR.toLocaleString()}
-            </span>
-            <span className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-800 border border-rose-200">
-              F: {cfmStats.totalF.toLocaleString()}
-            </span>
-            <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 border border-slate-200">
+            <span className="px-3 py-1 rounded-lg bg-blue-50 text-blue-800 border border-blue-200">
               Total: {cfmStats.totalCfm.toLocaleString()}
             </span>
           </div>
@@ -895,12 +881,12 @@ export default function CncDailyProductionGraph({
             No CFM error data available for the selected filter.
           </div>
         ) : (
-          <div className="w-full overflow-x-auto pb-1">
+          <div className="w-full overflow-x-auto overflow-y-hidden pb-1">
             <div
-              className="cnc-chart-area"
+              className="cnc-chart-area overflow-hidden"
               style={{
-                minWidth: `${Math.max(480, cfmChartData.length * 66)}px`,
-                height: isFullScreen ? 250 : 240,
+                minWidth: `${Math.max(480, cfmChartData.length * 52)}px`,
+                height: isFullScreen ? 390 : 380,
               }}
             >
               <ResponsiveContainer width="100%" height="100%">
@@ -931,18 +917,9 @@ export default function CncDailyProductionGraph({
                     wrapperStyle={{ pointerEvents: 'none', zIndex: 50 }}
                   />
                   <Bar
-                    dataKey="cfmR"
-                    name="CFM Error (R)"
-                    stackId="cfm"
-                    fill="#f59e0b"
-                    maxBarSize={48}
-                    isAnimationActive={false}
-                  />
-                  <Bar
-                    dataKey="cfmF"
-                    name="CFM Error (F)"
-                    stackId="cfm"
-                    fill="#e11d48"
+                    dataKey="cfmTotal"
+                    name="Total CFM Errors"
+                    fill="#2563eb"
                     radius={[6, 6, 0, 0]}
                     maxBarSize={48}
                     isAnimationActive={false}
@@ -959,12 +936,8 @@ export default function CncDailyProductionGraph({
             </div>
             <div className="flex flex-wrap items-center justify-center gap-6 pt-2 text-xs font-semibold text-slate-700">
               <span className="inline-flex items-center gap-2">
-                <span className="w-3 h-3 rounded-sm bg-amber-500 inline-block" />
-                CFM Error (R)
-              </span>
-              <span className="inline-flex items-center gap-2">
-                <span className="w-3 h-3 rounded-sm bg-rose-600 inline-block" />
-                CFM Error (F)
+                <span className="w-3 h-3 rounded-sm bg-blue-600 inline-block" />
+                Total CFM Errors
               </span>
             </div>
           </div>

@@ -139,21 +139,35 @@ export const getRecordById = asyncHandler(async (req, res) => {
   return res.status(200).json(new ApiResponse(200, record, "LPA record retrieved successfully."));
 });
 
-const isQualityDepartmentUser = (user) => {
-  if (!user || typeof user !== 'object') return false;
-  const candidates = [
-    user.deptName,
-    user.departmentName,
-    typeof user.department === 'string' ? user.department : user.department?.name,
-    ...(Array.isArray(user.departments)
-      ? user.departments.map(d => (typeof d === 'string' ? d : d?.name || d?.department || d?.deptName))
-      : [])
-  ].filter(Boolean);
+const getExplicitUserDepartments = (user) => {
+  if (!user || typeof user !== 'object') return [];
+  const depts = [];
+  const addVal = (val) => {
+    if (!val) return;
+    if (Array.isArray(val)) {
+      val.forEach(addVal);
+      return;
+    }
+    if (typeof val === 'object') {
+      addVal(val.name || val.department || val.deptName || val.departmentName || val.label);
+      return;
+    }
+    const str = String(val).trim();
+    if (str && !/^\d+$/.test(str) && str.toLowerCase() !== 'cft') {
+      depts.push(str.toLowerCase());
+    }
+  };
+  addVal(user.deptName);
+  addVal(user.departmentName);
+  addVal(user.department);
+  addVal(user.departments);
+  return depts;
+};
 
-  return candidates.some((val) => {
-    const low = String(val).trim().toLowerCase();
-    return low.includes('quality') || low === 'qa' || low === 'qc' || low.includes('qa ') || low.includes('qc ');
-  });
+const isQualityDepartmentUser = (depts) => {
+  return depts.some((low) =>
+    low.includes('quality') || low === 'qa' || low === 'qc' || low.includes('qa ') || low.includes('qc ')
+  );
 };
 
 /**
@@ -161,14 +175,16 @@ const isQualityDepartmentUser = (user) => {
  */
 export const createRecord = asyncHandler(async (req, res) => {
   const user = getUserContext(req);
-  const isAdminUser = Boolean(
-    user?.isAdmin === true ||
-    user?.isAdmin === 1 ||
-    String(user?.role || '').toUpperCase() === 'ADMIN' ||
-    String(user?.role || '').toUpperCase() === 'SUPERADMIN'
+  const explicitDepts = getExplicitUserDepartments(user);
+  const isQualityUser = isQualityDepartmentUser(explicitDepts);
+  const isSuperAdminUser = Boolean(
+    String(user?.role || '').toUpperCase() === 'SUPERADMIN' ||
+    String(user?.customRole?.targetLayout || '').toLowerCase() === 'superadmin'
   );
-  if (!isAdminUser && !isQualityDepartmentUser(user)) {
-    throw new ApiError("Only Quality Department employees or administrators can create LPA sheets.", 403);
+  const canCreate = isQualityUser || (isSuperAdminUser && explicitDepts.length === 0);
+
+  if (!canCreate) {
+    throw new ApiError("Only Quality Department employees can create LPA sheets.", 403);
   }
 
   const payload = req.body;

@@ -1,6 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import * as XLSX from 'xlsx';
 import { useOutletContext, useNavigate, useLocation } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { Upload, Save, ArrowLeft, ZoomIn, ZoomOut, Trash2, Search, Download, ChevronDown, ChevronLeft, ChevronRight, CalendarDays, ClipboardList, AlertTriangle, Plus, Eye, Mail, User } from 'lucide-react';
@@ -14,6 +13,8 @@ import lpaApi from '@/services/api/lpaApi.js';
 import pdcaApi from '@/services/api/pdcaApi.js';
 const AssemblySheet = lazy(() => import('../../components/lpa/AssemblySheet'));
 const CcSheet = lazy(() => import('../../components/lpa/CcSheet'));
+const LpaTable = lazy(() => import('../../components/lpa/LpaTable'));
+const LpaGraphPage = lazy(() => import('./graph/LpaGraphPage'));
 const PDCASheet = lazy(() => import('../../components/pdca/PDCASheet'));
 const AddPDCAModal = lazy(() => import('../../components/pdca/AddPDCAModal'));
 const SendMailModal = lazy(() => import('../../components/common/SendMailModal'));
@@ -23,9 +24,6 @@ import { usePDCA } from '@hooks/pdca/usePDCA.js';
 import { PDCAProvider } from '../pdca/context/PDCAContext';
 import { getLpaPdcaTopic, saveLpaPdcaSnapshot, extractObservationsFromSheet, createEmptyPdcaRow, getWorksheetScore, getWorksheetScoresList } from './lpaPdcaUtils';
 import { isRecordCreator, isUserInSameDepartmentAsRecord, canEditRecord, resolvePDCASheetRows, getPDCASheetStatusSummary, getUserPrimaryDepartment, getUserPrimarySection } from '@pages/pdca/data/recordFilters.js';
-import LpaTable from '../../components/lpa/LpaTable';
-import LpaGraphSection from '../../components/lpa/LpaGraphSection';
-import LpaGraphPage from './graph/LpaGraphPage';
 import LpaAssemblyPage from './assembly/LpaAssemblyPage';
 import LpaAssemblyPdcaPage from './assembly/LpaAssemblyPdcaPage';
 import LpaCcPage from './cc/LpaCcPage';
@@ -915,7 +913,8 @@ function LpaPageContent({ viewContext }) {
       setCurrentPage(totalSheetPages);
     }
   }, [currentPage, totalSheetPages]);
-  const exportAllRecords = () => {
+  const exportAllRecords = async () => {
+    const XLSX = await import('xlsx');
     const exportRows = [];
     const targetRecords = visibleRecords.length > 0 ? visibleRecords : records;
     targetRecords.forEach(record => {
@@ -1759,13 +1758,15 @@ function LpaPageContent({ viewContext }) {
           />
         )
       )}
-      <LpaGraphPage
-        records={graphRecords}
-        loading={loading}
-        selectedUnit={selectedUnit}
-        activeSection={activeSection}
-        isAdmin={isAdmin}
-      />
+      <Suspense fallback={null}>
+        <LpaGraphPage
+          records={graphRecords}
+          loading={loading}
+          selectedUnit={selectedUnit}
+          activeSection={activeSection}
+          isAdmin={isAdmin}
+        />
+      </Suspense>
       <input ref={fileInput} type="file" accept=".xlsx,.xls" onChange={selectFile} className="hidden" aria-label="Upload LPA Excel" />
       {loading ? <p role="status" className="text-sm text-slate-500">Loading saved LPA workbooksâ€¦</p> : <section className="space-y-5">
         {status}

@@ -46,7 +46,7 @@ import PDCAGraphSection from './PDCAGraphSection';
 import ResponsiblePersonInstructionCell from './ResponsiblePersonInstructionCell';
 import { usePDCA } from '@hooks/pdca/usePDCA.js';
 import pdcaApi from '@/services/api/pdcaApi.js';
-import { PDCA_DEPARTMENTS, PDCA_UNITS, PDCA_STATUS_OPTIONS, normalizePDCAStatus, computePDCAStatus, UNIT_DEPARTMENT_MAPPING, getDepartmentsForUnit } from '../../pages/pdca/data/pdcaConstants.js';
+import { PDCA_DEPARTMENTS, PDCA_UNITS, PDCA_STATUS_OPTIONS, normalizePDCAStatus, computePDCAStatus, getEffectivePDCARowStatus, isActivePDCARow, UNIT_DEPARTMENT_MAPPING, getDepartmentsForUnit } from '../../pages/pdca/data/pdcaConstants.js';
 import {
   isRecordCreator,
   isUserResponsibleForRow,
@@ -2581,7 +2581,36 @@ export default function PDCASheet({
         setServerDoneCount(savedSheet.doneCount);
       }
       hasLoadedFullSheetRef.current = !savedSheet.isPartial;
-      setServerGraphRows(savedSheet.isPartial && Array.isArray(savedSheet.graphRows) ? savedSheet.graphRows : null);
+      if (savedSheet.isPartial) {
+        if (Array.isArray(savedSheet.graphRows) && savedSheet.graphRows.length > 0) {
+          setServerGraphRows(savedSheet.graphRows);
+        } else {
+          setServerGraphRows(null);
+          pdcaApi.getSheet(topic.id).then((fullSheet) => {
+            if (!active || !fullSheet || !Array.isArray(fullSheet.rows)) return;
+            setServerGraphRows(fullSheet.rows.map((r, idx) => ({
+              rowId: r.rowId,
+              _originalRowNumber: r._originalRowNumber || (idx + 1),
+              date: r.date || '',
+              responseDate: r.responseDate || '',
+              status: r.status || '',
+              confirmation: r.confirmation || r.responsiblePersonConfirmation || '',
+              observation: r.observation ? '1' : '',
+              actionTaken: (r.actionTaken || r.correctiveAction) ? '1' : '',
+              counterMeasure: r.counterMeasure ? '1' : '',
+              rootCause: r.rootCause ? '1' : '',
+              lineArea: (r.lineArea || (Array.isArray(r.lineAreas) && r.lineAreas.some(l => l?.lineArea))) ? '1' : '',
+              department: r.department ? '1' : '',
+              staffName: (r.staffName || (Array.isArray(r.staffEmployees) && r.staffEmployees.some(e => e?.name || e?.fullName))) ? '1' : '',
+              staffEmployee: r.staffEmployee ? '1' : '',
+              imageBefore: (r.imageBefore || (Array.isArray(r.imagesBefore) && r.imagesBefore.length > 0)) ? '1' : '',
+              imageAfter: (r.imageAfter || (Array.isArray(r.imagesAfter) && r.imagesAfter.length > 0)) ? '1' : '',
+            })));
+          }).catch(() => {});
+        }
+      } else {
+        setServerGraphRows(null);
+      }
       // If user has already started typing in this session, protect their in-progress work
       if (isDirtyRef.current || userHasEditedRef.current) return;
       isInternalUpdateRef.current = true;
@@ -6293,23 +6322,50 @@ export default function PDCASheet({
     };
   }, [rows, dateWidth, departmentWidth, sectionWidth, lineAreaWidth, imageDimensions, topic?.lpaSource, counterMeasureWidth]);
 
-  // Live Cumulative Points calculation across this sheet
+  const graphRowsForChart = useMemo(() => {
+    if (!Array.isArray(serverGraphRows) || serverGraphRows.length === 0) return rows;
+    const liveByRowId = new Map();
+    const liveByRowNum = new Map();
+    const extraRows = [];
+    for (const r of (rows || [])) {
+      if (r?.rowId) liveByRowId.set(r.rowId, r);
+      else if (r?._originalRowNumber) liveByRowNum.set(r._originalRowNumber, r);
+    }
+    const seenIds = new Set();
+    const merged = serverGraphRows.map((gr) => {
+      const live = (gr?.rowId && liveByRowId.get(gr.rowId)) || (gr?._originalRowNumber && liveByRowNum.get(gr._originalRowNumber));
+      if (live) {
+        if (live.rowId) seenIds.add(live.rowId);
+        return live;
+      }
+      return gr;
+    });
+    for (const r of (rows || [])) {
+      if (r?.rowId && !seenIds.has(r.rowId) && !serverGraphRows.some(g => g?.rowId === r.rowId)) {
+        extraRows.push(r);
+      }
+    }
+    return extraRows.length > 0 ? [...merged, ...extraRows] : merged;
+  }, [serverGraphRows, rows]);
+
+  // Live Cumulative Points calculation across this sheet (includes all rows, even hidden Done rows)
   const liveCumulativeStats = useMemo(() => {
     let total = 0;
     let inProgress = 0;
     let done = 0;
     let delay = 0;
     let notStarted = 0;
+    const refDate = formDate || topic?.date || '';
 
-    (rows || []).forEach(r => {
+    (graphRowsForChart || []).forEach(r => {
       const hasContent = Boolean(
-        r.observation || r.counterMeasure || r.rootCause ||
-        r.lineArea || r.department || r.staffEmployee ||
-        r.date || r.responseDate || r.status
+        isActivePDCARow(r) ||
+        r.responseDate ||
+        r.status
       );
       if (!hasContent) return;
       total += 1;
-      const rawStatus = normalizePDCAStatus(r.status);
+      const rawStatus = getEffectivePDCARowStatus(r, refDate);
       if (rawStatus === 'Done') done += 1;
       else if (rawStatus === 'In- Progress') inProgress += 1;
       else if (rawStatus === 'Delay') delay += 1;
@@ -6317,7 +6373,7 @@ export default function PDCASheet({
     });
 
     return { total, inProgress, done, delay, notStarted };
-  }, [rows]);
+  }, [graphRowsForChart, formDate, topic?.date]);
 
   const totalCols = canShowRowActions ? 24 : 23;
 
@@ -6561,32 +6617,6 @@ export default function PDCASheet({
       setCurrentPage(totalPages);
     }
   }, [currentPage, totalPages]);
-
-  const graphRowsForChart = useMemo(() => {
-    if (!Array.isArray(serverGraphRows) || serverGraphRows.length === 0) return rows;
-    const liveByRowId = new Map();
-    const liveByRowNum = new Map();
-    const extraRows = [];
-    for (const r of (rows || [])) {
-      if (r?.rowId) liveByRowId.set(r.rowId, r);
-      else if (r?._originalRowNumber) liveByRowNum.set(r._originalRowNumber, r);
-    }
-    const seenIds = new Set();
-    const merged = serverGraphRows.map((gr) => {
-      const live = (gr?.rowId && liveByRowId.get(gr.rowId)) || (gr?._originalRowNumber && liveByRowNum.get(gr._originalRowNumber));
-      if (live) {
-        if (live.rowId) seenIds.add(live.rowId);
-        return live;
-      }
-      return gr;
-    });
-    for (const r of (rows || [])) {
-      if (r?.rowId && !seenIds.has(r.rowId) && !serverGraphRows.some(g => g?.rowId === r.rowId)) {
-        extraRows.push(r);
-      }
-    }
-    return extraRows.length > 0 ? [...merged, ...extraRows] : merged;
-  }, [serverGraphRows, rows]);
 
   const renderRowFnRef = useRef(null);
 

@@ -1013,7 +1013,7 @@ function LpaPageContent({ viewContext }) {
 
   const pdcaTopic = useMemo(() => {
     if (customPdcaTopic) return customPdcaTopic;
-    if (!selectedUnit) return null;
+    if (!isPdcaSheetOpen || !selectedUnit) return null;
     const backendMatching = (backendPdcaSheets || []).find(rec => isLpaRecordForSection(rec, activeSection, selectedUnit));
     return getLpaPdcaTopic({
       section: activeSection,
@@ -1024,7 +1024,7 @@ function LpaPageContent({ viewContext }) {
       templates: { assemblyTemplate, ccTemplate },
       backendSheet: backendMatching?.sheet || null
     });
-  }, [customPdcaTopic, activeSection, selectedUnit, pdcaDate, records, backendPdcaSheets, pdcaSaveVersion]);
+  }, [customPdcaTopic, isPdcaSheetOpen, activeSection, selectedUnit, pdcaDate, records, backendPdcaSheets, pdcaSaveVersion]);
 
   // PDCA sheet follows the same edit rights as the LPA record it was opened from
   const canEditPdcaSheet = useMemo(() => {
@@ -1986,7 +1986,7 @@ function LpaPageContent({ viewContext }) {
 
 export default function LpaPage({ viewContext }) {
   return (
-    <PDCAProvider>
+    <PDCAProvider skipInitialFetch>
       <LpaPageContent viewContext={viewContext} />
     </PDCAProvider>
   );

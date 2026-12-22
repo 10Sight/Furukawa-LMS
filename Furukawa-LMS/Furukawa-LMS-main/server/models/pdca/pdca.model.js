@@ -103,7 +103,27 @@ export function createDefaultRows(count = 10, customDefaults = {}) {
     return Array.from({ length: count }, () => createEmptyRow(customDefaults));
 }
 
-export class PDCAModel {
+export const strippedSheetCache = new Map();
+
+const stripHeavyImagesFromRows = (rows) => {
+    if (!Array.isArray(rows)) return rows;
+    return rows.map((row) => {
+        if (!row || typeof row !== 'object') return row;
+        const next = { ...row };
+        for (const key of ['image', 'beforeImage', 'afterImage', 'evidenceImage', 'photo', 'attachment', 'attachments', 'images']) {
+            if (key in next) {
+                if (typeof next[key] === 'string' && (next[key].startsWith('data:image/') || next[key].length > 500)) {
+                    next[key] = '';
+                } else if (Array.isArray(next[key])) {
+                    next[key] = [];
+                }
+            }
+        }
+        return next;
+    });
+};
+
+class PDCAModel {
     static async init() {
         try {
             const dbActive = await isDbConnected();
@@ -380,7 +400,7 @@ export class PDCAModel {
         return await PDCAModel.findByRecordId(recordId);
     }
 
-    static async findAll({ plant, scope, search, page = 1, limit = 100 } = {}) {
+    static async findAll({ plant, scope, search, lpaOnly = false, omitImages = false, page = 1, limit = 100 } = {}) {
         const dbActive = await isDbConnected();
         if (dbActive) {
             let whereClauses = ["isDeleted = 0", "recordId NOT IN ('PDCA-LPA-CC-Bawal')"];
@@ -394,6 +414,9 @@ export class PDCAModel {
                 whereClauses.push("scope = ?");
                 params.push(scope);
             }
+            if (lpaOnly) {
+                whereClauses.push("(recordId LIKE '%LPA%' OR topic LIKE '%LPA%' OR description LIKE '%LPA%' OR section LIKE '%LPA%' OR department LIKE '%LPA%' OR lpaSource IS NOT NULL)");
+            }
             if (search && search.trim()) {
                 whereClauses.push("(recordId LIKE ? OR topic LIKE ? OR description LIKE ? OR department LIKE ? OR section LIKE ?)");
                 const s = `%${search.trim()}%`;
@@ -401,13 +424,19 @@ export class PDCAModel {
             }
 
             const whereSql = `WHERE ${whereClauses.join(" AND ")}`;
-            const countQuery = `SELECT COUNT(*) AS total FROM pdca_records ${whereSql}`;
-            const [countResult] = await executeQuery(countQuery, params);
-            const total = countResult && countResult[0] ? countResult[0].total : 0;
+            let total = 0;
+            if (!lpaOnly) {
+                const countQuery = `SELECT COUNT(*) AS total FROM pdca_records ${whereSql}`;
+                const [countResult] = await executeQuery(countQuery, params);
+                total = countResult && countResult[0] ? countResult[0].total : 0;
+            }
 
             const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
+            const selectCols = omitImages
+                ? 'r.*, s.headerInfo, s.updatedAt AS sheetUpdatedAt'
+                : 'r.*, s.headerInfo, s.sheetData';
             const query = `
-                SELECT r.*, s.headerInfo, s.sheetData
+                SELECT ${selectCols}
                 FROM pdca_records r
                 LEFT JOIN pdca_sheets s ON r.recordId = s.pdcaRecordId
                 ${whereSql}
@@ -417,7 +446,49 @@ export class PDCAModel {
             `;
             const [rows] = await executeQuery(query, params);
             if (rows && rows.length > 0) {
+                if (omitImages) {
+                    const missingIds = [];
+                    for (const r of rows) {
+                        const recId = r.recordId || String(r.id);
+                        const stamp = String(r.sheetUpdatedAt || '');
+                        const cached = strippedSheetCache.get(recId);
+                        if (!cached || cached.updatedAt !== stamp) {
+                            missingIds.push(recId);
+                        }
+                    }
+                    if (missingIds.length > 0) {
+                        const placeholders = missingIds.map(() => '?').join(', ');
+                        const [sheetRows] = await executeQuery(
+                            `SELECT pdcaRecordId, sheetData, updatedAt FROM pdca_sheets WHERE pdcaRecordId IN (${placeholders})`,
+                            missingIds
+                        );
+                        for (const sr of (sheetRows || [])) {
+                            let parsed = [];
+                            try {
+                                parsed = sr.sheetData ? (typeof sr.sheetData === 'string' ? JSON.parse(sr.sheetData) : sr.sheetData) : [];
+                            } catch { }
+                            const stripped = stripHeavyImagesFromRows(Array.isArray(parsed) && parsed.length > 0 ? parsed : createDefaultRows(10));
+                            strippedSheetCache.set(sr.pdcaRecordId, {
+                                updatedAt: String(sr.updatedAt || ''),
+                                rows: stripped
+                            });
+                        }
+                        for (const recId of missingIds) {
+                            if (!strippedSheetCache.has(recId)) {
+                                strippedSheetCache.set(recId, { updatedAt: '', rows: createDefaultRows(10) });
+                            }
+                        }
+                    }
+                    for (const r of rows) {
+                        const recId = r.recordId || String(r.id);
+                        const cached = strippedSheetCache.get(recId);
+                        r.sheetData = cached ? cached.rows : createDefaultRows(10);
+                    }
+                }
                 const records = rows.map(r => PDCAModel.formatRecord(r));
+                if (lpaOnly) {
+                    total = records.length;
+                }
                 return { records, total, page: parseInt(page, 10), limit: parseInt(limit, 10) };
             }
         }
@@ -431,6 +502,16 @@ export class PDCAModel {
         }
         if (scope && scope !== 'All') {
             filtered = filtered.filter(r => r.scope === scope);
+        }
+        if (lpaOnly) {
+            filtered = filtered.filter(r =>
+                (r.recordId || r.id || '').toLowerCase().includes('lpa') ||
+                (r.topic || '').toLowerCase().includes('lpa') ||
+                (r.description || '').toLowerCase().includes('lpa') ||
+                (r.section || '').toLowerCase().includes('lpa') ||
+                (r.department || '').toLowerCase().includes('lpa') ||
+                r.lpaSource != null
+            );
         }
         if (search && search.trim()) {
             const q = search.trim().toLowerCase();
@@ -550,6 +631,7 @@ export class PDCAModel {
     }
 
     static async delete(recordId, actor = 'System') {
+        strippedSheetCache.delete(recordId);
         const existing = await PDCAModel.findByRecordId(recordId);
         if (!existing) return false;
 
@@ -625,6 +707,7 @@ export class PDCAModel {
     }
 
     static async restore(recordId, actor = 'System') {
+        strippedSheetCache.delete(recordId);
         const existing = await PDCAModel.findByRecordIdIncludingDeleted(recordId);
         if (!existing) return false;
 
@@ -710,6 +793,7 @@ export class PDCAModel {
     }
 
     static async saveSheetRows(recordId, { changedRows = [], deletedRowIds = [], headerInfo = null, headerChanged = false } = {}, actor = 'System') {
+        strippedSheetCache.delete(recordId);
         const nowIso = new Date().toISOString();
         let mergedHeader = headerInfo || null;
         let mergedRows = [];
@@ -797,6 +881,7 @@ export class PDCAModel {
     }
 
     static async saveSheet(recordId, sheet, actor = 'System') {
+        strippedSheetCache.delete(recordId);
         const headerInfo = sheet.headerInfo || null;
         const rows = Array.isArray(sheet.rows) ? sheet.rows : (sheet.sheetData || []);
 

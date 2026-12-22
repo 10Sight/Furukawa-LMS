@@ -171,54 +171,41 @@ function LpaPageContent({ viewContext }) {
   const [customPdcaTopic, setCustomPdcaTopic] = useState(null);
   const [isPdcaSheetOpen, setIsPdcaSheetOpen] = useState(false);
   const [pdcaSaveVersion, setPdcaSaveVersion] = useState(0);
-  const [backendPdcaSheets, setBackendPdcaSheets] = useState([]);
+  const [backendPdcaSheets, setBackendPdcaSheets] = useState(() => {
+    try {
+      const cached = localStorage.getItem(`lpa_pdca_list_cache_${selectedUnit || 'Bawal'}`);
+      const parsed = cached ? JSON.parse(cached) : [];
+      return Array.isArray(parsed) ? parsed.filter(r => !isDummyLpaPdcaSheet(r)) : [];
+    } catch {
+      return [];
+    }
+  });
   const [isPdcaLoading, setIsPdcaLoading] = useState(false);
 
+  useEffect(() => {
+    try {
+      const cached = localStorage.getItem(`lpa_pdca_list_cache_${selectedUnit || 'Bawal'}`);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) {
+          setBackendPdcaSheets(parsed.filter(r => !isDummyLpaPdcaSheet(r)));
+        }
+      }
+    } catch { }
+  }, [selectedUnit]);
+
   const loadBackendPdcaSheets = useCallback(async () => {
+    const currentUnit = selectedUnit || 'Bawal';
+    const cacheKey = `lpa_pdca_list_cache_${currentUnit}`;
     try {
       setIsPdcaLoading(true);
-      const res = await pdcaApi.getRecords({ limit: 100 });
+      const res = await pdcaApi.getRecords({ plant: currentUnit, lpaOnly: true, omitImages: true, limit: 50 });
       const recordsList = (Array.isArray(res) ? res : (res?.records || [])).filter(r => !isDummyLpaPdcaSheet(r));
       setBackendPdcaSheets(recordsList);
       setIsPdcaLoading(false);
-
-      const currentUnit = selectedUnit || 'Bawal';
-      const assemblyId = `PDCA-LPA-ASSEMBLY-${currentUnit}`;
-      const hasAssemblyRecord = recordsList.some(
-        r => String(r?.id || r?.recordId || '').trim().toUpperCase() === assemblyId.toUpperCase()
-      );
-      if (!hasAssemblyRecord) {
-        try {
-          const sh = await pdcaApi.getSheet(assemblyId);
-          const hasContent = Array.isArray(sh?.rows) && sh.rows.some(r => Boolean(
-            r?.date?.trim() || r?.observation?.trim() || r?.rootCause?.trim() || r?.counterMeasure?.trim() ||
-            (r?.status && r?.status !== 'Not-Started') || r?.staffEmployee?.trim() || r?.department?.trim()
-          ));
-          if (hasContent) {
-            setBackendPdcaSheets(prev => {
-              if (prev.some(r => String(r?.id || r?.recordId || '').trim().toUpperCase() === assemblyId.toUpperCase())) {
-                return prev;
-              }
-              return [
-                ...prev,
-                {
-                  id: assemblyId,
-                  recordId: assemblyId,
-                  topic: sh?.headerInfo?.topicName || 'Assembly - LPA Observation (PDCA)',
-                  plant: currentUnit,
-                  department: 'Assembly',
-                  category: 'assembly',
-                  lpaCategory: 'assembly',
-                  date: sh?.rows?.find(r => r?.date?.trim())?.date?.trim() || todayIso,
-                  createdBy: sh?.createdBy,
-                  createdById: sh?.createdById,
-                  sheet: sh
-                }
-              ];
-            });
-          }
-        } catch { /* No fallback Assembly sheet in pdca_sheets */ }
-      }
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify(recordsList));
+      } catch { }
     } catch (err) {
       console.warn('Could not fetch backend PDCA records:', err);
     } finally {
@@ -319,7 +306,10 @@ function LpaPageContent({ viewContext }) {
   }, [userId]);
 
   useEffect(() => {
-    load();
+    const timer = setTimeout(() => {
+      load();
+    }, 350);
+    return () => clearTimeout(timer);
   }, [load]);
 
   const isEditorOpen = Boolean(editor);
@@ -1181,27 +1171,30 @@ function LpaPageContent({ viewContext }) {
     return Array.from(map.values());
   }, [activeSection, selectedUnit, backendPdcaSheets, pdcaSaveVersion]);
 
-  const emailPdcaSheets = useMemo(() => allPdcaSheets.map(item => {
-    let sheetData = null;
-    try {
-      const saved = localStorage.getItem(`lpa_pdca_saved_${item.id}`);
-      if (saved) sheetData = JSON.parse(saved);
-    } catch { /* A corrupt saved snapshot is reported by the send flow. */ }
-    if (!sheetData && item.sheet) {
-      sheetData = item.sheet;
-    }
-    if (!sheetData) {
-      sheetData = getLpaPdcaTopic({
-        section: activeSection,
-        unit: item.unit || selectedUnit,
-        level: 'L1',
-        date: item.date || pdcaDate,
-        records,
-        templates: { assemblyTemplate, ccTemplate }
-      }).sheet;
-    }
-    return { ...item, source: 'lpa', section: activeSection, sheet: sheetData };
-  }), [allPdcaSheets, activeSection, selectedUnit, pdcaDate, records, assemblyTemplate, ccTemplate]);
+  const emailPdcaSheets = useMemo(() => {
+    if (!isSendMailOpen) return [];
+    return allPdcaSheets.map(item => {
+      let sheetData = null;
+      try {
+        const saved = localStorage.getItem(`lpa_pdca_saved_${item.id}`);
+        if (saved) sheetData = JSON.parse(saved);
+      } catch { /* A corrupt saved snapshot is reported by the send flow. */ }
+      if (!sheetData && item.sheet) {
+        sheetData = item.sheet;
+      }
+      if (!sheetData) {
+        sheetData = getLpaPdcaTopic({
+          section: activeSection,
+          unit: item.unit || selectedUnit,
+          level: 'L1',
+          date: item.date || pdcaDate,
+          records,
+          templates: { assemblyTemplate, ccTemplate }
+        }).sheet;
+      }
+      return { ...item, source: 'lpa', section: activeSection, sheet: sheetData };
+    });
+  }, [isSendMailOpen, allPdcaSheets, activeSection, selectedUnit, pdcaDate, records, assemblyTemplate, ccTemplate]);
 
   const handleOpenSpecificPdcaSheet = (sheetItem) => {
     let sheetData = null;
@@ -1703,9 +1696,7 @@ function LpaPageContent({ viewContext }) {
         </div>
       </div>
       {selectedUnit && canAccessPdcaTab && ['assembly', 'cc'].includes(activeSection) && (
-        isPdcaLoading && visiblePdcaSheets.length === 0 ? (
-          <p role="status" className="text-sm text-slate-500">Loading PDCA sheets…</p>
-        ) : activeSection === 'assembly' ? (
+        activeSection === 'assembly' ? (
           <LpaAssemblyPdcaPage
             selectedUnit={selectedUnit}
             searchQuery={searchQuery}
@@ -1723,6 +1714,7 @@ function LpaPageContent({ viewContext }) {
             handleOpenSpecificPdcaSheet={handleOpenSpecificPdcaSheet}
             canDeletePdcaSheet={canDeletePdcaSheet}
             handleDeletePdcaSheet={handleDeletePdcaSheet}
+            isPdcaLoading={isPdcaLoading}
             tableOnly
           />
         ) : (
@@ -1743,6 +1735,7 @@ function LpaPageContent({ viewContext }) {
             handleOpenSpecificPdcaSheet={handleOpenSpecificPdcaSheet}
             canDeletePdcaSheet={canDeletePdcaSheet}
             handleDeletePdcaSheet={handleDeletePdcaSheet}
+            isPdcaLoading={isPdcaLoading}
             tableOnly
           />
         )

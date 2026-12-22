@@ -1,15 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, Clock, AlertOctagon, Boxes, Calendar, Settings } from 'lucide-react';
+import { Users, Clock, AlertOctagon, Boxes, Calendar, Settings, Save } from 'lucide-react';
 import ChecksheetHeaderNav from './ChecksheetHeaderNav';
 import {
+  extractMachineNumber,
   fetchMachineSummary,
   getCurrentProductionDate,
   getCurrentShiftId,
+  saveMachineShiftSummary,
   subscribeMachineStatusStream,
 } from '../../services/machineStatusService';
 
 const CONNECTED_MODELS = new Set(['Alpha_355', 'TRD_301', 'TRD_411F', 'G_448', 'G_253', 'JAM']);
+const MANUAL_ENTRY_MACHINES = new Set([20, 22]);
 const DEFAULT_TARGET_JPH = 1350;
 
 const DEFAULT_SHIFTS = [
@@ -65,6 +68,10 @@ export default function OperatorMachineSummary({
   onClose,
 }) {
   const isConnectedModel = CONNECTED_MODELS.has(machine?.model);
+  const machineNumber =
+    extractMachineNumber(machine?.name) ??
+    (Number.isFinite(Number(machine?.id)) ? Number(machine.id) : null);
+  const isManualEntryMachine = MANUAL_ENTRY_MACHINES.has(machineNumber);
   const currentProdDate = useMemo(() => getCurrentProductionDate(), []);
   const currentShiftId = useMemo(() => getCurrentShiftId(), []);
 
@@ -72,11 +79,13 @@ export default function OperatorMachineSummary({
   const [selectedDate, setSelectedDate] = useState(currentProdDate);
   const [shiftRows, setShiftRows] = useState(() => buildEmptyShifts());
   const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveNotice, setSaveNotice] = useState(null);
   const loadSeqRef = useRef(0);
 
   const loadSummary = useCallback(
     async (silent = false) => {
-      if (!isConnectedModel || !machine?.name) {
+      if ((!isConnectedModel && !isManualEntryMachine) || !machine?.name) {
         setShiftRows(buildEmptyShifts());
         return;
       }
@@ -107,8 +116,71 @@ export default function OperatorMachineSummary({
         if (!silent) setLoading(false);
       }
     },
-    [isConnectedModel, machine?.name, selectedDate, currentProdDate, currentShiftId, activeSession]
+    [isConnectedModel, isManualEntryMachine, machine?.name, selectedDate, currentProdDate, currentShiftId, activeSession]
   );
+
+  const handleManualFieldChange = useCallback((shiftId, field, rawValue) => {
+    const parsed = rawValue === '' ? 0 : Math.max(0, Number.parseInt(rawValue, 10) || 0);
+    setShiftRows((prev) =>
+      prev.map((row) =>
+        row.shiftId === shiftId ? { ...row, [field]: parsed } : row
+      )
+    );
+  }, []);
+
+  const handleRuntimeChange = useCallback((shiftId, part, rawValue) => {
+    const parsed = rawValue === '' ? 0 : Math.max(0, Number.parseInt(rawValue, 10) || 0);
+    setShiftRows((prev) =>
+      prev.map((row) => {
+        if (row.shiftId !== shiftId) return row;
+        const currentSec = Math.max(0, Number(row.totalRuntimeSec || 0));
+        const currentHr = Math.floor(currentSec / 3600);
+        const currentMin = Math.floor((currentSec % 3600) / 60);
+        const nextHr = part === 'hr' ? parsed : currentHr;
+        const nextMin = part === 'min' ? Math.min(59, parsed) : currentMin;
+        const nextSec = nextHr * 3600 + nextMin * 60;
+        return {
+          ...row,
+          totalRuntimeSec: nextSec,
+          totalRuntimeHrs: Number((nextSec / 3600).toFixed(2)),
+        };
+      })
+    );
+  }, []);
+
+  const handleSaveManualSummary = useCallback(async () => {
+    if (!isManualEntryMachine || !machine?.name || saving) return;
+    setSaving(true);
+    setSaveNotice(null);
+    try {
+      await Promise.all(
+        shiftRows.map((row) =>
+          saveMachineShiftSummary({
+            machineId: machine.name,
+            prodDate: selectedDate,
+            shiftId: row.shiftId,
+            operatorName: row.operatorName || '',
+            inspectorName: row.inspectorName || '',
+            breakdownMin: Number(row.breakdownMin || 0),
+            workingHours: Number(row.workingHours || 0),
+            targetJph: Number(row.targetJph || DEFAULT_TARGET_JPH),
+            cfmErrorR: Number(row.cfmErrorR || 0),
+            cfmErrorF: Number(row.cfmErrorF || 0),
+            totalProduction: Number(row.totalProduction || 0),
+            totalRuntimeSec: Number(row.totalRuntimeSec || 0),
+          })
+        )
+      );
+      await loadSummary(true);
+      setSaveNotice({ type: 'success', text: 'Saved' });
+      setTimeout(() => setSaveNotice(null), 3000);
+    } catch (err) {
+      console.error('Failed to save manual machine summary:', err);
+      setSaveNotice({ type: 'error', text: 'Save failed' });
+    } finally {
+      setSaving(false);
+    }
+  }, [isManualEntryMachine, machine?.name, saving, shiftRows, selectedDate, loadSummary]);
 
   useEffect(() => {
     loadSummary(false);
@@ -224,6 +296,31 @@ export default function OperatorMachineSummary({
         showReset={false}
         extraActions={
           <div className="flex items-center gap-2">
+            {isManualEntryMachine && (
+              <>
+                {saveNotice && (
+                  <span
+                    className={`text-xs font-bold px-2.5 py-1 rounded-lg ${
+                      saveNotice.type === 'success'
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : 'bg-rose-100 text-rose-700'
+                    }`}
+                  >
+                    {saveNotice.text}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSaveManualSummary}
+                  disabled={saving}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 py-1.5 px-3 rounded-lg shadow-sm cursor-pointer transition-colors"
+                  title="Save manual shift data"
+                >
+                  <Save size={14} />
+                  <span>{saving ? 'Saving...' : 'Save'}</span>
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => navigate('/mmi/Bawal/CNC/settings')}
@@ -250,7 +347,15 @@ export default function OperatorMachineSummary({
 
       {!isConnectedModel && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-800">
-          Live machine telemetry is currently connected for <strong>TRD_411F</strong>, <strong>G_448</strong>, and <strong>G_253</strong> machines. This machine ({machine?.model || 'Unknown'}) is not connected to the agent yet.
+          {isManualEntryMachine ? (
+            <>
+              This machine (<strong>{machine?.name}</strong> — {machine?.model || 'G_252'}) is not connected to the agent. Enter <strong>R</strong>, <strong>F</strong> CFM errors, <strong>Total Runtime</strong>, and <strong>Total Production</strong> manually and click <strong>Save</strong>.
+            </>
+          ) : (
+            <>
+              Live machine telemetry is currently connected for <strong>TRD_411F</strong>, <strong>G_448</strong>, and <strong>G_253</strong> machines. This machine ({machine?.model || 'Unknown'}) is not connected to the agent yet.
+            </>
+          )}
         </div>
       )}
 
@@ -372,10 +477,34 @@ export default function OperatorMachineSummary({
                       </span>
                     </td>
                     <td className="p-2.5 text-center font-mono font-bold text-amber-800 border-l border-slate-100">
-                      {cfmR}
+                      {isManualEntryMachine ? (
+                        <input
+                          type="number"
+                          min={0}
+                          step={1}
+                          value={cfmR}
+                          onChange={(e) => handleManualFieldChange(row.shiftId, 'cfmErrorR', e.target.value)}
+                          className="w-16 px-1.5 py-1 text-center font-mono font-bold text-amber-800 bg-white border border-amber-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-400"
+                          aria-label={`${row.label} CFM Error R`}
+                        />
+                      ) : (
+                        cfmR
+                      )}
                     </td>
                     <td className="p-2.5 text-center font-mono font-bold text-amber-800">
-                      {cfmF}
+                      {isManualEntryMachine ? (
+                        <input
+                          type="number"
+                          min={0}
+                          step={1}
+                          value={cfmF}
+                          onChange={(e) => handleManualFieldChange(row.shiftId, 'cfmErrorF', e.target.value)}
+                          className="w-16 px-1.5 py-1 text-center font-mono font-bold text-amber-800 bg-white border border-amber-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-400"
+                          aria-label={`${row.label} CFM Error F`}
+                        />
+                      ) : (
+                        cfmF
+                      )}
                     </td>
                     <td className="p-2.5 text-center font-mono font-bold text-slate-800 border-r border-slate-100">
                       {cfmTotal}
@@ -390,10 +519,48 @@ export default function OperatorMachineSummary({
                       {row.actualJph}
                     </td>
                     <td className="p-3 whitespace-nowrap font-bold text-blue-600">
-                      {formatHrMin(row.totalRuntimeSec)}
+                      {isManualEntryMachine ? (
+                        <div className="inline-flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={0}
+                            step={1}
+                            value={Math.floor(Math.max(0, Number(row.totalRuntimeSec || 0)) / 3600)}
+                            onChange={(e) => handleRuntimeChange(row.shiftId, 'hr', e.target.value)}
+                            className="w-12 px-1.5 py-1 text-center font-bold text-blue-700 bg-white border border-blue-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-400"
+                            aria-label={`${row.label} runtime hours`}
+                          />
+                          <span className="text-[11px] font-semibold text-slate-500">hr</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={59}
+                            step={1}
+                            value={Math.floor((Math.max(0, Number(row.totalRuntimeSec || 0)) % 3600) / 60)}
+                            onChange={(e) => handleRuntimeChange(row.shiftId, 'min', e.target.value)}
+                            className="w-12 px-1.5 py-1 text-center font-bold text-blue-700 bg-white border border-blue-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-400"
+                            aria-label={`${row.label} runtime minutes`}
+                          />
+                          <span className="text-[11px] font-semibold text-slate-500">min</span>
+                        </div>
+                      ) : (
+                        formatHrMin(row.totalRuntimeSec)
+                      )}
                     </td>
                     <td className="p-3 whitespace-nowrap font-bold text-emerald-600">
-                      {row.production.toLocaleString()}
+                      {isManualEntryMachine ? (
+                        <input
+                          type="number"
+                          min={0}
+                          step={1}
+                          value={row.production}
+                          onChange={(e) => handleManualFieldChange(row.shiftId, 'totalProduction', e.target.value)}
+                          className="w-24 px-2 py-1 text-center font-bold text-emerald-700 bg-white border border-emerald-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-400"
+                          aria-label={`${row.label} total production`}
+                        />
+                      ) : (
+                        row.production.toLocaleString()
+                      )}
                     </td>
                     <td className="p-3 whitespace-nowrap font-semibold text-rose-600">
                       {row.breakdownNum} min

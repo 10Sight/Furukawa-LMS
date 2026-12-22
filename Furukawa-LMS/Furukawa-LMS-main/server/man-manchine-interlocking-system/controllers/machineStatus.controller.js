@@ -86,6 +86,10 @@ export const updateMachineSummary = async (req, res) => {
             breakdownMin,
             workingHours,
             targetJph,
+            cfmErrorR,
+            cfmErrorF,
+            totalProduction,
+            totalRuntimeSec,
         } = req.body || {};
 
         if (!rawMachineId || !shiftId) {
@@ -105,7 +109,15 @@ export const updateMachineSummary = async (req, res) => {
             breakdownMin: Number.parseFloat(breakdownMin) || 0,
             workingHours: Number.parseFloat(workingHours) || 0,
             targetJph: Number.parseFloat(targetJph) || 0,
+            cfmErrorR,
+            cfmErrorF,
+            totalProduction,
+            totalRuntimeSec,
         });
+
+        if (prodDate === defaultProdDate) {
+            await machineStatusRegistry.hydrateProdDayTotals();
+        }
 
         const shifts = await MachineShiftLog.getSummaryByDate(machineId, prodDate);
         return res.status(200).json({ ok: true, machineId, prodDate, shifts });

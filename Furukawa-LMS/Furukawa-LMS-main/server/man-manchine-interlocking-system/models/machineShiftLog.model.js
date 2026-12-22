@@ -239,9 +239,10 @@ class MachineShiftLog {
         const { prodDate: currentProdDate, shiftId: currentShiftId } = getProductionDayAndShift();
         const isCurrentProdDay = prodDate === currentProdDate;
         const maxShiftOrder = isCurrentProdDay ? (SHIFT_ORDER[currentShiftId] || 3) : 3;
+        const isManualMachine = machineId === "C&C-20" || machineId === "C&C-22";
 
         return SHIFT_DEFINITIONS.map((def) => {
-            const isFutureShift = isCurrentProdDay && (SHIFT_ORDER[def.id] || 0) > maxShiftOrder;
+            const isFutureShift = !isManualMachine && isCurrentProdDay && (SHIFT_ORDER[def.id] || 0) > maxShiftOrder;
             const r = byShift.get(def.id);
             const totalRuntimeSec = isFutureShift ? 0 : Number(r?.totalRuntimeSec || 0);
             const totalRuntimeHrs = Number((totalRuntimeSec / 3600).toFixed(2));
@@ -306,7 +307,65 @@ class MachineShiftLog {
         breakdownMin = 0,
         workingHours = 8.5,
         targetJph = DEFAULT_TARGET_JPH,
+        cfmErrorR = undefined,
+        cfmErrorF = undefined,
+        totalProduction = undefined,
+        totalRuntimeSec = undefined,
     }) {
+        const hasManualMetrics =
+            cfmErrorR !== undefined ||
+            cfmErrorF !== undefined ||
+            totalProduction !== undefined ||
+            totalRuntimeSec !== undefined;
+
+        if (hasManualMetrics) {
+            const cfmRVal = Math.max(0, Number.parseInt(cfmErrorR, 10) || 0);
+            const cfmFVal = Math.max(0, Number.parseInt(cfmErrorF, 10) || 0);
+            const prodVal = Math.max(0, Number.parseInt(totalProduction, 10) || 0);
+            const runtimeVal = Math.max(0, Number.parseFloat(totalRuntimeSec) || 0);
+            const query = `
+                MERGE mmi_machine_shift_logs AS target
+                USING (SELECT ? AS machineId, CAST(? AS DATE) AS prodDate, ? AS shiftId) AS src
+                ON target.machineId = src.machineId
+                   AND target.prodDate = src.prodDate
+                   AND target.shiftId = src.shiftId
+                WHEN MATCHED THEN
+                    UPDATE SET
+                        operatorName = ?,
+                        inspectorName = ?,
+                        breakdownMin = ?,
+                        workingHours = ?,
+                        targetJph = ?,
+                        cfmErrorR = ?,
+                        cfmErrorF = ?,
+                        totalProduction = ?,
+                        totalRuntimeSec = ?,
+                        updatedAt = GETDATE()
+                WHEN NOT MATCHED THEN
+                    INSERT (
+                        machineId, prodDate, shiftId,
+                        operatorName, inspectorName,
+                        breakdownMin, workingHours, targetJph,
+                        cfmErrorR, cfmErrorF, totalProduction, totalRuntimeSec,
+                        updatedAt
+                    )
+                    VALUES (
+                        src.machineId, src.prodDate, src.shiftId,
+                        ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?,
+                        GETDATE()
+                    );
+            `;
+            await executeQuery(query, [
+                machineId, prodDate, shiftId,
+                operatorName, inspectorName, breakdownMin, workingHours, targetJph,
+                cfmRVal, cfmFVal, prodVal, runtimeVal,
+                operatorName, inspectorName, breakdownMin, workingHours, targetJph,
+                cfmRVal, cfmFVal, prodVal, runtimeVal,
+            ]);
+            return;
+        }
+
         const query = `
             MERGE mmi_machine_shift_logs AS target
             USING (SELECT ? AS machineId, CAST(? AS DATE) AS prodDate, ? AS shiftId) AS src

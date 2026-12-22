@@ -290,7 +290,9 @@ class MachineShiftLog {
                 totalProduction,
                 totalRuntimeSec,
                 workingHours,
-                targetJph
+                targetJph,
+                cfmErrorR,
+                cfmErrorF
              FROM mmi_machine_shift_logs
              WHERE prodDate = CAST(? AS DATE)`,
             [prodDate]

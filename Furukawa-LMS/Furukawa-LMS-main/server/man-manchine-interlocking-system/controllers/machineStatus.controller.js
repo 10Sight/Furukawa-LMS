@@ -165,6 +165,15 @@ export const getCncDailyProduction = async (req, res) => {
                     targetTotal: tA + tB + tC,
                     totalProduction: 0,
                     totalRuntimeSec: 0,
+                    cfmRA: 0,
+                    cfmFA: 0,
+                    cfmRB: 0,
+                    cfmFB: 0,
+                    cfmRC: 0,
+                    cfmFC: 0,
+                    cfmErrorR: 0,
+                    cfmErrorF: 0,
+                    cfmTotal: 0,
                 });
             }
             return byMachine.get(machineId);
@@ -179,17 +188,28 @@ export const getCncDailyProduction = async (req, res) => {
             const entry = ensureEntry(machineId);
             const prod = Number(row.totalProduction || 0);
             const rt = Number(row.totalRuntimeSec || 0);
+            const cfmR = Number(row.cfmErrorR || 0);
+            const cfmF = Number(row.cfmErrorF || 0);
             const sid = String(row.shiftId || "").toUpperCase();
 
             if (sid === "A") {
                 entry.shiftA += prod;
+                entry.cfmRA += cfmR;
+                entry.cfmFA += cfmF;
             } else if (sid === "B") {
                 entry.shiftB += prod;
+                entry.cfmRB += cfmR;
+                entry.cfmFB += cfmF;
             } else if (sid === "C") {
                 entry.shiftC += prod;
+                entry.cfmRC += cfmR;
+                entry.cfmFC += cfmF;
             }
             entry.totalProduction = entry.shiftA + entry.shiftB + entry.shiftC;
             entry.totalRuntimeSec += rt;
+            entry.cfmErrorR = entry.cfmRA + entry.cfmRB + entry.cfmRC;
+            entry.cfmErrorF = entry.cfmFA + entry.cfmFB + entry.cfmFC;
+            entry.cfmTotal = entry.cfmErrorR + entry.cfmErrorF;
         }
 
         return res.status(200).json({

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ComposedChart,
+  BarChart,
   Bar,
   Line,
   Cell,
@@ -188,6 +189,37 @@ function CustomTooltip({ active, payload }) {
   );
 }
 
+function CfmTooltip({ active, payload }) {
+  if (!active || !payload || payload.length === 0) return null;
+  const row = payload[0]?.payload;
+  if (!row) return null;
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[190px]">
+      <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-100">
+        <span className="font-bold text-slate-900">{row.label}</span>
+        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+          {row.model}
+        </span>
+      </div>
+      <div className="flex flex-col gap-1 text-slate-600">
+        <div className="flex justify-between">
+          <span className="text-amber-600 font-semibold">CFM Error (R):</span>
+          <span className="font-bold text-slate-800">{row.cfmR.toLocaleString()}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-rose-600 font-semibold">CFM Error (F):</span>
+          <span className="font-bold text-slate-800">{row.cfmF.toLocaleString()}</span>
+        </div>
+        <div className="flex justify-between pt-1 mt-1 border-t border-slate-100 font-bold text-slate-900">
+          <span>Total CFM Errors:</span>
+          <span>{row.cfmTotal.toLocaleString()}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function CncDailyProductionGraph({
   externalFullScreen,
   onExternalFullScreenChange,
@@ -367,13 +399,93 @@ export default function CncDailyProductionGraph({
     }).filter((item) => item.activeValue > 0);
   }, [dbMachines, defaultTargets, liveRecords, isToday, selectedShift, onlyG448]);
 
+  const cfmChartData = useMemo(() => {
+    const dbByNum = new Map();
+    for (const row of dbMachines) {
+      const num = extractMachineNumber(row?.machineId);
+      if (num !== null) dbByNum.set(num, row);
+    }
+
+    const allMachines = Object.entries(MACHINE_MODEL_MAP)
+      .map(([numStr, model]) => ({
+        num: Number(numStr),
+        label: `C&C ${String(Number(numStr)).padStart(2, '0')}`,
+        model,
+      }))
+      .filter((m) => (onlyG448 ? m.model === 'G_448' : true))
+      .sort((a, b) => a.num - b.num);
+
+    return allMachines
+      .map((m) => {
+        const db = dbByNum.get(m.num);
+        const cfmRA = Number(db?.cfmRA || 0);
+        const cfmFA = Number(db?.cfmFA || 0);
+        const cfmRB = Number(db?.cfmRB || 0);
+        const cfmFB = Number(db?.cfmFB || 0);
+        const cfmRC = Number(db?.cfmRC || 0);
+        const cfmFC = Number(db?.cfmFC || 0);
+
+        const cfmR =
+          selectedShift === 'A'
+            ? cfmRA
+            : selectedShift === 'B'
+              ? cfmRB
+              : selectedShift === 'C'
+                ? cfmRC
+                : cfmRA + cfmRB + cfmRC;
+        const cfmF =
+          selectedShift === 'A'
+            ? cfmFA
+            : selectedShift === 'B'
+              ? cfmFB
+              : selectedShift === 'C'
+                ? cfmFC
+                : cfmFA + cfmFB + cfmFC;
+        const cfmTotal = cfmR + cfmF;
+        const activeProd =
+          selectedShift === 'A'
+            ? Number(db?.shiftA || 0)
+            : selectedShift === 'B'
+              ? Number(db?.shiftB || 0)
+              : selectedShift === 'C'
+                ? Number(db?.shiftC || 0)
+                : Number(db?.totalProduction || 0);
+
+        return {
+          ...m,
+          cfmR,
+          cfmF,
+          cfmTotal,
+          activeProd,
+        };
+      })
+      .filter((item) => item.cfmTotal > 0 || item.activeProd > 0);
+  }, [dbMachines, onlyG448, selectedShift]);
+
+  const cfmStats = useMemo(() => {
+    let totalR = 0;
+    let totalF = 0;
+    for (const item of cfmChartData) {
+      totalR += item.cfmR;
+      totalF += item.cfmF;
+    }
+    return {
+      totalR,
+      totalF,
+      totalCfm: totalR + totalF,
+    };
+  }, [cfmChartData]);
+
   const modelByLabel = useMemo(() => {
     const map = new Map();
     for (const item of chartData) {
       map.set(item.label, item.model);
     }
+    for (const item of cfmChartData) {
+      map.set(item.label, item.model);
+    }
     return map;
-  }, [chartData]);
+  }, [chartData, cfmChartData]);
 
   const selectedMachine = useMemo(
     () => chartData.find((item) => item.num === selectedMachineNum) || null,
@@ -586,8 +698,7 @@ export default function CncDailyProductionGraph({
             className="cnc-chart-area"
             style={{
               minWidth: `${Math.max(480, chartData.length * 66)}px`,
-              height: isFullScreen ? 'calc(100vh - 300px)' : 390,
-              minHeight: isFullScreen ? 420 : undefined,
+              height: isFullScreen ? 260 : 250,
               cursor: 'pointer',
             }}
             onClick={() => {
@@ -727,6 +838,111 @@ export default function CncDailyProductionGraph({
           </div>
         </div>
       )}
+
+      {/* CFA Graph: All Machines CFM Errors */}
+      <div className="pt-4 mt-1 border-t border-slate-200 flex flex-col gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h4 className="text-sm font-bold text-slate-900 m-0">
+              CFA Graph — Machine-wise CFM Errors
+            </h4>
+            <p className="text-xs text-slate-500 mt-0.5 mb-0">
+              CFM R &amp; F error counts across machines ({selectedDate} • {SHIFT_OPTIONS.find((s) => s.id === selectedShift)?.label || 'All Shifts'})
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+            <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">
+              R: {cfmStats.totalR.toLocaleString()}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-800 border border-rose-200">
+              F: {cfmStats.totalF.toLocaleString()}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 border border-slate-200">
+              Total: {cfmStats.totalCfm.toLocaleString()}
+            </span>
+          </div>
+        </div>
+
+        {cfmChartData.length === 0 ? (
+          <div className="w-full h-[200px] flex items-center justify-center text-xs font-medium text-slate-500 bg-slate-50/70 border border-dashed border-slate-200 rounded-xl">
+            No CFM error data available for the selected filter.
+          </div>
+        ) : (
+          <div className="w-full overflow-x-auto pb-1">
+            <div
+              className="cnc-chart-area"
+              style={{
+                minWidth: `${Math.max(480, cfmChartData.length * 66)}px`,
+                height: isFullScreen ? 250 : 240,
+              }}
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={cfmChartData}
+                  barCategoryGap="12%"
+                  margin={{ top: 24, right: 16, left: 6, bottom: 8 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                  <XAxis
+                    dataKey="label"
+                    tick={<MachineAxisTick modelByLabel={modelByLabel} />}
+                    interval={0}
+                    angle={0}
+                    height={46}
+                    axisLine={{ stroke: '#cbd5e1' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 12, fill: '#475569', fontWeight: 600 }}
+                    axisLine={false}
+                    tickLine={false}
+                    allowDecimals={false}
+                  />
+                  <Tooltip
+                    content={<CfmTooltip />}
+                    cursor={{ fill: '#f1f5f9' }}
+                    wrapperStyle={{ pointerEvents: 'none', zIndex: 50 }}
+                  />
+                  <Bar
+                    dataKey="cfmR"
+                    name="CFM Error (R)"
+                    stackId="cfm"
+                    fill="#f59e0b"
+                    maxBarSize={48}
+                    isAnimationActive={false}
+                  />
+                  <Bar
+                    dataKey="cfmF"
+                    name="CFM Error (F)"
+                    stackId="cfm"
+                    fill="#e11d48"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={48}
+                    isAnimationActive={false}
+                  >
+                    <LabelList
+                      dataKey="cfmTotal"
+                      position="top"
+                      formatter={(v) => (Number(v) > 0 ? Number(v).toLocaleString() : '0')}
+                      style={{ fontSize: '12px', fontWeight: 800, fill: '#0f172a', pointerEvents: 'none' }}
+                    />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-6 pt-2 text-xs font-semibold text-slate-700">
+              <span className="inline-flex items-center gap-2">
+                <span className="w-3 h-3 rounded-sm bg-amber-500 inline-block" />
+                CFM Error (R)
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="w-3 h-3 rounded-sm bg-rose-600 inline-block" />
+                CFM Error (F)
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Modal 1: Shift-wise 3-Bar Graph for Clicked Machine */}
       {selectedMachine && (

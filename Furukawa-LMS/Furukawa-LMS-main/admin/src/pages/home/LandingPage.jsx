@@ -177,7 +177,7 @@ const LandingPage = () => {
         accessibleCount === 1 ? 'grid-cols-1 max-w-xs sm:max-w-sm mx-auto w-full' :
             accessibleCount === 2 ? 'grid-cols-1 sm:grid-cols-2 max-w-sm sm:max-w-2xl lg:max-w-3xl mx-auto w-full' :
                 accessibleCount === 3 ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 max-w-sm sm:max-w-3xl lg:max-w-5xl mx-auto w-full' :
-                    accessibleCount === 5 ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 max-w-sm sm:max-w-3xl lg:max-w-6xl xl:max-w-7xl mx-auto w-full' :
+                    accessibleCount === 5 ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 max-w-sm sm:max-w-3xl lg:max-w-[1460px] mx-auto w-full' :
                     'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 max-w-sm sm:max-w-3xl lg:max-w-6xl xl:max-w-7xl mx-auto w-full';
 
     return (
@@ -293,7 +293,7 @@ const LandingPage = () => {
             </header>
 
             {/* Main Content Area — centers when space allows, grows and scrolls when it doesn't */}
-            <main className="flex-1 my-auto flex flex-col items-center justify-center w-full max-w-7xl mx-auto px-2 sm:px-4 py-3 sm:py-6">
+            <main className="flex-1 my-auto flex flex-col items-center justify-center w-full max-w-[1520px] mx-auto px-2 sm:px-4 py-3 sm:py-6">
 
                 {/* Hero / Header Section */}
                 <div className="text-center space-y-2 sm:space-y-3 md:space-y-4 mb-4 sm:mb-6 md:mb-8 animate-fade-in w-full shrink-0">
@@ -318,83 +318,75 @@ const LandingPage = () => {
                     </div>
                 </div>
 
-                {/* Cards Container: Row 1 (MPS, SDP, CMS), Row 2 (MIS, MMI) */}
-                <div className="flex flex-col items-center gap-4 sm:gap-5 w-full px-1 sm:px-3">
-                    {(hasDashboardAccess || hasLMSAccess || hasCMSAccess) && (
-                        <div className="flex flex-wrap justify-center gap-4 sm:gap-5 w-full">
-                            {hasDashboardAccess && (
-                                <div className="w-full sm:w-[250px] md:w-[265px] h-[200px] sm:h-[210px]">
-                                    <PortalCard
-                                        accent="blue"
-                                        darkMode={darkMode}
-                                        icon={LayoutGrid}
-                                        title={t('landing.mpsTitle')}
-                                        desc={t('landing.mpsDesc')}
-                                        ctaLabel={t('landing.enterPortal')}
-                                        onClick={handleDashboardClick}
-                                    />
-                                </div>
-                            )}
-
-                            {hasLMSAccess && (
-                                <div className="w-full sm:w-[250px] md:w-[265px] h-[200px] sm:h-[210px]">
-                                    <PortalCard
-                                        accent="green"
-                                        darkMode={darkMode}
-                                        icon={BookOpen}
-                                        title={t('landing.sdpTitle')}
-                                        desc={t('landing.sdpDesc')}
-                                        ctaLabel={t('landing.enterPortal')}
-                                        onClick={() => handlePortalClick('LMS')}
-                                    />
-                                </div>
-                            )}
-
-                            {hasCMSAccess && (
-                                <div className="w-full sm:w-[250px] md:w-[265px] h-[200px] sm:h-[210px]">
-                                    <PortalCard
-                                        accent="purple"
-                                        darkMode={darkMode}
-                                        icon={MonitorPlay}
-                                        title={t('landing.cmsTitle')}
-                                        desc={t('landing.cmsDesc')}
-                                        ctaLabel={t('landing.enterPortal')}
-                                        onClick={() => handlePortalClick('CMS')}
-                                    />
-                                </div>
-                            )}
+                {/* Cards Container: Single line on desktop */}
+                <div className={`grid ${gridColsClass} gap-4 sm:gap-5 px-1 sm:px-3`}>
+                    {hasDashboardAccess && (
+                        <div className="w-full h-[240px] sm:h-[260px]">
+                            <PortalCard
+                                accent="blue"
+                                darkMode={darkMode}
+                                icon={LayoutGrid}
+                                title={t('landing.mpsTitle')}
+                                desc={t('landing.mpsDesc')}
+                                ctaLabel={t('landing.enterPortal')}
+                                onClick={handleDashboardClick}
+                            />
                         </div>
                     )}
 
-                    {(hasDailyMeetingAccess || hasMMIAccess) && (
-                        <div className="flex flex-wrap justify-center gap-4 sm:gap-5 w-full">
-                            {hasDailyMeetingAccess && (
-                                <div className="w-full sm:w-[250px] md:w-[265px] h-[200px] sm:h-[210px]">
-                                    <PortalCard
-                                        accent="amber"
-                                        darkMode={darkMode}
-                                        icon={Calendar}
-                                        title={t('landing.dailyMeetingTitle')}
-                                        desc={t('landing.dailyMeetingDesc')}
-                                        ctaLabel={t('landing.enterPortal')}
-                                        onClick={() => handlePortalClick('DAILY_MEETING')}
-                                    />
-                                </div>
-                            )}
+                    {hasLMSAccess && (
+                        <div className="w-full h-[240px] sm:h-[260px]">
+                            <PortalCard
+                                accent="green"
+                                darkMode={darkMode}
+                                icon={BookOpen}
+                                title={t('landing.sdpTitle')}
+                                desc={t('landing.sdpDesc')}
+                                ctaLabel={t('landing.enterPortal')}
+                                onClick={() => handlePortalClick('LMS')}
+                            />
+                        </div>
+                    )}
 
-                            {hasMMIAccess && (
-                                <div className="w-full sm:w-[250px] md:w-[265px] h-[200px] sm:h-[210px]">
-                                    <PortalCard
-                                        accent="cyan"
-                                        darkMode={darkMode}
-                                        icon={Cpu}
-                                        title={t('landing.mmiTitle')}
-                                        desc={t('landing.mmiDesc')}
-                                        ctaLabel={t('landing.enterPortal')}
-                                        onClick={() => handlePortalClick('MMI')}
-                                    />
-                                </div>
-                            )}
+                    {hasCMSAccess && (
+                        <div className="w-full h-[240px] sm:h-[260px]">
+                            <PortalCard
+                                accent="purple"
+                                darkMode={darkMode}
+                                icon={MonitorPlay}
+                                title={t('landing.cmsTitle')}
+                                desc={t('landing.cmsDesc')}
+                                ctaLabel={t('landing.enterPortal')}
+                                onClick={() => handlePortalClick('CMS')}
+                            />
+                        </div>
+                    )}
+
+                    {hasDailyMeetingAccess && (
+                        <div className="w-full h-[240px] sm:h-[260px]">
+                            <PortalCard
+                                accent="amber"
+                                darkMode={darkMode}
+                                icon={Calendar}
+                                title={t('landing.dailyMeetingTitle')}
+                                desc={t('landing.dailyMeetingDesc')}
+                                ctaLabel={t('landing.enterPortal')}
+                                onClick={() => handlePortalClick('DAILY_MEETING')}
+                            />
+                        </div>
+                    )}
+
+                    {hasMMIAccess && (
+                        <div className="w-full h-[240px] sm:h-[260px]">
+                            <PortalCard
+                                accent="cyan"
+                                darkMode={darkMode}
+                                icon={Cpu}
+                                title={t('landing.mmiTitle')}
+                                desc={t('landing.mmiDesc')}
+                                ctaLabel={t('landing.enterPortal')}
+                                onClick={() => handlePortalClick('MMI')}
+                            />
                         </div>
                     )}
                 </div>

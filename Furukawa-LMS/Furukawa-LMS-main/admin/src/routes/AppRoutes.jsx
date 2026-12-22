@@ -495,9 +495,18 @@ const AppRoutes = () => {
             <Route path="calibration" element={<CalibrationPage />} />
             <Route path="calibration/:tab" element={<CalibrationPage />} />
             <Route path="calibration/:tab/:checksheetId" element={<CalibrationPage />} />
-            <Route path="man-machine-interlink/*" element={<ManMachineInterlinkRouter />} />
             <Route path="cost-saving-project/*" element={<CostSavingProjectPage />} />
           </Route>
+
+          {/* Dedicated Full-Page MMI Portal */}
+          <Route
+            path="/mmi/*"
+            element={
+              <ProtectedRoute>
+                <ManMachineInterlinkRouter />
+              </ProtectedRoute>
+            }
+          />
 
           {/* Standalone Real Excel Editor for PTM Deliverable Attachments */}
           <Route

@@ -2,7 +2,7 @@ import brandLogoUrl from "@/assets/logos/fme-transparent.png";
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
-import { LayoutGrid, BookOpen, MonitorPlay, Calendar, ArrowRight } from 'lucide-react';
+import { LayoutGrid, BookOpen, MonitorPlay, Calendar, Cpu, ArrowRight } from 'lucide-react';
 import { Card, CardContent } from "@/components/common/ui/card.jsx";
 import { Button } from "@/components/common/ui/button.jsx";
 import { Badge } from "@/components/common/ui/badge.jsx";
@@ -55,6 +55,13 @@ const ACCENTS = {
         iconFg: 'text-amber-600', iconFgDark: 'text-amber-400',
         link: 'text-rose-500', linkDark: 'text-rose-400',
     },
+    cyan: {
+        border: 'hover:border-cyan-300', borderDark: 'hover:border-cyan-800',
+        glow: 'rgba(6,182,212,0.18)', wash: 'from-cyan-500/5 to-sky-500/5',
+        iconBg: 'bg-cyan-50', iconBgDark: 'bg-cyan-950/50',
+        iconFg: 'text-cyan-600', iconFgDark: 'text-cyan-400',
+        link: 'text-cyan-600', linkDark: 'text-cyan-400',
+    },
 };
 
 const PortalCard = ({ accent, darkMode, icon, title, desc, onClick, ctaLabel }) => {
@@ -62,26 +69,26 @@ const PortalCard = ({ accent, darkMode, icon, title, desc, onClick, ctaLabel }) 
     const Icon = icon;
     return (
         <Card
-            className={`group relative overflow-hidden active:scale-[0.98] sm:hover:-translate-y-1 transition-all duration-300 cursor-pointer backdrop-blur-xl ${darkMode ? `border-slate-800 bg-slate-900/60 ${a.borderDark}` : `border-slate-100 bg-white/70 ${a.border}`}`}
+            className={`h-full group relative overflow-hidden active:scale-[0.98] sm:hover:-translate-y-1 transition-all duration-300 cursor-pointer backdrop-blur-xl ${darkMode ? `border-slate-800 bg-slate-900/60 ${a.borderDark}` : `border-slate-100 bg-white/70 ${a.border}`}`}
             onMouseEnter={(e) => { e.currentTarget.style.boxShadow = `0 10px 30px ${a.glow}`; }}
             onMouseLeave={(e) => { e.currentTarget.style.boxShadow = ''; }}
             onClick={onClick}
         >
             <div className={`absolute inset-0 opacity-0 group-hover:opacity-100 bg-gradient-to-br ${a.wash} to-transparent transition-opacity duration-300 pointer-events-none`} />
-            <CardContent className="relative p-4 sm:p-5 md:p-7 flex flex-col items-center text-center space-y-2 sm:space-y-3 md:space-y-4">
+            <CardContent className="relative h-full p-4 sm:p-5 flex flex-col items-center justify-center text-center space-y-2 sm:space-y-2.5">
                 <div className={`w-12 h-12 sm:w-14 sm:h-14 md:w-16 md:h-16 rounded-xl sm:rounded-2xl flex items-center justify-center group-hover:scale-105 transition-transform duration-300 shrink-0 ${darkMode ? `${a.iconBgDark} ${a.iconFgDark}` : `${a.iconBg} ${a.iconFg}`}`}>
                     <Icon className="w-6 h-6 sm:w-7 sm:h-7 md:w-8 md:h-8" />
                 </div>
                 <div className="space-y-0.5 sm:space-y-1 w-full">
                     {/* Fixed-height wrapper keeps cards aligned when a translated title wraps to two lines */}
-                    <div className="min-h-[2.5rem] sm:min-h-[3rem] md:min-h-[3.5rem] flex items-center justify-center">
+                    <div className="min-h-[1.75rem] sm:min-h-[2rem] flex items-center justify-center">
                         <h3 className={`text-sm sm:text-base md:text-lg font-bold line-clamp-2${darkMode ? 'text-slate-100' : 'text-slate-900'}`}>{title}</h3>
                     </div>
-                    <p className={`text-xs sm:text-[13px] md:text-sm leading-relaxed line-clamp-2 sm:line-clamp-3 px-0.5${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+                    <p className={`text-xs sm:text-[13px] leading-snug line-clamp-2 px-0.5 ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
                         {desc}
                     </p>
                 </div>
-                <div className={`flex items-center gap-1 text-xs sm:text-[13px] md:text-sm font-medium opacity-100 sm:opacity-0 sm:group-hover:opacity-100 -translate-x-0 sm:-translate-x-1 sm:group-hover:translate-x-0 transition-all duration-200 pt-0.5 ${darkMode ? a.linkDark : a.link}`}>
+                <div className={`sm:absolute sm:bottom-3 sm:left-0 sm:right-0 flex items-center justify-center gap-1 text-xs sm:text-[13px] font-medium opacity-100 sm:opacity-0 sm:group-hover:opacity-100 -translate-x-0 sm:-translate-x-1 sm:group-hover:translate-x-0 transition-all duration-200 ${darkMode ? a.linkDark : a.link}`}>
                     {ctaLabel} <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
             </CardContent>
@@ -133,6 +140,7 @@ const LandingPage = () => {
     const hasLMSAccess = lmsTabs.length > 0;
     const hasCMSAccess = cmsTabs.length > 0;
     const hasDailyMeetingAccess = dailyMeetingTabs.length > 0;
+    const hasMMIAccess = Boolean(user);
 
     const handleDashboardClick = () => {
         const target = dashboardTabs[0]?.link || '/dashboard';
@@ -157,14 +165,19 @@ const LandingPage = () => {
             navigate(target);
             return;
         }
+        if (portalName === 'MMI') {
+            navigate('/mmi');
+            return;
+        }
     };
 
-    const accessibleCount = [hasDashboardAccess, hasLMSAccess, hasCMSAccess, hasDailyMeetingAccess].filter(Boolean).length;
+    const accessibleCount = [hasDashboardAccess, hasLMSAccess, hasCMSAccess, hasDailyMeetingAccess, hasMMIAccess].filter(Boolean).length;
 
     const gridColsClass =
         accessibleCount === 1 ? 'grid-cols-1 max-w-xs sm:max-w-sm mx-auto w-full' :
             accessibleCount === 2 ? 'grid-cols-1 sm:grid-cols-2 max-w-sm sm:max-w-2xl lg:max-w-3xl mx-auto w-full' :
                 accessibleCount === 3 ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 max-w-sm sm:max-w-3xl lg:max-w-5xl mx-auto w-full' :
+                    accessibleCount === 5 ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 max-w-sm sm:max-w-3xl lg:max-w-6xl xl:max-w-7xl mx-auto w-full' :
                     'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 max-w-sm sm:max-w-3xl lg:max-w-6xl xl:max-w-7xl mx-auto w-full';
 
     return (
@@ -305,57 +318,85 @@ const LandingPage = () => {
                     </div>
                 </div>
 
-                {/* Cards Container */}
-                <div className={`grid gap-3 sm:gap-4 md:gap-5 w-full px-1 sm:px-3 ${gridColsClass}`}>
+                {/* Cards Container: Row 1 (MPS, SDP, CMS), Row 2 (MIS, MMI) */}
+                <div className="flex flex-col items-center gap-4 sm:gap-5 w-full px-1 sm:px-3">
+                    {(hasDashboardAccess || hasLMSAccess || hasCMSAccess) && (
+                        <div className="flex flex-wrap justify-center gap-4 sm:gap-5 w-full">
+                            {hasDashboardAccess && (
+                                <div className="w-full sm:w-[250px] md:w-[265px] h-[200px] sm:h-[210px]">
+                                    <PortalCard
+                                        accent="blue"
+                                        darkMode={darkMode}
+                                        icon={LayoutGrid}
+                                        title={t('landing.mpsTitle')}
+                                        desc={t('landing.mpsDesc')}
+                                        ctaLabel={t('landing.enterPortal')}
+                                        onClick={handleDashboardClick}
+                                    />
+                                </div>
+                            )}
 
-                    {hasDashboardAccess && (
-                        <PortalCard
-                            accent="blue"
-                            darkMode={darkMode}
-                            icon={LayoutGrid}
-                            title={t('landing.mpsTitle')}
-                            desc={t('landing.mpsDesc')}
-                            ctaLabel={t('landing.enterPortal')}
-                            onClick={handleDashboardClick}
-                        />
+                            {hasLMSAccess && (
+                                <div className="w-full sm:w-[250px] md:w-[265px] h-[200px] sm:h-[210px]">
+                                    <PortalCard
+                                        accent="green"
+                                        darkMode={darkMode}
+                                        icon={BookOpen}
+                                        title={t('landing.sdpTitle')}
+                                        desc={t('landing.sdpDesc')}
+                                        ctaLabel={t('landing.enterPortal')}
+                                        onClick={() => handlePortalClick('LMS')}
+                                    />
+                                </div>
+                            )}
+
+                            {hasCMSAccess && (
+                                <div className="w-full sm:w-[250px] md:w-[265px] h-[200px] sm:h-[210px]">
+                                    <PortalCard
+                                        accent="purple"
+                                        darkMode={darkMode}
+                                        icon={MonitorPlay}
+                                        title={t('landing.cmsTitle')}
+                                        desc={t('landing.cmsDesc')}
+                                        ctaLabel={t('landing.enterPortal')}
+                                        onClick={() => handlePortalClick('CMS')}
+                                    />
+                                </div>
+                            )}
+                        </div>
                     )}
 
-                    {hasLMSAccess && (
-                        <PortalCard
-                            accent="green"
-                            darkMode={darkMode}
-                            icon={BookOpen}
-                            title={t('landing.sdpTitle')}
-                            desc={t('landing.sdpDesc')}
-                            ctaLabel={t('landing.enterPortal')}
-                            onClick={() => handlePortalClick('LMS')}
-                        />
-                    )}
+                    {(hasDailyMeetingAccess || hasMMIAccess) && (
+                        <div className="flex flex-wrap justify-center gap-4 sm:gap-5 w-full">
+                            {hasDailyMeetingAccess && (
+                                <div className="w-full sm:w-[250px] md:w-[265px] h-[200px] sm:h-[210px]">
+                                    <PortalCard
+                                        accent="amber"
+                                        darkMode={darkMode}
+                                        icon={Calendar}
+                                        title={t('landing.dailyMeetingTitle')}
+                                        desc={t('landing.dailyMeetingDesc')}
+                                        ctaLabel={t('landing.enterPortal')}
+                                        onClick={() => handlePortalClick('DAILY_MEETING')}
+                                    />
+                                </div>
+                            )}
 
-                    {hasCMSAccess && (
-                        <PortalCard
-                            accent="purple"
-                            darkMode={darkMode}
-                            icon={MonitorPlay}
-                            title={t('landing.cmsTitle')}
-                            desc={t('landing.cmsDesc')}
-                            ctaLabel={t('landing.enterPortal')}
-                            onClick={() => handlePortalClick('CMS')}
-                        />
+                            {hasMMIAccess && (
+                                <div className="w-full sm:w-[250px] md:w-[265px] h-[200px] sm:h-[210px]">
+                                    <PortalCard
+                                        accent="cyan"
+                                        darkMode={darkMode}
+                                        icon={Cpu}
+                                        title={t('landing.mmiTitle')}
+                                        desc={t('landing.mmiDesc')}
+                                        ctaLabel={t('landing.enterPortal')}
+                                        onClick={() => handlePortalClick('MMI')}
+                                    />
+                                </div>
+                            )}
+                        </div>
                     )}
-
-                    {hasDailyMeetingAccess && (
-                        <PortalCard
-                            accent="amber"
-                            darkMode={darkMode}
-                            icon={Calendar}
-                            title={t('landing.dailyMeetingTitle')}
-                            desc={t('landing.dailyMeetingDesc')}
-                            ctaLabel={t('landing.enterPortal')}
-                            onClick={() => handlePortalClick('DAILY_MEETING')}
-                        />
-                    )}
-
                 </div>
             </main>
 

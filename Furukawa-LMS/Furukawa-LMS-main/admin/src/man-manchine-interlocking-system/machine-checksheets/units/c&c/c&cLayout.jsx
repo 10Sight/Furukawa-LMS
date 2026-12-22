@@ -44,7 +44,7 @@ export default function CnCLayout() {
       const machineSlug = machine.name.includes('/')
         ? machine.name.replace(/\//g, '-')
         : machine.name;
-      navigate(`/cms/man-machine-interlink/${currentUnit}/CNC/${machineSlug}`);
+      navigate(`/mmi/${currentUnit}/CNC/${machineSlug}`);
     });
   };
 
@@ -57,7 +57,7 @@ export default function CnCLayout() {
         <button
           type="button"
           className="inline-flex items-center gap-2 py-2 px-4 rounded-xl border border-blue-200 bg-blue-50 text-blue-700 text-xs font-bold cursor-pointer hover:bg-blue-100 transition-all shadow-sm"
-          onClick={() => navigate(`/cms/man-machine-interlink/${currentUnit}`)}
+          onClick={() => navigate(`/mmi/${currentUnit}`)}
           title="Back to Operational Units"
         >
           <ArrowLeft size={16} />
@@ -68,7 +68,7 @@ export default function CnCLayout() {
           <button
             type="button"
             className="text-slate-500 font-semibold hover:text-blue-600 bg-transparent border-none p-0 cursor-pointer"
-            onClick={() => navigate('/cms/man-machine-interlink')}
+            onClick={() => navigate('/mmi')}
             title="Change Unit"
           >
             {currentUnit} Unit

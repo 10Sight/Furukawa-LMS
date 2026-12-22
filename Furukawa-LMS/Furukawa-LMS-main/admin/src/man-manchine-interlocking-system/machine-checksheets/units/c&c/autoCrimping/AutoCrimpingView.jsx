@@ -211,7 +211,7 @@ export default function AutoCrimpingView({
           </span>
           <button
             type="button"
-            onClick={() => navigate(`/cms/man-machine-interlink/${selectedUnitLocation}/CNC/settings`)}
+            onClick={() => navigate(`/mmi/${selectedUnitLocation}/CNC/settings`)}
             className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 py-1.5 px-3 rounded-xl cursor-pointer transition-colors"
             title="Configure Target JPH & Shift Working Hours"
           >

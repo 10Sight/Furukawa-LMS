@@ -185,6 +185,8 @@ export const translations = {
     "landing.cmsDesc": "Check Sheet Management System.",
     "landing.dailyMeetingTitle": "MIS Portal",
     "landing.dailyMeetingDesc": "Management Information System.",
+    "landing.mmiTitle": "MMI Portal",
+    "landing.mmiDesc": "Man Machine Interlink System.",
     "misPortal.dailyHrMeetingTitle": "Daily HR Meeting",
     "misPortal.dailyHrMeetingDesc": "Daily Manpower Report: present headcount, overtime and gap against requirement, by department.",
     "misPortal.dailyMorningMeetingTitle": "Daily Morning Meeting",

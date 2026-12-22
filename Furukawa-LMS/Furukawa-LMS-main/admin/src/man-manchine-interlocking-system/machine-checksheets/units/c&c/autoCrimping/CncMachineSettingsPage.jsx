@@ -223,7 +223,7 @@ export default function CncMachineSettingsPage() {
         <div className="flex items-start gap-3">
           <button
             type="button"
-            onClick={() => navigate(`/cms/man-machine-interlink/${selectedUnit}/${selectedSection}`)}
+            onClick={() => navigate(`/mmi/${selectedUnit}/${selectedSection}`)}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl cursor-pointer transition-colors shrink-0"
           >
             <ArrowLeft size={14} />

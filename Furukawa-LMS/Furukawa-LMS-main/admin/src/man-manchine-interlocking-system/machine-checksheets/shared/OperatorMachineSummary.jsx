@@ -226,7 +226,7 @@ export default function OperatorMachineSummary({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => navigate('/cms/man-machine-interlink/Bawal/CNC/settings')}
+              onClick={() => navigate('/mmi/Bawal/CNC/settings')}
               className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 py-1.5 px-3 rounded-lg border border-slate-200 cursor-pointer transition-colors"
               title="Configure Target JPH & Shift Working Hours"
             >

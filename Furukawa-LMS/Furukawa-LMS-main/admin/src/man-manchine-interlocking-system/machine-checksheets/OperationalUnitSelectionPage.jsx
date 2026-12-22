@@ -80,9 +80,9 @@ export default function OperationalUnitSelectionPage() {
   const handleUnitChange = (newUnit) => {
     setDashboardFullScreen(false);
     if (newUnit) {
-      navigate(`/cms/man-machine-interlink/${newUnit}`);
+      navigate(`/mmi/${newUnit}`);
     } else {
-      navigate('/cms/man-machine-interlink');
+      navigate('/mmi');
     }
   };
 
@@ -91,7 +91,7 @@ export default function OperationalUnitSelectionPage() {
       setDashboardFullScreen(true);
       return;
     }
-    navigate(`/cms/man-machine-interlink/${selectedUnitLocation}/${sectionId}`);
+    navigate(`/mmi/${selectedUnitLocation}/${sectionId}`);
   };
 
   return (

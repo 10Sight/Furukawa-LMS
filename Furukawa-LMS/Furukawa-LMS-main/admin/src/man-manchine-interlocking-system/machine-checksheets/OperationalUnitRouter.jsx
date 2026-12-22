@@ -27,14 +27,14 @@ export default function OperationalUnitRouter() {
 
   if (normalized === 'SRC') {
     if (String(unit || '').toLowerCase() === 'gujrat') {
-      return <Navigate to={`/cms/man-machine-interlink/${unit}`} replace />;
+      return <Navigate to={`/mmi/${unit}`} replace />;
     }
     return <SrcLayout />;
   }
 
   if (normalized === 'Y2V' || normalized === 'Y2V-LINE' || normalized === 'Y2V LINE') {
     if (String(unit || '').toLowerCase() !== 'gujrat') {
-      return <Navigate to={`/cms/man-machine-interlink/${unit}`} replace />;
+      return <Navigate to={`/mmi/${unit}`} replace />;
     }
     return <Y2vLayout />;
   }
@@ -43,5 +43,5 @@ export default function OperationalUnitRouter() {
     return <Yy8Layout />;
   }
 
-  return <Navigate to={`/cms/man-machine-interlink/${unit || 'Bawal'}`} replace />;
+  return <Navigate to={`/mmi/${unit || 'Bawal'}`} replace />;
 }

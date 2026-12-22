@@ -27,7 +27,7 @@ export default function Y2vLayout({ selectedUnitLocation = 'Gujrat' }) {
         <button
           type="button"
           className="inline-flex items-center gap-2 py-2 px-4 rounded-xl border border-blue-200/80 bg-blue-50/70 text-blue-600 text-xs font-bold cursor-pointer hover:bg-blue-100/70 hover:border-blue-300 transition-all"
-          onClick={() => navigate(`/cms/man-machine-interlink/${currentUnit}`)}
+          onClick={() => navigate(`/mmi/${currentUnit}`)}
           title="Back to Operational Units"
         >
           <ArrowLeft size={15} />

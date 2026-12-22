@@ -214,22 +214,22 @@ export default function ChecksheetDetailPage() {
   const handleClose = () => {
     if (machineId) {
       const machineSlug = machineName.includes('/') ? machineName.replace(/\//g, '-') : machineName;
-      navigate(`/cms/man-machine-interlink/${currentUnit}/${currentOpUnit}/${machineSlug}`);
+      navigate(`/mmi/${currentUnit}/${currentOpUnit}/${machineSlug}`);
     } else {
       if (path.includes('g448')) {
-        navigate(path.startsWith('/cms/man-machine-interlink') ? '/cms/man-machine-interlink/g448' : '/g448');
+        navigate(path.startsWith('/mmi') ? '/mmi/g448' : '/g448');
       } else if (path.includes('g252') || path.includes('g_252')) {
-        navigate(path.startsWith('/cms/man-machine-interlink') ? '/cms/man-machine-interlink/g252' : '/g252');
+        navigate(path.startsWith('/mmi') ? '/mmi/g252' : '/g252');
       } else if (path.includes('g253') || path.includes('g_253')) {
-        navigate(path.startsWith('/cms/man-machine-interlink') ? '/cms/man-machine-interlink/g253' : '/g253');
+        navigate(path.startsWith('/mmi') ? '/mmi/g253' : '/g253');
       } else if (/\/ja[mn](\/|$)/.test(path)) {
-        navigate(path.startsWith('/cms/man-machine-interlink') ? '/cms/man-machine-interlink/jam' : '/jam');
+        navigate(path.startsWith('/mmi') ? '/mmi/jam' : '/jam');
       } else if (path.includes('trd301')) {
-        navigate(path.startsWith('/cms/man-machine-interlink') ? '/cms/man-machine-interlink/trd301' : '/trd301');
+        navigate(path.startsWith('/mmi') ? '/mmi/trd301' : '/trd301');
       } else if (path.includes('alpha355')) {
-        navigate(path.startsWith('/cms/man-machine-interlink') ? '/cms/man-machine-interlink/alpha355' : '/alpha355');
+        navigate(path.startsWith('/mmi') ? '/mmi/alpha355' : '/alpha355');
       } else {
-        navigate(path.startsWith('/cms/man-machine-interlink') ? '/cms/man-machine-interlink/trd411f' : '/trd411f');
+        navigate(path.startsWith('/mmi') ? '/mmi/trd411f' : '/trd411f');
       }
     }
   };

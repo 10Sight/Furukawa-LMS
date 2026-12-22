@@ -165,7 +165,7 @@ export default function AssemblyLayout({ selectedUnitLocation = 'Bawal' }) {
         <button
           type="button"
           className="inline-flex items-center gap-2 py-2 px-4 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer hover:bg-blue-50 hover:border-blue-300 hover:text-blue-600 transition-all shadow-sm"
-          onClick={() => navigate(`/cms/man-machine-interlink/${currentUnit}`)}
+          onClick={() => navigate(`/mmi/${currentUnit}`)}
           title="Back to Operational Units"
         >
           <ArrowLeft size={16} />

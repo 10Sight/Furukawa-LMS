@@ -126,18 +126,18 @@ export default function MachineDetailPage() {
 
   const handleSelectChecksheet = (csName) => {
     const machineSlug = machineName.includes('/') ? machineName.replace(/\//g, '-') : machineName;
-    navigate(`/cms/man-machine-interlink/${currentUnit}/${currentOpUnit}/${machineSlug}/${encodeURIComponent(csName)}`);
+    navigate(`/mmi/${currentUnit}/${currentOpUnit}/${machineSlug}/${encodeURIComponent(csName)}`);
   };
 
   const handleBack = () => {
-    navigate(`/cms/man-machine-interlink/${currentUnit}/${currentOpUnit}`, {
+    navigate(`/mmi/${currentUnit}/${currentOpUnit}`, {
       state: { activeProcess }
     });
   };
 
   const handleLogout = () => {
     logout();
-    navigate(`/cms/man-machine-interlink/${currentUnit}/${currentOpUnit}`, {
+    navigate(`/mmi/${currentUnit}/${currentOpUnit}`, {
       state: { activeProcess }
     });
   };

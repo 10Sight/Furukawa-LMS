@@ -15,7 +15,7 @@ export default function UnitSelectionPage() {
   const handleUnitChange = (val) => {
     setSelectedUnit(val);
     if (val) {
-      navigate(`/cms/man-machine-interlink/${val}`);
+      navigate(`/mmi/${val}`);
     }
   };
 

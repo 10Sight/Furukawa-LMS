@@ -405,6 +405,7 @@ export default function CncDailyProductionGraph({
       const num = extractMachineNumber(row?.machineId);
       if (num !== null) dbByNum.set(num, row);
     }
+    const liveByNum = buildMachineStatusMap(liveRecords);
 
     const allMachines = Object.entries(MACHINE_MODEL_MAP)
       .map(([numStr, model]) => ({
@@ -418,14 +419,34 @@ export default function CncDailyProductionGraph({
     return allMachines
       .map((m) => {
         const db = dbByNum.get(m.num);
-        const cfmRA = Number(db?.cfmRA || 0);
-        const cfmFA = Number(db?.cfmFA || 0);
-        const cfmRB = Number(db?.cfmRB || 0);
-        const cfmFB = Number(db?.cfmFB || 0);
-        const cfmRC = Number(db?.cfmRC || 0);
-        const cfmFC = Number(db?.cfmFC || 0);
+        const live = liveByNum.get(m.num);
 
-        const cfmR =
+        const cfmRA = Math.max(
+          Number(db?.cfmRA || 0),
+          isToday ? Number(live?.shifts?.A?.cfm_error_r || 0) : 0
+        );
+        const cfmFA = Math.max(
+          Number(db?.cfmFA || 0),
+          isToday ? Number(live?.shifts?.A?.cfm_error_f || 0) : 0
+        );
+        const cfmRB = Math.max(
+          Number(db?.cfmRB || 0),
+          isToday ? Number(live?.shifts?.B?.cfm_error_r || 0) : 0
+        );
+        const cfmFB = Math.max(
+          Number(db?.cfmFB || 0),
+          isToday ? Number(live?.shifts?.B?.cfm_error_f || 0) : 0
+        );
+        const cfmRC = Math.max(
+          Number(db?.cfmRC || 0),
+          isToday ? Number(live?.shifts?.C?.cfm_error_r || 0) : 0
+        );
+        const cfmFC = Math.max(
+          Number(db?.cfmFC || 0),
+          isToday ? Number(live?.shifts?.C?.cfm_error_f || 0) : 0
+        );
+
+        let cfmR =
           selectedShift === 'A'
             ? cfmRA
             : selectedShift === 'B'
@@ -433,7 +454,7 @@ export default function CncDailyProductionGraph({
               : selectedShift === 'C'
                 ? cfmRC
                 : cfmRA + cfmRB + cfmRC;
-        const cfmF =
+        let cfmF =
           selectedShift === 'A'
             ? cfmFA
             : selectedShift === 'B'
@@ -441,15 +462,21 @@ export default function CncDailyProductionGraph({
               : selectedShift === 'C'
                 ? cfmFC
                 : cfmFA + cfmFB + cfmFC;
+
+        if (selectedShift === 'ALL' && isToday) {
+          cfmR = Math.max(cfmR, Number(live?.cfm_r?.error_count || 0));
+          cfmF = Math.max(cfmF, Number(live?.cfm_f?.error_count || 0));
+        }
+
         const cfmTotal = cfmR + cfmF;
         const activeProd =
           selectedShift === 'A'
-            ? Number(db?.shiftA || 0)
+            ? Math.max(Number(db?.shiftA || 0), isToday ? Number(live?.shifts?.A?.production_count || 0) : 0)
             : selectedShift === 'B'
-              ? Number(db?.shiftB || 0)
+              ? Math.max(Number(db?.shiftB || 0), isToday ? Number(live?.shifts?.B?.production_count || 0) : 0)
               : selectedShift === 'C'
-                ? Number(db?.shiftC || 0)
-                : Number(db?.totalProduction || 0);
+                ? Math.max(Number(db?.shiftC || 0), isToday ? Number(live?.shifts?.C?.production_count || 0) : 0)
+                : Math.max(Number(db?.totalProduction || 0), isToday ? Number(live?.production_count_today || 0) : 0);
 
         return {
           ...m,
@@ -460,7 +487,7 @@ export default function CncDailyProductionGraph({
         };
       })
       .filter((item) => item.cfmTotal > 0 || item.activeProd > 0);
-  }, [dbMachines, onlyG448, selectedShift]);
+  }, [dbMachines, liveRecords, isToday, onlyG448, selectedShift]);
 
   const cfmStats = useMemo(() => {
     let totalR = 0;
@@ -698,7 +725,7 @@ export default function CncDailyProductionGraph({
             className="cnc-chart-area"
             style={{
               minWidth: `${Math.max(480, chartData.length * 66)}px`,
-              height: isFullScreen ? 260 : 250,
+              height: isFullScreen ? 330 : 320,
               cursor: 'pointer',
             }}
             onClick={() => {

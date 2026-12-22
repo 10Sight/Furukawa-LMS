@@ -104,6 +104,7 @@ export function createDefaultRows(count = 10, customDefaults = {}) {
 }
 
 export const strippedSheetCache = new Map();
+export const lpaSummaryCache = new Map();
 
 const stripHeavyImagesFromRows = (rows) => {
     if (!Array.isArray(rows)) return rows;
@@ -401,9 +402,16 @@ class PDCAModel {
     }
 
     static async findAll({ plant, scope, search, lpaOnly = false, omitImages = false, summaryOnly = false, page = 1, limit = 100 } = {}) {
+        if (lpaOnly && summaryOnly) {
+            const cacheKey = `${plant || ''}|${scope || ''}|${search || ''}|${page}|${limit}`;
+            const cachedSummary = lpaSummaryCache.get(cacheKey);
+            if (cachedSummary && (Date.now() - cachedSummary.ts) < 60000) {
+                return cachedSummary.data;
+            }
+        }
         const dbActive = await isDbConnected();
         if (dbActive) {
-            let whereClauses = ["isDeleted = 0", "recordId NOT IN ('PDCA-LPA-CC-Bawal')"];
+            let whereClauses = ["isDeleted = 0", "recordId NOT IN ('PDCA-LPA-CC-Bawal', 'PDCA-LPA-CC-Gujrat', 'PDCA-LPA-ASSEMBLY-Bawal', 'PDCA-LPA-ASSEMBLY-Gujrat')"];
             let params = [];
 
             if (plant && plant !== 'Unit' && plant !== 'All Plants') {
@@ -432,18 +440,24 @@ class PDCAModel {
             }
 
             const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
-            const selectCols = (omitImages || summaryOnly)
-                ? 'r.*, s.headerInfo, s.updatedAt AS sheetUpdatedAt'
-                : 'r.*, s.headerInfo, s.sheetData';
-            const query = `
-                SELECT ${selectCols}
-                FROM pdca_records r
-                LEFT JOIN pdca_sheets s ON r.recordId = s.pdcaRecordId
-                ${whereSql}
-                ORDER BY r.id DESC
-                OFFSET ${offset} ROWS
-                FETCH NEXT ${parseInt(limit, 10)} ROWS ONLY
-            `;
+            const query = summaryOnly
+                ? `
+                    SELECT r.id, r.recordId, r.topic, r.plant, r.scope, r.department, r.section, r.sectionId, r.date, r.time, r.createdBy, r.createdById, r.isSelf, r.createdAt, r.updatedAt
+                    FROM pdca_records r
+                    ${whereSql}
+                    ORDER BY r.id DESC
+                    OFFSET ${offset} ROWS
+                    FETCH NEXT ${parseInt(limit, 10)} ROWS ONLY
+                `
+                : `
+                    SELECT ${omitImages ? 'r.*, s.headerInfo, s.updatedAt AS sheetUpdatedAt' : 'r.*, s.headerInfo, s.sheetData'}
+                    FROM pdca_records r
+                    LEFT JOIN pdca_sheets s ON r.recordId = s.pdcaRecordId
+                    ${whereSql}
+                    ORDER BY r.id DESC
+                    OFFSET ${offset} ROWS
+                    FETCH NEXT ${parseInt(limit, 10)} ROWS ONLY
+                `;
             const [rows] = await executeQuery(query, params);
             if (rows && rows.length > 0) {
                 if (summaryOnly) {
@@ -451,13 +465,18 @@ class PDCAModel {
                     if (lpaOnly) {
                         total = records.length;
                     }
-                    return {
+                    const summaryPayload = {
                         records,
                         total,
                         page: parseInt(page, 10),
                         limit: parseInt(limit, 10),
                         totalPages: Math.ceil(total / parseInt(limit, 10))
                     };
+                    if (lpaOnly) {
+                        const cacheKey = `${plant || ''}|${scope || ''}|${search || ''}|${page}|${limit}`;
+                        lpaSummaryCache.set(cacheKey, { ts: Date.now(), data: summaryPayload });
+                    }
+                    return summaryPayload;
                 }
                 if (omitImages) {
                     const missingIds = [];
@@ -508,7 +527,7 @@ class PDCAModel {
 
         // Fallback / in-sync store read
         const store = readFallbackStore();
-        let filtered = store.records.filter(r => !r.isDeleted && r.id !== 'PDCA-LPA-CC-Bawal');
+        let filtered = store.records.filter(r => !r.isDeleted && !['PDCA-LPA-CC-Bawal', 'PDCA-LPA-CC-Gujrat', 'PDCA-LPA-ASSEMBLY-Bawal', 'PDCA-LPA-ASSEMBLY-Gujrat'].includes(r.id));
 
         if (plant && plant !== 'Unit' && plant !== 'All Plants') {
             filtered = filtered.filter(r => r.plant === plant);
@@ -645,6 +664,7 @@ class PDCAModel {
 
     static async delete(recordId, actor = 'System') {
         strippedSheetCache.delete(recordId);
+        lpaSummaryCache.clear();
         const existing = await PDCAModel.findByRecordId(recordId);
         if (!existing) return false;
 
@@ -721,6 +741,7 @@ class PDCAModel {
 
     static async restore(recordId, actor = 'System') {
         strippedSheetCache.delete(recordId);
+        lpaSummaryCache.clear();
         const existing = await PDCAModel.findByRecordIdIncludingDeleted(recordId);
         if (!existing) return false;
 
@@ -822,6 +843,7 @@ class PDCAModel {
 
     static async saveSheetRows(recordId, { changedRows = [], deletedRowIds = [], headerInfo = null, headerChanged = false } = {}, actor = 'System') {
         strippedSheetCache.delete(recordId);
+        lpaSummaryCache.clear();
         const nowIso = new Date().toISOString();
         let mergedHeader = headerInfo || null;
         let mergedRows = [];
@@ -910,6 +932,7 @@ class PDCAModel {
 
     static async saveSheet(recordId, sheet, actor = 'System') {
         strippedSheetCache.delete(recordId);
+        lpaSummaryCache.clear();
         const headerInfo = sheet.headerInfo || null;
         const rows = Array.isArray(sheet.rows) ? sheet.rows : (sheet.sheetData || []);
 

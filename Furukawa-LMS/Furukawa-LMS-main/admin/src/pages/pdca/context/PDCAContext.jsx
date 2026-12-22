@@ -50,7 +50,7 @@ function getInitialUserContext() {
   return { loading: true, departments: [], user: {}, section: {} };
 }
 
-export function PDCAProvider({ children }) {
+export function PDCAProvider({ children, skipInitialFetch = false }) {
   const [userContext, setUserContext] = useState(getInitialUserContext);
   const [loading, setLoading] = useState(false);
 
@@ -164,8 +164,9 @@ export function PDCAProvider({ children }) {
   }, []);
 
   useEffect(() => {
+    if (skipInitialFetch) return;
     refreshData();
-  }, [refreshData]);
+  }, [refreshData, skipInitialFetch]);
 
   useEffect(() => {
     const sync = event => {

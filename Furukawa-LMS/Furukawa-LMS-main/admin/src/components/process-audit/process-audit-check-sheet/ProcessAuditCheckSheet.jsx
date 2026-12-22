@@ -1000,56 +1000,62 @@ export default function ProcessAuditCheckSheet({
     }));
   };
 
+  const forwardingSheetPromiseRef = useRef(null);
+
   const forwardCheckPointToNcList = useCallback(async (cp) => {
-    if (!cp || !cp.checkPoint) return;
+    const checkPointText = String(cp?.checkPoint || '').trim();
+    if (!cp || !checkPointText) return;
     const unit = selectedUnit || doc?.unit || 'Bawal';
     const sheetUid = `nc_weekly_forwarded_${unit}`;
     const sourceCheckSheetId = String(doc?.id || 'default_check_sheet');
     const sourceCheckPointId = String(cp.id);
+    const rowUid = `nc_fwd_${unit}_${sourceCheckSheetId}_${sourceCheckPointId}`;
     const now = new Date();
     const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
     try {
-      const existingSheets = await processAuditApi.getNcSheets({ unit }).catch(() => []);
-      const foundSheet = Array.isArray(existingSheets)
-        ? existingSheets.find((s) => (s.sheet_uid || s.id) === sheetUid || s.topic === 'Process Audit Check Sheet - Forwarded NCs')
-        : null;
-      const targetSheetUid = foundSheet ? (foundSheet.sheet_uid || foundSheet.id) : sheetUid;
+      const ensureSheet = async () => {
+        const existingSheets = await processAuditApi.getNcSheets({ unit }).catch(() => []);
+        const foundSheet = Array.isArray(existingSheets)
+          ? existingSheets.find(
+              (s) =>
+                (s.sheet_uid || s.id) === sheetUid ||
+                s.title === 'Process Audit Check Sheet - Forwarded NCs'
+            )
+          : null;
+        if (foundSheet) return foundSheet.sheet_uid || foundSheet.id;
 
-      if (!foundSheet) {
         await processAuditApi.createNcSheet({
-          sheetUid: targetSheetUid,
+          sheetUid,
           unit,
-          topic: 'Process Audit Check Sheet - Forwarded NCs',
-          description: 'Automatically forwarded observations from Process Audit Check Sheet',
-          date: todayStr,
-          time: timeStr,
-          isForwardedFromCheckSheet: true,
+          year: now.getFullYear(),
+          monthIdx: now.getMonth(),
+          title: 'Process Audit Check Sheet - Forwarded NCs',
+          sheetDate: todayStr,
+        });
+        return sheetUid;
+      };
+
+      if (!forwardingSheetPromiseRef.current) {
+        forwardingSheetPromiseRef.current = ensureSheet().finally(() => {
+          forwardingSheetPromiseRef.current = null;
         });
       }
+      const targetSheetUid = await forwardingSheetPromiseRef.current;
 
       const existingRows = await processAuditApi.getNcRows({ sheetUid: targetSheetUid, unit }).catch(() => []);
-      const alreadyForwarded = Array.isArray(existingRows) && existingRows.some((r) => {
-        const meta = r.row_data || r.rowData || r;
-        return (
-          String(meta?.sourceCheckSheetId || '') === sourceCheckSheetId &&
-          String(meta?.sourceCheckPointId || '') === sourceCheckPointId
-        );
-      });
+      const alreadyForwarded = Array.isArray(existingRows) && existingRows.some((r) => String(r.id) === rowUid);
 
       if (alreadyForwarded) return;
 
       await processAuditApi.createNcRow({
-        rowUid: `nc_fwd_${unit}_${sourceCheckSheetId}_${sourceCheckPointId}`,
         sheetUid: targetSheetUid,
         unit,
-        scope: 'weekly',
-        auditDate: todayStr,
-        observations: String(cp.checkPoint || '').trim(),
-        statusCA: 'Open',
-        sourceCheckSheetId,
-        sourceCheckPointId,
+        row: {
+          id: rowUid,
+          auditDate: todayStr,
+          observations: checkPointText,
+        },
       });
 
       showToast?.('✓ Observation forwarded to NC-List → Weekly');

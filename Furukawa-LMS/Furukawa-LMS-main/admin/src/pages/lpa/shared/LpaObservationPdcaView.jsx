@@ -159,6 +159,7 @@ function LpaObservationPdcaView({
                             }
                           } catch { }
 
+                          const isRowsLoaded = rows.length > 0;
                           const activeCount = rows.filter(r =>
                             Boolean(
                               r.observation?.trim() ||
@@ -185,19 +186,44 @@ function LpaObservationPdcaView({
                               <td className="px-4 py-4 text-slate-700">{sh.unit || selectedUnit || 'Bawal'}</td>
                               <td className="px-4 py-4 text-slate-700">{sh.department || (activeSection === 'assembly' ? 'Assembly' : 'C&C')}</td>
                               <td className="px-4 py-4 text-slate-700">
-                                {activeCount > 0 ? (
-                                  <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                                    {activeCount} active observation{activeCount === 1 ? '' : 's'} ({rows.length} total rows)
-                                  </span>
+                                {isRowsLoaded ? (
+                                  activeCount > 0 ? (
+                                    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                                      {activeCount} active observation{activeCount === 1 ? '' : 's'} ({rows.length} total rows)
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-50 text-slate-600 border border-slate-200">
+                                      {rows.length || 10} rows (Click to add observations)
+                                    </span>
+                                  )
                                 ) : (
                                   <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-50 text-slate-600 border border-slate-200">
-                                    {rows.length || 10} rows (Click to add observations)
+                                    Click Open to load observations
                                   </span>
                                 )}
                               </td>
                               <td className="px-4 py-4 text-slate-700">
                                 <div className="grid grid-cols-2 gap-1.5 min-w-[215px]">
-                                  {(() => {
+                                  {!isRowsLoaded ? (
+                                    <>
+                                      <span className="inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+                                        <span>In-progress</span>
+                                        <span className="px-1.5 py-0.5 rounded bg-amber-100/80 text-amber-900 font-bold text-[10px] leading-none">—</span>
+                                      </span>
+                                      <span className="inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                                        <span>Done</span>
+                                        <span className="px-1.5 py-0.5 rounded bg-emerald-100/80 text-emerald-900 font-bold text-[10px] leading-none">—</span>
+                                      </span>
+                                      <span className="inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
+                                        <span>Delay</span>
+                                        <span className="px-1.5 py-0.5 rounded bg-rose-100/80 text-rose-900 font-bold text-[10px] leading-none">—</span>
+                                      </span>
+                                      <span className="inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">
+                                        <span>Not-Started</span>
+                                        <span className="px-1.5 py-0.5 rounded bg-blue-100/80 text-blue-900 font-bold text-[10px] leading-none">—</span>
+                                      </span>
+                                    </>
+                                  ) : (() => {
                                     const sourceRows = rows.length > 0
                                       ? rows
                                       : resolvePDCASheetRows(sh, sh.isDefault ? (pdcaTopic?.sheet?.rows || []) : []);

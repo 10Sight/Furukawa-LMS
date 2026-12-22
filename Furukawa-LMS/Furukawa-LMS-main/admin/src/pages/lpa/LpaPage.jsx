@@ -22,7 +22,7 @@ import CreateLpaModal from '../../components/lpa/CreateLpaModal';
 import { usePDCA } from '@hooks/pdca/usePDCA.js';
 import { PDCAProvider } from '../pdca/context/PDCAContext';
 import { getLpaPdcaTopic, saveLpaPdcaSnapshot, extractObservationsFromSheet, createEmptyPdcaRow, getWorksheetScore, getWorksheetScoresList } from './lpaPdcaUtils';
-import { isRecordCreator, isUserInSameDepartmentAsRecord, canEditRecord, resolvePDCASheetRows, getPDCASheetStatusSummary, getUserDepartments, getUserPrimaryDepartment, getUserPrimarySection } from '@pages/pdca/data/recordFilters.js';
+import { isRecordCreator, isUserInSameDepartmentAsRecord, canEditRecord, resolvePDCASheetRows, getPDCASheetStatusSummary, getUserPrimaryDepartment, getUserPrimarySection } from '@pages/pdca/data/recordFilters.js';
 import LpaTable from '../../components/lpa/LpaTable';
 import LpaGraphSection from '../../components/lpa/LpaGraphSection';
 import LpaGraphPage from './graph/LpaGraphPage';
@@ -179,6 +179,8 @@ function LpaPageContent({ viewContext }) {
       setIsPdcaLoading(true);
       const res = await pdcaApi.getRecords({ limit: 100 });
       const recordsList = (Array.isArray(res) ? res : (res?.records || [])).filter(r => !isDummyLpaPdcaSheet(r));
+      setBackendPdcaSheets(recordsList);
+      setIsPdcaLoading(false);
 
       const currentUnit = selectedUnit || 'Bawal';
       const assemblyId = `PDCA-LPA-ASSEMBLY-${currentUnit}`;
@@ -193,24 +195,30 @@ function LpaPageContent({ viewContext }) {
             (r?.status && r?.status !== 'Not-Started') || r?.staffEmployee?.trim() || r?.department?.trim()
           ));
           if (hasContent) {
-            recordsList.push({
-              id: assemblyId,
-              recordId: assemblyId,
-              topic: sh?.headerInfo?.topicName || 'Assembly - LPA Observation (PDCA)',
-              plant: currentUnit,
-              department: 'Assembly',
-              category: 'assembly',
-              lpaCategory: 'assembly',
-              date: sh?.rows?.find(r => r?.date?.trim())?.date?.trim() || todayIso,
-              createdBy: sh?.createdBy,
-              createdById: sh?.createdById,
-              sheet: sh
+            setBackendPdcaSheets(prev => {
+              if (prev.some(r => String(r?.id || r?.recordId || '').trim().toUpperCase() === assemblyId.toUpperCase())) {
+                return prev;
+              }
+              return [
+                ...prev,
+                {
+                  id: assemblyId,
+                  recordId: assemblyId,
+                  topic: sh?.headerInfo?.topicName || 'Assembly - LPA Observation (PDCA)',
+                  plant: currentUnit,
+                  department: 'Assembly',
+                  category: 'assembly',
+                  lpaCategory: 'assembly',
+                  date: sh?.rows?.find(r => r?.date?.trim())?.date?.trim() || todayIso,
+                  createdBy: sh?.createdBy,
+                  createdById: sh?.createdById,
+                  sheet: sh
+                }
+              ];
             });
           }
         } catch { /* No fallback Assembly sheet in pdca_sheets */ }
       }
-
-      setBackendPdcaSheets(recordsList);
     } catch (err) {
       console.warn('Could not fetch backend PDCA records:', err);
     } finally {
@@ -464,13 +472,53 @@ function LpaPageContent({ viewContext }) {
   const hasExplicitPdcaTab = userPermissions.includes('lpa:observation_pdca');
   const canAccessPdcaTab = Boolean(isAdmin || hasPermission('lpa:manage') || hasPermission('pdca:read') || hasExplicitPdcaTab || (!hasExplicitPdcaTab && !userPermissions.includes('lpa:lpa_tab_only')));
 
-  const isQualityDepartmentUser = useMemo(() => {
-    if (!effectiveAuthUser) return false;
-    return getUserDepartments(effectiveAuthUser).includes('quality');
+  const explicitUserDepartments = useMemo(() => {
+    if (!effectiveAuthUser) return [];
+    const depts = [];
+    const addVal = (val) => {
+      if (!val) return;
+      if (Array.isArray(val)) {
+        val.forEach(addVal);
+        return;
+      }
+      if (typeof val === 'object') {
+        addVal(val.name || val.department || val.deptName || val.departmentName || val.label);
+        return;
+      }
+      const str = String(val).trim();
+      if (str && !/^\d+$/.test(str) && str.toLowerCase() !== 'cft') {
+        depts.push(str.toLowerCase());
+      }
+    };
+    addVal(effectiveAuthUser.deptName);
+    addVal(effectiveAuthUser.department);
+    addVal(effectiveAuthUser.departmentName);
+    addVal(effectiveAuthUser.departments);
+    addVal(effectiveAuthUser.actualDeptName);
+    if (depts.length === 0) {
+      const primary = getUserPrimaryDepartment(effectiveAuthUser);
+      if (primary) addVal(primary);
+    }
+    return depts;
   }, [effectiveAuthUser]);
 
+  const isQualityDepartmentUser = useMemo(() => {
+    return explicitUserDepartments.some((d) =>
+      d.includes('quality') || d === 'qa' || d === 'qc' || d.includes('qa ') || d.includes('qc ')
+    );
+  }, [explicitUserDepartments]);
+
+  const isSuperAdminWithoutOtherDept = useMemo(() => {
+    const isSuperAdmin = Boolean(
+      String(effectiveAuthUser?.role || '').toUpperCase() === 'SUPERADMIN' ||
+      String(effectiveAuthUser?.customRole?.targetLayout || '').toLowerCase() === 'superadmin'
+    );
+    if (!isSuperAdmin) return false;
+    return explicitUserDepartments.length === 0 || isQualityDepartmentUser;
+  }, [effectiveAuthUser, explicitUserDepartments, isQualityDepartmentUser]);
+
   const canCreateLpa = Boolean(
-    isAdmin ||
+    isSuperAdminWithoutOtherDept ||
     (isQualityDepartmentUser &&
       !userPermissions.includes('lpa:no_create') &&
       !userPermissions.includes('lpa:read_only'))
@@ -688,7 +736,7 @@ function LpaPageContent({ viewContext }) {
 
   const handleOpenCreateModal = () => {
     if (!canCreateLpa) {
-      setMessage({ error: true, text: 'Only Quality Department employees or administrators can create LPA check sheets.' });
+      setMessage({ error: true, text: 'Only Quality Department employees can create LPA check sheets.' });
       return;
     }
     if (!selectedUnit) {
@@ -700,7 +748,7 @@ function LpaPageContent({ viewContext }) {
 
   const handleConfirmCreateLPA = async (formData) => {
     if (!canCreateLpa) {
-      setMessage({ error: true, text: 'Only Quality Department employees or administrators can create LPA check sheets.' });
+      setMessage({ error: true, text: 'Only Quality Department employees can create LPA check sheets.' });
       return;
     }
     setIsCreateModalOpen(false);
@@ -1654,8 +1702,10 @@ function LpaPageContent({ viewContext }) {
           {selectedUnit && renderSectionTabs('LPA Observation PDCA pages')}
         </div>
       </div>
-      {!loading && selectedUnit && canAccessPdcaTab && ['assembly', 'cc'].includes(activeSection) && (
-        activeSection === 'assembly' ? (
+      {selectedUnit && canAccessPdcaTab && ['assembly', 'cc'].includes(activeSection) && (
+        isPdcaLoading && visiblePdcaSheets.length === 0 ? (
+          <p role="status" className="text-sm text-slate-500">Loading PDCA sheets…</p>
+        ) : activeSection === 'assembly' ? (
           <LpaAssemblyPdcaPage
             selectedUnit={selectedUnit}
             searchQuery={searchQuery}

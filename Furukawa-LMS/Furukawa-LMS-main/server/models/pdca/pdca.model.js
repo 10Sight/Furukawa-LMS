@@ -432,18 +432,24 @@ class PDCAModel {
             }
 
             const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
-            const selectCols = (omitImages || summaryOnly)
-                ? 'r.*, s.headerInfo, s.updatedAt AS sheetUpdatedAt'
-                : 'r.*, s.headerInfo, s.sheetData';
-            const query = `
-                SELECT ${selectCols}
-                FROM pdca_records r
-                LEFT JOIN pdca_sheets s ON r.recordId = s.pdcaRecordId
-                ${whereSql}
-                ORDER BY r.id DESC
-                OFFSET ${offset} ROWS
-                FETCH NEXT ${parseInt(limit, 10)} ROWS ONLY
-            `;
+            const query = summaryOnly
+                ? `
+                    SELECT r.id, r.recordId, r.topic, r.plant, r.scope, r.department, r.section, r.sectionId, r.date, r.time, r.createdBy, r.createdById, r.isSelf, r.createdAt, r.updatedAt
+                    FROM pdca_records r
+                    ${whereSql}
+                    ORDER BY r.id DESC
+                    OFFSET ${offset} ROWS
+                    FETCH NEXT ${parseInt(limit, 10)} ROWS ONLY
+                `
+                : `
+                    SELECT ${omitImages ? 'r.*, s.headerInfo, s.updatedAt AS sheetUpdatedAt' : 'r.*, s.headerInfo, s.sheetData'}
+                    FROM pdca_records r
+                    LEFT JOIN pdca_sheets s ON r.recordId = s.pdcaRecordId
+                    ${whereSql}
+                    ORDER BY r.id DESC
+                    OFFSET ${offset} ROWS
+                    FETCH NEXT ${parseInt(limit, 10)} ROWS ONLY
+                `;
             const [rows] = await executeQuery(query, params);
             if (rows && rows.length > 0) {
                 if (summaryOnly) {

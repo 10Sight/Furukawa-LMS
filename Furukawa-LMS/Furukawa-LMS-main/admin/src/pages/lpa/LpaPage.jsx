@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
 import { useOutletContext, useNavigate, useLocation } from 'react-router-dom';
@@ -7,18 +7,18 @@ import { Upload, Save, ArrowLeft, ZoomIn, ZoomOut, Trash2, Search, Download, Che
 import { listLPAWorkbooks, createLPAWorkbook, saveLPAWorkbook, deleteLPAWorkbook } from './lpaStore';
 import { confirmFormDeletion } from '@components/shared/confirmFormDeletion';
 import { columnName, editLPACell, importLPAWorkbook, extractWorkbookMetadata } from './lpaWorkbook';
-import AssemblySheet from '../../components/lpa/AssemblySheet';
 import { isAssemblyCheckSheet, upgradeAssemblyRecord, createBlankAssemblySheet, getActiveAuditColumns, syncSheetWithLatestSameDaySources, normalizeSourceSheets, sheetHasData } from '../../components/lpa/assemblySheetUtils';
-import CcSheet from '../../components/lpa/CcSheet';
 import assemblyTemplate from './assemblyTemplate.json' with { type: 'json' };
 import { ccTemplate, isCcCheckSheet, upgradeCcTemplateRecord, createBlankCcSheet } from './ccTemplate';
 import lpaApi from '@/services/api/lpaApi.js';
 import pdcaApi from '@/services/api/pdcaApi.js';
-import PDCASheet from '../../components/pdca/PDCASheet';
-import AddPDCAModal from '../../components/pdca/AddPDCAModal';
-import SendMailModal from '../../components/common/SendMailModal';
-import RecycleBinModal from '../../components/common/RecycleBinModal';
-import CreateLpaModal from '../../components/lpa/CreateLpaModal';
+const AssemblySheet = lazy(() => import('../../components/lpa/AssemblySheet'));
+const CcSheet = lazy(() => import('../../components/lpa/CcSheet'));
+const PDCASheet = lazy(() => import('../../components/pdca/PDCASheet'));
+const AddPDCAModal = lazy(() => import('../../components/pdca/AddPDCAModal'));
+const SendMailModal = lazy(() => import('../../components/common/SendMailModal'));
+const RecycleBinModal = lazy(() => import('../../components/common/RecycleBinModal'));
+const CreateLpaModal = lazy(() => import('../../components/lpa/CreateLpaModal'));
 import { usePDCA } from '@hooks/pdca/usePDCA.js';
 import { PDCAProvider } from '../pdca/context/PDCAContext';
 import { getLpaPdcaTopic, saveLpaPdcaSnapshot, extractObservationsFromSheet, createEmptyPdcaRow, getWorksheetScore, getWorksheetScoresList } from './lpaPdcaUtils';
@@ -199,6 +199,9 @@ function LpaPageContent({ viewContext }) {
     } catch { }
   }, [selectedUnit]);
 
+  const hasTriggeredInitialWorkbooksLoadRef = useRef(false);
+  const loadRef = useRef(null);
+
   const loadBackendPdcaSheets = useCallback(async () => {
     const currentUnit = selectedUnit || 'Bawal';
     const cacheKey = `lpa_pdca_list_cache_${currentUnit}`;
@@ -215,6 +218,10 @@ function LpaPageContent({ viewContext }) {
       console.warn('Could not fetch backend PDCA records:', err);
     } finally {
       setIsPdcaLoading(false);
+      if (!hasTriggeredInitialWorkbooksLoadRef.current && loadRef.current) {
+        hasTriggeredInitialWorkbooksLoadRef.current = true;
+        loadRef.current();
+      }
     }
   }, [selectedUnit]);
 
@@ -297,6 +304,7 @@ function LpaPageContent({ viewContext }) {
   }, [uploadDraftKey]);
 
   const load = useCallback(async () => {
+    hasTriggeredInitialWorkbooksLoadRef.current = true;
     setLoading(true);
     try {
       const allWorkbooks = await listLPAWorkbooks(userId);
@@ -309,11 +317,14 @@ function LpaPageContent({ viewContext }) {
       setLoading(false);
     }
   }, [userId]);
+  loadRef.current = load;
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      load();
-    }, 350);
+      if (!hasTriggeredInitialWorkbooksLoadRef.current) {
+        load();
+      }
+    }, 1500);
     return () => clearTimeout(timer);
   }, [load]);
 
@@ -1534,26 +1545,28 @@ function LpaPageContent({ viewContext }) {
   if (isPdcaFormOpen && pdcaTopic) return (
     <div className="fixed inset-0 z-40 h-dvh w-full bg-white text-slate-800 flex flex-col overflow-hidden p-1.5 sm:p-2 pb-0.5 sm:pb-1">
       <PdcaErrorBoundary onBack={handleBackFromPDCA}>
-        <PDCASheet
-          key={pdcaTopic.id}
-          topic={pdcaTopic}
-          onBack={handleBackFromPDCA}
-          onSave={handleSavePDCA}
-          currentDate={pdcaDate}
-          onDateChange={setPdcaDate}
-          currentUser={effectiveAuthUser}
-          isAdmin={isAdmin}
-          isCreator={isRecordCreator(pdcaTopic, effectiveAuthUser)}
-          companionLpaPdcaSheets={companionLpaPdcaSheets}
-          emailPdcaSheets={[{
-            id: pdcaTopic.id,
-            title: pdcaTopic.topic,
-            topic: pdcaTopic.topic,
-            section: activeSection,
-            unit: pdcaTopic.plant || selectedUnit,
-            date: pdcaDate
-          }]}
-        />
+        <Suspense fallback={<div className="flex items-center justify-center h-full text-sm text-slate-500">Loading PDCA Sheet...</div>}>
+          <PDCASheet
+            key={pdcaTopic.id}
+            topic={pdcaTopic}
+            onBack={handleBackFromPDCA}
+            onSave={handleSavePDCA}
+            currentDate={pdcaDate}
+            onDateChange={setPdcaDate}
+            currentUser={effectiveAuthUser}
+            isAdmin={isAdmin}
+            isCreator={isRecordCreator(pdcaTopic, effectiveAuthUser)}
+            companionLpaPdcaSheets={companionLpaPdcaSheets}
+            emailPdcaSheets={[{
+              id: pdcaTopic.id,
+              title: pdcaTopic.topic,
+              topic: pdcaTopic.topic,
+              section: activeSection,
+              unit: pdcaTopic.plant || selectedUnit,
+              date: pdcaDate
+            }]}
+          />
+        </Suspense>
       </PdcaErrorBoundary>
     </div>
   );
@@ -1578,18 +1591,9 @@ function LpaPageContent({ viewContext }) {
       {message && <div className="w-full">{status}</div>}
     </div>
     <div className="flex-1 min-h-0 overflow-auto overscroll-contain">
-      {editor.section === 'assembly' && isAssemblyCheckSheet(sheet) ? <div style={{ zoom: `${zoom}%` }}>
-        <AssemblySheet
-          sheet={sheet}
-          editor={editor}
-          disabled={busy || !canEditCurrentRecord}
-          onChange={changeCell}
-          onMetadataChange={updateSheetMetadata}
-          isAdmin={isAdmin}
-        />
-      </div> : editor.section === 'cc' && isCcCheckSheet(sheet) ? <div className="cc-form-stage">
-        <div style={{ zoom: `${zoom}%` }}>
-          <CcSheet
+      <Suspense fallback={<div className="flex items-center justify-center h-full text-sm text-slate-500 p-8">Loading sheet...</div>}>
+        {editor.section === 'assembly' && isAssemblyCheckSheet(sheet) ? <div style={{ zoom: `${zoom}%` }}>
+          <AssemblySheet
             sheet={sheet}
             editor={editor}
             disabled={busy || !canEditCurrentRecord}
@@ -1597,10 +1601,21 @@ function LpaPageContent({ viewContext }) {
             onMetadataChange={updateSheetMetadata}
             isAdmin={isAdmin}
           />
-        </div>
-      </div> : <div style={{ zoom: `${zoom}%` }} className="min-w-full w-max">
-        <LpaTable sheet={sheet} onChange={changeCell} disabled={busy || !canEditCurrentRecord} zoom={zoom} />
-      </div>}
+        </div> : editor.section === 'cc' && isCcCheckSheet(sheet) ? <div className="cc-form-stage">
+          <div style={{ zoom: `${zoom}%` }}>
+            <CcSheet
+              sheet={sheet}
+              editor={editor}
+              disabled={busy || !canEditCurrentRecord}
+              onChange={changeCell}
+              onMetadataChange={updateSheetMetadata}
+              isAdmin={isAdmin}
+            />
+          </div>
+        </div> : <div style={{ zoom: `${zoom}%` }} className="min-w-full w-max">
+          <LpaTable sheet={sheet} onChange={changeCell} disabled={busy || !canEditCurrentRecord} zoom={zoom} />
+        </div>}
+      </Suspense>
     </div>
 
     {/* Unsaved Changes Confirmation Modal */}
@@ -1842,25 +1857,33 @@ function LpaPageContent({ viewContext }) {
       {!loading && message?.error && <button type="button" onClick={load} className={button}>Reload Saved Workbooks</button>}
 
       {/* Add / Edit PDCA Modal */}
-      <AddPDCAModal
-        isOpen={pdcaModalMode !== null}
-        onClose={() => setPdcaModalMode(null)}
-        defaultPlant={selectedUnit}
-        defaultScope="Company"
-        onAdd={handleSaveNewPdca}
-        editData={pdcaModalMode !== 'add' ? pdcaModalMode : null}
-        onUpdate={handleUpdatePdca}
-      />
+      {pdcaModalMode !== null && (
+        <Suspense fallback={null}>
+          <AddPDCAModal
+            isOpen={pdcaModalMode !== null}
+            onClose={() => setPdcaModalMode(null)}
+            defaultPlant={selectedUnit}
+            defaultScope="Company"
+            onAdd={handleSaveNewPdca}
+            editData={pdcaModalMode !== 'add' ? pdcaModalMode : null}
+            onUpdate={handleUpdatePdca}
+          />
+        </Suspense>
+      )}
 
       {/* Create LPA Modal */}
-      <CreateLpaModal
-        isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
-        onCreate={handleConfirmCreateLPA}
-        initialSection={activeSection}
-        initialUnit={selectedUnit}
-        initialDate={pdcaDate}
-      />
+      {isCreateModalOpen && (
+        <Suspense fallback={null}>
+          <CreateLpaModal
+            isOpen={isCreateModalOpen}
+            onClose={() => setIsCreateModalOpen(false)}
+            onCreate={handleConfirmCreateLPA}
+            initialSection={activeSection}
+            initialUnit={selectedUnit}
+            initialDate={pdcaDate}
+          />
+        </Suspense>
+      )}
 
       {/* Create New PDCA Sheet Modal - Available to all users */}
       {isCreatePdcaModalOpen && (
@@ -1946,40 +1969,48 @@ function LpaPageContent({ viewContext }) {
             document.body
           ) : null
       )}
-      <SendMailModal
-        isOpen={isSendMailOpen}
-        onClose={() => setIsSendMailOpen(false)}
-        formType={activeSection === 'cc' ? 'cc' : 'assembly'}
-        pdcaOnly={false}
-        title={`${activeSection === 'cc' ? 'C&C' : 'Assembly'} LPA Sheet`}
-        metadata={{ auditDate: pdcaDate, unit: selectedUnit, section: activeSection, sectionName: activeSection === 'cc' ? 'C&C' : 'Assembly' }}
-        pdcaLabel="LPA Observation PDCA"
-        assemblySheets={visibleRecords}
-        pdcaSheets={emailPdcaSheets}
-        onViewAssemblySheet={({ record, sheetIndex: selectedSheetIndex }) => {
-          setIsSendMailOpen(false);
-          openSheet(record, selectedSheetIndex);
-        }}
-        onViewPDCASheet={sheet => {
-          setIsSendMailOpen(false);
-          if (sheet.source === 'lpa') {
-            handleOpenSpecificPdcaSheet(sheet);
-          } else {
-            navigate(`/cms/pdca?sheet=${encodeURIComponent(sheet.id || sheet._id)}`);
-          }
-        }}
-      />
-      <RecycleBinModal
-        isOpen={isRecycleBinOpen}
-        onClose={() => setIsRecycleBinOpen(false)}
-        title="LPA Recycle Bin"
-        subtitle="Deleted LPA sheets are stored here. You can restore or permanently delete them."
-        items={recycleBinItems}
-        loading={recycleBinLoading}
-        canPermanentDelete
-        onRestore={handleRestoreLPA}
-        onPermanentDelete={handlePermanentDeleteLPA}
-      />
+      {isSendMailOpen && (
+        <Suspense fallback={null}>
+          <SendMailModal
+            isOpen={isSendMailOpen}
+            onClose={() => setIsSendMailOpen(false)}
+            formType={activeSection === 'cc' ? 'cc' : 'assembly'}
+            pdcaOnly={false}
+            title={`${activeSection === 'cc' ? 'C&C' : 'Assembly'} LPA Sheet`}
+            metadata={{ auditDate: pdcaDate, unit: selectedUnit, section: activeSection, sectionName: activeSection === 'cc' ? 'C&C' : 'Assembly' }}
+            pdcaLabel="LPA Observation PDCA"
+            assemblySheets={visibleRecords}
+            pdcaSheets={emailPdcaSheets}
+            onViewAssemblySheet={({ record, sheetIndex: selectedSheetIndex }) => {
+              setIsSendMailOpen(false);
+              openSheet(record, selectedSheetIndex);
+            }}
+            onViewPDCASheet={sheet => {
+              setIsSendMailOpen(false);
+              if (sheet.source === 'lpa') {
+                handleOpenSpecificPdcaSheet(sheet);
+              } else {
+                navigate(`/cms/pdca?sheet=${encodeURIComponent(sheet.id || sheet._id)}`);
+              }
+            }}
+          />
+        </Suspense>
+      )}
+      {isRecycleBinOpen && (
+        <Suspense fallback={null}>
+          <RecycleBinModal
+            isOpen={isRecycleBinOpen}
+            onClose={() => setIsRecycleBinOpen(false)}
+            title="LPA Recycle Bin"
+            subtitle="Deleted LPA sheets are stored here. You can restore or permanently delete them."
+            items={recycleBinItems}
+            loading={recycleBinLoading}
+            canPermanentDelete
+            onRestore={handleRestoreLPA}
+            onPermanentDelete={handlePermanentDeleteLPA}
+          />
+        </Suspense>
+      )}
     </div>
   </div>;
 }

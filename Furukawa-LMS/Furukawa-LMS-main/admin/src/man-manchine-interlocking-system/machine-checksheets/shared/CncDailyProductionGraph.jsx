@@ -942,13 +942,12 @@ export default function CncDailyProductionGraph({
               const hourlyRows = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7', 'h8'].map((hk, idx) => {
                 const slot = (shiftSlots[idx] ?? '').trim();
                 const ord = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'][idx];
-                const slotHrs = slot ? getSlotDurationHours(slot) : 0;
                 return {
                   hour: slot ? `${ord} Hr (${slot})` : `${ord} Hr`,
                   shortHour: `${ord} Hr`,
                   slotTime: slot,
                   production: Number(hourlySummary?.hours?.[hk] || 0),
-                  activeTarget: slotHrs > 0 ? Math.round(targetJph * slotHrs) : 0,
+                  activeTarget: slot ? Math.round(targetJph) : 0,
                 };
               });
               const slotByHour = new Map(hourlyRows.map((r) => [r.shortHour, r.slotTime]));
@@ -1018,7 +1017,7 @@ export default function CncDailyProductionGraph({
                     </span>
                     <span className="inline-flex items-center gap-2">
                       <span className="w-5 h-[3.5px] rounded bg-slate-900 inline-block" />
-                      Hourly Target ({targetJph.toLocaleString()} JPH &times; Slot Hrs)
+                      Hourly Target ({targetJph.toLocaleString()} JPH / hr)
                     </span>
                   </div>
                 </>

@@ -2559,10 +2559,13 @@ export default function PDCASheet({
     } catch { }
   }, [remarksWidth, colScope]);
 
+  const [isHydratingSheet, setIsHydratingSheet] = useState(false);
+
   // Load saved sheet from backend on mount or when topic ID changes
   useEffect(() => {
     if (!topic?.id) return;
     let active = true;
+    setIsHydratingSheet(true);
     pdcaApi.getSheet(topic.id).then(savedSheet => {
       if (!active || !savedSheet) return;
       // If user has already started typing in this session, protect their in-progress work
@@ -2643,6 +2646,8 @@ export default function PDCASheet({
     }).catch(err => {
       console.warn('Could not fetch sheet from backend:', err);
       isInternalUpdateRef.current = false;
+    }).finally(() => {
+      if (active) setIsHydratingSheet(false);
     });
     return () => { active = false; };
   }, [topic?.id]);
@@ -6573,6 +6578,12 @@ export default function PDCASheet({
               <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-300 text-blue-800 text-xs font-bold shadow-2xs">
                 <User className="w-3.5 h-3.5 text-blue-600" />
                 <span>Responsible Staff Mode</span>
+              </span>
+            )}
+            {isHydratingSheet && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold">
+                <span className="h-2 w-2 rounded-full bg-blue-600 animate-ping" />
+                <span>Loading sheet data...</span>
               </span>
             )}
             {effectiveReadOnly && (

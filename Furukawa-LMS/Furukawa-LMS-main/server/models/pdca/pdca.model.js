@@ -400,7 +400,7 @@ class PDCAModel {
         return await PDCAModel.findByRecordId(recordId);
     }
 
-    static async findAll({ plant, scope, search, lpaOnly = false, omitImages = false, page = 1, limit = 100 } = {}) {
+    static async findAll({ plant, scope, search, lpaOnly = false, omitImages = false, summaryOnly = false, page = 1, limit = 100 } = {}) {
         const dbActive = await isDbConnected();
         if (dbActive) {
             let whereClauses = ["isDeleted = 0", "recordId NOT IN ('PDCA-LPA-CC-Bawal')"];
@@ -432,7 +432,7 @@ class PDCAModel {
             }
 
             const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
-            const selectCols = omitImages
+            const selectCols = (omitImages || summaryOnly)
                 ? 'r.*, s.headerInfo, s.updatedAt AS sheetUpdatedAt'
                 : 'r.*, s.headerInfo, s.sheetData';
             const query = `
@@ -446,6 +446,19 @@ class PDCAModel {
             `;
             const [rows] = await executeQuery(query, params);
             if (rows && rows.length > 0) {
+                if (summaryOnly) {
+                    const records = rows.map(r => PDCAModel.formatRecord({ ...r, sheetData: [] }, { summaryOnly: true }));
+                    if (lpaOnly) {
+                        total = records.length;
+                    }
+                    return {
+                        records,
+                        total,
+                        page: parseInt(page, 10),
+                        limit: parseInt(limit, 10),
+                        totalPages: Math.ceil(total / parseInt(limit, 10))
+                    };
+                }
                 if (omitImages) {
                     const missingIds = [];
                     for (const r of rows) {
@@ -1274,7 +1287,7 @@ class PDCAModel {
     }
 
     // Helper formatter
-    static formatRecord(row) {
+    static formatRecord(row, { summaryOnly = false } = {}) {
         let createdBy = null;
         let assignedMembers = [];
         let lpaSource = null;
@@ -1285,9 +1298,11 @@ class PDCAModel {
         try { assignedMembers = row.assignedMembers ? (typeof row.assignedMembers === 'string' ? JSON.parse(row.assignedMembers) : row.assignedMembers) : []; } catch { }
         try { lpaSource = row.lpaSource ? (typeof row.lpaSource === 'string' ? JSON.parse(row.lpaSource) : row.lpaSource) : null; } catch { }
         try { headerInfo = row.headerInfo ? (typeof row.headerInfo === 'string' ? JSON.parse(row.headerInfo) : row.headerInfo) : null; } catch { }
-        try { rows = row.sheetData ? (typeof row.sheetData === 'string' ? JSON.parse(row.sheetData) : row.sheetData) : []; } catch { }
-        if (!Array.isArray(rows) || rows.length === 0) {
-            rows = createDefaultRows(10);
+        if (!summaryOnly) {
+            try { rows = row.sheetData ? (typeof row.sheetData === 'string' ? JSON.parse(row.sheetData) : row.sheetData) : []; } catch { }
+            if (!Array.isArray(rows) || rows.length === 0) {
+                rows = createDefaultRows(10);
+            }
         }
 
         let createdById = row.createdById ? String(row.createdById) : null;

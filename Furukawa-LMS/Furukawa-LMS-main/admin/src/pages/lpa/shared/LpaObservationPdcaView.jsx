@@ -135,23 +135,10 @@ function LpaObservationPdcaView({
                         });
 
                         if (filteredSheets.length === 0) {
-                          if (isPdcaLoading) {
-                            return Array.from({ length: 3 }).map((_, skIdx) => (
-                              <tr key={`pdca-skeleton-${skIdx}`} className="animate-pulse">
-                                <td className="px-4 py-4"><div className="h-4 w-6 rounded bg-slate-200" /></td>
-                                <td className="px-4 py-4"><div className="h-4 w-44 rounded bg-slate-200" /></td>
-                                <td className="px-4 py-4"><div className="h-4 w-16 rounded bg-slate-200" /></td>
-                                <td className="px-4 py-4"><div className="h-4 w-20 rounded bg-slate-200" /></td>
-                                <td className="px-4 py-4"><div className="h-6 w-36 rounded-full bg-slate-200" /></td>
-                                <td className="px-4 py-4"><div className="h-10 w-full rounded bg-slate-200" /></td>
-                                <td className="px-3 py-3"><div className="h-7 w-16 mx-auto rounded-lg bg-slate-200" /></td>
-                              </tr>
-                            ));
-                          }
                           return (
                             <tr>
                               <td colSpan={7} className="p-8 text-center text-sm text-slate-500">
-                                No PDCA sheets matching current filters.
+                                {isPdcaLoading ? 'Fetching LPA Observation sheets...' : 'No PDCA sheets matching current filters.'}
                               </td>
                             </tr>
                           );
@@ -202,9 +189,13 @@ function LpaObservationPdcaView({
                                   <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
                                     {activeCount} active observation{activeCount === 1 ? '' : 's'} ({rows.length} total rows)
                                   </span>
+                                ) : rows.length === 0 ? (
+                                  <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-50 text-slate-600 border border-slate-200">
+                                    Open sheet to load observations
+                                  </span>
                                 ) : (
                                   <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-50 text-slate-600 border border-slate-200">
-                                    {rows.length || 10} rows (Click to add observations)
+                                    {rows.length} rows (Click to add observations)
                                   </span>
                                 )}
                               </td>

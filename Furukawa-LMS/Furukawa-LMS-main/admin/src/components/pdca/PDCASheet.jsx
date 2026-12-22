@@ -2560,14 +2560,25 @@ export default function PDCASheet({
   }, [remarksWidth, colScope]);
 
   const [isHydratingSheet, setIsHydratingSheet] = useState(false);
+  const [serverDoneCount, setServerDoneCount] = useState(0);
+  const hasLoadedFullSheetRef = useRef(false);
 
   // Load saved sheet from backend on mount or when topic ID changes
   useEffect(() => {
     if (!topic?.id) return;
     let active = true;
+    hasLoadedFullSheetRef.current = false;
+    setServerDoneCount(0);
     setIsHydratingSheet(true);
-    pdcaApi.getSheet(topic.id).then(savedSheet => {
+    const initialParams = isLpaObservationSheet && !showDoneRows
+      ? { limit: 200, excludeDone: true }
+      : {};
+    pdcaApi.getSheet(topic.id, initialParams).then(savedSheet => {
       if (!active || !savedSheet) return;
+      if (typeof savedSheet.doneCount === 'number') {
+        setServerDoneCount(savedSheet.doneCount);
+      }
+      hasLoadedFullSheetRef.current = !savedSheet.isPartial;
       // If user has already started typing in this session, protect their in-progress work
       if (isDirtyRef.current || userHasEditedRef.current) return;
       isInternalUpdateRef.current = true;
@@ -2604,7 +2615,7 @@ export default function PDCASheet({
           setRows(finalRows);
         });
         try {
-          if (typeof window !== 'undefined' && window.localStorage && topic?.id) {
+          if (!savedSheet.isPartial && typeof window !== 'undefined' && window.localStorage && topic?.id) {
             const payload = JSON.stringify({
               rows: finalRows,
               headerInfo: finalHeader
@@ -6638,10 +6649,47 @@ export default function PDCASheet({
               <span>Send Mail</span>
             </button>
             {/* Done Rows Visibility Toggle Button */}
-            {liveCumulativeStats.done > 0 && (
+            {(serverDoneCount > 0 || liveCumulativeStats.done > 0) && (
               <button
                 type="button"
-                onClick={() => startTransition(() => setShowDoneRows(prev => !prev))}
+                onClick={async () => {
+                  const nextShow = !showDoneRows;
+                  startTransition(() => setShowDoneRows(nextShow));
+                  if (nextShow && isLpaObservationSheet && !hasLoadedFullSheetRef.current && topic?.id) {
+                    setIsHydratingSheet(true);
+                    try {
+                      const fullSheet = await pdcaApi.getSheet(topic.id);
+                      if (fullSheet && Array.isArray(fullSheet.rows) && fullSheet.rows.length > 0) {
+                        const normalizedFull = fullSheet.rows.map(normalizeRow);
+                        const dirtyIds = recomputeDirtyRowIds(rowsRef.current);
+                        const dirtyMap = new Map(
+                          rowsRef.current
+                            .filter((r) => r?.rowId && dirtyIds.has(r.rowId))
+                            .map((r) => [r.rowId, r])
+                        );
+                        const merged = normalizedFull.map((r) => (r?.rowId && dirtyMap.has(r.rowId) ? dirtyMap.get(r.rowId) : r));
+                        isInternalUpdateRef.current = true;
+                        startTransition(() => {
+                          setRows(merged);
+                        });
+                        hasLoadedFullSheetRef.current = true;
+                        if (typeof fullSheet.doneCount === 'number') {
+                          setServerDoneCount(fullSheet.doneCount);
+                        }
+                        syncBaselineFromSheet(normalizedFull, fullSheet.headerInfo || headerInfo);
+                        requestAnimationFrame(() => {
+                          setTimeout(() => {
+                            isInternalUpdateRef.current = false;
+                          }, 350);
+                        });
+                      }
+                    } catch (err) {
+                      console.warn('Could not load remaining Done rows:', err);
+                    } finally {
+                      setIsHydratingSheet(false);
+                    }
+                  }
+                }}
                 className={`flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer flex-shrink-0 ${showDoneRows
                   ? 'bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100'
                   : 'bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200'
@@ -6649,7 +6697,7 @@ export default function PDCASheet({
                 title={showDoneRows ? "Click to hide rows with Done status from sheet" : "Click to view rows with Done status in sheet"}
               >
                 {showDoneRows ? <EyeOff className="w-3.5 h-3.5 text-emerald-600" /> : <Eye className="w-3.5 h-3.5 text-slate-500" />}
-                <span>{showDoneRows ? 'Hide Done Rows' : `Done Rows Hidden (${liveCumulativeStats.done})`}</span>
+                <span>{showDoneRows ? 'Hide Done Rows' : `Done Rows Hidden (${Math.max(serverDoneCount, liveCumulativeStats.done)})`}</span>
               </button>
             )}
             {!isLpaObservationSheet && canDeleteSheet && topic?.id && (

@@ -45,8 +45,8 @@ export const pdcaApi = {
     },
 
     // B. Sheet Management
-    getSheet: async (id) => {
-        const response = await axiosInstance.get(`${BASE_PATH}/${id}/sheet`);
+    getSheet: async (id, params = {}) => {
+        const response = await axiosInstance.get(`${BASE_PATH}/${id}/sheet`, { params });
         return response.data?.data || response.data;
     },
 

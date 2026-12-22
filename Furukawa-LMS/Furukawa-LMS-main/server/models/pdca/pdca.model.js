@@ -771,8 +771,29 @@ class PDCAModel {
     }
 
     // --- Sheet Management ---
-    static async getSheet(recordId) {
+    static async getSheet(recordId, { limit = 0, excludeDone = false } = {}) {
         const defaultRows = createDefaultRows(10).map((r, idx) => ensureRowIdentity(r, idx));
+        const isRowDone = (r) => {
+            const st = String(r?.status || '').trim().toLowerCase();
+            const conf = String(r?.confirmation || r?.responsiblePersonConfirmation || '').trim().toLowerCase();
+            return st === 'done' || conf === 'confirmed' || conf === 'confirm';
+        };
+        const buildSheetPayload = (headerInfo, normalized) => {
+            const totalRows = normalized.length;
+            const doneCount = normalized.filter(isRowDone).length;
+            let resultRows = excludeDone ? normalized.filter((r) => !isRowDone(r)) : normalized;
+            if (limit > 0) {
+                resultRows = resultRows.slice(0, limit);
+            }
+            return {
+                headerInfo,
+                rows: resultRows,
+                totalRows,
+                doneCount,
+                isPartial: resultRows.length < totalRows
+            };
+        };
+
         const dbActive = await isDbConnected();
         if (dbActive) {
             const [rows] = await executeQuery(`SELECT headerInfo, sheetData FROM pdca_sheets WHERE pdcaRecordId = ?`, [recordId]);
@@ -784,25 +805,19 @@ class PDCAModel {
                 const normalized = (Array.isArray(sheetRows) && sheetRows.length > 0)
                     ? sheetRows.map((r, idx) => ensureRowIdentity(r, idx))
                     : defaultRows;
-                return {
-                    headerInfo,
-                    rows: normalized
-                };
+                return buildSheetPayload(headerInfo, normalized);
             }
         }
 
         const store = readFallbackStore();
         const stored = store.sheets[recordId];
         if (stored && Array.isArray(stored.rows) && stored.rows.length > 0) {
-            return {
-                headerInfo: stored.headerInfo || null,
-                rows: stored.rows.map((r, idx) => ensureRowIdentity(r, idx))
-            };
+            return buildSheetPayload(
+                stored.headerInfo || null,
+                stored.rows.map((r, idx) => ensureRowIdentity(r, idx))
+            );
         }
-        return {
-            headerInfo: stored?.headerInfo || null,
-            rows: defaultRows
-        };
+        return buildSheetPayload(stored?.headerInfo || null, defaultRows);
     }
 
     static async saveSheetRows(recordId, { changedRows = [], deletedRowIds = [], headerInfo = null, headerChanged = false } = {}, actor = 'System') {

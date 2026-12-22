@@ -1382,7 +1382,10 @@ export const getPDCASheet = asyncHandler(async (req, res) => {
 
 
 
-    const sheet = await PDCAModel.getSheet(record.id);
+    const limitNum = req.query.limit ? Math.max(0, parseInt(req.query.limit, 10) || 0) : 0;
+    const excludeDone = req.query.excludeDone === 'true' || req.query.excludeDone === true;
+
+    const sheet = await PDCAModel.getSheet(record.id, { limit: limitNum, excludeDone });
     return res.status(200).json(new ApiResponse(200, sheet, "PDCA sheet retrieved successfully"));
 });
 

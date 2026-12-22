@@ -171,18 +171,42 @@ function LpaPageContent({ viewContext }) {
   const [customPdcaTopic, setCustomPdcaTopic] = useState(null);
   const [isPdcaSheetOpen, setIsPdcaSheetOpen] = useState(false);
   const [pdcaSaveVersion, setPdcaSaveVersion] = useState(0);
-  const [backendPdcaSheets, setBackendPdcaSheets] = useState([]);
+  const [backendPdcaSheets, setBackendPdcaSheets] = useState(() => {
+    try {
+      const cached = localStorage.getItem(`lpa_pdca_list_cache_${selectedUnit || 'Bawal'}`);
+      const parsed = cached ? JSON.parse(cached) : [];
+      return Array.isArray(parsed) ? parsed.filter(r => !isDummyLpaPdcaSheet(r)) : [];
+    } catch {
+      return [];
+    }
+  });
   const [isPdcaLoading, setIsPdcaLoading] = useState(false);
 
+  useEffect(() => {
+    try {
+      const cached = localStorage.getItem(`lpa_pdca_list_cache_${selectedUnit || 'Bawal'}`);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) {
+          setBackendPdcaSheets(parsed.filter(r => !isDummyLpaPdcaSheet(r)));
+        }
+      }
+    } catch { }
+  }, [selectedUnit]);
+
   const loadBackendPdcaSheets = useCallback(async () => {
+    const currentUnit = selectedUnit || 'Bawal';
+    const cacheKey = `lpa_pdca_list_cache_${currentUnit}`;
     try {
       setIsPdcaLoading(true);
-      const res = await pdcaApi.getRecords({ limit: 100 });
+      const res = await pdcaApi.getRecords({ plant: currentUnit, lpaOnly: true, omitImages: true, limit: 50 });
       const recordsList = (Array.isArray(res) ? res : (res?.records || [])).filter(r => !isDummyLpaPdcaSheet(r));
       setBackendPdcaSheets(recordsList);
       setIsPdcaLoading(false);
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify(recordsList));
+      } catch { }
 
-      const currentUnit = selectedUnit || 'Bawal';
       const assemblyId = `PDCA-LPA-ASSEMBLY-${currentUnit}`;
       const hasAssemblyRecord = recordsList.some(
         r => String(r?.id || r?.recordId || '').trim().toUpperCase() === assemblyId.toUpperCase()
@@ -199,7 +223,7 @@ function LpaPageContent({ viewContext }) {
               if (prev.some(r => String(r?.id || r?.recordId || '').trim().toUpperCase() === assemblyId.toUpperCase())) {
                 return prev;
               }
-              return [
+              const next = [
                 ...prev,
                 {
                   id: assemblyId,
@@ -215,6 +239,10 @@ function LpaPageContent({ viewContext }) {
                   sheet: sh
                 }
               ];
+              try {
+                localStorage.setItem(cacheKey, JSON.stringify(next));
+              } catch { }
+              return next;
             });
           }
         } catch { /* No fallback Assembly sheet in pdca_sheets */ }

@@ -985,11 +985,16 @@ export default function CncDailyProductionGraph({
                         <Bar
                           dataKey="production"
                           name="Production"
-                          fill="#2563eb"
                           radius={[6, 6, 0, 0]}
                           maxBarSize={56}
                           isAnimationActive={false}
                         >
+                          {hourlyRows.map((hr) => (
+                            <Cell
+                              key={hr.shortHour}
+                              fill={hr.production >= hr.activeTarget ? '#059669' : '#e11d48'}
+                            />
+                          ))}
                           <LabelList
                             dataKey="production"
                             position="center"
@@ -1012,8 +1017,12 @@ export default function CncDailyProductionGraph({
                   </div>
                   <div className="flex flex-wrap items-center justify-center gap-6 pt-1 text-xs font-semibold text-slate-600">
                     <span className="inline-flex items-center gap-2">
-                      <span className="w-3 h-3 rounded-full bg-blue-600 inline-block" />
-                      Hourly Production
+                      <span className="w-3 h-3 rounded-full bg-emerald-600 inline-block" />
+                      Meets target (&ge; Target)
+                    </span>
+                    <span className="inline-flex items-center gap-2">
+                      <span className="w-3 h-3 rounded-full bg-rose-600 inline-block" />
+                      Below target (&lt; Target)
                     </span>
                     <span className="inline-flex items-center gap-2">
                       <span className="w-5 h-[3.5px] rounded bg-slate-900 inline-block" />

@@ -10,7 +10,7 @@ import {
 
 export default function UnitSelectionPage() {
   const navigate = useNavigate();
-  const [selectedUnit, setSelectedUnit] = useState("");
+  const [selectedUnit, setSelectedUnit] = useState("Bawal");
 
   const handleUnitChange = (val) => {
     setSelectedUnit(val);

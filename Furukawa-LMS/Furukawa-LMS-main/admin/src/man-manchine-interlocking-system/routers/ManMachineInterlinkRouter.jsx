@@ -29,8 +29,8 @@ export default function ManMachineInterlinkRouter() {
       <div className="mmi-root">
         <Suspense fallback={<div className="flex items-center justify-center min-h-[240px] text-sm text-slate-500">Loading...</div>}>
         <Routes>
-          {/* 1. Select Unit */}
-          <Route index element={<UnitSelectionPage />} />
+          {/* 1. Select Unit (default to Bawal) */}
+          <Route index element={<Navigate to="Bawal" replace />} />
 
           {/* Direct shorthand machine routes (placed before :unit so they match first) */}
           {SHORTHAND_MACHINES.map((slug) => (

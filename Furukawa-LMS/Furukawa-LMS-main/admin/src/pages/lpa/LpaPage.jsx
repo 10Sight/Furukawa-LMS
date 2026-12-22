@@ -306,7 +306,10 @@ function LpaPageContent({ viewContext }) {
   }, [userId]);
 
   useEffect(() => {
-    load();
+    const timer = setTimeout(() => {
+      load();
+    }, 350);
+    return () => clearTimeout(timer);
   }, [load]);
 
   const isEditorOpen = Boolean(editor);

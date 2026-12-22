@@ -103,7 +103,9 @@ export function createDefaultRows(count = 10, customDefaults = {}) {
     return Array.from({ length: count }, () => createEmptyRow(customDefaults));
 }
 
-export const stripHeavyImagesFromRows = (rows) => {
+export const strippedSheetCache = new Map();
+
+const stripHeavyImagesFromRows = (rows) => {
     if (!Array.isArray(rows)) return rows;
     return rows.map((row) => {
         if (!row || typeof row !== 'object') return row;
@@ -430,8 +432,11 @@ class PDCAModel {
             }
 
             const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
+            const selectCols = omitImages
+                ? 'r.*, s.headerInfo, s.updatedAt AS sheetUpdatedAt'
+                : 'r.*, s.headerInfo, s.sheetData';
             const query = `
-                SELECT r.*, s.headerInfo, s.sheetData
+                SELECT ${selectCols}
                 FROM pdca_records r
                 LEFT JOIN pdca_sheets s ON r.recordId = s.pdcaRecordId
                 ${whereSql}
@@ -441,10 +446,46 @@ class PDCAModel {
             `;
             const [rows] = await executeQuery(query, params);
             if (rows && rows.length > 0) {
-                let records = rows.map(r => PDCAModel.formatRecord(r));
                 if (omitImages) {
-                    records = records.map(rec => rec?.sheet?.rows ? { ...rec, sheet: { ...rec.sheet, rows: stripHeavyImagesFromRows(rec.sheet.rows) } } : rec);
+                    const missingIds = [];
+                    for (const r of rows) {
+                        const recId = r.recordId || String(r.id);
+                        const stamp = String(r.sheetUpdatedAt || '');
+                        const cached = strippedSheetCache.get(recId);
+                        if (!cached || cached.updatedAt !== stamp) {
+                            missingIds.push(recId);
+                        }
+                    }
+                    if (missingIds.length > 0) {
+                        const placeholders = missingIds.map(() => '?').join(', ');
+                        const [sheetRows] = await executeQuery(
+                            `SELECT pdcaRecordId, sheetData, updatedAt FROM pdca_sheets WHERE pdcaRecordId IN (${placeholders})`,
+                            missingIds
+                        );
+                        for (const sr of (sheetRows || [])) {
+                            let parsed = [];
+                            try {
+                                parsed = sr.sheetData ? (typeof sr.sheetData === 'string' ? JSON.parse(sr.sheetData) : sr.sheetData) : [];
+                            } catch { }
+                            const stripped = stripHeavyImagesFromRows(Array.isArray(parsed) && parsed.length > 0 ? parsed : createDefaultRows(10));
+                            strippedSheetCache.set(sr.pdcaRecordId, {
+                                updatedAt: String(sr.updatedAt || ''),
+                                rows: stripped
+                            });
+                        }
+                        for (const recId of missingIds) {
+                            if (!strippedSheetCache.has(recId)) {
+                                strippedSheetCache.set(recId, { updatedAt: '', rows: createDefaultRows(10) });
+                            }
+                        }
+                    }
+                    for (const r of rows) {
+                        const recId = r.recordId || String(r.id);
+                        const cached = strippedSheetCache.get(recId);
+                        r.sheetData = cached ? cached.rows : createDefaultRows(10);
+                    }
                 }
+                const records = rows.map(r => PDCAModel.formatRecord(r));
                 if (lpaOnly) {
                     total = records.length;
                 }
@@ -590,6 +631,7 @@ class PDCAModel {
     }
 
     static async delete(recordId, actor = 'System') {
+        strippedSheetCache.delete(recordId);
         const existing = await PDCAModel.findByRecordId(recordId);
         if (!existing) return false;
 
@@ -665,6 +707,7 @@ class PDCAModel {
     }
 
     static async restore(recordId, actor = 'System') {
+        strippedSheetCache.delete(recordId);
         const existing = await PDCAModel.findByRecordIdIncludingDeleted(recordId);
         if (!existing) return false;
 
@@ -750,6 +793,7 @@ class PDCAModel {
     }
 
     static async saveSheetRows(recordId, { changedRows = [], deletedRowIds = [], headerInfo = null, headerChanged = false } = {}, actor = 'System') {
+        strippedSheetCache.delete(recordId);
         const nowIso = new Date().toISOString();
         let mergedHeader = headerInfo || null;
         let mergedRows = [];
@@ -837,6 +881,7 @@ class PDCAModel {
     }
 
     static async saveSheet(recordId, sheet, actor = 'System') {
+        strippedSheetCache.delete(recordId);
         const headerInfo = sheet.headerInfo || null;
         const rows = Array.isArray(sheet.rows) ? sheet.rows : (sheet.sheetData || []);
 

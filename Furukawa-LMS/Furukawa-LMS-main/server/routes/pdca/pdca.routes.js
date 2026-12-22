@@ -44,10 +44,15 @@ const optionalAuth = async (req, res, next) => {
             const decoded = jwt.verify(token, ENV.JWT_ACCESS_SECRET);
             if (decoded && decoded.exp * 1000 > Date.now()) {
                 let user = null;
-                try {
-                    user = await User.findById(decoded.id);
-                } catch {
+                const useLightUser = req.method === 'GET' && (req.query?.lpaOnly === 'true' || req.query?.omitImages === 'true');
+                if (useLightUser) {
                     user = await User.findByIdLight(decoded.id);
+                } else {
+                    try {
+                        user = await User.findById(decoded.id);
+                    } catch {
+                        user = await User.findByIdLight(decoded.id);
+                    }
                 }
                 if (!user) {
                     user = await User.findByIdLight(decoded.id);

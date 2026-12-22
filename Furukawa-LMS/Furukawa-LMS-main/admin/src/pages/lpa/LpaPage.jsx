@@ -199,28 +199,38 @@ function LpaPageContent({ viewContext }) {
 
   const hasTriggeredInitialWorkbooksLoadRef = useRef(false);
   const loadRef = useRef(null);
+  const pdcaListPromiseRef = useRef(null);
 
-  const loadBackendPdcaSheets = useCallback(async () => {
+  const loadBackendPdcaSheets = useCallback(() => {
     const currentUnit = selectedUnit || 'Bawal';
     const cacheKey = `lpa_pdca_list_cache_${currentUnit}`;
-    try {
-      setIsPdcaLoading(true);
-      const res = await pdcaApi.getRecords({ plant: currentUnit, lpaOnly: true, summaryOnly: true, limit: 50 });
-      const recordsList = (Array.isArray(res) ? res : (res?.records || [])).filter(r => !isDummyLpaPdcaSheet(r));
-      setBackendPdcaSheets(recordsList);
-      setIsPdcaLoading(false);
+    const promise = (async () => {
       try {
-        localStorage.setItem(cacheKey, JSON.stringify(recordsList));
-      } catch { }
-    } catch (err) {
-      console.warn('Could not fetch backend PDCA records:', err);
-    } finally {
-      setIsPdcaLoading(false);
-      if (!hasTriggeredInitialWorkbooksLoadRef.current && loadRef.current) {
-        hasTriggeredInitialWorkbooksLoadRef.current = true;
-        loadRef.current();
+        setIsPdcaLoading(true);
+        const res = await pdcaApi.getRecords({ plant: currentUnit, lpaOnly: true, summaryOnly: true, limit: 50 });
+        const recordsList = (Array.isArray(res) ? res : (res?.records || [])).filter(r => !isDummyLpaPdcaSheet(r));
+        setBackendPdcaSheets(recordsList);
+        setIsPdcaLoading(false);
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify(recordsList));
+        } catch { }
+        return recordsList;
+      } catch (err) {
+        console.warn('Could not fetch backend PDCA records:', err);
+        return [];
+      } finally {
+        setIsPdcaLoading(false);
+        if (pdcaListPromiseRef.current === promise) {
+          pdcaListPromiseRef.current = null;
+        }
+        if (!hasTriggeredInitialWorkbooksLoadRef.current && loadRef.current) {
+          hasTriggeredInitialWorkbooksLoadRef.current = true;
+          loadRef.current();
+        }
       }
-    }
+    })();
+    pdcaListPromiseRef.current = promise;
+    return promise;
   }, [selectedUnit]);
 
   useEffect(() => {
@@ -1132,13 +1142,26 @@ function LpaPageContent({ viewContext }) {
       }
     }
 
+    if (map.size === 0 && isPdcaLoading) {
+      map.set('__pending_lpa_pdca__', {
+        id: '__pending_lpa_pdca__',
+        title: 'LPA PDCA',
+        date: todayIso,
+        unit: selectedUnit || 'Bawal',
+        department: activeSection === 'assembly' ? 'Assembly' : 'C&C',
+        section: activeSection,
+        isPendingLoad: true,
+        sheet: { rows: [] },
+      });
+    }
+
     const result = Array.from(map.values());
     return result.sort((a, b) => {
       const dateA = a.createdAt || a.date || '';
       const dateB = b.createdAt || b.date || '';
       return String(dateB).localeCompare(String(dateA));
     });
-  }, [activeSection, selectedUnit, pdcaDate, backendPdcaSheets, customPdcaSheets, pdcaDeleteRevision, isAdmin, effectiveAuthUser]);
+  }, [activeSection, selectedUnit, pdcaDate, backendPdcaSheets, customPdcaSheets, isPdcaLoading, pdcaDeleteRevision, isAdmin, effectiveAuthUser]);
   const visiblePdcaSheets = allPdcaSheets.filter(item => matchesLpaDateRange(item.date, fromDate, toDate));
 
   const companionLpaPdcaSheets = useMemo(() => {
@@ -1211,7 +1234,28 @@ function LpaPageContent({ viewContext }) {
     });
   }, [isSendMailOpen, allPdcaSheets, activeSection, selectedUnit, pdcaDate, records, assemblyTemplate, ccTemplate]);
 
-  const handleOpenSpecificPdcaSheet = (sheetItem) => {
+  const handleOpenSpecificPdcaSheet = async (sheetItemInput) => {
+    let sheetItem = sheetItemInput;
+    if (sheetItem?.isPendingLoad) {
+      const list = await (pdcaListPromiseRef.current || loadBackendPdcaSheets());
+      const resolved = (list || []).find(
+        (rec) => isLpaRecordForSection(rec, activeSection, selectedUnit) && !isDummyLpaPdcaSheet(rec)
+      );
+      if (!resolved) return;
+      sheetItem = {
+        id: resolved.id || resolved.recordId,
+        title: resolved.topic || `${activeSection === 'assembly' ? 'Assembly' : 'C&C'} Observation Sheet`,
+        date: normalizeLpaDate(resolved.date) || resolved.date || todayIso,
+        unit: resolved.plant || selectedUnit || 'Bawal',
+        department: resolved.department || (activeSection === 'assembly' ? 'Assembly' : 'C&C'),
+        section: resolved.section || activeSection,
+        sectionName: resolved.sectionName || resolved.section || activeSection,
+        sectionId: resolved.sectionId || '',
+        createdBy: resolved.createdBy,
+        createdById: resolved.createdById,
+        sheet: resolved.sheet,
+      };
+    }
     let sheetData = null;
     const hasMeaningfulRows = (s) => Array.isArray(s?.rows) && s.rows.some(r => Boolean(
       r?.date?.trim() || r?.observation?.trim() || r?.rootCause?.trim() || r?.counterMeasure?.trim() ||

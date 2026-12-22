@@ -1775,7 +1775,7 @@ export default function PDCASheet({
       isInitialMountRef.current = false;
       return undefined;
     }
-    if (isInternalUpdateRef.current) {
+    if (isInternalUpdateRef.current || isHydratingSheet) {
       userHasEditedRef.current = false;
       isDirtyRef.current = false;
       return undefined;
@@ -2637,12 +2637,18 @@ export default function PDCASheet({
         rows: finalRows.map((r) => ({ ...r })),
         headerInfo: { ...finalHeader }
       };
-      initialSnapshotRef.current = serializeSheet(finalRows, finalHeader);
+      const hydratedSnap = serializeSheet(finalRows, finalHeader);
+      initialSnapshotRef.current = hydratedSnap;
+      lastSavedSnapshotRef.current = hydratedSnap;
       userHasEditedRef.current = false;
       isDirtyRef.current = false;
-      setTimeout(() => {
-        isInternalUpdateRef.current = false;
-      }, 300);
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          isInternalUpdateRef.current = false;
+          userHasEditedRef.current = false;
+          isDirtyRef.current = false;
+        }, 350);
+      });
     }).catch(err => {
       console.warn('Could not fetch sheet from backend:', err);
       isInternalUpdateRef.current = false;
@@ -3125,7 +3131,6 @@ export default function PDCASheet({
 
   // Navigation Back: Prompt if unsaved changes exist
   const handleBack = () => {
-    if (requireConfirmationReasonBeforeContinuing()) return;
     if (isSaving) {
       releaseEditingLockNow(false);
       onBack?.();
@@ -3295,7 +3300,6 @@ export default function PDCASheet({
 
   // Discard all unsaved edits made during the session and navigate back immediately
   const handleDiscardAndGoBack = () => {
-    if (requireConfirmationReasonBeforeContinuing()) return;
     setShowDiscardModal(false);
     isInternalUpdateRef.current = true;
     isDirtyRef.current = false;
@@ -6555,7 +6559,11 @@ export default function PDCASheet({
           <div className="flex flex-wrap items-center gap-2 text-slate-500 font-medium">
             <button
               type="button"
-              onClick={handleBack}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleBack();
+              }}
               className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-slate-700 bg-white hover:bg-slate-100 hover:text-blue-600 transition-colors font-medium text-xs border border-slate-300 shadow-2xs cursor-pointer flex-shrink-0"
               title="Return to PDCA list"
             >

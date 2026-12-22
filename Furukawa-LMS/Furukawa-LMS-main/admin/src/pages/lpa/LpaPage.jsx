@@ -214,8 +214,10 @@ function LpaPageContent({ viewContext }) {
   }, [selectedUnit]);
 
   useEffect(() => {
-    loadBackendPdcaSheets();
-  }, [loadBackendPdcaSheets, selectedUnit, pdcaSaveVersion]);
+    if (pdcaSaveVersion > 0) {
+      loadBackendPdcaSheets();
+    }
+  }, [loadBackendPdcaSheets, pdcaSaveVersion]);
   const [searchQuery, setSearchQuery] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -1114,6 +1116,23 @@ function LpaPageContent({ viewContext }) {
     for (const c of (customPdcaSheets || [])) {
       if (!isDummyLpaPdcaSheet(c) && !map.has(c.id)) {
         map.set(c.id, c);
+      }
+    }
+
+    if (activeSection === 'assembly') {
+      const unitName = selectedUnit || 'Bawal';
+      const defaultId = `PDCA-LPA-ASSEMBLY-${unitName}`;
+      if (!map.has(defaultId)) {
+        map.set(defaultId, {
+          id: defaultId,
+          title: 'Assembly - LPA Observation (PDCA)',
+          date: todayIso,
+          unit: unitName,
+          department: 'Assembly',
+          section: 'assembly',
+          isDefault: true,
+          sheet: null,
+        });
       }
     }
 

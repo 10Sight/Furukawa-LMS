@@ -894,9 +894,11 @@ class PDCAModel {
                     observation: r.observation ? '1' : '',
                     counterMeasure: r.counterMeasure ? '1' : '',
                     rootCause: r.rootCause ? '1' : '',
-                    lineArea: r.lineArea ? '1' : '',
+                    lineArea: (r.lineArea || (Array.isArray(r.lineAreas) && r.lineAreas.some(l => l?.lineArea))) ? '1' : '',
                     department: r.department ? '1' : '',
                     staffEmployee: r.staffEmployee ? '1' : '',
+                    imageBefore: (r.imageBefore || (Array.isArray(r.imagesBefore) && r.imagesBefore.length > 0)) ? '1' : '',
+                    imageAfter: (r.imageAfter || (Array.isArray(r.imagesAfter) && r.imagesAfter.length > 0)) ? '1' : '',
                 }))
                 : null;
             return {

@@ -10,7 +10,7 @@ import {
 } from '../../../../services/machineStatusService';
 
 const EXCLUDED_MACHINES = new Set([13, 20, 21, 22]);
-const CONNECTED_MODELS = new Set(['Alpha_355', 'TRD_411F', 'G_448', 'G_253']);
+const CONNECTED_MODELS = new Set(['Alpha_355', 'TRD_301', 'TRD_411F', 'G_448', 'G_253', 'JAM']);
 
 const DEFAULT_SHIFT_BREAKUP = {
   A: ['06:00 - 07:00', '07:00 - 08:00', '08:00 - 09:00', '09:00 - 10:00', '10:00 - 11:00', '11:00 - 12:00', '12:00 - 13:00', '13:00 - 14:30'],

@@ -24,7 +24,7 @@ import {
   subscribeMachineStatusStream,
 } from '../../services/machineStatusService';
 
-const CONNECTED_MODELS = new Set(['Alpha_355', 'TRD_411F', 'G_448', 'G_253']);
+const CONNECTED_MODELS = new Set(['Alpha_355', 'TRD_301', 'TRD_411F', 'G_448', 'G_253', 'JAM']);
 
 const CONNECTED_CNC_MACHINES = Object.entries(MACHINE_MODEL_MAP)
   .filter(([, model]) => CONNECTED_MODELS.has(model))
@@ -437,7 +437,7 @@ export default function CncDailyProductionGraph({
             <p className="text-xs text-slate-500 mt-0.5 mb-0">
               {onlyG448
                 ? `Bawal Unit • Model: G_448 (${stats.totalConnected} Machines)`
-                : `Bawal Unit • Connected Models: Alpha_355, TRD_301, TRD_411F, G_448, G_253 (${stats.totalConnected} Machines)`}
+                : `Bawal Unit • Connected Models: Alpha_355, TRD_301, TRD_411F, G_448, G_253, JAM (${stats.totalConnected} Machines)`}
             </p>
           </div>
         </div>

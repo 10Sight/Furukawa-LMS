@@ -1172,7 +1172,7 @@ export const createPDCARecord = asyncHandler(async (req, res) => {
  * GET /api/v1/pdca
  */
 export const getPDCARecords = asyncHandler(async (req, res) => {
-    const { plant, scope, search, lpaOnly, omitImages, metadataOnly, page, limit } = req.query;
+    const { plant, scope, search, lpaOnly, omitImages, page, limit } = req.query;
 
     let user = req.user;
     if (!user) {
@@ -1185,7 +1185,6 @@ export const getPDCARecords = asyncHandler(async (req, res) => {
         search,
         lpaOnly: lpaOnly === 'true' || lpaOnly === true,
         omitImages: omitImages === 'true' || omitImages === true,
-        metadataOnly: metadataOnly === 'true' || metadataOnly === true,
         page: page ? parseInt(page, 10) : 1,
         limit: limit ? parseInt(limit, 10) : 100
     });

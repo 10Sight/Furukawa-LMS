@@ -181,8 +181,6 @@ function LpaPageContent({ viewContext }) {
     }
   });
   const [isPdcaLoading, setIsPdcaLoading] = useState(false);
-  const [isPdcaSheetHydrating, setIsPdcaSheetHydrating] = useState(false);
-  const openingPdcaSheetIdRef = useRef('');
 
   useEffect(() => {
     try {
@@ -201,7 +199,7 @@ function LpaPageContent({ viewContext }) {
     const cacheKey = `lpa_pdca_list_cache_${currentUnit}`;
     try {
       setIsPdcaLoading(true);
-      const res = await pdcaApi.getRecords({ plant: currentUnit, lpaOnly: true, metadataOnly: true, limit: 50 });
+      const res = await pdcaApi.getRecords({ plant: currentUnit, lpaOnly: true, omitImages: true, limit: 50 });
       const recordsList = (Array.isArray(res) ? res : (res?.records || [])).filter(r => !isDummyLpaPdcaSheet(r));
       setBackendPdcaSheets(recordsList);
       setIsPdcaLoading(false);
@@ -216,10 +214,8 @@ function LpaPageContent({ viewContext }) {
   }, [selectedUnit]);
 
   useEffect(() => {
-    const hasDeepLink = new URLSearchParams(location.search).has('viewPdcaSheetId');
-    if (activeSubTab !== 'pdca' && !hasDeepLink) return;
     loadBackendPdcaSheets();
-  }, [loadBackendPdcaSheets, selectedUnit, pdcaSaveVersion, activeSubTab, location.search]);
+  }, [loadBackendPdcaSheets, selectedUnit, pdcaSaveVersion]);
   const [searchQuery, setSearchQuery] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -1246,9 +1242,6 @@ function LpaPageContent({ viewContext }) {
         sheetData.headerInfo.topicName = sheetItem.title;
       }
     }
-    const targetId = String(sheetItem.id || '');
-    openingPdcaSheetIdRef.current = targetId;
-
     setCustomPdcaTopic({
       id: sheetItem.id,
       topic: sheetItem.title,
@@ -1263,31 +1256,6 @@ function LpaPageContent({ viewContext }) {
       sheet: sheetData
     });
     setIsPdcaSheetOpen(true);
-
-    // Load full sheet data only after opening the sheet
-    if (targetId && !sheetItem.isDefault) {
-      setIsPdcaSheetHydrating(true);
-      pdcaApi
-        .getSheet(targetId)
-        .then((res) => {
-          if (openingPdcaSheetIdRef.current !== targetId) return;
-          const fetchedSheet = res?.sheet || (Array.isArray(res?.rows) ? res : null);
-          if (fetchedSheet && Array.isArray(fetchedSheet.rows)) {
-            saveLpaPdcaSnapshot(targetId, fetchedSheet);
-            setCustomPdcaTopic((prev) =>
-              prev && String(prev.id) === targetId ? { ...prev, sheet: fetchedSheet } : prev
-            );
-          }
-        })
-        .catch((err) => {
-          console.warn('Could not load PDCA sheet data on open:', err);
-        })
-        .finally(() => {
-          if (openingPdcaSheetIdRef.current === targetId) {
-            setIsPdcaSheetHydrating(false);
-          }
-        });
-    }
   };
 
   const handledPdcaViewRef = useRef('');
@@ -1452,8 +1420,6 @@ function LpaPageContent({ viewContext }) {
   };
 
   const handleBackFromPDCA = () => {
-    openingPdcaSheetIdRef.current = '';
-    setIsPdcaSheetHydrating(false);
     setCustomPdcaTopic(null);
     setIsPdcaSheetOpen(false);
     setIsFormView(false);
@@ -1563,12 +1529,6 @@ function LpaPageContent({ viewContext }) {
 
   if (isPdcaFormOpen && pdcaTopic) return (
     <div className="fixed inset-0 z-40 h-dvh w-full bg-white text-slate-800 flex flex-col overflow-hidden p-1.5 sm:p-2 pb-0.5 sm:pb-1">
-      {isPdcaSheetHydrating && (
-        <div className="mb-1.5 flex items-center justify-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 shrink-0">
-          <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
-          <span>Loading LPA Observation Sheet data...</span>
-        </div>
-      )}
       <PdcaErrorBoundary onBack={handleBackFromPDCA}>
         <PDCASheet
           key={pdcaTopic.id}

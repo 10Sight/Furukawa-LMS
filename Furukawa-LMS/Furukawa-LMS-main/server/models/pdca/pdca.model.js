@@ -400,7 +400,7 @@ class PDCAModel {
         return await PDCAModel.findByRecordId(recordId);
     }
 
-    static async findAll({ plant, scope, search, lpaOnly = false, omitImages = false, metadataOnly = false, page = 1, limit = 100 } = {}) {
+    static async findAll({ plant, scope, search, lpaOnly = false, omitImages = false, page = 1, limit = 100 } = {}) {
         const dbActive = await isDbConnected();
         if (dbActive) {
             let whereClauses = ["isDeleted = 0", "recordId NOT IN ('PDCA-LPA-CC-Bawal')"];
@@ -432,16 +432,13 @@ class PDCAModel {
             }
 
             const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
-            const selectCols = metadataOnly
-                ? 'r.*'
-                : omitImages
-                    ? 'r.*, s.headerInfo, s.updatedAt AS sheetUpdatedAt'
-                    : 'r.*, s.headerInfo, s.sheetData';
-            const joinSql = metadataOnly ? '' : 'LEFT JOIN pdca_sheets s ON r.recordId = s.pdcaRecordId';
+            const selectCols = omitImages
+                ? 'r.*, s.headerInfo, s.updatedAt AS sheetUpdatedAt'
+                : 'r.*, s.headerInfo, s.sheetData';
             const query = `
                 SELECT ${selectCols}
                 FROM pdca_records r
-                ${joinSql}
+                LEFT JOIN pdca_sheets s ON r.recordId = s.pdcaRecordId
                 ${whereSql}
                 ORDER BY r.id DESC
                 OFFSET ${offset} ROWS
@@ -449,7 +446,7 @@ class PDCAModel {
             `;
             const [rows] = await executeQuery(query, params);
             if (rows && rows.length > 0) {
-                if (!metadataOnly && omitImages) {
+                if (omitImages) {
                     const missingIds = [];
                     for (const r of rows) {
                         const recId = r.recordId || String(r.id);
@@ -488,7 +485,7 @@ class PDCAModel {
                         r.sheetData = cached ? cached.rows : createDefaultRows(10);
                     }
                 }
-                const records = rows.map(r => PDCAModel.formatRecord(r, { metadataOnly }));
+                const records = rows.map(r => PDCAModel.formatRecord(r));
                 if (lpaOnly) {
                     total = records.length;
                 }
@@ -531,15 +528,8 @@ class PDCAModel {
         const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
         const paginated = filtered.slice(offset, offset + parseInt(limit, 10));
 
-        // Attach sheets (skip when metadataOnly is requested)
+        // Attach sheets
         const records = paginated.map(r => {
-            if (metadataOnly) {
-                return {
-                    ...r,
-                    id: r.recordId || r.id,
-                    sheet: null
-                };
-            }
             const stored = store.sheets[r.recordId || r.id];
             const sheet = (stored && Array.isArray(stored.rows) && stored.rows.length > 0)
                 ? stored
@@ -1284,7 +1274,7 @@ class PDCAModel {
     }
 
     // Helper formatter
-    static formatRecord(row, { metadataOnly = false } = {}) {
+    static formatRecord(row) {
         let createdBy = null;
         let assignedMembers = [];
         let lpaSource = null;
@@ -1294,12 +1284,10 @@ class PDCAModel {
         try { createdBy = row.createdBy ? (typeof row.createdBy === 'string' ? JSON.parse(row.createdBy) : row.createdBy) : null; } catch { }
         try { assignedMembers = row.assignedMembers ? (typeof row.assignedMembers === 'string' ? JSON.parse(row.assignedMembers) : row.assignedMembers) : []; } catch { }
         try { lpaSource = row.lpaSource ? (typeof row.lpaSource === 'string' ? JSON.parse(row.lpaSource) : row.lpaSource) : null; } catch { }
-        if (!metadataOnly) {
-            try { headerInfo = row.headerInfo ? (typeof row.headerInfo === 'string' ? JSON.parse(row.headerInfo) : row.headerInfo) : null; } catch { }
-            try { rows = row.sheetData ? (typeof row.sheetData === 'string' ? JSON.parse(row.sheetData) : row.sheetData) : []; } catch { }
-            if (!Array.isArray(rows) || rows.length === 0) {
-                rows = createDefaultRows(10);
-            }
+        try { headerInfo = row.headerInfo ? (typeof row.headerInfo === 'string' ? JSON.parse(row.headerInfo) : row.headerInfo) : null; } catch { }
+        try { rows = row.sheetData ? (typeof row.sheetData === 'string' ? JSON.parse(row.sheetData) : row.sheetData) : []; } catch { }
+        if (!Array.isArray(rows) || rows.length === 0) {
+            rows = createDefaultRows(10);
         }
 
         let createdById = row.createdById ? String(row.createdById) : null;
@@ -1324,7 +1312,7 @@ class PDCAModel {
             assignedMembers,
             lpaSource,
             isSelf: Boolean(row.isSelf),
-            sheet: metadataOnly ? null : {
+            sheet: {
                 headerInfo,
                 rows
             },

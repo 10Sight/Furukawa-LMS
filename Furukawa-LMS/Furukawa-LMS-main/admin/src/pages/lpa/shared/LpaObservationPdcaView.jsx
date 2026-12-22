@@ -159,22 +159,15 @@ function LpaObservationPdcaView({
 
                         return filteredSheets.map((sh, idx) => {
                           let rows = [];
-                          let hasLoadedRows = false;
                           try {
                             if (sh.sheet?.rows && sh.sheet.rows.length > 0) {
                               rows = sh.sheet.rows;
-                              hasLoadedRows = true;
                             } else {
                               const saved = localStorage.getItem(`lpa_pdca_saved_${sh.id}`);
                               if (saved) {
-                                const parsedRows = JSON.parse(saved)?.rows || [];
-                                if (parsedRows.length > 0) {
-                                  rows = parsedRows;
-                                  hasLoadedRows = true;
-                                }
-                              } else if (sh.isDefault && pdcaTopic?.sheet?.rows?.length > 0) {
-                                rows = pdcaTopic.sheet.rows;
-                                hasLoadedRows = true;
+                                rows = JSON.parse(saved)?.rows || [];
+                              } else if (sh.isDefault) {
+                                rows = pdcaTopic?.sheet?.rows || [];
                               }
                             }
                           } catch { }
@@ -205,11 +198,7 @@ function LpaObservationPdcaView({
                               <td className="px-4 py-4 text-slate-700">{sh.unit || selectedUnit || 'Bawal'}</td>
                               <td className="px-4 py-4 text-slate-700">{sh.department || (activeSection === 'assembly' ? 'Assembly' : 'C&C')}</td>
                               <td className="px-4 py-4 text-slate-700">
-                                {!hasLoadedRows ? (
-                                  <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-50 text-slate-600 border border-slate-200">
-                                    Click Open to load observations
-                                  </span>
-                                ) : activeCount > 0 ? (
+                                {activeCount > 0 ? (
                                   <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
                                     {activeCount} active observation{activeCount === 1 ? '' : 's'} ({rows.length} total rows)
                                   </span>
@@ -220,11 +209,6 @@ function LpaObservationPdcaView({
                                 )}
                               </td>
                               <td className="px-4 py-4 text-slate-700">
-                                {!hasLoadedRows ? (
-                                  <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium bg-slate-50 text-slate-500 border border-slate-200">
-                                    Loads on open
-                                  </span>
-                                ) : (
                                 <div className="grid grid-cols-2 gap-1.5 w-full">
                                   {(() => {
                                     const resolvedRows = resolvePDCASheetRows(sh, rows.length > 0 ? rows : (sh.isDefault ? (pdcaTopic?.sheet?.rows || []) : []));
@@ -251,7 +235,6 @@ function LpaObservationPdcaView({
                                     );
                                   })()}
                                 </div>
-                                )}
                                 <span className="hidden">
                                   Active
                                 </span>

@@ -206,47 +206,6 @@ function LpaPageContent({ viewContext }) {
       try {
         localStorage.setItem(cacheKey, JSON.stringify(recordsList));
       } catch { }
-
-      const assemblyId = `PDCA-LPA-ASSEMBLY-${currentUnit}`;
-      const hasAssemblyRecord = recordsList.some(
-        r => String(r?.id || r?.recordId || '').trim().toUpperCase() === assemblyId.toUpperCase()
-      );
-      if (!hasAssemblyRecord) {
-        try {
-          const sh = await pdcaApi.getSheet(assemblyId);
-          const hasContent = Array.isArray(sh?.rows) && sh.rows.some(r => Boolean(
-            r?.date?.trim() || r?.observation?.trim() || r?.rootCause?.trim() || r?.counterMeasure?.trim() ||
-            (r?.status && r?.status !== 'Not-Started') || r?.staffEmployee?.trim() || r?.department?.trim()
-          ));
-          if (hasContent) {
-            setBackendPdcaSheets(prev => {
-              if (prev.some(r => String(r?.id || r?.recordId || '').trim().toUpperCase() === assemblyId.toUpperCase())) {
-                return prev;
-              }
-              const next = [
-                ...prev,
-                {
-                  id: assemblyId,
-                  recordId: assemblyId,
-                  topic: sh?.headerInfo?.topicName || 'Assembly - LPA Observation (PDCA)',
-                  plant: currentUnit,
-                  department: 'Assembly',
-                  category: 'assembly',
-                  lpaCategory: 'assembly',
-                  date: sh?.rows?.find(r => r?.date?.trim())?.date?.trim() || todayIso,
-                  createdBy: sh?.createdBy,
-                  createdById: sh?.createdById,
-                  sheet: sh
-                }
-              ];
-              try {
-                localStorage.setItem(cacheKey, JSON.stringify(next));
-              } catch { }
-              return next;
-            });
-          }
-        } catch { /* No fallback Assembly sheet in pdca_sheets */ }
-      }
     } catch (err) {
       console.warn('Could not fetch backend PDCA records:', err);
     } finally {

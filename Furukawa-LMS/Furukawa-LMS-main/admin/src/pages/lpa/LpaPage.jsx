@@ -179,6 +179,8 @@ function LpaPageContent({ viewContext }) {
       setIsPdcaLoading(true);
       const res = await pdcaApi.getRecords({ limit: 100 });
       const recordsList = (Array.isArray(res) ? res : (res?.records || [])).filter(r => !isDummyLpaPdcaSheet(r));
+      setBackendPdcaSheets(recordsList);
+      setIsPdcaLoading(false);
 
       const currentUnit = selectedUnit || 'Bawal';
       const assemblyId = `PDCA-LPA-ASSEMBLY-${currentUnit}`;
@@ -193,24 +195,30 @@ function LpaPageContent({ viewContext }) {
             (r?.status && r?.status !== 'Not-Started') || r?.staffEmployee?.trim() || r?.department?.trim()
           ));
           if (hasContent) {
-            recordsList.push({
-              id: assemblyId,
-              recordId: assemblyId,
-              topic: sh?.headerInfo?.topicName || 'Assembly - LPA Observation (PDCA)',
-              plant: currentUnit,
-              department: 'Assembly',
-              category: 'assembly',
-              lpaCategory: 'assembly',
-              date: sh?.rows?.find(r => r?.date?.trim())?.date?.trim() || todayIso,
-              createdBy: sh?.createdBy,
-              createdById: sh?.createdById,
-              sheet: sh
+            setBackendPdcaSheets(prev => {
+              if (prev.some(r => String(r?.id || r?.recordId || '').trim().toUpperCase() === assemblyId.toUpperCase())) {
+                return prev;
+              }
+              return [
+                ...prev,
+                {
+                  id: assemblyId,
+                  recordId: assemblyId,
+                  topic: sh?.headerInfo?.topicName || 'Assembly - LPA Observation (PDCA)',
+                  plant: currentUnit,
+                  department: 'Assembly',
+                  category: 'assembly',
+                  lpaCategory: 'assembly',
+                  date: sh?.rows?.find(r => r?.date?.trim())?.date?.trim() || todayIso,
+                  createdBy: sh?.createdBy,
+                  createdById: sh?.createdById,
+                  sheet: sh
+                }
+              ];
             });
           }
         } catch { /* No fallback Assembly sheet in pdca_sheets */ }
       }
-
-      setBackendPdcaSheets(recordsList);
     } catch (err) {
       console.warn('Could not fetch backend PDCA records:', err);
     } finally {
@@ -1654,8 +1662,10 @@ function LpaPageContent({ viewContext }) {
           {selectedUnit && renderSectionTabs('LPA Observation PDCA pages')}
         </div>
       </div>
-      {!loading && selectedUnit && canAccessPdcaTab && ['assembly', 'cc'].includes(activeSection) && (
-        activeSection === 'assembly' ? (
+      {selectedUnit && canAccessPdcaTab && ['assembly', 'cc'].includes(activeSection) && (
+        isPdcaLoading && visiblePdcaSheets.length === 0 ? (
+          <p role="status" className="text-sm text-slate-500">Loading PDCA sheets…</p>
+        ) : activeSection === 'assembly' ? (
           <LpaAssemblyPdcaPage
             selectedUnit={selectedUnit}
             searchQuery={searchQuery}

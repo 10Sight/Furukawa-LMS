@@ -541,7 +541,7 @@ export default function CncDailyProductionGraph({
       }
     >
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 shrink-0">
         <div className="flex items-start gap-3">
           {isFullScreen && (
             <button
@@ -643,7 +643,7 @@ export default function CncDailyProductionGraph({
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">
         <div className="bg-blue-50/60 border border-blue-100 rounded-xl px-4 py-3 flex items-center justify-between">
           <div>
             <div className="text-[11px] font-bold text-blue-700 uppercase tracking-wider">
@@ -698,11 +698,11 @@ export default function CncDailyProductionGraph({
 
       {/* Bar Chart */}
       {chartData.length === 0 ? (
-        <div className="w-full h-[300px] flex items-center justify-center text-xs font-medium text-slate-500 bg-slate-50/70 border border-dashed border-slate-200 rounded-xl">
+        <div className="w-full h-[300px] flex items-center justify-center text-xs font-medium text-slate-500 bg-slate-50/70 border border-dashed border-slate-200 rounded-xl shrink-0">
           No connected machines have production count &gt; 0 for the selected filter.
         </div>
       ) : (
-        <div className="w-full overflow-x-auto overflow-y-hidden pt-2 pb-1">
+        <div className="w-full overflow-x-auto overflow-y-hidden pt-2 pb-1 shrink-0">
           <style>{`
             .cnc-chart-area, .cnc-chart-area *,
             .recharts-wrapper, .recharts-wrapper *,
@@ -859,7 +859,7 @@ export default function CncDailyProductionGraph({
       )}
 
       {/* CFA Graph: All Machines CFM Errors */}
-      <div className="pt-4 mt-1 border-t border-slate-200 flex flex-col gap-3">
+      <div className="pt-4 mt-1 border-t border-slate-200 flex flex-col gap-3 shrink-0">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h4 className="text-sm font-bold text-slate-900 m-0">

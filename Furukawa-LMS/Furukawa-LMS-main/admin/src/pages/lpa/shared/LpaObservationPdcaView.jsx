@@ -189,13 +189,9 @@ function LpaObservationPdcaView({
                                   <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
                                     {activeCount} active observation{activeCount === 1 ? '' : 's'} ({rows.length} total rows)
                                   </span>
-                                ) : rows.length === 0 ? (
-                                  <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-50 text-slate-600 border border-slate-200">
-                                    Open sheet to load observations
-                                  </span>
                                 ) : (
                                   <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-50 text-slate-600 border border-slate-200">
-                                    {rows.length} rows (Click to add observations)
+                                    {rows.length || 10} rows (Click to add observations)
                                   </span>
                                 )}
                               </td>

@@ -422,9 +422,12 @@ class PDCAModel {
             }
 
             const whereSql = `WHERE ${whereClauses.join(" AND ")}`;
-            const countQuery = `SELECT COUNT(*) AS total FROM pdca_records ${whereSql}`;
-            const [countResult] = await executeQuery(countQuery, params);
-            const total = countResult && countResult[0] ? countResult[0].total : 0;
+            let total = 0;
+            if (!lpaOnly) {
+                const countQuery = `SELECT COUNT(*) AS total FROM pdca_records ${whereSql}`;
+                const [countResult] = await executeQuery(countQuery, params);
+                total = countResult && countResult[0] ? countResult[0].total : 0;
+            }
 
             const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
             const query = `
@@ -441,6 +444,9 @@ class PDCAModel {
                 let records = rows.map(r => PDCAModel.formatRecord(r));
                 if (omitImages) {
                     records = records.map(rec => rec?.sheet?.rows ? { ...rec, sheet: { ...rec.sheet, rows: stripHeavyImagesFromRows(rec.sheet.rows) } } : rec);
+                }
+                if (lpaOnly) {
+                    total = records.length;
                 }
                 return { records, total, page: parseInt(page, 10), limit: parseInt(limit, 10) };
             }

@@ -3,7 +3,7 @@ import { CalendarDays, Eye, Filter, Plus, Search, Trash2 } from 'lucide-react';
 import { resolvePDCASheetRows, getPDCASheetStatusSummary, getUserPrimaryDepartment } from '@pages/pdca/data/recordFilters.js';
 import { PDCA_DEPARTMENTS } from '@pages/pdca/data/pdcaConstants.js';
 
-export default function LpaObservationPdcaView({
+function LpaObservationPdcaView({
   activeSection,
   selectedUnit,
   searchQuery,
@@ -22,6 +22,7 @@ export default function LpaObservationPdcaView({
   canDeletePdcaSheet,
   handleDeletePdcaSheet,
   tableOnly = false,
+  isPdcaLoading = false,
 }) {
   const [departmentFilter, setDepartmentFilter] = useState('all');
 
@@ -134,6 +135,19 @@ export default function LpaObservationPdcaView({
                         });
 
                         if (filteredSheets.length === 0) {
+                          if (isPdcaLoading) {
+                            return Array.from({ length: 3 }).map((_, skIdx) => (
+                              <tr key={`pdca-skeleton-${skIdx}`} className="animate-pulse">
+                                <td className="px-4 py-4"><div className="h-4 w-6 rounded bg-slate-200" /></td>
+                                <td className="px-4 py-4"><div className="h-4 w-44 rounded bg-slate-200" /></td>
+                                <td className="px-4 py-4"><div className="h-4 w-16 rounded bg-slate-200" /></td>
+                                <td className="px-4 py-4"><div className="h-4 w-20 rounded bg-slate-200" /></td>
+                                <td className="px-4 py-4"><div className="h-6 w-36 rounded-full bg-slate-200" /></td>
+                                <td className="px-4 py-4"><div className="h-10 w-full rounded bg-slate-200" /></td>
+                                <td className="px-3 py-3"><div className="h-7 w-16 mx-auto rounded-lg bg-slate-200" /></td>
+                              </tr>
+                            ));
+                          }
                           return (
                             <tr>
                               <td colSpan={7} className="p-8 text-center text-sm text-slate-500">
@@ -257,3 +271,5 @@ export default function LpaObservationPdcaView({
               </div>
   );
 }
+
+export default React.memo(LpaObservationPdcaView);

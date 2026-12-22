@@ -1209,27 +1209,30 @@ function LpaPageContent({ viewContext }) {
     return Array.from(map.values());
   }, [activeSection, selectedUnit, backendPdcaSheets, pdcaSaveVersion]);
 
-  const emailPdcaSheets = useMemo(() => allPdcaSheets.map(item => {
-    let sheetData = null;
-    try {
-      const saved = localStorage.getItem(`lpa_pdca_saved_${item.id}`);
-      if (saved) sheetData = JSON.parse(saved);
-    } catch { /* A corrupt saved snapshot is reported by the send flow. */ }
-    if (!sheetData && item.sheet) {
-      sheetData = item.sheet;
-    }
-    if (!sheetData) {
-      sheetData = getLpaPdcaTopic({
-        section: activeSection,
-        unit: item.unit || selectedUnit,
-        level: 'L1',
-        date: item.date || pdcaDate,
-        records,
-        templates: { assemblyTemplate, ccTemplate }
-      }).sheet;
-    }
-    return { ...item, source: 'lpa', section: activeSection, sheet: sheetData };
-  }), [allPdcaSheets, activeSection, selectedUnit, pdcaDate, records, assemblyTemplate, ccTemplate]);
+  const emailPdcaSheets = useMemo(() => {
+    if (!isSendMailOpen) return [];
+    return allPdcaSheets.map(item => {
+      let sheetData = null;
+      try {
+        const saved = localStorage.getItem(`lpa_pdca_saved_${item.id}`);
+        if (saved) sheetData = JSON.parse(saved);
+      } catch { /* A corrupt saved snapshot is reported by the send flow. */ }
+      if (!sheetData && item.sheet) {
+        sheetData = item.sheet;
+      }
+      if (!sheetData) {
+        sheetData = getLpaPdcaTopic({
+          section: activeSection,
+          unit: item.unit || selectedUnit,
+          level: 'L1',
+          date: item.date || pdcaDate,
+          records,
+          templates: { assemblyTemplate, ccTemplate }
+        }).sheet;
+      }
+      return { ...item, source: 'lpa', section: activeSection, sheet: sheetData };
+    });
+  }, [isSendMailOpen, allPdcaSheets, activeSection, selectedUnit, pdcaDate, records, assemblyTemplate, ccTemplate]);
 
   const handleOpenSpecificPdcaSheet = (sheetItem) => {
     let sheetData = null;
@@ -1731,9 +1734,7 @@ function LpaPageContent({ viewContext }) {
         </div>
       </div>
       {selectedUnit && canAccessPdcaTab && ['assembly', 'cc'].includes(activeSection) && (
-        isPdcaLoading && visiblePdcaSheets.length === 0 ? (
-          <p role="status" className="text-sm text-slate-500">Loading PDCA sheets…</p>
-        ) : activeSection === 'assembly' ? (
+        activeSection === 'assembly' ? (
           <LpaAssemblyPdcaPage
             selectedUnit={selectedUnit}
             searchQuery={searchQuery}
@@ -1751,6 +1752,7 @@ function LpaPageContent({ viewContext }) {
             handleOpenSpecificPdcaSheet={handleOpenSpecificPdcaSheet}
             canDeletePdcaSheet={canDeletePdcaSheet}
             handleDeletePdcaSheet={handleDeletePdcaSheet}
+            isPdcaLoading={isPdcaLoading}
             tableOnly
           />
         ) : (
@@ -1771,6 +1773,7 @@ function LpaPageContent({ viewContext }) {
             handleOpenSpecificPdcaSheet={handleOpenSpecificPdcaSheet}
             canDeletePdcaSheet={canDeletePdcaSheet}
             handleDeletePdcaSheet={handleDeletePdcaSheet}
+            isPdcaLoading={isPdcaLoading}
             tableOnly
           />
         )

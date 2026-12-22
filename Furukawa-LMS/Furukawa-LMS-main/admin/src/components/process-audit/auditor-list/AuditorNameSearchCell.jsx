@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, Search, UserCheck, X } from 'lucide-react';
+import { ChevronDown, UserCheck } from 'lucide-react';
 import AuditorListCell from './AuditorListCell';
 
 export function computeExperienceYears(joiningDate) {
@@ -26,21 +26,21 @@ export default function AuditorNameSearchCell({
 }) {
   const anchorRef = useRef(null);
   const dropdownRef = useRef(null);
-  const searchInputRef = useRef(null);
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [coords, setCoords] = useState({ top: 0, left: 0, width: 280, openUp: false });
+  const [coords, setCoords] = useState({ top: 0, left: 0, width: 260, openUp: false });
 
   const updatePosition = () => {
     const el = anchorRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const spaceBelow = window.innerHeight - rect.bottom;
-    const openUp = spaceBelow < 260 && rect.top > 260;
+    const openUp = spaceBelow < 220 && rect.top > 220;
+    const dropdownWidth = Math.min(320, Math.max(240, rect.width));
     setCoords({
-      top: openUp ? rect.top - 4 : rect.bottom + 4,
-      left: Math.min(rect.left, window.innerWidth - 310),
-      width: Math.max(rect.width, 280),
+      top: openUp ? rect.top - 2 : rect.bottom + 2,
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - dropdownWidth - 8)),
+      width: dropdownWidth,
       openUp,
     });
   };
@@ -48,7 +48,6 @@ export default function AuditorNameSearchCell({
   useEffect(() => {
     if (!isOpen) return;
     updatePosition();
-    const timer = setTimeout(() => searchInputRef.current?.focus(), 10);
     const onScrollOrResize = () => updatePosition();
     const onMouseDown = (e) => {
       if (
@@ -63,7 +62,6 @@ export default function AuditorNameSearchCell({
     window.addEventListener('resize', onScrollOrResize);
     document.addEventListener('mousedown', onMouseDown);
     return () => {
-      clearTimeout(timer);
       window.removeEventListener('scroll', onScrollOrResize, true);
       window.removeEventListener('resize', onScrollOrResize);
       document.removeEventListener('mousedown', onMouseDown);
@@ -100,6 +98,7 @@ export default function AuditorNameSearchCell({
         <AuditorListCell
           aria-label={ariaLabel}
           value={value}
+          placeholder="Search employee..."
           onFocus={() => {
             setQuery('');
             setIsOpen(true);
@@ -108,7 +107,22 @@ export default function AuditorNameSearchCell({
             setQuery('');
             setIsOpen(true);
           }}
-          onChange={(e) => onChange?.(e.target.value)}
+          onChange={(e) => {
+            const nextVal = e.target.value;
+            setQuery(nextVal);
+            setIsOpen(true);
+            onChange?.(nextVal);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setIsOpen(false);
+            } else if (e.key === 'Enter' && isOpen && filteredEmployees.length === 1) {
+              e.preventDefault();
+              onSelectEmployee?.(filteredEmployees[0]);
+              setIsOpen(false);
+              setQuery('');
+            }
+          }}
           style={{ ...style, paddingRight: 18 }}
           spellCheck="false"
         />
@@ -135,45 +149,12 @@ export default function AuditorNameSearchCell({
             position: 'fixed',
             top: coords.openUp ? undefined : coords.top,
             bottom: coords.openUp ? window.innerHeight - coords.top : undefined,
-            left: Math.max(8, coords.left),
-            width: Math.min(320, Math.max(260, coords.width)),
+            left: coords.left,
+            width: coords.width,
             zIndex: 9999,
           }}
           className="rounded-xl border border-slate-200 bg-white shadow-xl ring-1 ring-black/5 overflow-hidden"
         >
-          <div className="p-2 border-b border-slate-100 bg-slate-50/80">
-            <div className="relative flex items-center">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search employee name, ID, plant..."
-                className="w-full rounded-lg border border-slate-200 bg-white pl-8 pr-7 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    setIsOpen(false);
-                  } else if (e.key === 'Enter' && filteredEmployees.length === 1) {
-                    e.preventDefault();
-                    onSelectEmployee?.(filteredEmployees[0]);
-                    setIsOpen(false);
-                  }
-                }}
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => setQuery('')}
-                  className="absolute right-2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                  aria-label="Clear search"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-
           <div className="max-h-56 overflow-y-auto py-1">
             {filteredEmployees.length === 0 ? (
               <div className="px-3 py-4 text-center text-xs text-slate-500">
@@ -188,8 +169,10 @@ export default function AuditorNameSearchCell({
                   <button
                     key={emp.id}
                     type="button"
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() => {
                       onSelectEmployee?.(emp);
+                      setQuery('');
                       setIsOpen(false);
                     }}
                     className={`w-full text-left px-3 py-2 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${

@@ -1651,7 +1651,7 @@ export default function AuditorPlan({
   documents = [],
   onOpenDoc,
   onCreateDoc,
-  initialSubView = 'monthly',
+  initialSubView = 'yearly',
   onSubViewChange,
   onFormOpenChange,
   currentUser = { name: 'Admin', isAdmin: true },
@@ -1673,7 +1673,7 @@ export default function AuditorPlan({
   const [yearlyStatuses, setYearlyStatuses] = useState(() => loadYearlyStatuses(unit));
   const [previewRevision, setPreviewRevision] = useState(null);
 
-  const [subView, setSubView] = useState(initialSubView || 'monthly');
+  const [subView, setSubView] = useState(initialSubView || 'yearly');
   const [activeMonthEntry, setActiveMonthEntry] = useState(null);
   const [isCreateMonthModalOpen, setIsCreateMonthModalOpen] = useState(false);
 

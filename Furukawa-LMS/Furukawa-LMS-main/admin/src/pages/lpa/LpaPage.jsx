@@ -101,8 +101,13 @@ export const isDummyLpaPdcaSheet = (sheet) => {
   if (!sheet) return false;
   const sId = String(sheet.id || sheet.recordId || '').trim().toUpperCase();
   const sTitle = String(sheet.title || sheet.topic || '').trim().toLowerCase();
-  if (sId === 'PDCA-LPA-CC-BAWAL' || sId === 'PDCA-LPA-CC-GUJRAT') return true;
-  if (sTitle === 'c&c - lpa observation (pdca)') return true;
+  if (
+    sId === 'PDCA-LPA-CC-BAWAL' ||
+    sId === 'PDCA-LPA-CC-GUJRAT' ||
+    sId === 'PDCA-LPA-ASSEMBLY-BAWAL' ||
+    sId === 'PDCA-LPA-ASSEMBLY-GUJRAT'
+  ) return true;
+  if (sTitle === 'c&c - lpa observation (pdca)' || sTitle === 'assembly - lpa observation (pdca)') return true;
   return false;
 };
 
@@ -199,7 +204,7 @@ function LpaPageContent({ viewContext }) {
     const cacheKey = `lpa_pdca_list_cache_${currentUnit}`;
     try {
       setIsPdcaLoading(true);
-      const res = await pdcaApi.getRecords({ plant: currentUnit, lpaOnly: true, omitImages: true, limit: 50 });
+      const res = await pdcaApi.getRecords({ plant: currentUnit, lpaOnly: true, summaryOnly: true, limit: 50 });
       const recordsList = (Array.isArray(res) ? res : (res?.records || [])).filter(r => !isDummyLpaPdcaSheet(r));
       setBackendPdcaSheets(recordsList);
       setIsPdcaLoading(false);
@@ -1041,7 +1046,7 @@ function LpaPageContent({ viewContext }) {
 
   useEffect(() => {
     try {
-      ['cc'].forEach(sec => {
+      ['assembly', 'cc'].forEach(sec => {
         ['Bawal', 'Gujrat'].forEach(u => {
           const key = `lpa_custom_pdca_sheets_${sec}_${u}`;
           const raw = localStorage.getItem(key);
@@ -1114,23 +1119,6 @@ function LpaPageContent({ viewContext }) {
     for (const c of (customPdcaSheets || [])) {
       if (!isDummyLpaPdcaSheet(c) && !map.has(c.id)) {
         map.set(c.id, c);
-      }
-    }
-
-    if (activeSection === 'assembly') {
-      const unitName = selectedUnit || 'Bawal';
-      const defaultId = `PDCA-LPA-ASSEMBLY-${unitName}`;
-      if (!map.has(defaultId)) {
-        map.set(defaultId, {
-          id: defaultId,
-          title: 'Assembly - LPA Observation (PDCA)',
-          date: todayIso,
-          unit: unitName,
-          department: 'Assembly',
-          section: 'assembly',
-          isDefault: true,
-          sheet: null,
-        });
       }
     }
 
@@ -1240,24 +1228,23 @@ function LpaPageContent({ viewContext }) {
       }
     }
 
-    // 3. Use sheetItem.sheet even if unstarted, or fallback template (PDCASheet hydrates fresh data from backend on mount)
-    if (!sheetData && sheetItem.sheet && Array.isArray(sheetItem.sheet.rows) && sheetItem.sheet.rows.length > 0) {
-      sheetData = sheetItem.sheet;
+    // 3. Use sheetItem.sheet even if rows are not yet loaded (PDCASheet hydrates fresh data from backend on mount)
+    if (!sheetData && sheetItem.sheet) {
+      sheetData = {
+        ...sheetItem.sheet,
+        headerInfo: {
+          ...(sheetItem.sheet.headerInfo || {}),
+          topicName: sheetItem.sheet.headerInfo?.topicName || sheetItem.title
+        },
+        rows: Array.isArray(sheetItem.sheet.rows) ? sheetItem.sheet.rows : []
+      };
     }
 
     if (!sheetData) {
-      const fallbackTopic = getLpaPdcaTopic({
-        section: activeSection,
-        unit: sheetItem.unit || selectedUnit,
-        level: 'L1',
-        date: sheetItem.date || pdcaDate,
-        records,
-        templates: { assemblyTemplate, ccTemplate }
-      });
-      sheetData = fallbackTopic.sheet;
-      if (sheetData?.headerInfo) {
-        sheetData.headerInfo.topicName = sheetItem.title;
-      }
+      sheetData = {
+        headerInfo: { topicName: sheetItem.title },
+        rows: []
+      };
     }
     setCustomPdcaTopic({
       id: sheetItem.id,

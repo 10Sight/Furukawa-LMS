@@ -403,7 +403,7 @@ class PDCAModel {
     static async findAll({ plant, scope, search, lpaOnly = false, omitImages = false, summaryOnly = false, page = 1, limit = 100 } = {}) {
         const dbActive = await isDbConnected();
         if (dbActive) {
-            let whereClauses = ["isDeleted = 0", "recordId NOT IN ('PDCA-LPA-CC-Bawal')"];
+            let whereClauses = ["isDeleted = 0", "recordId NOT IN ('PDCA-LPA-CC-Bawal', 'PDCA-LPA-CC-Gujrat', 'PDCA-LPA-ASSEMBLY-Bawal', 'PDCA-LPA-ASSEMBLY-Gujrat')"];
             let params = [];
 
             if (plant && plant !== 'Unit' && plant !== 'All Plants') {
@@ -508,7 +508,7 @@ class PDCAModel {
 
         // Fallback / in-sync store read
         const store = readFallbackStore();
-        let filtered = store.records.filter(r => !r.isDeleted && r.id !== 'PDCA-LPA-CC-Bawal');
+        let filtered = store.records.filter(r => !r.isDeleted && !['PDCA-LPA-CC-Bawal', 'PDCA-LPA-CC-Gujrat', 'PDCA-LPA-ASSEMBLY-Bawal', 'PDCA-LPA-ASSEMBLY-Gujrat'].includes(r.id));
 
         if (plant && plant !== 'Unit' && plant !== 'All Plants') {
             filtered = filtered.filter(r => r.plant === plant);

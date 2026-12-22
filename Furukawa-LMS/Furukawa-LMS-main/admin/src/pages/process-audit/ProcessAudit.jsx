@@ -1,9 +1,13 @@
 import { confirmFormDeletion } from '../../components/shared/confirmFormDeletion';
 import FormZoomControls from '../../components/shared/FormZoomControls';
+import ExcelClone from '@/components/tables/spreadsheet/ExcelClone.jsx';
+import { Provider, ReactReduxContext } from 'react-redux';
+import { configureStore } from '@reduxjs/toolkit';
+import { departmentApi } from '@/services/api/DepartmentApi.js';
 import ProcessAuditSendMailModal from '../../components/process-audit/shared/ProcessAuditSendMailModal';
 import processAuditApi from '../../components/process-audit/shared/processAuditApi';
 import auditSummaryChecksheets from './auditSummaryChecksheets.json';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
   ArrowLeft,
@@ -94,6 +98,32 @@ import NcListPage from './nc-list/NcListPage';
 import PfmeaPage from './pfmea/PfmeaPage';
 import ControlPlanYhbFloorPage from './control-plan-yhb-floor/ControlPlanYhbFloorPage';
 import ProcessFlowChartPage from './process-flow-chart/ProcessFlowChartPage';
+let fallbackProcExcelStore = null;
+function getFallbackProcExcelStore() {
+  if (!fallbackProcExcelStore) {
+    fallbackProcExcelStore = configureStore({
+      reducer: {
+        [departmentApi.reducerPath]: departmentApi.reducer,
+        auth: (state = { user: getCurrentAuditUser() }) => state,
+      },
+      middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(departmentApi.middleware),
+    });
+  }
+  return fallbackProcExcelStore;
+}
+
+function InlineExcelClone(props) {
+  const reduxCtx = useContext(ReactReduxContext);
+  if (reduxCtx?.store) {
+    return <ExcelClone {...props} />;
+  }
+  return (
+    <Provider store={getFallbackProcExcelStore()}>
+      <ExcelClone {...props} />
+    </Provider>
+  );
+}
+
 export default function ProcessAudit({ showToast, onFormOpenChange }) {
   const [documents, setDocuments] = useState(() => {
     try {
@@ -222,6 +252,8 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
             name: empName,
             code: empCode,
             department: empDept,
+            plant: String(emp?.plant || emp?.unit || '').trim(),
+            joiningDate: emp?.joiningDate || emp?.dateOfJoining || emp?.doj || null,
           };
         })
         .filter(Boolean);
@@ -481,14 +513,14 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) return parsed;
       }
-    } catch {}
+    } catch { }
     return [];
   });
 
   useEffect(() => {
     try {
       localStorage.setItem('process_audit_custom_process_wise_sheets', JSON.stringify(customProcessWiseSheets));
-    } catch {}
+    } catch { }
   }, [customProcessWiseSheets]);
 
   const allProcessWiseSheets = useMemo(() => {
@@ -980,28 +1012,28 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       const nextSnapValues = { ...(targetRev?.valuesSnapshot || docValues), [addr]: stampValue };
       setDocValues(nextSnapValues);
       if (targetRev?.id) {
-        processAuditApi.updateRevisionStep(targetRev.id, { snapshotValues: nextSnapValues }).catch(() => {});
+        processAuditApi.updateRevisionStep(targetRev.id, { snapshotValues: nextSnapValues }).catch(() => { });
       }
       setProcedureRevisions((prev) =>
         prev.map((r) =>
           r.id === targetRev?.id
             ? {
-                ...r,
-                valuesSnapshot: nextSnapValues,
-                ...(addr === 'D9' ? { checkedByApprovedBy: approverName, checkedByApprovedAt: actionDateTime } : {}),
-                ...(addr === 'E9' ? { verifiedByApprovedBy: approverName, verifiedByApprovedAt: actionDateTime } : {}),
-              }
+              ...r,
+              valuesSnapshot: nextSnapValues,
+              ...(addr === 'D9' ? { checkedByApprovedBy: approverName, checkedByApprovedAt: actionDateTime } : {}),
+              ...(addr === 'E9' ? { verifiedByApprovedBy: approverName, verifiedByApprovedAt: actionDateTime } : {}),
+            }
             : r
         )
       );
       setActiveDoc((prev) =>
         prev
           ? {
-              ...prev,
-              revisionRecord: prev.revisionRecord
-                ? { ...prev.revisionRecord, valuesSnapshot: nextSnapValues }
-                : prev.revisionRecord,
-            }
+            ...prev,
+            revisionRecord: prev.revisionRecord
+              ? { ...prev.revisionRecord, valuesSnapshot: nextSnapValues }
+              : prev.revisionRecord,
+          }
           : prev
       );
       showToast?.(
@@ -1318,7 +1350,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       const nextSnapValues = { ...(targetRev?.valuesSnapshot || docValues), [addr]: stampValue };
       setDocValues(nextSnapValues);
       if (targetRev?.id) {
-        processAuditApi.updateRevisionStep(targetRev.id, { snapshotValues: nextSnapValues }).catch(() => {});
+        processAuditApi.updateRevisionStep(targetRev.id, { snapshotValues: nextSnapValues }).catch(() => { });
       }
       setAuditorRevisions((prev) =>
         prev.map((r) =>
@@ -1330,11 +1362,11 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       setActiveDoc((prev) =>
         prev
           ? {
-              ...prev,
-              revisionRecord: prev.revisionRecord
-                ? { ...prev.revisionRecord, valuesSnapshot: nextSnapValues }
-                : prev.revisionRecord,
-            }
+            ...prev,
+            revisionRecord: prev.revisionRecord
+              ? { ...prev.revisionRecord, valuesSnapshot: nextSnapValues }
+              : prev.revisionRecord,
+          }
           : prev
       );
       showToast?.(
@@ -1550,7 +1582,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
           }))
         );
       }
-    } catch {}
+    } catch { }
   };
 
   const handleCheckSheetSubmitted = async (payload) => {
@@ -1620,13 +1652,13 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
         prev.map((s) =>
           s.id === rev.docId
             ? {
-                ...s,
-                title: rev.title || s.title,
-                code: rev.code || s.code,
-                revNo: rev.snapshotValues?.revNo || s.revNo,
-                checkpoints: rev.snapshotValues?.checkpoints || s.checkpoints,
-                approvalStatus: 'Approved',
-              }
+              ...s,
+              title: rev.title || s.title,
+              code: rev.code || s.code,
+              revNo: rev.snapshotValues?.revNo || s.revNo,
+              checkpoints: rev.snapshotValues?.checkpoints || s.checkpoints,
+              approvalStatus: 'Approved',
+            }
             : s
         )
       );
@@ -1719,7 +1751,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     try {
       const map = JSON.parse(localStorage.getItem(`auditor_plan_yearly_status_${unitKey}`)) || {};
       if (map[doc.id]?.status) return map[doc.id].status;
-    } catch {}
+    } catch { }
     return doc.sheetStatus || 'Pending';
   };
 
@@ -1750,7 +1782,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       if (doc.isDefault) {
         localStorage.setItem(`process_audit_${doc.formKey}`, JSON.stringify(nextValues));
       }
-    } catch {}
+    } catch { }
 
     // Step 1 (Checked By) Approved: stay Pending until Step 2 (Approved By) is also Approved
     if (nextStatus === 'Approved' && addr === checkedAddr) {
@@ -1764,7 +1796,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
       const map = JSON.parse(localStorage.getItem(key)) || {};
       map[targetDocId] = { status: nextStatus, reviewedBy: reviewer, reviewedAt: actionDateTime, rejectionReason: reason };
       localStorage.setItem(key, JSON.stringify(map));
-    } catch {}
+    } catch { }
 
     const revs = loadAuditorPlanRevisions();
     const updatedRevs = revs.map((r) => {
@@ -2235,23 +2267,47 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     };
   }, [activeDoc?.id, activeDoc?.unit, selectedUnit]);
 
+  const [procExcelEditor, setProcExcelEditor] = useState({ isOpen: false, buffer: null, isSaving: false });
+
   const handleOpenProcExcelEditor = async () => {
     const form = sourceForms['Procedure'];
     if (!form) return;
     try {
       const buffer = await buildProcedureWorkbookBuffer(form, docValues);
-      const draftKey = `${activeDoc?.id || 'proc'}_${Date.now()}`;
-      procExcelDraftKeyRef.current = draftKey;
-      await saveProcExcelDraft(draftKey, {
-        title: activeDoc?.title || 'Procedure Audit Sheet',
-        docId: activeDoc?.id || '',
-        unit: activeDoc?.unit || selectedUnit || 'Bawal',
-        buffer,
-      });
-      window.open(`/process-audit/excel-editor?draftKey=${encodeURIComponent(draftKey)}`, '_blank', 'noopener,noreferrer');
+      setProcExcelEditor({ isOpen: true, buffer, isSaving: false });
     } catch (err) {
       console.error('Failed to open Procedure Excel Editor:', err);
       showToast?.('Failed to open Real Excel Editor');
+    }
+  };
+
+  const handleSaveInlineProcExcel = async (editedBuffer) => {
+    const form = sourceForms['Procedure'];
+    if (!form || !editedBuffer) return;
+    setProcExcelEditor((prev) => ({ ...prev, isSaving: true }));
+    try {
+      setDocValues((prevVals) => {
+        const { nextValues } = extractProcedureValuesFromBuffer(editedBuffer, form, prevVals);
+        if (activeDoc?.id) {
+          setLiveDocumentsByKey((prevDocs) => ({
+            ...prevDocs,
+            [activeDoc.id]: {
+              ...(prevDocs[activeDoc.id] || {}),
+              sheetValues: nextValues,
+            },
+          }));
+        }
+        return nextValues;
+      });
+      const unit = activeDoc?.unit || selectedUnit || 'Bawal';
+      setProcPendingRevision((prev) => prev || getNextProcedureRevMeta(unit));
+      setIsProcEditOpen(true);
+      setProcExcelEditor({ isOpen: false, buffer: null, isSaving: false });
+      showToast?.('✓ Saved Excel changes to Procedure Audit. Fill mandatory Revision fields to Submit & Mail.');
+    } catch (err) {
+      console.error('Failed to apply saved Excel changes to Procedure Audit:', err);
+      setProcExcelEditor((prev) => ({ ...prev, isSaving: false }));
+      showToast?.(err?.message || 'Failed to save changes to Procedure Audit.');
     }
   };
 
@@ -2389,6 +2445,48 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
           showToast={showToast}
           onCheckSheetSubmitted={handleCheckSheetSubmitted}
         />
+      );
+    }
+
+    if (procExcelEditor.isOpen && activeDoc.formKey === 'Procedure') {
+      return (
+        <main className="fixed inset-0 z-[200] flex h-screen w-screen flex-col overflow-hidden bg-slate-50">
+          <header className="bg-[#217346] text-white px-4 py-2.5 flex items-center justify-between gap-3 shadow-sm shrink-0">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setProcExcelEditor({ isOpen: false, buffer: null, isSaving: false })}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold cursor-pointer"
+                title="Return to Procedure Audit"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Procedure Audit</span>
+              </button>
+              <div className="flex items-center gap-2 min-w-0">
+                <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                <div className="min-w-0">
+                  <h1 className="text-sm font-bold truncate">
+                    {activeDoc?.title || 'Procedure Audit Sheet'}
+                  </h1>
+                  <p className="text-[11px] text-emerald-100">
+                    Real Excel Editor — Click &quot;Save to Procedure Audit&quot; on the top right after editing
+                  </p>
+                </div>
+              </div>
+            </div>
+          </header>
+          <div className="flex-1 p-3 flex flex-col min-h-0">
+            <div className="flex-1 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+              <InlineExcelClone
+                initialWorkbookBuffer={procExcelEditor.buffer}
+                readOnly={false}
+                onSaveToPtm={handleSaveInlineProcExcel}
+                isSavingToPtm={procExcelEditor.isSaving}
+                saveToPtmLabel="Save to Procedure Audit"
+              />
+            </div>
+          </div>
+        </main>
       );
     }
 
@@ -2825,32 +2923,32 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
             canApprovePendingRevision={
               activeDoc.formKey === 'Auditer Plan'
                 ? (() => {
-                    if (!activeDoc.isRevisionSnapshot || activeDoc.revisionStatus !== 'Pending') return false;
-                    const cAddr = activeDoc.planLayout === 'weekly' ? 'F58' : 'F57';
-                    const aAddr = activeDoc.planLayout === 'weekly' ? 'L58' : 'P57';
-                    return Boolean(
-                      currentAuditUser.isAdmin &&
-                        !String(docValues?.[cAddr] || '').startsWith('Rejected | ') &&
-                        !String(docValues?.[aAddr] || '').startsWith('Rejected | ') &&
-                        (!String(docValues?.[aAddr] || '').startsWith('Approved | ') ||
-                          !String(docValues?.[cAddr] || '').startsWith('Approved | '))
-                    );
-                  })()
+                  if (!activeDoc.isRevisionSnapshot || activeDoc.revisionStatus !== 'Pending') return false;
+                  const cAddr = activeDoc.planLayout === 'weekly' ? 'F58' : 'F57';
+                  const aAddr = activeDoc.planLayout === 'weekly' ? 'L58' : 'P57';
+                  return Boolean(
+                    currentAuditUser.isAdmin &&
+                    !String(docValues?.[cAddr] || '').startsWith('Rejected | ') &&
+                    !String(docValues?.[aAddr] || '').startsWith('Rejected | ') &&
+                    (!String(docValues?.[aAddr] || '').startsWith('Approved | ') ||
+                      !String(docValues?.[cAddr] || '').startsWith('Approved | '))
+                  );
+                })()
                 : Boolean(currentAuditUser.isAdmin && activeDoc.isRevisionSnapshot && activeDoc.revisionStatus === 'Pending')
             }
             onApproveProcedure={(stepAddress) =>
               activeDoc.formKey === 'Auditer Plan'
                 ? updateAuditorPlanSheetDecision(activeDoc, 'Approved', '', stepAddress)
                 : activeDoc.formKey === 'Auditer List'
-                ? handleApproveAuditorList(activeDoc.revisionRecord, stepAddress)
-                : handleApproveProcedure(activeDoc.revisionRecord, stepAddress)
+                  ? handleApproveAuditorList(activeDoc.revisionRecord, stepAddress)
+                  : handleApproveProcedure(activeDoc.revisionRecord, stepAddress)
             }
             onRejectProcedure={(reason, stepAddress) =>
               activeDoc.formKey === 'Auditer Plan'
                 ? updateAuditorPlanSheetDecision(activeDoc, 'Rejected', reason, stepAddress)
                 : activeDoc.formKey === 'Auditer List'
-                ? handleRejectAuditorListWithReason(reason, activeDoc.revisionRecord, stepAddress)
-                : handleRejectProcedureWithReason(reason, activeDoc.revisionRecord, stepAddress)
+                  ? handleRejectAuditorListWithReason(reason, activeDoc.revisionRecord, stepAddress)
+                  : handleRejectProcedureWithReason(reason, activeDoc.revisionRecord, stepAddress)
             }
             hodOptions={hodOptions}
             approvedDynamicRevisions={

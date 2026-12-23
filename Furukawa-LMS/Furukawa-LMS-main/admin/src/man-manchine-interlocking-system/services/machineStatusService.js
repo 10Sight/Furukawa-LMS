@@ -239,6 +239,19 @@ export async function fetchCncDailyProduction(date) {
   return res.json();
 }
 
+export async function fetchCncHourlyProduction(date) {
+  const params = new URLSearchParams();
+  if (date) params.set("date", date);
+  const qs = params.toString();
+  const res = await fetch(`${MMI_API_BASE}/cnc-hourly-production${qs ? `?${qs}` : ""}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch CNC hourly production (${res.status})`);
+  }
+  return res.json();
+}
+
 export async function fetchMachineSettings(date) {
   const params = new URLSearchParams();
   if (date) params.set("date", date);

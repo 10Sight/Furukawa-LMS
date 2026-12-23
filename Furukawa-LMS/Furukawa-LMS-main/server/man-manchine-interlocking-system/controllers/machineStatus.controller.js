@@ -408,3 +408,24 @@ export const getCcProcessSummary = async (req, res) => {
         return res.status(500).json({ error: error.message || "Failed to load C&C process summary" });
     }
 };
+
+export const getCncHourlyProduction = async (req, res) => {
+    try {
+        const { prodDate: defaultProdDate, shiftId: currentShiftId } = getProductionDayAndShift();
+        const prodDate = String(req.query.date || defaultProdDate).slice(0, 10);
+        const [rows, globalShiftConfig] = await Promise.all([
+            MachineHourlyLog.getAllHourlyByDate(prodDate),
+            MachineSettings.getEffectiveGlobalShiftConfig(prodDate),
+        ]);
+        return res.status(200).json({
+            ok: true,
+            prodDate,
+            currentProdDate: defaultProdDate,
+            currentShiftId,
+            globalShiftConfig,
+            rows,
+        });
+    } catch (error) {
+        return res.status(500).json({ error: error.message || "Failed to load CNC hourly production" });
+    }
+};

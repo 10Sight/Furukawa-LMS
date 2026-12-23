@@ -89,6 +89,27 @@ class MachineHourlyLog {
             h8: Number(row?.h8 || 0),
         };
     }
+
+    static async getAllHourlyByDate(prodDate) {
+        const [rows] = await executeQuery(
+            `SELECT machineId, shiftId, h1, h2, h3, h4, h5, h6, h7, h8
+             FROM mmi_machine_hourly_logs
+             WHERE prodDate = CAST(? AS DATE)`,
+            [prodDate]
+        );
+        return (rows || []).map((r) => ({
+            machineId: normalizeMachineId(r.machineId),
+            shiftId: String(r.shiftId || "").toUpperCase(),
+            h1: Number(r.h1 || 0),
+            h2: Number(r.h2 || 0),
+            h3: Number(r.h3 || 0),
+            h4: Number(r.h4 || 0),
+            h5: Number(r.h5 || 0),
+            h6: Number(r.h6 || 0),
+            h7: Number(r.h7 || 0),
+            h8: Number(r.h8 || 0),
+        }));
+    }
 }
 
 export default MachineHourlyLog;

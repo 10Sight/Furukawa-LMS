@@ -10,6 +10,7 @@ import {
     getMachineSettings,
     updateMachineSettings,
     getCcProcessSummary,
+    getCncHourlyProduction,
 } from "../controllers/machineStatus.controller.js";
 import {
     ingestYy8Records,
@@ -42,6 +43,7 @@ router.get("/stream", streamMachineStatus);
 router.get("/summary", getMachineSummary);
 router.put("/summary", updateMachineSummary);
 router.get("/cnc-daily-production", getCncDailyProduction);
+router.get("/cnc-hourly-production", getCncHourlyProduction);
 router.get("/machine-settings", getMachineSettings);
 router.put("/machine-settings", updateMachineSettings);
 router.get("/cc-process-summary", getCcProcessSummary);

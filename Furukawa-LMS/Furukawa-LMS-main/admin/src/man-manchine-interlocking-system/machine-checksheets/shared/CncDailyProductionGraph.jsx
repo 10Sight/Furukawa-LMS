@@ -1,29 +1,19 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ComposedChart,
-  BarChart,
-  Bar,
-  Line,
-  Cell,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  LabelList,
-  ResponsiveContainer,
-} from 'recharts';
-import { Calendar, RefreshCw, Activity, Cpu, Award, ArrowLeft, Maximize2, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Calendar, RefreshCw, Activity, Cpu, Award, ArrowLeft, Maximize2, X, Clock } from 'lucide-react';
 import { MACHINE_MODEL_MAP } from '../../utils/machineModels';
 import {
   buildMachineStatusMap,
   extractMachineNumber,
   fetchCcProcessSummary,
   fetchCncDailyProduction,
+  fetchCncHourlyProduction,
   fetchMachineSettings,
   fetchMachinesSnapshot,
   getCurrentProductionDate,
+  getCurrentShiftId,
   subscribeMachineStatusStream,
 } from '../../services/machineStatusService';
+import { NativeBarChart, NativeGroupedBarChart } from './InteractiveBarChart';
 
 const CONNECTED_MODELS = new Set(['Alpha_355', 'TRD_301', 'TRD_411F', 'G_448', 'G_253', 'JAM']);
 
@@ -35,6 +25,19 @@ const CONNECTED_CNC_MACHINES = Object.entries(MACHINE_MODEL_MAP)
       num,
       label: `C&C ${String(num).padStart(2, '0')}`,
       model,
+      subLabel: `(${model.replace(/_/g, ' ')})`,
+    };
+  })
+  .sort((a, b) => a.num - b.num);
+
+const ALL_CNC_MACHINES = Object.entries(MACHINE_MODEL_MAP)
+  .map(([numStr, model]) => {
+    const num = Number(numStr);
+    return {
+      num,
+      label: `C&C ${String(num).padStart(2, '0')}`,
+      model,
+      subLabel: `(${model.replace(/_/g, ' ')})`,
     };
   })
   .sort((a, b) => a.num - b.num);
@@ -44,6 +47,12 @@ const SHIFT_OPTIONS = [
   { id: 'A', label: 'Shift A' },
   { id: 'B', label: 'Shift B' },
   { id: 'C', label: 'Shift C' },
+];
+
+const HOURLY_SHIFT_GROUPS = [
+  { key: 'shiftA', shiftId: 'A', label: 'Shift A', color: '#2563eb' },
+  { key: 'shiftB', shiftId: 'B', label: 'Shift B', color: '#059669' },
+  { key: 'shiftC', shiftId: 'C', label: 'Shift C', color: '#d97706' },
 ];
 
 const FALLBACK_DEFAULT_TARGETS = {
@@ -59,244 +68,34 @@ const DEFAULT_SHIFT_BREAKUP = {
   C: ['23:00 - 00:00', '00:00 - 01:00', '01:00 - 02:00', '02:00 - 03:00', '03:00 - 04:00', '04:00 - 05:00', '05:00 - 06:00', ''],
 };
 
-function getSlotDurationHours(slotStr) {
-  if (!slotStr || typeof slotStr !== 'string') return 0;
-  const parts = slotStr.split('-').map((p) => p.trim());
-  if (parts.length !== 2) return 1;
-  const parseMin = (hm) => {
-    const m = /^(\d{1,2}):(\d{2})$/.exec(hm);
-    if (!m) return null;
-    return Number(m[1]) * 60 + Number(m[2]);
-  };
-  const s = parseMin(parts[0]);
-  const e = parseMin(parts[1]);
-  if (s === null || e === null) return 1;
-  const diff = e >= s ? e - s : (24 * 60 - s) + e;
-  return diff > 0 ? diff / 60 : 1;
-}
-
-function resolveChartItemByPointer(event, containerEl, items) {
-  if (!event || !containerEl || !Array.isArray(items) || items.length === 0) return null;
-  const gridEl =
-    containerEl.querySelector('.recharts-cartesian-grid') ||
-    containerEl.querySelector('.recharts-surface');
-  if (!gridEl) return null;
-  const rect = gridEl.getBoundingClientRect();
-  if (!rect || rect.width <= 0) return null;
-  const relX = event.clientX - rect.left;
-  if (relX < 0 || relX > rect.width) return null;
-  const idx = Math.min(items.length - 1, Math.max(0, Math.floor((relX / rect.width) * items.length)));
-  return items[idx] || null;
-}
-
-function MachineAxisTick({ x, y, payload, modelByLabel }) {
-  const label = payload?.value || '';
-  const rawModel = modelByLabel?.get(label) || '';
-  const displayModel = rawModel ? `(${rawModel.replace(/_/g, ' ')})` : '';
-  return (
-    <g transform={`translate(${x},${y})`}>
-      <text x={0} y={0} dy={12} textAnchor="middle" fill="#1e293b" fontSize={12.5} fontWeight={700}>
-        {label}
-      </text>
-      {displayModel && (
-        <text x={0} y={0} dy={26} textAnchor="middle" fill="#64748b" fontSize={10} fontWeight={600}>
-          {displayModel}
-        </text>
-      )}
-    </g>
-  );
-}
-
-function HourlyAxisTick({ x, y, payload, slotByHour }) {
-  const shortHour = payload?.value || '';
-  const slotTime = slotByHour?.get(shortHour) || '';
-  return (
-    <g transform={`translate(${x},${y})`}>
-      <text x={0} y={0} dy={12} textAnchor="middle" fill="#1e293b" fontSize={12.5} fontWeight={700}>
-        {shortHour}
-      </text>
-      {slotTime && (
-        <text x={0} y={0} dy={26} textAnchor="middle" fill="#64748b" fontSize={10} fontWeight={600}>
-          ({slotTime})
-        </text>
-      )}
-    </g>
-  );
-}
-
-function TargetMarkerDot(props) {
-  const { cx, cy, payload } = props;
-  if (cx === undefined || cy === undefined || !payload) return null;
-  const targetVal = Number(payload.activeTarget || 0);
-  if (targetVal <= 0) return null;
-
-  return (
-    <g style={{ pointerEvents: 'none' }}>
-      <text
-        x={cx}
-        y={cy - 8}
-        textAnchor="middle"
-        fill="#0f172a"
-        stroke="#ffffff"
-        strokeWidth={3}
-        paintOrder="stroke"
-        fontSize={12}
-        fontWeight={800}
-      >
-        {targetVal.toLocaleString()}
-      </text>
-      <rect
-        x={cx - 21}
-        y={cy - 2}
-        width={42}
-        height={3.5}
-        rx={1.75}
-        fill="#0f172a"
-      />
-    </g>
-  );
-}
-
-function CustomTooltip({ active, payload }) {
-  if (!active || !payload || payload.length === 0) return null;
-  const row = payload[0]?.payload;
-  if (!row) return null;
-
-  const pct = row.activeTarget > 0 ? ((row.activeValue / row.activeTarget) * 100).toFixed(1) : '0.0';
-  const met = row.activeValue >= row.activeTarget;
-
-  return (
-    <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[200px]">
-      <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-100">
-        <span className="font-bold text-slate-900">{row.label}</span>
-        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
-          {row.model}
-        </span>
-      </div>
-      <div className="flex flex-col gap-1 text-slate-600">
-        <div className="flex justify-between">
-          <span className="text-blue-600 font-medium">Shift A:</span>
-          <span className="font-bold text-slate-800">{row.shiftA.toLocaleString()} pcs</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-emerald-600 font-medium">Shift B:</span>
-          <span className="font-bold text-slate-800">{row.shiftB.toLocaleString()} pcs</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-amber-600 font-medium">Shift C:</span>
-          <span className="font-bold text-slate-800">{row.shiftC.toLocaleString()} pcs</span>
-        </div>
-        <div className="flex justify-between pt-1 mt-1 border-t border-slate-100 font-bold text-slate-900">
-          <span>Production:</span>
-          <span>{row.activeValue.toLocaleString()} pcs</span>
-        </div>
-        <div className="flex justify-between font-semibold text-slate-700">
-          <span>Target:</span>
-          <span>{row.activeTarget.toLocaleString()} pcs</span>
-        </div>
-        <div className={`flex justify-between font-bold ${met ? 'text-emerald-600' : 'text-rose-600'}`}>
-          <span>Status:</span>
-          <span>{met ? 'Meets target' : 'Below target'} ({pct}%)</span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function CfmTooltip({ active, payload }) {
-  if (!active || !payload || payload.length === 0) return null;
-  const row = payload[0]?.payload;
-  if (!row) return null;
-
-  return (
-    <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[190px]">
-      <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-100">
-        <span className="font-bold text-slate-900">{row.label}</span>
-        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
-          {row.model}
-        </span>
-      </div>
-      <div className="flex flex-col gap-1 text-slate-600">
-        <div className="flex justify-between font-bold text-slate-900">
-          <span>Total CFM Errors:</span>
-          <span className="text-blue-600">{row.cfmTotal.toLocaleString()}</span>
-        </div>
-      </div>
-    </div>
-  );
-}
+const HOUR_KEYS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7', 'h8'];
+const HOUR_ORDS = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'];
 
 export default function CncDailyProductionGraph({
   externalFullScreen,
   onExternalFullScreenChange,
 } = {}) {
   const currentProdDate = getCurrentProductionDate();
+
+  // Top Global Filters
   const [selectedDate, setSelectedDate] = useState(currentProdDate);
   const [selectedShift, setSelectedShift] = useState('ALL');
   const [onlyG448, setOnlyG448] = useState(false);
+
+  // Hourly Section's Own Shift Filter (defaults to current time's shift on load/refresh)
+  const [hourlySectionShift, setHourlySectionShift] = useState(() => getCurrentShiftId());
+
+  // Data States
   const [dbMachines, setDbMachines] = useState([]);
   const [defaultTargets, setDefaultTargets] = useState(FALLBACK_DEFAULT_TARGETS);
+  const [hourlyApiRows, setHourlyApiRows] = useState([]);
+  const [globalShiftConfig, setGlobalShiftConfig] = useState(null);
   const [liveRecords, setLiveRecords] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  // Fullscreen state
   const [internalFullScreen, setInternalFullScreen] = useState(false);
-  const [selectedMachineNum, setSelectedMachineNum] = useState(null);
-  const [selectedHourlyShift, setSelectedHourlyShift] = useState(null);
-  const [hourlySummary, setHourlySummary] = useState(null);
-  const [hourlyBreakupSlots, setHourlyBreakupSlots] = useState(null);
-  const [hourlyLoading, setHourlyLoading] = useState(false);
-  const [selectedCfmMachineNum, setSelectedCfmMachineNum] = useState(null);
-  const [selectedCfmHourlyShift, setSelectedCfmHourlyShift] = useState(null);
-  const [cfmHourlySummary, setCfmHourlySummary] = useState(null);
-  const [cfmHourlyBreakupSlots, setCfmHourlyBreakupSlots] = useState(null);
-  const [cfmHourlyLoading, setCfmHourlyLoading] = useState(false);
-  const hoveredMachineRef = useRef(null);
-  const hoveredShiftRef = useRef(null);
-  const hoveredCfmMachineRef = useRef(null);
-  const hoveredCfmShiftRef = useRef(null);
-
-  const openHourlyBreakup = useCallback(
-    (sid, machineLabel) => {
-      if (!sid || !machineLabel) return;
-      setSelectedHourlyShift(sid);
-      setHourlyLoading(true);
-      Promise.all([
-        fetchCcProcessSummary(machineLabel, selectedDate, sid),
-        fetchMachineSettings(selectedDate).catch(() => null),
-      ])
-        .then(([sumRes, setRes]) => {
-          setHourlySummary(sumRes);
-          setHourlyBreakupSlots(setRes?.globalShiftConfig?.shiftBreakup?.[sid] || null);
-        })
-        .catch(() => {
-          setHourlySummary(null);
-        })
-        .finally(() => setHourlyLoading(false));
-    },
-    [selectedDate]
-  );
-
-  const openCfmHourlyBreakup = useCallback(
-    (sid, machineLabel) => {
-      if (!sid || !machineLabel) return;
-      setSelectedCfmHourlyShift(sid);
-      setCfmHourlyLoading(true);
-      Promise.all([
-        fetchCcProcessSummary(machineLabel, selectedDate, sid),
-        fetchMachineSettings(selectedDate).catch(() => null),
-      ])
-        .then(([sumRes, setRes]) => {
-          setCfmHourlySummary(sumRes);
-          setCfmHourlyBreakupSlots(setRes?.globalShiftConfig?.shiftBreakup?.[sid] || null);
-        })
-        .catch(() => {
-          setCfmHourlySummary(null);
-        })
-        .finally(() => setCfmHourlyLoading(false));
-    },
-    [selectedDate]
-  );
-
   const isFullScreen = externalFullScreen ?? internalFullScreen;
   const setIsFullScreen = useCallback(
     (next) => {
@@ -306,49 +105,84 @@ export default function CncDailyProductionGraph({
     [onExternalFullScreenChange]
   );
 
-  useEffect(() => {
-    if (!isFullScreen) return undefined;
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        if (selectedCfmHourlyShift) {
-          setSelectedCfmHourlyShift(null);
-        } else if (selectedCfmMachineNum !== null) {
-          setSelectedCfmMachineNum(null);
-        } else if (selectedHourlyShift) {
-          setSelectedHourlyShift(null);
-        } else if (selectedMachineNum !== null) {
-          setSelectedMachineNum(null);
-        } else {
-          setIsFullScreen(false);
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isFullScreen, selectedCfmHourlyShift, selectedCfmMachineNum, selectedHourlyShift, selectedMachineNum, setIsFullScreen]);
+  // Production Graph Modals (Machine -> Shift -> Hourly)
+  const [selectedMachineNum, setSelectedMachineNum] = useState(null);
+  const [selectedHourlyShift, setSelectedHourlyShift] = useState(null);
+  const [hourlySummary, setHourlySummary] = useState(null);
+  const [hourlyBreakupSlots, setHourlyBreakupSlots] = useState(null);
+  const [hourlyLoading, setHourlyLoading] = useState(false);
+
+  // Hourly Section Modal (Hour Bar -> Machine-wise Production for that Hour)
+  const [selectedHourDrilldown, setSelectedHourDrilldown] = useState(null); // { hourKey, shortHour, slotTime, shiftId }
+
+  // CFA Graph Modals (Machine -> Shift -> Hourly)
+  const [selectedCfmMachineNum, setSelectedCfmMachineNum] = useState(null);
+  const [selectedCfmHourlyShift, setSelectedCfmHourlyShift] = useState(null);
+  const [cfmHourlySummary, setCfmHourlySummary] = useState(null);
+  const [cfmHourlyBreakupSlots, setCfmHourlyBreakupSlots] = useState(null);
+  const [cfmHourlyLoading, setCfmHourlyLoading] = useState(false);
 
   const isToday = selectedDate === currentProdDate;
 
-  const loadDailyProduction = useCallback(async (dateStr) => {
+  const loadAllDashboardData = useCallback(async (dateStr) => {
     setLoading(true);
     setError('');
     try {
-      const data = await fetchCncDailyProduction(dateStr);
-      setDbMachines(Array.isArray(data?.machines) ? data.machines : []);
-      if (data?.defaultTargets) {
-        setDefaultTargets(data.defaultTargets);
+      const [dailyRes, hourlyRes] = await Promise.all([
+        fetchCncDailyProduction(dateStr),
+        fetchCncHourlyProduction(dateStr).catch(() => null),
+      ]);
+      setDbMachines(Array.isArray(dailyRes?.machines) ? dailyRes.machines : []);
+      if (dailyRes?.defaultTargets) {
+        setDefaultTargets(dailyRes.defaultTargets);
       }
+      let resolvedHourlyRows = Array.isArray(hourlyRes?.rows) ? hourlyRes.rows : null;
+      let resolvedShiftCfg = hourlyRes?.globalShiftConfig || null;
+
+      // Fallback if backend hasn't been restarted yet for /cnc-hourly-production
+      if (!resolvedHourlyRows) {
+        const machineList = (Array.isArray(dailyRes?.machines) ? dailyRes.machines : [])
+          .filter((m) => Number(m?.totalProduction || 0) > 0)
+          .map((m) => m.machineId);
+        const [setRes, ...sumResults] = await Promise.all([
+          fetchMachineSettings(dateStr).catch(() => null),
+          ...machineList.flatMap((mId) =>
+            ['A', 'B', 'C'].map((sid) =>
+              fetchCcProcessSummary(mId, dateStr, sid).catch(() => null)
+            )
+          ),
+        ]);
+        resolvedShiftCfg = setRes?.globalShiftConfig || null;
+        resolvedHourlyRows = sumResults
+          .filter((r) => r && r.machineId && r.shiftId && r.hours)
+          .map((r) => ({
+            machineId: r.machineId,
+            shiftId: r.shiftId,
+            h1: Number(r.hours.h1 || 0),
+            h2: Number(r.hours.h2 || 0),
+            h3: Number(r.hours.h3 || 0),
+            h4: Number(r.hours.h4 || 0),
+            h5: Number(r.hours.h5 || 0),
+            h6: Number(r.hours.h6 || 0),
+            h7: Number(r.hours.h7 || 0),
+            h8: Number(r.hours.h8 || 0),
+          }));
+      }
+
+      setHourlyApiRows(resolvedHourlyRows);
+      setGlobalShiftConfig(resolvedShiftCfg);
     } catch (err) {
       setError(err?.message || 'Failed to load daily production');
       setDbMachines([]);
+      setHourlyApiRows([]);
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadDailyProduction(selectedDate);
-  }, [selectedDate, loadDailyProduction]);
+    loadAllDashboardData(selectedDate);
+  }, [selectedDate, loadAllDashboardData]);
 
   useEffect(() => {
     let active = true;
@@ -370,6 +204,76 @@ export default function CncDailyProductionGraph({
     };
   }, []);
 
+  // Escape key closes topmost modal first
+  useEffect(() => {
+    if (!isFullScreen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      if (selectedHourDrilldown) {
+        setSelectedHourDrilldown(null);
+      } else if (selectedCfmHourlyShift) {
+        setSelectedCfmHourlyShift(null);
+      } else if (selectedCfmMachineNum !== null) {
+        setSelectedCfmMachineNum(null);
+      } else if (selectedHourlyShift) {
+        setSelectedHourlyShift(null);
+      } else if (selectedMachineNum !== null) {
+        setSelectedMachineNum(null);
+      } else {
+        setIsFullScreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    isFullScreen,
+    selectedHourDrilldown,
+    selectedCfmHourlyShift,
+    selectedCfmMachineNum,
+    selectedHourlyShift,
+    selectedMachineNum,
+    setIsFullScreen,
+  ]);
+
+  const openMachineHourlyBreakup = useCallback(
+    (sid, machineLabel) => {
+      if (!sid || !machineLabel) return;
+      setSelectedHourlyShift(sid);
+      setHourlyLoading(true);
+      Promise.all([
+        fetchCcProcessSummary(machineLabel, selectedDate, sid),
+        fetchMachineSettings(selectedDate).catch(() => null),
+      ])
+        .then(([sumRes, setRes]) => {
+          setHourlySummary(sumRes);
+          setHourlyBreakupSlots(setRes?.globalShiftConfig?.shiftBreakup?.[sid] || null);
+        })
+        .catch(() => setHourlySummary(null))
+        .finally(() => setHourlyLoading(false));
+    },
+    [selectedDate]
+  );
+
+  const openCfmHourlyBreakup = useCallback(
+    (sid, machineLabel) => {
+      if (!sid || !machineLabel) return;
+      setSelectedCfmHourlyShift(sid);
+      setCfmHourlyLoading(true);
+      Promise.all([
+        fetchCcProcessSummary(machineLabel, selectedDate, sid),
+        fetchMachineSettings(selectedDate).catch(() => null),
+      ])
+        .then(([sumRes, setRes]) => {
+          setCfmHourlySummary(sumRes);
+          setCfmHourlyBreakupSlots(setRes?.globalShiftConfig?.shiftBreakup?.[sid] || null);
+        })
+        .catch(() => setCfmHourlySummary(null))
+        .finally(() => setCfmHourlyLoading(false));
+    },
+    [selectedDate]
+  );
+
+  // 1. Machine-wise Daily Production Data
   const chartData = useMemo(() => {
     const dbByNum = new Map();
     for (const row of dbMachines) {
@@ -382,61 +286,180 @@ export default function CncDailyProductionGraph({
       ? CONNECTED_CNC_MACHINES.filter((m) => m.model === 'G_448')
       : CONNECTED_CNC_MACHINES;
 
-    return sourceMachines.map((m) => {
-      const db = dbByNum.get(m.num);
-      const live = liveByNum.get(m.num);
+    return sourceMachines
+      .map((m) => {
+        const db = dbByNum.get(m.num);
+        const live = liveByNum.get(m.num);
 
-      const liveShiftA = isToday ? Number(live?.shifts?.A?.production_count || 0) : 0;
-      const liveShiftB = isToday ? Number(live?.shifts?.B?.production_count || 0) : 0;
-      const liveShiftC = isToday ? Number(live?.shifts?.C?.production_count || 0) : 0;
+        const shiftA = Math.max(Number(db?.shiftA || 0), isToday ? Number(live?.shifts?.A?.production_count || 0) : 0);
+        const shiftB = Math.max(Number(db?.shiftB || 0), isToday ? Number(live?.shifts?.B?.production_count || 0) : 0);
+        const shiftC = Math.max(Number(db?.shiftC || 0), isToday ? Number(live?.shifts?.C?.production_count || 0) : 0);
+        let total = shiftA + shiftB + shiftC;
+        if (total === 0 && isToday && live?.production_count_today) {
+          total = Number(live.production_count_today || 0);
+        }
 
-      const shiftA = Math.max(Number(db?.shiftA || 0), liveShiftA);
-      const shiftB = Math.max(Number(db?.shiftB || 0), liveShiftB);
-      const shiftC = Math.max(Number(db?.shiftC || 0), liveShiftC);
-      let total = shiftA + shiftB + shiftC;
-      if (total === 0 && isToday && live?.production_count_today) {
-        total = Number(live.production_count_today || 0);
-      }
+        const activeValue =
+          selectedShift === 'A'
+            ? shiftA
+            : selectedShift === 'B'
+              ? shiftB
+              : selectedShift === 'C'
+                ? shiftC
+                : total;
 
-      const activeValue =
-        selectedShift === 'A'
-          ? shiftA
-          : selectedShift === 'B'
-            ? shiftB
-            : selectedShift === 'C'
-              ? shiftC
-              : total;
+        const targetA = Number(db?.targetA || defaultTargets.A);
+        const targetB = Number(db?.targetB || defaultTargets.B);
+        const targetC = Number(db?.targetC || defaultTargets.C);
+        const targetTotal = Number(db?.targetTotal || targetA + targetB + targetC);
+        const activeTarget =
+          selectedShift === 'A'
+            ? targetA
+            : selectedShift === 'B'
+              ? targetB
+              : selectedShift === 'C'
+                ? targetC
+                : targetTotal;
 
-      const targetA = Number(db?.targetA || defaultTargets.A);
-      const targetB = Number(db?.targetB || defaultTargets.B);
-      const targetC = Number(db?.targetC || defaultTargets.C);
-      const targetTotal = Number(db?.targetTotal || (targetA + targetB + targetC));
-      const activeTarget =
-        selectedShift === 'A'
-          ? targetA
-          : selectedShift === 'B'
-            ? targetB
-            : selectedShift === 'C'
-              ? targetC
-              : targetTotal;
-
-      return {
-        ...m,
-        shiftA,
-        shiftB,
-        shiftC,
-        targetA,
-        targetB,
-        targetC,
-        targetTotal,
-        total,
-        activeValue,
-        activeTarget,
-        online: Boolean(live && live.status && live.status !== 'OFFLINE'),
-      };
-    }).filter((item) => item.activeValue > 0);
+        return {
+          ...m,
+          shiftA,
+          shiftB,
+          shiftC,
+          targetA,
+          targetB,
+          targetC,
+          targetTotal,
+          total,
+          activeValue,
+          activeTarget,
+          online: Boolean(live && live.status && live.status !== 'OFFLINE'),
+        };
+      })
+      .filter((item) => item.activeValue > 0);
   }, [dbMachines, defaultTargets, liveRecords, isToday, selectedShift, onlyG448]);
 
+  // 2. KPI Stats
+  const stats = useMemo(() => {
+    let totalProd = 0;
+    let totalTarget = 0;
+    let onlineCount = 0;
+    let topMachine = null;
+
+    for (const item of chartData) {
+      totalProd += item.activeValue;
+      totalTarget += Number(item.activeTarget || 0);
+      if (item.online) onlineCount += 1;
+      if (!topMachine || item.activeValue > topMachine.activeValue) {
+        topMachine = item;
+      }
+    }
+
+    return {
+      totalProd,
+      totalTarget,
+      onlineCount,
+      totalConnected: chartData.length,
+      topMachine: topMachine && topMachine.activeValue > 0 ? topMachine : null,
+    };
+  }, [chartData]);
+
+  // 3. Hourly Production Data (All Machines Combined, with its own shift filter)
+  const { hourlySingleData, hourlyAllShiftsData, hourlyByMachineIndex } = useMemo(() => {
+    const allowedNums = new Set(
+      (onlyG448 ? CONNECTED_CNC_MACHINES.filter((m) => m.model === 'G_448') : CONNECTED_CNC_MACHINES).map((m) => m.num)
+    );
+
+    // Map `${num}|${shiftId}` -> { h1..h8 }
+    const byMachineShift = new Map();
+    for (const row of hourlyApiRows) {
+      const num = extractMachineNumber(row?.machineId);
+      if (num === null || !allowedNums.has(num)) continue;
+      const sid = String(row?.shiftId || '').toUpperCase();
+      if (!sid) continue;
+      byMachineShift.set(`${num}|${sid}`, row);
+    }
+
+    // Also compute total hourly target across active machines for single-shift hourly view
+    const activeMachineCount = chartData.length || allowedNums.size;
+    const avgHourlyTargetPerMachine = 1350;
+    const totalHourlyTarget = activeMachineCount * avgHourlyTargetPerMachine;
+
+    const shiftSlotsMap = {
+      A: globalShiftConfig?.shiftBreakup?.A || DEFAULT_SHIFT_BREAKUP.A,
+      B: globalShiftConfig?.shiftBreakup?.B || DEFAULT_SHIFT_BREAKUP.B,
+      C: globalShiftConfig?.shiftBreakup?.C || DEFAULT_SHIFT_BREAKUP.C,
+    };
+
+    const allData = HOUR_KEYS.map((hk, idx) => {
+      let sumA = 0;
+      let sumB = 0;
+      let sumC = 0;
+      for (const num of allowedNums) {
+        sumA += Number(byMachineShift.get(`${num}|A`)?.[hk] || 0);
+        sumB += Number(byMachineShift.get(`${num}|B`)?.[hk] || 0);
+        sumC += Number(byMachineShift.get(`${num}|C`)?.[hk] || 0);
+      }
+      return {
+        hourKey: hk,
+        shortHour: `${HOUR_ORDS[idx]} Hr`,
+        slotLabel: '',
+        shiftA: sumA,
+        shiftB: sumB,
+        shiftC: sumC,
+      };
+    });
+
+    const activeShiftId = hourlySectionShift === 'ALL' ? 'A' : hourlySectionShift;
+    const slots = shiftSlotsMap[activeShiftId] || [];
+    const singleData = HOUR_KEYS.map((hk, idx) => {
+      const slot = String(slots[idx] || '').trim();
+      const row = allData[idx];
+      const val =
+        activeShiftId === 'A'
+          ? row.shiftA
+          : activeShiftId === 'B'
+            ? row.shiftB
+            : row.shiftC;
+      return {
+        hourKey: hk,
+        shiftId: activeShiftId,
+        label: `${HOUR_ORDS[idx]} Hr`,
+        subLabel: slot ? `(${slot})` : '',
+        slotTime: slot,
+        activeValue: val,
+        activeTarget: slot ? totalHourlyTarget : 0,
+      };
+    });
+
+    return {
+      hourlySingleData: singleData,
+      hourlyAllShiftsData: allData,
+      hourlyByMachineIndex: byMachineShift,
+    };
+  }, [hourlyApiRows, globalShiftConfig, onlyG448, hourlySectionShift, chartData.length]);
+
+  // Machine-wise breakdown for the clicked Hour Bar in Hourly Section
+  const hourDrilldownMachines = useMemo(() => {
+    if (!selectedHourDrilldown) return [];
+    const { hourKey, shiftId } = selectedHourDrilldown;
+    const sourceMachines = onlyG448
+      ? CONNECTED_CNC_MACHINES.filter((m) => m.model === 'G_448')
+      : CONNECTED_CNC_MACHINES;
+
+    return sourceMachines
+      .map((m) => {
+        const row = hourlyByMachineIndex.get(`${m.num}|${shiftId}`);
+        const val = Number(row?.[hourKey] || 0);
+        return {
+          ...m,
+          activeValue: val,
+        };
+      })
+      .filter((m) => m.activeValue > 0);
+  }, [selectedHourDrilldown, onlyG448, hourlyByMachineIndex]);
+
+  // 4. CFA Graph Data (uses top filters only: G448, Shifts, Date)
   const cfmChartData = useMemo(() => {
     const dbByNum = new Map();
     for (const row of dbMachines) {
@@ -445,44 +468,21 @@ export default function CncDailyProductionGraph({
     }
     const liveByNum = buildMachineStatusMap(liveRecords);
 
-    const allMachines = Object.entries(MACHINE_MODEL_MAP)
-      .map(([numStr, model]) => ({
-        num: Number(numStr),
-        label: `C&C ${String(Number(numStr)).padStart(2, '0')}`,
-        model,
-      }))
-      .filter((m) => (onlyG448 ? m.model === 'G_448' : true))
-      .sort((a, b) => a.num - b.num);
+    const sourceMachines = onlyG448
+      ? ALL_CNC_MACHINES.filter((m) => m.model === 'G_448')
+      : ALL_CNC_MACHINES;
 
-    return allMachines
+    return sourceMachines
       .map((m) => {
         const db = dbByNum.get(m.num);
         const live = liveByNum.get(m.num);
 
-        const cfmRA = Math.max(
-          Number(db?.cfmRA || 0),
-          isToday ? Number(live?.shifts?.A?.cfm_error_r || 0) : 0
-        );
-        const cfmFA = Math.max(
-          Number(db?.cfmFA || 0),
-          isToday ? Number(live?.shifts?.A?.cfm_error_f || 0) : 0
-        );
-        const cfmRB = Math.max(
-          Number(db?.cfmRB || 0),
-          isToday ? Number(live?.shifts?.B?.cfm_error_r || 0) : 0
-        );
-        const cfmFB = Math.max(
-          Number(db?.cfmFB || 0),
-          isToday ? Number(live?.shifts?.B?.cfm_error_f || 0) : 0
-        );
-        const cfmRC = Math.max(
-          Number(db?.cfmRC || 0),
-          isToday ? Number(live?.shifts?.C?.cfm_error_r || 0) : 0
-        );
-        const cfmFC = Math.max(
-          Number(db?.cfmFC || 0),
-          isToday ? Number(live?.shifts?.C?.cfm_error_f || 0) : 0
-        );
+        const cfmRA = Math.max(Number(db?.cfmRA || 0), isToday ? Number(live?.shifts?.A?.cfm_error_r || 0) : 0);
+        const cfmFA = Math.max(Number(db?.cfmFA || 0), isToday ? Number(live?.shifts?.A?.cfm_error_f || 0) : 0);
+        const cfmRB = Math.max(Number(db?.cfmRB || 0), isToday ? Number(live?.shifts?.B?.cfm_error_r || 0) : 0);
+        const cfmFB = Math.max(Number(db?.cfmFB || 0), isToday ? Number(live?.shifts?.B?.cfm_error_f || 0) : 0);
+        const cfmRC = Math.max(Number(db?.cfmRC || 0), isToday ? Number(live?.shifts?.C?.cfm_error_r || 0) : 0);
+        const cfmFC = Math.max(Number(db?.cfmFC || 0), isToday ? Number(live?.shifts?.C?.cfm_error_f || 0) : 0);
 
         let cfmR =
           selectedShift === 'A'
@@ -516,49 +516,26 @@ export default function CncDailyProductionGraph({
                 ? Math.max(Number(db?.shiftC || 0), isToday ? Number(live?.shifts?.C?.production_count || 0) : 0)
                 : Math.max(Number(db?.totalProduction || 0), isToday ? Number(live?.production_count_today || 0) : 0);
 
-        const shiftA = cfmRA + cfmFA;
-        const shiftB = cfmRB + cfmFB;
-        const shiftC = cfmRC + cfmFC;
-
         return {
           ...m,
           cfmR,
           cfmF,
           cfmTotal,
-          shiftA,
-          shiftB,
-          shiftC,
+          shiftA: cfmRA + cfmFA,
+          shiftB: cfmRB + cfmFB,
+          shiftC: cfmRC + cfmFC,
           activeProd,
         };
       })
       .filter((item) => item.cfmTotal > 0 || item.activeProd > 0);
   }, [dbMachines, liveRecords, isToday, onlyG448, selectedShift]);
 
-  const cfmStats = useMemo(() => {
-    let totalR = 0;
-    let totalF = 0;
-    for (const item of cfmChartData) {
-      totalR += item.cfmR;
-      totalF += item.cfmF;
-    }
-    return {
-      totalR,
-      totalF,
-      totalCfm: totalR + totalF,
-    };
-  }, [cfmChartData]);
+  const totalCfmSum = useMemo(
+    () => cfmChartData.reduce((sum, item) => sum + item.cfmTotal, 0),
+    [cfmChartData]
+  );
 
-  const modelByLabel = useMemo(() => {
-    const map = new Map();
-    for (const item of chartData) {
-      map.set(item.label, item.model);
-    }
-    for (const item of cfmChartData) {
-      map.set(item.label, item.model);
-    }
-    return map;
-  }, [chartData, cfmChartData]);
-
+  // Selected items for Modals
   const selectedMachine = useMemo(
     () => chartData.find((item) => item.num === selectedMachineNum) || null,
     [chartData, selectedMachineNum]
@@ -567,24 +544,9 @@ export default function CncDailyProductionGraph({
   const shiftModalData = useMemo(() => {
     if (!selectedMachine) return [];
     return [
-      {
-        shiftId: 'A',
-        label: 'Shift A (06:00 - 14:30)',
-        activeValue: selectedMachine.shiftA,
-        activeTarget: selectedMachine.targetA,
-      },
-      {
-        shiftId: 'B',
-        label: 'Shift B (14:30 - 23:00)',
-        activeValue: selectedMachine.shiftB,
-        activeTarget: selectedMachine.targetB,
-      },
-      {
-        shiftId: 'C',
-        label: 'Shift C (23:00 - 06:00)',
-        activeValue: selectedMachine.shiftC,
-        activeTarget: selectedMachine.targetC,
-      },
+      { shiftId: 'A', label: 'Shift A (06:00 - 14:30)', activeValue: selectedMachine.shiftA, activeTarget: selectedMachine.targetA },
+      { shiftId: 'B', label: 'Shift B (14:30 - 23:00)', activeValue: selectedMachine.shiftB, activeTarget: selectedMachine.targetB },
+      { shiftId: 'C', label: 'Shift C (23:00 - 06:00)', activeValue: selectedMachine.shiftC, activeTarget: selectedMachine.targetC },
     ];
   }, [selectedMachine]);
 
@@ -596,57 +558,21 @@ export default function CncDailyProductionGraph({
   const cfmShiftModalData = useMemo(() => {
     if (!selectedCfmMachine) return [];
     return [
-      {
-        shiftId: 'A',
-        label: 'Shift A (06:00 - 14:30)',
-        activeValue: selectedCfmMachine.shiftA,
-      },
-      {
-        shiftId: 'B',
-        label: 'Shift B (14:30 - 23:00)',
-        activeValue: selectedCfmMachine.shiftB,
-      },
-      {
-        shiftId: 'C',
-        label: 'Shift C (23:00 - 06:00)',
-        activeValue: selectedCfmMachine.shiftC,
-      },
+      { shiftId: 'A', label: 'Shift A (06:00 - 14:30)', activeValue: selectedCfmMachine.shiftA },
+      { shiftId: 'B', label: 'Shift B (14:30 - 23:00)', activeValue: selectedCfmMachine.shiftB },
+      { shiftId: 'C', label: 'Shift C (23:00 - 06:00)', activeValue: selectedCfmMachine.shiftC },
     ];
   }, [selectedCfmMachine]);
-
-  const stats = useMemo(() => {
-    let totalProd = 0;
-    let totalTarget = 0;
-    let onlineCount = 0;
-    let topMachine = null;
-
-    for (const item of chartData) {
-      totalProd += item.activeValue;
-      totalTarget += Number(item.activeTarget || 0);
-      if (item.online) onlineCount += 1;
-      if (!topMachine || item.activeValue > topMachine.activeValue) {
-        topMachine = item;
-      }
-    }
-
-    return {
-      totalProd,
-      totalTarget,
-      onlineCount,
-      totalConnected: chartData.length,
-      topMachine: topMachine && topMachine.activeValue > 0 ? topMachine : null,
-    };
-  }, [chartData]);
 
   return (
     <div
       className={
         isFullScreen
-          ? 'fixed inset-0 z-50 bg-white p-6 overflow-y-auto flex flex-col gap-4'
-          : 'bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-4 w-full'
+          ? 'fixed inset-0 z-50 bg-white p-6 overflow-y-auto flex flex-col gap-5'
+          : 'bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-5 w-full'
       }
     >
-      {/* Header */}
+      {/* Top Bar & Global Filters (Above KPI Cards) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 shrink-0">
         <div className="flex items-start gap-3">
           {isFullScreen && (
@@ -662,7 +588,7 @@ export default function CncDailyProductionGraph({
           <div>
             <div className="flex items-center gap-2">
               <h3 className="text-base font-bold text-slate-900 m-0">
-                C&amp;C Connected Machines — Daily Production Count
+                C&amp;C Connected Machines — Production &amp; Telemetry Dashboard
               </h3>
               {isToday && (
                 <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -680,7 +606,6 @@ export default function CncDailyProductionGraph({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* G448 Filter Toggle */}
           <button
             type="button"
             onClick={() => setOnlyG448((prev) => !prev)}
@@ -693,7 +618,6 @@ export default function CncDailyProductionGraph({
             G448
           </button>
 
-          {/* Shift Toggle */}
           <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200">
             {SHIFT_OPTIONS.map((opt) => (
               <button
@@ -711,7 +635,6 @@ export default function CncDailyProductionGraph({
             ))}
           </div>
 
-          {/* Date Picker */}
           <div className="relative flex items-center">
             <Calendar size={14} className="absolute left-2.5 text-slate-400 pointer-events-none" />
             <input
@@ -723,10 +646,9 @@ export default function CncDailyProductionGraph({
             />
           </div>
 
-          {/* Refresh */}
           <button
             type="button"
-            onClick={() => loadDailyProduction(selectedDate)}
+            onClick={() => loadAllDashboardData(selectedDate)}
             disabled={loading}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl cursor-pointer disabled:opacity-50"
             title="Refresh"
@@ -734,7 +656,6 @@ export default function CncDailyProductionGraph({
             <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
           </button>
 
-          {/* Full Screen Toggle */}
           {!isFullScreen && (
             <button
               type="button"
@@ -748,7 +669,7 @@ export default function CncDailyProductionGraph({
         </div>
       </div>
 
-      {/* KPI Strip */}
+      {/* 3 KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">
         <div className="bg-blue-50/60 border border-blue-100 rounded-xl px-4 py-3 flex items-center justify-between">
           <div className="min-w-0 flex-1">
@@ -776,11 +697,7 @@ export default function CncDailyProductionGraph({
                   <span className="text-slate-300 font-bold text-lg">/</span>
                   <div className="flex flex-col">
                     <span className="text-[10px] font-semibold text-slate-500 leading-none">Gap</span>
-                    <span
-                      className={`text-lg font-extrabold leading-tight ${
-                        isMet ? 'text-emerald-600' : 'text-rose-600'
-                      }`}
-                    >
+                    <span className={`text-lg font-extrabold leading-tight ${isMet ? 'text-emerald-600' : 'text-rose-600'}`}>
                       {gap > 0 ? `+${gap.toLocaleString()}` : gap.toLocaleString()}
                     </span>
                   </div>
@@ -788,7 +705,7 @@ export default function CncDailyProductionGraph({
               );
             })()}
           </div>
-          <div className="w-9 h-9 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center">
+          <div className="w-9 h-9 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
             <Activity size={18} />
           </div>
         </div>
@@ -826,260 +743,363 @@ export default function CncDailyProductionGraph({
       </div>
 
       {error && (
-        <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+        <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 shrink-0">
           {error}
         </div>
       )}
 
-      {/* Bar Chart */}
-      {chartData.length === 0 ? (
-        <div className="w-full h-[300px] flex items-center justify-center text-xs font-medium text-slate-500 bg-slate-50/70 border border-dashed border-slate-200 rounded-xl shrink-0">
-          No connected machines have production count &gt; 0 for the selected filter.
-        </div>
-      ) : (
-        <div className="w-full overflow-x-auto overflow-y-hidden pt-2 pb-1 shrink-0">
-          <style>{`
-            .cnc-chart-area, .cnc-chart-area *,
-            .recharts-wrapper, .recharts-wrapper *,
-            .recharts-surface, .recharts-surface * {
-              outline: none !important;
-              -webkit-tap-highlight-color: transparent;
-            }
-            .cnc-target-line, .cnc-target-line * { pointer-events: none !important; }
-            .recharts-label-list, .recharts-label-list * { pointer-events: none !important; }
-          `}</style>
-          <div
-            className="cnc-chart-area overflow-hidden select-none"
-            style={{
-              minWidth: `${Math.max(480, chartData.length * 52)}px`,
-              height: isFullScreen ? 390 : 380,
-              cursor: 'pointer',
-              touchAction: 'manipulation',
-            }}
-            onClick={(e) => {
-              const hit = resolveChartItemByPointer(e, e.currentTarget, chartData);
-              const num = hit?.num ?? hoveredMachineRef.current;
-              if (num != null) {
-                setSelectedHourlyShift(null);
-                setSelectedMachineNum(num);
-              }
-            }}
-          >
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart
-                data={chartData}
-                barCategoryGap="12%"
-                margin={{ top: 32, right: 16, left: 6, bottom: 8 }}
-                onMouseMove={(chartState) => {
-                  const rawIdx = chartState?.activeTooltipIndex;
-                  const idx = rawIdx !== undefined && rawIdx !== null ? Number(rawIdx) : -1;
-                  const fromIdx = Number.isInteger(idx) && idx >= 0 ? chartData[idx]?.num : null;
-                  const fromPayload = chartState?.activePayload?.[0]?.payload?.num ?? null;
-                  hoveredMachineRef.current = fromPayload ?? fromIdx ?? null;
-                }}
-                onMouseLeave={() => {
-                  hoveredMachineRef.current = null;
-                }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                <XAxis
-                  dataKey="label"
-                  tick={<MachineAxisTick modelByLabel={modelByLabel} />}
-                  interval={0}
-                  angle={0}
-                  height={46}
-                  axisLine={{ stroke: '#cbd5e1' }}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={{ fontSize: 12, fill: '#475569', fontWeight: 600 }}
-                  axisLine={false}
-                  tickLine={false}
-                  tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v)}
-                />
-                <Tooltip
-                  content={<CustomTooltip />}
-                  cursor={{ fill: '#f1f5f9' }}
-                  wrapperStyle={{ pointerEvents: 'none', zIndex: 50 }}
-                />
-                <Bar
-                  dataKey="activeValue"
-                  name={selectedShift === 'ALL' ? 'Total Production' : `Shift ${selectedShift}`}
-                  radius={[6, 6, 0, 0]}
-                  maxBarSize={48}
-                  isAnimationActive={false}
-                  cursor="pointer"
-                >
-                  {chartData.map((entry) => {
-                    const met = entry.activeValue >= entry.activeTarget;
-                    const isSelected = selectedMachineNum === entry.num;
-                    return (
-                      <Cell
-                        key={entry.label}
-                        cursor="pointer"
-                        fill={met ? '#059669' : '#e11d48'}
-                        stroke={isSelected ? '#0f172a' : 'none'}
-                        strokeWidth={isSelected ? 2 : 0}
-                      />
-                    );
-                  })}
-                  <LabelList
-                    dataKey="activeValue"
-                    position="center"
-                    formatter={(v) => Number(v || 0).toLocaleString()}
-                    style={{ fontSize: '13px', fontWeight: 800, fill: '#ffffff', pointerEvents: 'none' }}
-                  />
-                </Bar>
-                <Line
-                  className="cnc-target-line"
-                  key={`target-line-${selectedShift}-${selectedDate}-${onlyG448}`}
-                  type="monotone"
-                  dataKey="activeTarget"
-                  stroke="none"
-                  dot={(dotProps) => (
-                    <TargetMarkerDot
-                      key={`dot-${dotProps.index}-${selectedShift}`}
-                      {...dotProps}
-                    />
-                  )}
-                  activeDot={false}
-                  isAnimationActive={false}
-                />
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-          {/* Legend */}
-          <div className="flex flex-wrap items-center justify-center gap-6 pt-3 text-sm font-semibold text-slate-700">
-            <span className="inline-flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-emerald-600 inline-block" />
-              Meets target (&ge; Target)
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-rose-600 inline-block" />
-              Below target (&lt; Target)
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <span className="w-5 h-[3.5px] rounded bg-slate-900 inline-block" />
-              Target (JPH &times; Working Hrs)
-            </span>
-            <span className="text-xs font-medium text-slate-400">
-              (Click any bar for shift breakup)
-            </span>
+      {/* SECTION 1: Daily Production Count (Machine-wise) */}
+      <div className="border border-slate-200 rounded-2xl p-4 bg-white flex flex-col gap-3 shrink-0">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h4 className="text-sm font-bold text-slate-900 m-0">
+              Daily Production Count — Machine-wise
+            </h4>
+            <p className="text-xs text-slate-500 mt-0.5 mb-0">
+              {onlyG448 ? 'Model: G_448 • ' : ''}
+              {selectedDate} • {SHIFT_OPTIONS.find((s) => s.id === selectedShift)?.label || 'All Shifts'} • Click any bar for shift breakup
+            </p>
           </div>
         </div>
-      )}
 
-      {/* CFA Graph: All Machines CFM Errors */}
-      <div className="pt-4 mt-1 border-t border-slate-200 flex flex-col gap-3 shrink-0">
+        <NativeBarChart
+          data={chartData}
+          valueKey="activeValue"
+          targetKey="activeTarget"
+          labelKey="label"
+          subLabelKey="subLabel"
+          height={380}
+          barMinWidth={82}
+          barWidthPx={44}
+          getBarColor={(item) => (item.activeValue >= item.activeTarget ? '#059669' : '#e11d48')}
+          onBarClick={(item) => {
+            setSelectedHourlyShift(null);
+            setSelectedMachineNum(item.num);
+          }}
+          emptyText="No connected machines have production count > 0 for the selected filter."
+          renderTooltip={(row) => {
+            const pct = row.activeTarget > 0 ? ((row.activeValue / row.activeTarget) * 100).toFixed(1) : '0.0';
+            const met = row.activeValue >= row.activeTarget;
+            return (
+              <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[200px]">
+                <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-100">
+                  <span className="font-bold text-slate-900">{row.label}</span>
+                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                    {row.model}
+                  </span>
+                </div>
+                <div className="flex flex-col gap-1 text-slate-600">
+                  <div className="flex justify-between">
+                    <span className="text-blue-600 font-medium">Shift A:</span>
+                    <span className="font-bold text-slate-800">{row.shiftA.toLocaleString()} pcs</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-emerald-600 font-medium">Shift B:</span>
+                    <span className="font-bold text-slate-800">{row.shiftB.toLocaleString()} pcs</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-amber-600 font-medium">Shift C:</span>
+                    <span className="font-bold text-slate-800">{row.shiftC.toLocaleString()} pcs</span>
+                  </div>
+                  <div className="flex justify-between pt-1 mt-1 border-t border-slate-100 font-bold text-slate-900">
+                    <span>Production:</span>
+                    <span>{row.activeValue.toLocaleString()} pcs</span>
+                  </div>
+                  <div className="flex justify-between font-semibold text-slate-700">
+                    <span>Target:</span>
+                    <span>{row.activeTarget.toLocaleString()} pcs</span>
+                  </div>
+                  <div className={`flex justify-between font-bold ${met ? 'text-emerald-600' : 'text-rose-600'}`}>
+                    <span>Status:</span>
+                    <span>{met ? 'Meets target' : 'Below target'} ({pct}%)</span>
+                  </div>
+                </div>
+              </div>
+            );
+          }}
+        />
+
+        <div className="flex flex-wrap items-center justify-center gap-6 pt-1 text-xs font-semibold text-slate-700">
+          <span className="inline-flex items-center gap-2">
+            <span className="w-3 h-3 rounded-full bg-emerald-600 inline-block" />
+            Meets target (&ge; Target)
+          </span>
+          <span className="inline-flex items-center gap-2">
+            <span className="w-3 h-3 rounded-full bg-rose-600 inline-block" />
+            Below target (&lt; Target)
+          </span>
+          <span className="inline-flex items-center gap-2">
+            <span className="w-5 h-[3.5px] rounded bg-slate-900 inline-block" />
+            Target (JPH &times; Working Hrs)
+          </span>
+          <span className="text-xs font-medium text-slate-400">
+            (Click any bar for shift breakup)
+          </span>
+        </div>
+      </div>
+
+      {/* SECTION 2: Hourly Production Count Graph (Own Shift Filter, Defaults to Current Shift) */}
+      <div className="border border-slate-200 rounded-2xl p-4 bg-white flex flex-col gap-3 shrink-0">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <Clock size={16} />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-slate-900 m-0">
+                Hourly Production Count — All Machines Combined
+              </h4>
+              <p className="text-xs text-slate-500 mt-0.5 mb-0">
+                {onlyG448 ? 'Model: G_448 • ' : ''}
+                {selectedDate} • {SHIFT_OPTIONS.find((s) => s.id === hourlySectionShift)?.label} • Click any bar for machine-wise production in that hour
+              </p>
+            </div>
+          </div>
+
+          {/* Hourly Graph's Own Shift Filter */}
+          <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200 self-start sm:self-auto">
+            {SHIFT_OPTIONS.map((opt) => (
+              <button
+                key={`hourly-${opt.id}`}
+                type="button"
+                onClick={() => setHourlySectionShift(opt.id)}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                  hourlySectionShift === opt.id
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {hourlySectionShift === 'ALL' ? (
+          <>
+            <NativeGroupedBarChart
+              data={hourlyAllShiftsData}
+              groups={HOURLY_SHIFT_GROUPS}
+              labelKey="shortHour"
+              height={360}
+              slotMinWidth={118}
+              onGroupBarClick={(hourItem, group) => {
+                const slots =
+                  globalShiftConfig?.shiftBreakup?.[group.shiftId] ||
+                  DEFAULT_SHIFT_BREAKUP[group.shiftId] ||
+                  [];
+                const idx = HOUR_KEYS.indexOf(hourItem.hourKey);
+                setSelectedHourDrilldown({
+                  hourKey: hourItem.hourKey,
+                  shortHour: hourItem.shortHour,
+                  slotTime: idx >= 0 ? String(slots[idx] || '').trim() : '',
+                  shiftId: group.shiftId,
+                });
+              }}
+              renderTooltip={(row) => (
+                <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[190px]">
+                  <div className="font-bold text-slate-900 pb-1.5 mb-1.5 border-b border-slate-100">
+                    {row.shortHour} — All Shifts
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <div className="flex justify-between">
+                      <span className="text-blue-600 font-semibold">Shift A:</span>
+                      <span className="font-bold text-slate-800">{row.shiftA.toLocaleString()} pcs</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-emerald-600 font-semibold">Shift B:</span>
+                      <span className="font-bold text-slate-800">{row.shiftB.toLocaleString()} pcs</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-amber-600 font-semibold">Shift C:</span>
+                      <span className="font-bold text-slate-800">{row.shiftC.toLocaleString()} pcs</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            />
+            <div className="flex flex-wrap items-center justify-center gap-6 pt-1 text-xs font-semibold text-slate-700">
+              {HOURLY_SHIFT_GROUPS.map((g) => (
+                <span key={g.key} className="inline-flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-sm inline-block" style={{ backgroundColor: g.color }} />
+                  {g.label}
+                </span>
+              ))}
+              <span className="text-xs font-medium text-slate-400">
+                (Click any shift bar to view machine-wise output for that hour)
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            <NativeBarChart
+              data={hourlySingleData}
+              valueKey="activeValue"
+              targetKey="activeTarget"
+              labelKey="label"
+              subLabelKey="subLabel"
+              height={360}
+              barMinWidth={96}
+              barWidthPx={48}
+              getBarColor={(item) =>
+                item.activeTarget > 0 && item.activeValue >= item.activeTarget ? '#059669' : '#2563eb'
+              }
+              onBarClick={(item) => {
+                setSelectedHourDrilldown({
+                  hourKey: item.hourKey,
+                  shortHour: item.label,
+                  slotTime: item.slotTime,
+                  shiftId: item.shiftId,
+                });
+              }}
+              renderTooltip={(row) => (
+                <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[190px]">
+                  <div className="font-bold text-slate-900 pb-1.5 mb-1.5 border-b border-slate-100">
+                    {row.label} {row.subLabel}
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <div className="flex justify-between font-bold text-slate-900">
+                      <span>Total Output:</span>
+                      <span className="text-blue-600">{row.activeValue.toLocaleString()} pcs</span>
+                    </div>
+                    {row.activeTarget > 0 && (
+                      <div className="flex justify-between font-semibold text-slate-700">
+                        <span>Hourly Target:</span>
+                        <span>{row.activeTarget.toLocaleString()} pcs</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            />
+            <div className="flex flex-wrap items-center justify-center gap-6 pt-1 text-xs font-semibold text-slate-700">
+              <span className="inline-flex items-center gap-2">
+                <span className="w-3 h-3 rounded-sm bg-blue-600 inline-block" />
+                Total Hourly Production (All Machines)
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="w-3 h-3 rounded-sm bg-emerald-600 inline-block" />
+                Meets Hourly Target
+              </span>
+              <span className="text-xs font-medium text-slate-400">
+                (Click any bar to view machine-wise production in that hour)
+              </span>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* SECTION 3: CFA Graph — Machine-wise CFM Errors (Uses Top Filters Only) */}
+      <div className="border border-slate-200 rounded-2xl p-4 bg-white flex flex-col gap-3 shrink-0">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h4 className="text-sm font-bold text-slate-900 m-0">
               CFA Graph — Machine-wise CFM Errors
             </h4>
             <p className="text-xs text-slate-500 mt-0.5 mb-0">
-              {onlyG448 ? 'Model: G_448 • ' : ''}Total CFM error counts across machines ({selectedDate} • {SHIFT_OPTIONS.find((s) => s.id === selectedShift)?.label || 'All Shifts'})
+              {onlyG448 ? 'Model: G_448 • ' : ''}
+              Total CFM error counts across machines ({selectedDate} • {SHIFT_OPTIONS.find((s) => s.id === selectedShift)?.label || 'All Shifts'})
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
             <span className="px-3 py-1 rounded-lg bg-blue-50 text-blue-800 border border-blue-200">
-              Total: {cfmStats.totalCfm.toLocaleString()}
+              Total: {totalCfmSum.toLocaleString()}
             </span>
           </div>
         </div>
 
-        {cfmChartData.length === 0 ? (
-          <div className="w-full h-[200px] flex items-center justify-center text-xs font-medium text-slate-500 bg-slate-50/70 border border-dashed border-slate-200 rounded-xl">
-            No CFM error data available for the selected filter.
-          </div>
-        ) : (
-          <div className="w-full overflow-x-auto overflow-y-hidden pb-1">
-            <div
-              className="cnc-chart-area overflow-hidden select-none"
-              style={{
-                minWidth: `${Math.max(480, cfmChartData.length * 52)}px`,
-                height: isFullScreen ? 390 : 380,
-                cursor: 'pointer',
-                touchAction: 'manipulation',
-              }}
-              onClick={(e) => {
-                const hit = resolveChartItemByPointer(e, e.currentTarget, cfmChartData);
-                const num = hit?.num ?? hoveredCfmMachineRef.current;
-                if (num != null) {
-                  setSelectedCfmHourlyShift(null);
-                  setSelectedCfmMachineNum(num);
-                }
-              }}
-            >
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={cfmChartData}
-                  barCategoryGap="12%"
-                  margin={{ top: 24, right: 16, left: 6, bottom: 8 }}
-                  onMouseMove={(chartState) => {
-                    const rawIdx = chartState?.activeTooltipIndex;
-                    const idx = rawIdx !== undefined && rawIdx !== null ? Number(rawIdx) : -1;
-                    const fromIdx = Number.isInteger(idx) && idx >= 0 ? cfmChartData[idx]?.num : null;
-                    const fromPayload = chartState?.activePayload?.[0]?.payload?.num ?? null;
-                    hoveredCfmMachineRef.current = fromPayload ?? fromIdx ?? null;
-                  }}
-                  onMouseLeave={() => {
-                    hoveredCfmMachineRef.current = null;
-                  }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                  <XAxis
-                    dataKey="label"
-                    tick={<MachineAxisTick modelByLabel={modelByLabel} />}
-                    interval={0}
-                    angle={0}
-                    height={46}
-                    axisLine={{ stroke: '#cbd5e1' }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 12, fill: '#475569', fontWeight: 600 }}
-                    axisLine={false}
-                    tickLine={false}
-                    allowDecimals={false}
-                  />
-                  <Tooltip
-                    content={<CfmTooltip />}
-                    cursor={{ fill: '#f1f5f9' }}
-                    wrapperStyle={{ pointerEvents: 'none', zIndex: 50 }}
-                  />
-                  <Bar
-                    dataKey="cfmTotal"
-                    name="Total CFM Errors"
-                    fill="#2563eb"
-                    radius={[6, 6, 0, 0]}
-                    maxBarSize={48}
-                    isAnimationActive={false}
-                    cursor="pointer"
-                  >
-                    <LabelList
-                      dataKey="cfmTotal"
-                      position="top"
-                      formatter={(v) => (Number(v) > 0 ? Number(v).toLocaleString() : '0')}
-                      style={{ fontSize: '12px', fontWeight: 800, fill: '#0f172a', pointerEvents: 'none' }}
-                    />
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+        <NativeBarChart
+          data={cfmChartData}
+          valueKey="cfmTotal"
+          labelKey="label"
+          subLabelKey="subLabel"
+          height={380}
+          barMinWidth={82}
+          barWidthPx={44}
+          valuePosition="top"
+          integerYAxis={true}
+          getBarColor={() => '#2563eb'}
+          onBarClick={(item) => {
+            setSelectedCfmHourlyShift(null);
+            setSelectedCfmMachineNum(item.num);
+          }}
+          emptyText="No CFM error data available for the selected filter."
+          renderTooltip={(row) => (
+            <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[190px]">
+              <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-100">
+                <span className="font-bold text-slate-900">{row.label}</span>
+                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                  {row.model}
+                </span>
+              </div>
+              <div className="flex justify-between font-bold text-slate-900">
+                <span>Total CFM Errors:</span>
+                <span className="text-blue-600">{row.cfmTotal.toLocaleString()}</span>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-6 pt-2 text-xs font-semibold text-slate-700">
-              <span className="inline-flex items-center gap-2">
-                <span className="w-3 h-3 rounded-sm bg-blue-600 inline-block" />
-                Total CFM Errors
-              </span>
-              <span className="text-xs font-medium text-slate-400">
-                (Click any bar for shift breakup)
-              </span>
-            </div>
-          </div>
-        )}
+          )}
+        />
+
+        <div className="flex flex-wrap items-center justify-center gap-6 pt-1 text-xs font-semibold text-slate-700">
+          <span className="inline-flex items-center gap-2">
+            <span className="w-3 h-3 rounded-sm bg-blue-600 inline-block" />
+            Total CFM Errors
+          </span>
+          <span className="text-xs font-medium text-slate-400">
+            (Click any bar for shift breakup)
+          </span>
+        </div>
       </div>
 
-      {/* Modal 1: Shift-wise 3-Bar Graph for Clicked Machine */}
+      {/* MODAL: Hourly Section Drilldown -> Machine-wise Production for Selected Hour & Shift */}
+      {selectedHourDrilldown && (
+        <div
+          className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setSelectedHourDrilldown(null)}
+        >
+          <div
+            className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-[95vw] max-w-6xl p-6 flex flex-col gap-4 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100">
+              <div>
+                <h4 className="text-base font-extrabold text-slate-900 m-0">
+                  Machine-wise Production — Shift {selectedHourDrilldown.shiftId} • {selectedHourDrilldown.shortHour}
+                  {selectedHourDrilldown.slotTime ? ` (${selectedHourDrilldown.slotTime})` : ''}
+                </h4>
+                <p className="text-xs text-slate-500 mt-0.5 mb-0">
+                  Date: {selectedDate} • Total Hour Output:{' '}
+                  {hourDrilldownMachines.reduce((s, m) => s + m.activeValue, 0).toLocaleString()} pcs across{' '}
+                  {hourDrilldownMachines.length} machines
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedHourDrilldown(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                title="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <NativeBarChart
+              data={hourDrilldownMachines}
+              valueKey="activeValue"
+              labelKey="label"
+              subLabelKey="subLabel"
+              height={360}
+              barMinWidth={76}
+              barWidthPx={42}
+              valuePosition="center"
+              getBarColor={() => '#2563eb'}
+              emptyText="No machine production recorded in this hour."
+            />
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 1 (Production): Shift-wise 3-Bar Graph for Clicked Machine */}
       {selectedMachine && (
         <div
           className="fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
@@ -1119,90 +1139,22 @@ export default function CncDailyProductionGraph({
               </button>
             </div>
 
-            <div
-              className="w-full h-[300px] cnc-chart-area select-none"
-              style={{ cursor: 'pointer', touchAction: 'manipulation' }}
-              onClick={(e) => {
-                const hit = resolveChartItemByPointer(e, e.currentTarget, shiftModalData);
-                const sid = hit?.shiftId ?? hoveredShiftRef.current;
-                if (sid) openHourlyBreakup(sid, selectedMachine.label);
-              }}
-            >
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart
-                  data={shiftModalData}
-                  margin={{ top: 32, right: 24, left: 8, bottom: 8 }}
-                  onMouseMove={(chartState) => {
-                    const shiftIds = ['A', 'B', 'C'];
-                    const rawIdx = chartState?.activeTooltipIndex;
-                    const idx = rawIdx !== undefined && rawIdx !== null ? Number(rawIdx) : -1;
-                    const fromIdx = Number.isInteger(idx) && idx >= 0 && idx < 3 ? shiftIds[idx] : null;
-                    const fromPayload = chartState?.activePayload?.[0]?.payload?.shiftId ?? null;
-                    hoveredShiftRef.current = fromPayload ?? fromIdx ?? null;
-                  }}
-                  onMouseLeave={() => {
-                    hoveredShiftRef.current = null;
-                  }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fontSize: 12, fill: '#1e293b', fontWeight: 700 }}
-                    axisLine={{ stroke: '#cbd5e1' }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 12, fill: '#475569', fontWeight: 600 }}
-                    axisLine={false}
-                    tickLine={false}
-                    tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v)}
-                  />
-                  <Tooltip
-                    formatter={(val, name) => [Number(val || 0).toLocaleString(), name]}
-                    cursor={{ fill: '#f1f5f9' }}
-                    wrapperStyle={{ pointerEvents: 'none', zIndex: 50 }}
-                  />
-                  <Bar
-                    dataKey="activeValue"
-                    name="Production"
-                    radius={[6, 6, 0, 0]}
-                    maxBarSize={68}
-                    isAnimationActive={false}
-                    cursor="pointer"
-                    className="cursor-pointer"
-                  >
-                    {shiftModalData.map((s) => (
-                      <Cell
-                        key={s.shiftId}
-                        cursor="pointer"
-                        fill={s.activeValue >= s.activeTarget ? '#059669' : '#e11d48'}
-                      />
-                    ))}
-                    <LabelList
-                      dataKey="activeValue"
-                      position="center"
-                      formatter={(v) => Number(v || 0).toLocaleString()}
-                      style={{ fontSize: '13px', fontWeight: 800, fill: '#ffffff', pointerEvents: 'none' }}
-                    />
-                  </Bar>
-                  <Line
-                    className="cnc-target-line"
-                    type="monotone"
-                    dataKey="activeTarget"
-                    name="Target"
-                    stroke="none"
-                    dot={(dotProps) => <TargetMarkerDot key={`shift-dot-${dotProps.index}`} {...dotProps} />}
-                    activeDot={false}
-                    isAnimationActive={false}
-                  />
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
+            <NativeBarChart
+              data={shiftModalData}
+              valueKey="activeValue"
+              targetKey="activeTarget"
+              labelKey="label"
+              height={300}
+              barMinWidth={150}
+              barWidthPx={64}
+              getBarColor={(s) => (s.activeValue >= s.activeTarget ? '#059669' : '#e11d48')}
+              onBarClick={(s) => openMachineHourlyBreakup(s.shiftId, selectedMachine.label)}
+            />
           </div>
         </div>
       )}
 
-      {/* Modal 2: Bigger Hourly-Wise Breakup Graph Modal */}
+      {/* MODAL 2 (Production): 8-Hour Breakup for Selected Machine & Shift */}
       {selectedMachine && selectedHourlyShift && (
         <div
           className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center p-4"
@@ -1249,82 +1201,29 @@ export default function CncDailyProductionGraph({
             ) : (() => {
               const shiftSlots = hourlyBreakupSlots || DEFAULT_SHIFT_BREAKUP[selectedHourlyShift] || [];
               const targetJph = Number(hourlySummary?.targetJph || 1350);
-              const hourlyRows = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7', 'h8'].map((hk, idx) => {
-                const slot = (shiftSlots[idx] ?? '').trim();
-                const ord = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'][idx];
+              const hourlyRows = HOUR_KEYS.map((hk, idx) => {
+                const slot = String(shiftSlots[idx] || '').trim();
                 return {
-                  hour: slot ? `${ord} Hr (${slot})` : `${ord} Hr`,
-                  shortHour: `${ord} Hr`,
-                  slotTime: slot,
+                  label: `${HOUR_ORDS[idx]} Hr`,
+                  subLabel: slot ? `(${slot})` : '',
                   production: Number(hourlySummary?.hours?.[hk] || 0),
                   activeTarget: slot ? Math.round(targetJph) : 0,
                 };
               });
-              const slotByHour = new Map(hourlyRows.map((r) => [r.shortHour, r.slotTime]));
 
               return (
                 <>
-                  <div className="w-full h-[360px]">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <ComposedChart
-                        data={hourlyRows}
-                        barCategoryGap="16%"
-                        margin={{ top: 32, right: 20, left: 8, bottom: 12 }}
-                      >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                        <XAxis
-                          dataKey="shortHour"
-                          tick={<HourlyAxisTick slotByHour={slotByHour} />}
-                          interval={0}
-                          height={46}
-                          axisLine={{ stroke: '#cbd5e1' }}
-                          tickLine={false}
-                        />
-                        <YAxis
-                          tick={{ fontSize: 12, fill: '#475569', fontWeight: 600 }}
-                          axisLine={false}
-                          tickLine={false}
-                          tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v)}
-                        />
-                        <Tooltip
-                          labelFormatter={(_, items) => items?.[0]?.payload?.hour || ''}
-                          formatter={(val, name) => [`${Number(val || 0).toLocaleString()} pcs`, name]}
-                          cursor={{ fill: '#f1f5f9' }}
-                          wrapperStyle={{ pointerEvents: 'none', zIndex: 50 }}
-                        />
-                        <Bar
-                          dataKey="production"
-                          name="Production"
-                          radius={[6, 6, 0, 0]}
-                          maxBarSize={56}
-                          isAnimationActive={false}
-                        >
-                          {hourlyRows.map((hr) => (
-                            <Cell
-                              key={hr.shortHour}
-                              fill={hr.production >= hr.activeTarget ? '#059669' : '#e11d48'}
-                            />
-                          ))}
-                          <LabelList
-                            dataKey="production"
-                            position="center"
-                            formatter={(v) => Number(v || 0).toLocaleString()}
-                            style={{ fontSize: '12px', fontWeight: 800, fill: '#ffffff', pointerEvents: 'none' }}
-                          />
-                        </Bar>
-                        <Line
-                          className="cnc-target-line"
-                          type="monotone"
-                          dataKey="activeTarget"
-                          name="Target"
-                          stroke="none"
-                          dot={(dotProps) => <TargetMarkerDot key={`hr-dot-${dotProps.index}`} {...dotProps} />}
-                          activeDot={false}
-                          isAnimationActive={false}
-                        />
-                      </ComposedChart>
-                    </ResponsiveContainer>
-                  </div>
+                  <NativeBarChart
+                    data={hourlyRows}
+                    valueKey="production"
+                    targetKey="activeTarget"
+                    labelKey="label"
+                    subLabelKey="subLabel"
+                    height={360}
+                    barMinWidth={96}
+                    barWidthPx={52}
+                    getBarColor={(hr) => (hr.production >= hr.activeTarget ? '#059669' : '#e11d48')}
+                  />
                   <div className="flex flex-wrap items-center justify-center gap-6 pt-1 text-xs font-semibold text-slate-600">
                     <span className="inline-flex items-center gap-2">
                       <span className="w-3 h-3 rounded-full bg-emerald-600 inline-block" />
@@ -1346,7 +1245,7 @@ export default function CncDailyProductionGraph({
         </div>
       )}
 
-      {/* CFA Modal 1: Shift-wise 3-Bar Graph for Clicked Machine */}
+      {/* MODAL 1 (CFA): Shift-wise CFM Errors for Clicked Machine */}
       {selectedCfmMachine && (
         <div
           className="fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
@@ -1386,73 +1285,23 @@ export default function CncDailyProductionGraph({
               </button>
             </div>
 
-            <div
-              className="w-full h-[300px] cnc-chart-area select-none"
-              style={{ cursor: 'pointer', touchAction: 'manipulation' }}
-              onClick={(e) => {
-                const hit = resolveChartItemByPointer(e, e.currentTarget, cfmShiftModalData);
-                const sid = hit?.shiftId ?? hoveredCfmShiftRef.current;
-                if (sid) openCfmHourlyBreakup(sid, selectedCfmMachine.label);
-              }}
-            >
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={cfmShiftModalData}
-                  margin={{ top: 28, right: 24, left: 8, bottom: 8 }}
-                  onMouseMove={(chartState) => {
-                    const shiftIds = ['A', 'B', 'C'];
-                    const rawIdx = chartState?.activeTooltipIndex;
-                    const idx = rawIdx !== undefined && rawIdx !== null ? Number(rawIdx) : -1;
-                    const fromIdx = Number.isInteger(idx) && idx >= 0 && idx < 3 ? shiftIds[idx] : null;
-                    const fromPayload = chartState?.activePayload?.[0]?.payload?.shiftId ?? null;
-                    hoveredCfmShiftRef.current = fromPayload ?? fromIdx ?? null;
-                  }}
-                  onMouseLeave={() => {
-                    hoveredCfmShiftRef.current = null;
-                  }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fontSize: 12, fill: '#1e293b', fontWeight: 700 }}
-                    axisLine={{ stroke: '#cbd5e1' }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 12, fill: '#475569', fontWeight: 600 }}
-                    axisLine={false}
-                    tickLine={false}
-                    allowDecimals={false}
-                  />
-                  <Tooltip
-                    formatter={(val) => [Number(val || 0).toLocaleString(), 'Total CFM Errors']}
-                    cursor={{ fill: '#f1f5f9' }}
-                    wrapperStyle={{ pointerEvents: 'none', zIndex: 50 }}
-                  />
-                  <Bar
-                    dataKey="activeValue"
-                    name="Total CFM Errors"
-                    fill="#2563eb"
-                    radius={[6, 6, 0, 0]}
-                    maxBarSize={68}
-                    isAnimationActive={false}
-                    cursor="pointer"
-                  >
-                    <LabelList
-                      dataKey="activeValue"
-                      position="top"
-                      formatter={(v) => Number(v || 0).toLocaleString()}
-                      style={{ fontSize: '13px', fontWeight: 800, fill: '#0f172a', pointerEvents: 'none' }}
-                    />
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            <NativeBarChart
+              data={cfmShiftModalData}
+              valueKey="activeValue"
+              labelKey="label"
+              height={300}
+              barMinWidth={150}
+              barWidthPx={64}
+              valuePosition="top"
+              integerYAxis={true}
+              getBarColor={() => '#2563eb'}
+              onBarClick={(s) => openCfmHourlyBreakup(s.shiftId, selectedCfmMachine.label)}
+            />
           </div>
         </div>
       )}
 
-      {/* CFA Modal 2: Bigger Hourly-Wise CFM Error Breakup Graph Modal */}
+      {/* MODAL 2 (CFA): 8-Hour CFM Error Breakup for Selected Machine & Shift */}
       {selectedCfmMachine && selectedCfmHourlyShift && (
         <div
           className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center p-4"
@@ -1502,7 +1351,6 @@ export default function CncDailyProductionGraph({
               </div>
             ) : (() => {
               const shiftSlots = cfmHourlyBreakupSlots || DEFAULT_SHIFT_BREAKUP[selectedCfmHourlyShift] || [];
-              const hourKeys = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7', 'h8'];
               const totalShiftCfm = Number(
                 cfmHourlySummary?.shiftTotalCfm ??
                   selectedCfmMachine[`shift${selectedCfmHourlyShift}`] ??
@@ -1512,15 +1360,15 @@ export default function CncDailyProductionGraph({
               let cfmByHour = cfmHourlySummary?.cfmHours || null;
               if (!cfmByHour && totalShiftCfm > 0) {
                 const prodHours = cfmHourlySummary?.hours || {};
-                const prodSum = hourKeys.reduce((sum, k) => sum + Number(prodHours[k] || 0), 0);
+                const prodSum = HOUR_KEYS.reduce((sum, k) => sum + Number(prodHours[k] || 0), 0);
                 cfmByHour = { h1: 0, h2: 0, h3: 0, h4: 0, h5: 0, h6: 0, h7: 0, h8: 0 };
                 if (prodSum > 0) {
                   let running = 0;
                   let lastIdx = -1;
-                  hourKeys.forEach((k, idx) => {
+                  HOUR_KEYS.forEach((k, idx) => {
                     if (Number(prodHours[k] || 0) > 0) lastIdx = idx;
                   });
-                  hourKeys.forEach((k, idx) => {
+                  HOUR_KEYS.forEach((k, idx) => {
                     const pVal = Number(prodHours[k] || 0);
                     if (pVal <= 0) {
                       cfmByHour[k] = 0;
@@ -1538,66 +1386,29 @@ export default function CncDailyProductionGraph({
                 }
               }
 
-              const hourlyRows = hourKeys.map((hk, idx) => {
-                const slot = (shiftSlots[idx] ?? '').trim();
-                const ord = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'][idx];
+              const hourlyRows = HOUR_KEYS.map((hk, idx) => {
+                const slot = String(shiftSlots[idx] || '').trim();
                 return {
-                  hour: slot ? `${ord} Hr (${slot})` : `${ord} Hr`,
-                  shortHour: `${ord} Hr`,
-                  slotTime: slot,
+                  label: `${HOUR_ORDS[idx]} Hr`,
+                  subLabel: slot ? `(${slot})` : '',
                   cfmErrors: Number(cfmByHour?.[hk] || 0),
                 };
               });
-              const slotByHour = new Map(hourlyRows.map((r) => [r.shortHour, r.slotTime]));
 
               return (
                 <>
-                  <div className="w-full h-[360px]">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart
-                        data={hourlyRows}
-                        barCategoryGap="16%"
-                        margin={{ top: 28, right: 20, left: 8, bottom: 12 }}
-                      >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                        <XAxis
-                          dataKey="shortHour"
-                          tick={<HourlyAxisTick slotByHour={slotByHour} />}
-                          interval={0}
-                          height={46}
-                          axisLine={{ stroke: '#cbd5e1' }}
-                          tickLine={false}
-                        />
-                        <YAxis
-                          tick={{ fontSize: 12, fill: '#475569', fontWeight: 600 }}
-                          axisLine={false}
-                          tickLine={false}
-                          allowDecimals={false}
-                        />
-                        <Tooltip
-                          labelFormatter={(_, items) => items?.[0]?.payload?.hour || ''}
-                          formatter={(val) => [Number(val || 0).toLocaleString(), 'Total CFM Errors']}
-                          cursor={{ fill: '#f1f5f9' }}
-                          wrapperStyle={{ pointerEvents: 'none', zIndex: 50 }}
-                        />
-                        <Bar
-                          dataKey="cfmErrors"
-                          name="Total CFM Errors"
-                          fill="#2563eb"
-                          radius={[6, 6, 0, 0]}
-                          maxBarSize={56}
-                          isAnimationActive={false}
-                        >
-                          <LabelList
-                            dataKey="cfmErrors"
-                            position="top"
-                            formatter={(v) => Number(v || 0).toLocaleString()}
-                            style={{ fontSize: '12px', fontWeight: 800, fill: '#0f172a', pointerEvents: 'none' }}
-                          />
-                        </Bar>
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
+                  <NativeBarChart
+                    data={hourlyRows}
+                    valueKey="cfmErrors"
+                    labelKey="label"
+                    subLabelKey="subLabel"
+                    height={360}
+                    barMinWidth={96}
+                    barWidthPx={52}
+                    valuePosition="top"
+                    integerYAxis={true}
+                    getBarColor={() => '#2563eb'}
+                  />
                   <div className="flex flex-wrap items-center justify-center gap-6 pt-1 text-xs font-semibold text-slate-600">
                     <span className="inline-flex items-center gap-2">
                       <span className="w-3 h-3 rounded-sm bg-blue-600 inline-block" />

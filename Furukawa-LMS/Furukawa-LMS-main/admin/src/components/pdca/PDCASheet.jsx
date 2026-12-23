@@ -6836,15 +6836,15 @@ export default function PDCASheet({
         {/* Multi-Select Checkbox Department Buttons for LPA Observation PDCA Sheet */}
         {isLpaObservationSheet && allDepartmentOptions.length > 0 && (
           <div
-            className="px-4 py-2 border-t border-slate-200/80 bg-slate-50/70 flex flex-row-reverse flex-wrap items-center gap-2"
+            className="px-4 py-2.5 border-t border-slate-200/80 bg-slate-50/70 flex flex-row-reverse flex-wrap items-center gap-2.5"
             role="group"
             aria-label="Filter by Department"
           >
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 ml-1 select-none">
-              <Filter className="w-3.5 h-3.5 text-blue-600" />
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 ml-1 select-none">
+              <Filter className="w-4 h-4 text-blue-600" />
               <span>Departments</span>
             </span>
-            <div className="flex flex-row-reverse flex-wrap items-center gap-1.5 flex-1">
+            <div className="flex flex-row-reverse flex-wrap items-center gap-2 flex-1">
               {allDepartmentOptions.map((dept) => {
                 const isSelected = respDeptFilters.includes(dept);
                 return (
@@ -6860,20 +6860,20 @@ export default function PDCASheet({
                           : [...prev, dept]
                       );
                     }}
-                    className={`group inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg border text-xs cursor-pointer transition-colors duration-150 select-none ${
+                    className={`group inline-flex items-center gap-2.5 px-5 py-2.5 min-h-[48px] rounded-lg border text-lg cursor-pointer transition-colors duration-150 select-none ${
                       isSelected
                         ? 'bg-blue-50 border-blue-600 text-blue-700 font-semibold ring-1 ring-blue-500/20 shadow-2xs'
                         : 'bg-white border-blue-500 text-slate-700 font-medium hover:bg-blue-50/50 hover:border-blue-600'
                     }`}
                   >
                     <span
-                      className={`w-3.5 h-3.5 rounded-[4px] border flex items-center justify-center transition-colors duration-150 ${
+                      className={`w-5 h-5 rounded-[4px] border flex items-center justify-center transition-colors duration-150 ${
                         isSelected
                           ? 'bg-blue-600 border-blue-600 text-white'
                           : 'bg-white border-blue-400 group-hover:border-blue-600'
                       }`}
                     >
-                      {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                      {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                     </span>
                     <span>{dept}</span>
                   </button>
@@ -6883,10 +6883,10 @@ export default function PDCASheet({
                 <button
                   type="button"
                   onClick={() => setRespDeptFilters([])}
-                  className="inline-flex items-center gap-1 px-3 py-2 min-h-[36px] rounded-lg border border-blue-500 bg-white hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700 text-slate-600 text-[11px] font-semibold cursor-pointer transition-colors duration-150"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[48px] rounded-lg border border-blue-500 bg-white hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700 text-slate-600 text-base font-semibold cursor-pointer transition-colors duration-150"
                   title="Clear selected departments"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-4 h-4" />
                   <span>Clear ({respDeptFilters.length})</span>
                 </button>
               )}

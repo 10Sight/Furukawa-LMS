@@ -752,11 +752,12 @@ export default function CncDailyProductionGraph({
             .recharts-label-list, .recharts-label-list * { pointer-events: none !important; }
           `}</style>
           <div
-            className="cnc-chart-area overflow-hidden"
+            className="cnc-chart-area overflow-hidden select-none"
             style={{
               minWidth: `${Math.max(480, chartData.length * 52)}px`,
               height: isFullScreen ? 390 : 380,
               cursor: 'pointer',
+              touchAction: 'manipulation',
             }}
             onClick={(e) => {
               const hit = resolveChartItemByPointer(e, e.currentTarget, chartData);
@@ -998,8 +999,8 @@ export default function CncDailyProductionGraph({
             </div>
 
             <div
-              className="w-full h-[300px] cnc-chart-area"
-              style={{ cursor: 'pointer' }}
+              className="w-full h-[300px] cnc-chart-area select-none"
+              style={{ cursor: 'pointer', touchAction: 'manipulation' }}
               onClick={(e) => {
                 const hit = resolveChartItemByPointer(e, e.currentTarget, shiftModalData);
                 const sid = hit?.shiftId ?? hoveredShiftRef.current;

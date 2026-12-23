@@ -1740,6 +1740,7 @@ export default function PDCASheet({
   ));
   const lastSyncedHeaderRef = useRef(JSON.stringify(initialHeaderInfo || {}));
   const dirtyRowIdsRef = useRef(new Set());
+  const deletedRowIdsRef = useRef(new Set());
   const activeEditingRowIdRef = useRef(null);
   const pendingRemoteRowsRef = useRef(new Map());
   const rowsRef = useRef(rows);
@@ -3000,12 +3001,21 @@ export default function PDCASheet({
       });
       const dirtyIds = recomputeDirtyRowIds(sanitizedRows);
       const changedRows = sanitizedRows.filter((r) => r?.rowId && dirtyIds.has(r.rowId));
+      const currentRowIdSet = new Set(sanitizedRows.map((r) => r?.rowId).filter(Boolean));
+      const deletedIdSet = new Set(deletedRowIdsRef.current);
+      lastSyncedRowsByIdRef.current.forEach((_, syncedId) => {
+        if (syncedId && !currentRowIdSet.has(syncedId)) {
+          deletedIdSet.add(syncedId);
+        }
+      });
+      const deletedRowIds = Array.from(deletedIdSet).filter((id) => !currentRowIdSet.has(id));
       const headerChanged = JSON.stringify(headerInfo || {}) !== lastSyncedHeaderRef.current;
 
       const snapshotToSave = isLpaObservationSheet
         ? {
             saveMode: 'row-merge',
             changedRows,
+            deletedRowIds,
             headerInfo,
             headerChanged,
             sessionId: editSessionIdRef.current,
@@ -3038,10 +3048,16 @@ export default function PDCASheet({
       releaseEditingLockNow();
       isInternalUpdateRef.current = true;
 
+      if (!backendError) {
+        deletedRowIds.forEach((id) => deletedRowIdsRef.current.delete(id));
+      }
+
       let finalMergedRows = sanitizedRows;
       let finalMergedHeader = headerInfo;
       if (!backendError && isLpaObservationSheet && Array.isArray(returnedSheet?.rows)) {
-        const normalizedServerRows = returnedSheet.rows.map(normalizeRow);
+        const normalizedServerRows = returnedSheet.rows
+          .map(normalizeRow)
+          .filter((srvRow) => !srvRow?.rowId || !deletedRowIdsRef.current.has(srvRow.rowId));
         const savedIdSet = new Set(changedRows.map((r) => r.rowId));
         finalMergedHeader = returnedSheet.headerInfo ? { ...headerInfo, ...returnedSheet.headerInfo } : headerInfo;
         // Preserve any rows modified locally while the save request was in flight
@@ -6171,11 +6187,16 @@ export default function PDCASheet({
       if (typeof showToast === 'function') showToast('You do not have permission to delete rows.');
       return;
     }
-    if (rows.length <= 1) {
-      setRows([createTopicDefaultRow()]);
-      return;
-    }
-    setRows((prev) => prev.filter((_, idx) => idx !== rowIndex));
+    setRows((prev) => {
+      const targetRow = prev[rowIndex];
+      if (targetRow?.rowId) {
+        deletedRowIdsRef.current.add(targetRow.rowId);
+      }
+      if (prev.length <= 1) {
+        return [createTopicDefaultRow()];
+      }
+      return prev.filter((_, idx) => idx !== rowIndex);
+    });
   };
 
   // Excel-like Enter key down-navigation
@@ -6737,7 +6758,9 @@ export default function PDCASheet({
                             .filter((r) => r?.rowId && dirtyIds.has(r.rowId))
                             .map((r) => [r.rowId, r])
                         );
-                        const merged = normalizedFull.map((r) => (r?.rowId && dirtyMap.has(r.rowId) ? dirtyMap.get(r.rowId) : r));
+                        const merged = normalizedFull
+                          .filter((r) => !r?.rowId || !deletedRowIdsRef.current.has(r.rowId))
+                          .map((r) => (r?.rowId && dirtyMap.has(r.rowId) ? dirtyMap.get(r.rowId) : r));
                         isInternalUpdateRef.current = true;
                         startTransition(() => {
                           setRows(merged);

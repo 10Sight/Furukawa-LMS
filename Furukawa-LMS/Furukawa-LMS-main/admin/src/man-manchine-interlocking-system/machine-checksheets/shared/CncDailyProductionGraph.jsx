@@ -50,9 +50,9 @@ const SHIFT_OPTIONS = [
 ];
 
 const HOURLY_SHIFT_GROUPS = [
-  { key: 'shiftA', shiftId: 'A', label: 'Shift A', color: '#2563eb' },
-  { key: 'shiftB', shiftId: 'B', label: 'Shift B', color: '#059669' },
-  { key: 'shiftC', shiftId: 'C', label: 'Shift C', color: '#d97706' },
+  { key: 'shiftA', targetKey: 'targetA', shiftId: 'A', shortLabel: 'A', label: 'Shift A', color: '#2563eb' },
+  { key: 'shiftB', targetKey: 'targetB', shiftId: 'B', shortLabel: 'B', label: 'Shift B', color: '#059669' },
+  { key: 'shiftC', targetKey: 'targetC', shiftId: 'C', shortLabel: 'C', label: 'Shift C', color: '#d97706' },
 ];
 
 const FALLBACK_DEFAULT_TARGETS = {
@@ -400,6 +400,9 @@ export default function CncDailyProductionGraph({
         sumB += Number(byMachineShift.get(`${num}|B`)?.[hk] || 0);
         sumC += Number(byMachineShift.get(`${num}|C`)?.[hk] || 0);
       }
+      const hasSlotA = Boolean(String(shiftSlotsMap.A[idx] || '').trim());
+      const hasSlotB = Boolean(String(shiftSlotsMap.B[idx] || '').trim());
+      const hasSlotC = Boolean(String(shiftSlotsMap.C[idx] || '').trim());
       return {
         hourKey: hk,
         shortHour: `${HOUR_ORDS[idx]} Hr`,
@@ -407,6 +410,9 @@ export default function CncDailyProductionGraph({
         shiftA: sumA,
         shiftB: sumB,
         shiftC: sumC,
+        targetA: hasSlotA ? totalHourlyTarget : 0,
+        targetB: hasSlotB ? totalHourlyTarget : 0,
+        targetC: hasSlotC ? totalHourlyTarget : 0,
       };
     });
 
@@ -897,7 +903,7 @@ export default function CncDailyProductionGraph({
               groups={HOURLY_SHIFT_GROUPS}
               labelKey="shortHour"
               height={360}
-              slotMinWidth={118}
+              slotMinWidth={138}
               onGroupBarClick={(hourItem, group) => {
                 const slots =
                   globalShiftConfig?.shiftBreakup?.[group.shiftId] ||
@@ -912,34 +918,49 @@ export default function CncDailyProductionGraph({
                 });
               }}
               renderTooltip={(row) => (
-                <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[190px]">
+                <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[215px]">
                   <div className="font-bold text-slate-900 pb-1.5 mb-1.5 border-b border-slate-100">
                     {row.shortHour} — All Shifts
                   </div>
                   <div className="flex flex-col gap-1">
-                    <div className="flex justify-between">
-                      <span className="text-blue-600 font-semibold">Shift A:</span>
-                      <span className="font-bold text-slate-800">{row.shiftA.toLocaleString()} pcs</span>
+                    <div className="flex justify-between gap-3">
+                      <span className="font-semibold text-slate-700">Shift A:</span>
+                      <span className={`font-bold ${row.shiftA >= row.targetA ? 'text-emerald-600' : 'text-rose-600'}`}>
+                        {row.shiftA.toLocaleString()} / {row.targetA.toLocaleString()}
+                      </span>
                     </div>
-                    <div className="flex justify-between">
-                      <span className="text-emerald-600 font-semibold">Shift B:</span>
-                      <span className="font-bold text-slate-800">{row.shiftB.toLocaleString()} pcs</span>
+                    <div className="flex justify-between gap-3">
+                      <span className="font-semibold text-slate-700">Shift B:</span>
+                      <span className={`font-bold ${row.shiftB >= row.targetB ? 'text-emerald-600' : 'text-rose-600'}`}>
+                        {row.shiftB.toLocaleString()} / {row.targetB.toLocaleString()}
+                      </span>
                     </div>
-                    <div className="flex justify-between">
-                      <span className="text-amber-600 font-semibold">Shift C:</span>
-                      <span className="font-bold text-slate-800">{row.shiftC.toLocaleString()} pcs</span>
+                    <div className="flex justify-between gap-3">
+                      <span className="font-semibold text-slate-700">Shift C:</span>
+                      <span className={`font-bold ${row.targetC > 0 && row.shiftC >= row.targetC ? 'text-emerald-600' : 'text-rose-600'}`}>
+                        {row.shiftC.toLocaleString()} / {row.targetC.toLocaleString()}
+                      </span>
                     </div>
                   </div>
                 </div>
               )}
             />
             <div className="flex flex-wrap items-center justify-center gap-6 pt-1 text-xs font-semibold text-slate-700">
-              {HOURLY_SHIFT_GROUPS.map((g) => (
-                <span key={g.key} className="inline-flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-sm inline-block" style={{ backgroundColor: g.color }} />
-                  {g.label}
-                </span>
-              ))}
+              <span className="inline-flex items-center gap-2">
+                <span className="w-3 h-3 rounded-full bg-emerald-600 inline-block" />
+                Meets target (&ge; Target)
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="w-3 h-3 rounded-full bg-rose-600 inline-block" />
+                Below target (&lt; Target)
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="w-5 h-[3.5px] rounded bg-slate-900 inline-block" />
+                Hourly Target
+              </span>
+              <span className="text-xs font-medium text-slate-500">
+                Bars: <strong>A</strong> = Shift A, <strong>B</strong> = Shift B, <strong>C</strong> = Shift C
+              </span>
               <span className="text-xs font-medium text-slate-400">
                 (Click any shift bar to view machine-wise output for that hour)
               </span>
@@ -957,7 +978,7 @@ export default function CncDailyProductionGraph({
               barMinWidth={96}
               barWidthPx={48}
               getBarColor={(item) =>
-                item.activeTarget > 0 && item.activeValue >= item.activeTarget ? '#059669' : '#2563eb'
+                item.activeTarget > 0 && item.activeValue >= item.activeTarget ? '#059669' : '#e11d48'
               }
               onBarClick={(item) => {
                 setSelectedHourDrilldown({
@@ -989,12 +1010,16 @@ export default function CncDailyProductionGraph({
             />
             <div className="flex flex-wrap items-center justify-center gap-6 pt-1 text-xs font-semibold text-slate-700">
               <span className="inline-flex items-center gap-2">
-                <span className="w-3 h-3 rounded-sm bg-blue-600 inline-block" />
-                Total Hourly Production (All Machines)
+                <span className="w-3 h-3 rounded-full bg-emerald-600 inline-block" />
+                Meets target (&ge; Target)
               </span>
               <span className="inline-flex items-center gap-2">
-                <span className="w-3 h-3 rounded-sm bg-emerald-600 inline-block" />
-                Meets Hourly Target
+                <span className="w-3 h-3 rounded-full bg-rose-600 inline-block" />
+                Below target (&lt; Target)
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="w-5 h-[3.5px] rounded bg-slate-900 inline-block" />
+                Hourly Target
               </span>
               <span className="text-xs font-medium text-slate-400">
                 (Click any bar to view machine-wise production in that hour)

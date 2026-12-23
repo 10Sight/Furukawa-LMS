@@ -227,7 +227,7 @@ export function NativeGroupedBarChart({
   onGroupBarClick = null,
   renderTooltip = null,
   height = 360,
-  slotMinWidth = 112,
+  slotMinWidth = 136,
   emptyText = 'No hourly data available.',
 }) {
   const [hoveredSlotIdx, setHoveredSlotIdx] = useState(null);
@@ -237,7 +237,9 @@ export function NativeGroupedBarChart({
     for (const item of data) {
       for (const g of groups) {
         const v = Number(item?.[g.key] || 0);
+        const t = g.targetKey ? Number(item?.[g.targetKey] || 0) : 0;
         if (v > rawMax) rawMax = v;
+        if (t > rawMax) rawMax = t;
       }
     }
     const nice = computeNiceMax(rawMax * 1.15);
@@ -261,7 +263,7 @@ export function NativeGroupedBarChart({
     <div className="w-full overflow-x-auto overflow-y-visible pb-2 select-none">
       <div
         className="flex items-stretch"
-        style={{ minWidth: `${Math.max(540, data.length * slotMinWidth + 56)}px` }}
+        style={{ minWidth: `${Math.max(580, data.length * slotMinWidth + 56)}px` }}
       >
         {/* Y-Axis */}
         <div
@@ -292,7 +294,7 @@ export function NativeGroupedBarChart({
                     key={item?.[labelKey] || idx}
                     onMouseEnter={() => setHoveredSlotIdx(idx)}
                     onMouseLeave={() => setHoveredSlotIdx((prev) => (prev === idx ? null : prev))}
-                    className={`relative flex-1 h-full flex items-end justify-center gap-1.5 px-2 transition-colors ${
+                    className={`relative flex-1 h-full flex items-end justify-center gap-2 px-2 transition-colors ${
                       isHovered ? 'bg-slate-100/70 rounded-t-lg' : ''
                     }`}
                     style={{ minWidth: `${slotMinWidth}px` }}
@@ -309,29 +311,66 @@ export function NativeGroupedBarChart({
 
                     {groups.map((g) => {
                       const val = Math.max(0, Number(item?.[g.key] || 0));
+                      const tgt = g.targetKey ? Math.max(0, Number(item?.[g.targetKey] || 0)) : 0;
                       const barPct = maxVal > 0 ? Math.min(100, (val / maxVal) * 100) : 0;
+                      const tgtPct = maxVal > 0 ? Math.min(100, (tgt / maxVal) * 100) : 0;
+                      const met = tgt > 0 && val >= tgt;
+                      const barColor = tgt > 0 ? (met ? '#059669' : '#e11d48') : (g.color || '#2563eb');
                       const clickable = typeof onGroupBarClick === 'function';
                       return (
                         <button
                           key={g.key}
                           type="button"
                           onClick={clickable ? () => onGroupBarClick(item, g) : undefined}
-                          title={`${item?.[labelKey]} • ${g.label}: ${val.toLocaleString()} pcs`}
-                          className={`h-full flex flex-col items-center justify-end p-0 border-0 bg-transparent outline-none group ${
+                          title={`${item?.[labelKey]} • ${g.label}: ${val.toLocaleString()} pcs${tgt > 0 ? ` (Target: ${tgt.toLocaleString()})` : ''}`}
+                          className={`relative h-full flex flex-col items-center justify-end p-0 border-0 bg-transparent outline-none group ${
                             clickable ? 'cursor-pointer' : 'cursor-default'
                           }`}
-                          style={{ width: '28px', touchAction: 'manipulation' }}
+                          style={{ width: '34px', touchAction: 'manipulation' }}
                         >
-                          <span className="text-[10px] font-extrabold text-slate-800 mb-0.5 pointer-events-none">
-                            {val > 0 ? formatAxisTick(val, true) : '0'}
-                          </span>
+                          {/* Target Line & Label */}
+                          {g.targetKey && tgt > 0 && (
+                            <div
+                              className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center pointer-events-none z-20"
+                              style={{ bottom: `${tgtPct}%` }}
+                            >
+                              <span className="text-[9px] font-extrabold text-slate-900 bg-white/95 px-0.5 rounded leading-none mb-0.5">
+                                {formatAxisTick(tgt, true)}
+                              </span>
+                              <div className="w-8 h-[3px] rounded-full bg-slate-900" />
+                            </div>
+                          )}
+
+                          {val > 0 && barPct < 22 && (
+                            <span className="text-[10px] font-extrabold text-slate-900 mb-0.5 pointer-events-none z-10">
+                              {formatAxisTick(val, true)}
+                            </span>
+                          )}
+                          {val === 0 && (
+                            <span className="text-[10px] font-extrabold text-slate-400 mb-0.5 pointer-events-none z-10">
+                              0
+                            </span>
+                          )}
                           <div
-                            className="w-full rounded-t-sm transition-transform group-hover:scale-x-105 group-hover:brightness-110 pointer-events-none"
+                            className="w-full rounded-t-sm flex flex-col items-center justify-center gap-0.5 transition-transform group-hover:scale-x-105 group-hover:brightness-110 pointer-events-none px-0.5"
                             style={{
-                              height: val > 0 ? `${Math.max(4, barPct)}%` : '2px',
-                              backgroundColor: val > 0 ? g.color : '#cbd5e1',
+                              height: val > 0 ? `${Math.max(10, barPct)}%` : '2px',
+                              backgroundColor: val > 0 ? barColor : '#cbd5e1',
                             }}
-                          />
+                          >
+                            {val > 0 && (
+                              <>
+                                <span className="text-[11px] font-black text-white leading-none pointer-events-none">
+                                  {g.shortLabel || g.shiftId}
+                                </span>
+                                {barPct >= 22 && (
+                                  <span className="text-[9px] font-bold text-white/95 leading-none pointer-events-none">
+                                    {formatAxisTick(val, true)}
+                                  </span>
+                                )}
+                              </>
+                            )}
+                          </div>
                         </button>
                       );
                     })}

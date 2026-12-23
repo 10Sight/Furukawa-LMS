@@ -82,6 +82,7 @@ export default function OperatorMachineSummary({
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState(null);
   const loadSeqRef = useRef(0);
+  const autoSaveTimersRef = useRef({});
 
   const loadSummary = useCallback(
     async (silent = false) => {
@@ -119,34 +120,107 @@ export default function OperatorMachineSummary({
     [isConnectedModel, isManualEntryMachine, machine?.name, selectedDate, currentProdDate, currentShiftId, activeSession]
   );
 
-  const handleManualFieldChange = useCallback((shiftId, field, rawValue) => {
-    const parsed = rawValue === '' ? 0 : Math.max(0, Number.parseInt(rawValue, 10) || 0);
-    setShiftRows((prev) =>
-      prev.map((row) =>
-        row.shiftId === shiftId ? { ...row, [field]: parsed } : row
-      )
-    );
+  const persistShiftRow = useCallback(
+    async (row) => {
+      if (!isManualEntryMachine || !machine?.name || !row?.shiftId) return;
+      try {
+        await saveMachineShiftSummary({
+          machineId: machine.name,
+          prodDate: selectedDate,
+          shiftId: row.shiftId,
+          operatorName: row.operatorName || '',
+          inspectorName: row.inspectorName || '',
+          breakdownMin: Number(row.breakdownMin || 0),
+          workingHours: Number(row.workingHours || 0),
+          targetJph: Number(row.targetJph || DEFAULT_TARGET_JPH),
+          cfmErrorR: Number(row.cfmErrorR || 0),
+          cfmErrorF: Number(row.cfmErrorF || 0),
+          totalProduction: Number(row.totalProduction || 0),
+          totalRuntimeSec: Number(row.totalRuntimeSec || 0),
+        });
+        setSaveNotice({ type: 'success', text: 'Saved' });
+        setTimeout(() => setSaveNotice(null), 2000);
+      } catch (err) {
+        console.error('Failed to auto-save manual machine summary:', err);
+        setSaveNotice({ type: 'error', text: 'Save failed' });
+      }
+    },
+    [isManualEntryMachine, machine?.name, selectedDate]
+  );
+
+  const scheduleAutoSave = useCallback(
+    (updatedRow) => {
+      if (!isManualEntryMachine || !updatedRow?.shiftId) return;
+      const key = updatedRow.shiftId;
+      if (autoSaveTimersRef.current[key]) {
+        clearTimeout(autoSaveTimersRef.current[key]);
+      }
+      autoSaveTimersRef.current[key] = setTimeout(() => {
+        persistShiftRow(updatedRow);
+      }, 500);
+    },
+    [isManualEntryMachine, persistShiftRow]
+  );
+
+  useEffect(() => {
+    return () => {
+      Object.values(autoSaveTimersRef.current).forEach((t) => clearTimeout(t));
+    };
   }, []);
 
-  const handleRuntimeChange = useCallback((shiftId, part, rawValue) => {
-    const parsed = rawValue === '' ? 0 : Math.max(0, Number.parseInt(rawValue, 10) || 0);
-    setShiftRows((prev) =>
-      prev.map((row) => {
-        if (row.shiftId !== shiftId) return row;
-        const currentSec = Math.max(0, Number(row.totalRuntimeSec || 0));
-        const currentHr = Math.floor(currentSec / 3600);
-        const currentMin = Math.floor((currentSec % 3600) / 60);
-        const nextHr = part === 'hr' ? parsed : currentHr;
-        const nextMin = part === 'min' ? Math.min(59, parsed) : currentMin;
-        const nextSec = nextHr * 3600 + nextMin * 60;
-        return {
-          ...row,
-          totalRuntimeSec: nextSec,
-          totalRuntimeHrs: Number((nextSec / 3600).toFixed(2)),
-        };
-      })
-    );
-  }, []);
+  const handleManualFieldChange = useCallback(
+    (shiftId, field, rawValue) => {
+      const parsed = rawValue === '' ? 0 : Math.max(0, Number.parseInt(rawValue, 10) || 0);
+      setShiftRows((prev) =>
+        prev.map((row) => {
+          if (row.shiftId !== shiftId) return row;
+          const updated = { ...row, [field]: parsed };
+          scheduleAutoSave(updated);
+          return updated;
+        })
+      );
+    },
+    [scheduleAutoSave]
+  );
+
+  const handleTextFieldChange = useCallback(
+    (shiftId, field, value) => {
+      setShiftRows((prev) =>
+        prev.map((row) => {
+          if (row.shiftId !== shiftId) return row;
+          const updated = { ...row, [field]: value };
+          scheduleAutoSave(updated);
+          return updated;
+        })
+      );
+    },
+    [scheduleAutoSave]
+  );
+
+  const handleRuntimeChange = useCallback(
+    (shiftId, part, rawValue) => {
+      const parsed = rawValue === '' ? 0 : Math.max(0, Number.parseInt(rawValue, 10) || 0);
+      setShiftRows((prev) =>
+        prev.map((row) => {
+          if (row.shiftId !== shiftId) return row;
+          const currentSec = Math.max(0, Number(row.totalRuntimeSec || 0));
+          const currentHr = Math.floor(currentSec / 3600);
+          const currentMin = Math.floor((currentSec % 3600) / 60);
+          const nextHr = part === 'hr' ? parsed : currentHr;
+          const nextMin = part === 'min' ? Math.min(59, parsed) : currentMin;
+          const nextSec = nextHr * 3600 + nextMin * 60;
+          const updated = {
+            ...row,
+            totalRuntimeSec: nextSec,
+            totalRuntimeHrs: Number((nextSec / 3600).toFixed(2)),
+          };
+          scheduleAutoSave(updated);
+          return updated;
+        })
+      );
+    },
+    [scheduleAutoSave]
+  );
 
   const handleSaveManualSummary = useCallback(async () => {
     if (!isManualEntryMachine || !machine?.name || saving) return;
@@ -456,11 +530,35 @@ export default function OperatorMachineSummary({
                     key={row.shiftId}
                     className={row.isCurrentShift ? 'bg-blue-50/40' : 'hover:bg-slate-50'}
                   >
-                    <td className="p-3 font-semibold text-slate-800 whitespace-nowrap">
-                      {row.operatorName || <span className="text-slate-400">—</span>}
+                    <td className="p-2.5 font-semibold text-slate-800 whitespace-nowrap">
+                      {isManualEntryMachine ? (
+                        <input
+                          type="text"
+                          value={row.operatorName || ''}
+                          onChange={(e) => handleTextFieldChange(row.shiftId, 'operatorName', e.target.value)}
+                          onBlur={() => persistShiftRow(row)}
+                          placeholder="Operator name"
+                          className="w-36 px-2 py-1 text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-400"
+                          aria-label={`${row.label} Operator Name`}
+                        />
+                      ) : (
+                        row.operatorName || <span className="text-slate-400">—</span>
+                      )}
                     </td>
-                    <td className="p-3 font-semibold text-slate-800 whitespace-nowrap">
-                      {row.inspectorName || <span className="text-slate-400">—</span>}
+                    <td className="p-2.5 font-semibold text-slate-800 whitespace-nowrap">
+                      {isManualEntryMachine ? (
+                        <input
+                          type="text"
+                          value={row.inspectorName || ''}
+                          onChange={(e) => handleTextFieldChange(row.shiftId, 'inspectorName', e.target.value)}
+                          onBlur={() => persistShiftRow(row)}
+                          placeholder="Inspector name"
+                          className="w-36 px-2 py-1 text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-400"
+                          aria-label={`${row.label} Inspector Name`}
+                        />
+                      ) : (
+                        row.inspectorName || <span className="text-slate-400">—</span>
+                      )}
                     </td>
                     <td className="p-2.5 whitespace-nowrap">
                       <span

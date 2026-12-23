@@ -551,11 +551,13 @@ export default function CncDailyProductionGraph({
 
   const stats = useMemo(() => {
     let totalProd = 0;
+    let totalTarget = 0;
     let onlineCount = 0;
     let topMachine = null;
 
     for (const item of chartData) {
       totalProd += item.activeValue;
+      totalTarget += Number(item.activeTarget || 0);
       if (item.online) onlineCount += 1;
       if (!topMachine || item.activeValue > topMachine.activeValue) {
         topMachine = item;
@@ -564,6 +566,7 @@ export default function CncDailyProductionGraph({
 
     return {
       totalProd,
+      totalTarget,
       onlineCount,
       totalConnected: chartData.length,
       topMachine: topMachine && topMachine.activeValue > 0 ? topMachine : null,
@@ -687,8 +690,14 @@ export default function CncDailyProductionGraph({
             <div className="text-[11px] font-bold text-blue-700 uppercase tracking-wider">
               Total Daily Production
             </div>
-            <div className="text-xl font-extrabold text-slate-900 mt-0.5">
-              {stats.totalProd.toLocaleString()} <span className="text-xs font-semibold text-slate-500">pcs</span>
+            <div className="flex flex-wrap items-baseline gap-2 mt-0.5">
+              <span className="text-xl font-extrabold text-slate-900">
+                {stats.totalProd.toLocaleString()}{' '}
+                <span className="text-xs font-semibold text-slate-500">pcs</span>
+              </span>
+              <span className="text-xs font-bold text-blue-700 bg-blue-100/80 px-2 py-0.5 rounded-md">
+                Target: {stats.totalTarget.toLocaleString()} pcs
+              </span>
             </div>
           </div>
           <div className="w-9 h-9 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center">

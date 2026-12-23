@@ -443,6 +443,12 @@ export default function CncDailyProductionGraph({
   const hourDrilldownMachines = useMemo(() => {
     if (!selectedHourDrilldown) return [];
     const { hourKey, shiftId } = selectedHourDrilldown;
+    const dbByNum = new Map();
+    for (const row of dbMachines) {
+      const num = extractMachineNumber(row?.machineId);
+      if (num !== null) dbByNum.set(num, row);
+    }
+    const shiftWorkingHrs = shiftId === 'C' ? 6.5 : 7.67;
     const sourceMachines = onlyG448
       ? CONNECTED_CNC_MACHINES.filter((m) => m.model === 'G_448')
       : CONNECTED_CNC_MACHINES;
@@ -451,13 +457,22 @@ export default function CncDailyProductionGraph({
       .map((m) => {
         const row = hourlyByMachineIndex.get(`${m.num}|${shiftId}`);
         const val = Number(row?.[hourKey] || 0);
+        const db = dbByNum.get(m.num);
+        const shiftTarget =
+          shiftId === 'A'
+            ? Number(db?.targetA || defaultTargets.A)
+            : shiftId === 'B'
+              ? Number(db?.targetB || defaultTargets.B)
+              : Number(db?.targetC || defaultTargets.C);
+        const hourlyTarget = Math.round(shiftTarget / shiftWorkingHrs);
         return {
           ...m,
           activeValue: val,
+          activeTarget: hourlyTarget,
         };
       })
       .filter((m) => m.activeValue > 0);
-  }, [selectedHourDrilldown, onlyG448, hourlyByMachineIndex]);
+  }, [selectedHourDrilldown, onlyG448, hourlyByMachineIndex, dbMachines, defaultTargets]);
 
   // 4. CFA Graph Data (uses top filters only: G448, Shifts, Date)
   const cfmChartData = useMemo(() => {
@@ -1086,15 +1101,58 @@ export default function CncDailyProductionGraph({
             <NativeBarChart
               data={hourDrilldownMachines}
               valueKey="activeValue"
+              targetKey="activeTarget"
               labelKey="label"
               subLabelKey="subLabel"
               height={360}
               barMinWidth={76}
               barWidthPx={42}
               valuePosition="center"
-              getBarColor={() => '#2563eb'}
+              getBarColor={(m) => (m.activeValue >= m.activeTarget ? '#059669' : '#e11d48')}
               emptyText="No machine production recorded in this hour."
+              renderTooltip={(row) => {
+                const met = row.activeValue >= row.activeTarget;
+                const pct = row.activeTarget > 0 ? ((row.activeValue / row.activeTarget) * 100).toFixed(1) : '0.0';
+                return (
+                  <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[190px]">
+                    <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-100">
+                      <span className="font-bold text-slate-900">{row.label}</span>
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                        {row.model}
+                      </span>
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <div className="flex justify-between font-bold text-slate-900">
+                        <span>Production:</span>
+                        <span>{row.activeValue.toLocaleString()} pcs</span>
+                      </div>
+                      <div className="flex justify-between font-semibold text-slate-700">
+                        <span>Hourly Target:</span>
+                        <span>{row.activeTarget.toLocaleString()} pcs</span>
+                      </div>
+                      <div className={`flex justify-between font-bold ${met ? 'text-emerald-600' : 'text-rose-600'}`}>
+                        <span>Status:</span>
+                        <span>{met ? 'Meets target' : 'Below target'} ({pct}%)</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              }}
             />
+            <div className="flex flex-wrap items-center justify-center gap-6 pt-1 text-xs font-semibold text-slate-600">
+              <span className="inline-flex items-center gap-2">
+                <span className="w-3 h-3 rounded-full bg-emerald-600 inline-block" />
+                Meets target (&ge; Target)
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="w-3 h-3 rounded-full bg-rose-600 inline-block" />
+                Below target (&lt; Target)
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="w-5 h-[3.5px] rounded bg-slate-900 inline-block" />
+                Hourly Target (JPH / hr)
+              </span>
+            </div>
           </div>
         </div>
       )}

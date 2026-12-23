@@ -245,8 +245,15 @@ export default function CncDailyProductionGraph({
   const [hourlySummary, setHourlySummary] = useState(null);
   const [hourlyBreakupSlots, setHourlyBreakupSlots] = useState(null);
   const [hourlyLoading, setHourlyLoading] = useState(false);
+  const [selectedCfmMachineNum, setSelectedCfmMachineNum] = useState(null);
+  const [selectedCfmHourlyShift, setSelectedCfmHourlyShift] = useState(null);
+  const [cfmHourlySummary, setCfmHourlySummary] = useState(null);
+  const [cfmHourlyBreakupSlots, setCfmHourlyBreakupSlots] = useState(null);
+  const [cfmHourlyLoading, setCfmHourlyLoading] = useState(false);
   const hoveredMachineRef = useRef(null);
   const hoveredShiftRef = useRef(null);
+  const hoveredCfmMachineRef = useRef(null);
+  const hoveredCfmShiftRef = useRef(null);
 
   const openHourlyBreakup = useCallback(
     (sid, machineLabel) => {
@@ -269,6 +276,27 @@ export default function CncDailyProductionGraph({
     [selectedDate]
   );
 
+  const openCfmHourlyBreakup = useCallback(
+    (sid, machineLabel) => {
+      if (!sid || !machineLabel) return;
+      setSelectedCfmHourlyShift(sid);
+      setCfmHourlyLoading(true);
+      Promise.all([
+        fetchCcProcessSummary(machineLabel, selectedDate, sid),
+        fetchMachineSettings(selectedDate).catch(() => null),
+      ])
+        .then(([sumRes, setRes]) => {
+          setCfmHourlySummary(sumRes);
+          setCfmHourlyBreakupSlots(setRes?.globalShiftConfig?.shiftBreakup?.[sid] || null);
+        })
+        .catch(() => {
+          setCfmHourlySummary(null);
+        })
+        .finally(() => setCfmHourlyLoading(false));
+    },
+    [selectedDate]
+  );
+
   const isFullScreen = externalFullScreen ?? internalFullScreen;
   const setIsFullScreen = useCallback(
     (next) => {
@@ -282,7 +310,11 @@ export default function CncDailyProductionGraph({
     if (!isFullScreen) return undefined;
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
-        if (selectedHourlyShift) {
+        if (selectedCfmHourlyShift) {
+          setSelectedCfmHourlyShift(null);
+        } else if (selectedCfmMachineNum !== null) {
+          setSelectedCfmMachineNum(null);
+        } else if (selectedHourlyShift) {
           setSelectedHourlyShift(null);
         } else if (selectedMachineNum !== null) {
           setSelectedMachineNum(null);
@@ -293,7 +325,7 @@ export default function CncDailyProductionGraph({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isFullScreen, selectedHourlyShift, selectedMachineNum, setIsFullScreen]);
+  }, [isFullScreen, selectedCfmHourlyShift, selectedCfmMachineNum, selectedHourlyShift, selectedMachineNum, setIsFullScreen]);
 
   const isToday = selectedDate === currentProdDate;
 
@@ -484,11 +516,18 @@ export default function CncDailyProductionGraph({
                 ? Math.max(Number(db?.shiftC || 0), isToday ? Number(live?.shifts?.C?.production_count || 0) : 0)
                 : Math.max(Number(db?.totalProduction || 0), isToday ? Number(live?.production_count_today || 0) : 0);
 
+        const shiftA = cfmRA + cfmFA;
+        const shiftB = cfmRB + cfmFB;
+        const shiftC = cfmRC + cfmFC;
+
         return {
           ...m,
           cfmR,
           cfmF,
           cfmTotal,
+          shiftA,
+          shiftB,
+          shiftC,
           activeProd,
         };
       })
@@ -548,6 +587,32 @@ export default function CncDailyProductionGraph({
       },
     ];
   }, [selectedMachine]);
+
+  const selectedCfmMachine = useMemo(
+    () => cfmChartData.find((item) => item.num === selectedCfmMachineNum) || null,
+    [cfmChartData, selectedCfmMachineNum]
+  );
+
+  const cfmShiftModalData = useMemo(() => {
+    if (!selectedCfmMachine) return [];
+    return [
+      {
+        shiftId: 'A',
+        label: 'Shift A (06:00 - 14:30)',
+        activeValue: selectedCfmMachine.shiftA,
+      },
+      {
+        shiftId: 'B',
+        label: 'Shift B (14:30 - 23:00)',
+        activeValue: selectedCfmMachine.shiftB,
+      },
+      {
+        shiftId: 'C',
+        label: 'Shift C (23:00 - 06:00)',
+        activeValue: selectedCfmMachine.shiftC,
+      },
+    ];
+  }, [selectedCfmMachine]);
 
   const stats = useMemo(() => {
     let totalProd = 0;
@@ -690,13 +755,14 @@ export default function CncDailyProductionGraph({
             <div className="text-[11px] font-bold text-blue-700 uppercase tracking-wider">
               Total Daily Production
             </div>
-            <div className="flex flex-wrap items-baseline gap-2 mt-0.5">
+            <div className="flex flex-wrap items-baseline gap-2.5 mt-0.5">
               <span className="text-xl font-extrabold text-slate-900">
                 {stats.totalProd.toLocaleString()}{' '}
                 <span className="text-xs font-semibold text-slate-500">pcs</span>
               </span>
-              <span className="text-xs font-bold text-blue-700 bg-blue-100/80 px-2 py-0.5 rounded-md">
-                Target: {stats.totalTarget.toLocaleString()} pcs
+              <span className="text-lg font-extrabold text-blue-700 bg-blue-100/80 px-2.5 py-0.5 rounded-lg">
+                Target: {stats.totalTarget.toLocaleString()}{' '}
+                <span className="text-xs font-semibold text-blue-600">pcs</span>
               </span>
             </div>
           </div>
@@ -906,10 +972,20 @@ export default function CncDailyProductionGraph({
         ) : (
           <div className="w-full overflow-x-auto overflow-y-hidden pb-1">
             <div
-              className="cnc-chart-area overflow-hidden"
+              className="cnc-chart-area overflow-hidden select-none"
               style={{
                 minWidth: `${Math.max(480, cfmChartData.length * 52)}px`,
                 height: isFullScreen ? 390 : 380,
+                cursor: 'pointer',
+                touchAction: 'manipulation',
+              }}
+              onClick={(e) => {
+                const hit = resolveChartItemByPointer(e, e.currentTarget, cfmChartData);
+                const num = hit?.num ?? hoveredCfmMachineRef.current;
+                if (num != null) {
+                  setSelectedCfmHourlyShift(null);
+                  setSelectedCfmMachineNum(num);
+                }
               }}
             >
               <ResponsiveContainer width="100%" height="100%">
@@ -917,6 +993,16 @@ export default function CncDailyProductionGraph({
                   data={cfmChartData}
                   barCategoryGap="12%"
                   margin={{ top: 24, right: 16, left: 6, bottom: 8 }}
+                  onMouseMove={(chartState) => {
+                    const rawIdx = chartState?.activeTooltipIndex;
+                    const idx = rawIdx !== undefined && rawIdx !== null ? Number(rawIdx) : -1;
+                    const fromIdx = Number.isInteger(idx) && idx >= 0 ? cfmChartData[idx]?.num : null;
+                    const fromPayload = chartState?.activePayload?.[0]?.payload?.num ?? null;
+                    hoveredCfmMachineRef.current = fromPayload ?? fromIdx ?? null;
+                  }}
+                  onMouseLeave={() => {
+                    hoveredCfmMachineRef.current = null;
+                  }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                   <XAxis
@@ -946,6 +1032,7 @@ export default function CncDailyProductionGraph({
                     radius={[6, 6, 0, 0]}
                     maxBarSize={48}
                     isAnimationActive={false}
+                    cursor="pointer"
                   >
                     <LabelList
                       dataKey="cfmTotal"
@@ -961,6 +1048,9 @@ export default function CncDailyProductionGraph({
               <span className="inline-flex items-center gap-2">
                 <span className="w-3 h-3 rounded-sm bg-blue-600 inline-block" />
                 Total CFM Errors
+              </span>
+              <span className="text-xs font-medium text-slate-400">
+                (Click any bar for shift breakup)
               </span>
             </div>
           </div>
@@ -1225,6 +1315,271 @@ export default function CncDailyProductionGraph({
                     <span className="inline-flex items-center gap-2">
                       <span className="w-5 h-[3.5px] rounded bg-slate-900 inline-block" />
                       Hourly Target ({targetJph.toLocaleString()} JPH / hr)
+                    </span>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
+      {/* CFA Modal 1: Shift-wise 3-Bar Graph for Clicked Machine */}
+      {selectedCfmMachine && (
+        <div
+          className="fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => {
+            setSelectedCfmHourlyShift(null);
+            setSelectedCfmMachineNum(null);
+          }}
+        >
+          <div
+            className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-2xl p-6 flex flex-col gap-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h4 className="text-base font-extrabold text-slate-900 m-0">
+                    {selectedCfmMachine.label} — Shift-Wise CFM Errors
+                  </h4>
+                  <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                    {selectedCfmMachine.model}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5 mb-0">
+                  Date: {selectedDate} • Click any shift bar to view 8-hour CFM error breakup
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCfmHourlyShift(null);
+                  setSelectedCfmMachineNum(null);
+                }}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                title="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div
+              className="w-full h-[300px] cnc-chart-area select-none"
+              style={{ cursor: 'pointer', touchAction: 'manipulation' }}
+              onClick={(e) => {
+                const hit = resolveChartItemByPointer(e, e.currentTarget, cfmShiftModalData);
+                const sid = hit?.shiftId ?? hoveredCfmShiftRef.current;
+                if (sid) openCfmHourlyBreakup(sid, selectedCfmMachine.label);
+              }}
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={cfmShiftModalData}
+                  margin={{ top: 28, right: 24, left: 8, bottom: 8 }}
+                  onMouseMove={(chartState) => {
+                    const shiftIds = ['A', 'B', 'C'];
+                    const rawIdx = chartState?.activeTooltipIndex;
+                    const idx = rawIdx !== undefined && rawIdx !== null ? Number(rawIdx) : -1;
+                    const fromIdx = Number.isInteger(idx) && idx >= 0 && idx < 3 ? shiftIds[idx] : null;
+                    const fromPayload = chartState?.activePayload?.[0]?.payload?.shiftId ?? null;
+                    hoveredCfmShiftRef.current = fromPayload ?? fromIdx ?? null;
+                  }}
+                  onMouseLeave={() => {
+                    hoveredCfmShiftRef.current = null;
+                  }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fontSize: 12, fill: '#1e293b', fontWeight: 700 }}
+                    axisLine={{ stroke: '#cbd5e1' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 12, fill: '#475569', fontWeight: 600 }}
+                    axisLine={false}
+                    tickLine={false}
+                    allowDecimals={false}
+                  />
+                  <Tooltip
+                    formatter={(val) => [Number(val || 0).toLocaleString(), 'Total CFM Errors']}
+                    cursor={{ fill: '#f1f5f9' }}
+                    wrapperStyle={{ pointerEvents: 'none', zIndex: 50 }}
+                  />
+                  <Bar
+                    dataKey="activeValue"
+                    name="Total CFM Errors"
+                    fill="#2563eb"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={68}
+                    isAnimationActive={false}
+                    cursor="pointer"
+                  >
+                    <LabelList
+                      dataKey="activeValue"
+                      position="top"
+                      formatter={(v) => Number(v || 0).toLocaleString()}
+                      style={{ fontSize: '13px', fontWeight: 800, fill: '#0f172a', pointerEvents: 'none' }}
+                    />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CFA Modal 2: Bigger Hourly-Wise CFM Error Breakup Graph Modal */}
+      {selectedCfmMachine && selectedCfmHourlyShift && (
+        <div
+          className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setSelectedCfmHourlyShift(null)}
+        >
+          <div
+            className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-[95vw] max-w-5xl p-6 flex flex-col gap-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setSelectedCfmHourlyShift(null)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl cursor-pointer"
+                >
+                  <ArrowLeft size={14} />
+                  <span>Back</span>
+                </button>
+                <div>
+                  <h4 className="text-base font-extrabold text-slate-900 m-0">
+                    {selectedCfmMachine.label} — Shift {selectedCfmHourlyShift} Hourly CFM Error Breakup
+                  </h4>
+                  <p className="text-xs text-slate-500 mt-0.5 mb-0">
+                    Date: {selectedDate} • Total Shift CFM Errors:{' '}
+                    {Number(
+                      cfmHourlySummary?.shiftTotalCfm ??
+                        selectedCfmMachine[`shift${selectedCfmHourlyShift}`] ??
+                        0
+                    ).toLocaleString()}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedCfmHourlyShift(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                title="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {cfmHourlyLoading ? (
+              <div className="w-full h-[360px] flex items-center justify-center text-sm font-semibold text-slate-500">
+                Loading hourly CFM error breakup...
+              </div>
+            ) : (() => {
+              const shiftSlots = cfmHourlyBreakupSlots || DEFAULT_SHIFT_BREAKUP[selectedCfmHourlyShift] || [];
+              const hourKeys = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7', 'h8'];
+              const totalShiftCfm = Number(
+                cfmHourlySummary?.shiftTotalCfm ??
+                  selectedCfmMachine[`shift${selectedCfmHourlyShift}`] ??
+                  0
+              );
+
+              let cfmByHour = cfmHourlySummary?.cfmHours || null;
+              if (!cfmByHour && totalShiftCfm > 0) {
+                const prodHours = cfmHourlySummary?.hours || {};
+                const prodSum = hourKeys.reduce((sum, k) => sum + Number(prodHours[k] || 0), 0);
+                cfmByHour = { h1: 0, h2: 0, h3: 0, h4: 0, h5: 0, h6: 0, h7: 0, h8: 0 };
+                if (prodSum > 0) {
+                  let running = 0;
+                  let lastIdx = -1;
+                  hourKeys.forEach((k, idx) => {
+                    if (Number(prodHours[k] || 0) > 0) lastIdx = idx;
+                  });
+                  hourKeys.forEach((k, idx) => {
+                    const pVal = Number(prodHours[k] || 0);
+                    if (pVal <= 0) {
+                      cfmByHour[k] = 0;
+                    } else if (idx === lastIdx) {
+                      cfmByHour[k] = Math.max(0, totalShiftCfm - running);
+                    } else {
+                      const part = Math.round((pVal / prodSum) * totalShiftCfm);
+                      const clamped = Math.min(part, Math.max(0, totalShiftCfm - running));
+                      cfmByHour[k] = clamped;
+                      running += clamped;
+                    }
+                  });
+                } else {
+                  cfmByHour.h1 = totalShiftCfm;
+                }
+              }
+
+              const hourlyRows = hourKeys.map((hk, idx) => {
+                const slot = (shiftSlots[idx] ?? '').trim();
+                const ord = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'][idx];
+                return {
+                  hour: slot ? `${ord} Hr (${slot})` : `${ord} Hr`,
+                  shortHour: `${ord} Hr`,
+                  slotTime: slot,
+                  cfmErrors: Number(cfmByHour?.[hk] || 0),
+                };
+              });
+              const slotByHour = new Map(hourlyRows.map((r) => [r.shortHour, r.slotTime]));
+
+              return (
+                <>
+                  <div className="w-full h-[360px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={hourlyRows}
+                        barCategoryGap="16%"
+                        margin={{ top: 28, right: 20, left: 8, bottom: 12 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                        <XAxis
+                          dataKey="shortHour"
+                          tick={<HourlyAxisTick slotByHour={slotByHour} />}
+                          interval={0}
+                          height={46}
+                          axisLine={{ stroke: '#cbd5e1' }}
+                          tickLine={false}
+                        />
+                        <YAxis
+                          tick={{ fontSize: 12, fill: '#475569', fontWeight: 600 }}
+                          axisLine={false}
+                          tickLine={false}
+                          allowDecimals={false}
+                        />
+                        <Tooltip
+                          labelFormatter={(_, items) => items?.[0]?.payload?.hour || ''}
+                          formatter={(val) => [Number(val || 0).toLocaleString(), 'Total CFM Errors']}
+                          cursor={{ fill: '#f1f5f9' }}
+                          wrapperStyle={{ pointerEvents: 'none', zIndex: 50 }}
+                        />
+                        <Bar
+                          dataKey="cfmErrors"
+                          name="Total CFM Errors"
+                          fill="#2563eb"
+                          radius={[6, 6, 0, 0]}
+                          maxBarSize={56}
+                          isAnimationActive={false}
+                        >
+                          <LabelList
+                            dataKey="cfmErrors"
+                            position="top"
+                            formatter={(v) => Number(v || 0).toLocaleString()}
+                            style={{ fontSize: '12px', fontWeight: 800, fill: '#0f172a', pointerEvents: 'none' }}
+                          />
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-6 pt-1 text-xs font-semibold text-slate-600">
+                    <span className="inline-flex items-center gap-2">
+                      <span className="w-3 h-3 rounded-sm bg-blue-600 inline-block" />
+                      Hourly Total CFM Errors
                     </span>
                   </div>
                 </>

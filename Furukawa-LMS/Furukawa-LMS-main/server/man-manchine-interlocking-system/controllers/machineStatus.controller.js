@@ -357,6 +357,34 @@ export const getCcProcessSummary = async (req, res) => {
             }
         }
 
+        const shiftTotalCfm = Number(shiftRow?.cfmErrorTotal || 0);
+        const prodHourSum = hourKeys.reduce((sum, k) => sum + Number(reconciledHours?.[k] || 0), 0);
+        const cfmHours = { h1: 0, h2: 0, h3: 0, h4: 0, h5: 0, h6: 0, h7: 0, h8: 0 };
+        if (shiftTotalCfm > 0) {
+            if (prodHourSum > 0) {
+                let runningCfm = 0;
+                let lastProdIdx = -1;
+                hourKeys.forEach((k, idx) => {
+                    if (Number(reconciledHours?.[k] || 0) > 0) lastProdIdx = idx;
+                });
+                hourKeys.forEach((k, idx) => {
+                    const pVal = Number(reconciledHours?.[k] || 0);
+                    if (pVal <= 0) {
+                        cfmHours[k] = 0;
+                    } else if (idx === lastProdIdx) {
+                        cfmHours[k] = Math.max(0, shiftTotalCfm - runningCfm);
+                    } else {
+                        const part = Math.round((pVal / prodHourSum) * shiftTotalCfm);
+                        const clamped = Math.min(part, Math.max(0, shiftTotalCfm - runningCfm));
+                        cfmHours[k] = clamped;
+                        runningCfm += clamped;
+                    }
+                });
+            } else {
+                cfmHours.h1 = shiftTotalCfm;
+            }
+        }
+
         return res.status(200).json({
             ok: true,
             machineId,
@@ -370,9 +398,11 @@ export const getCcProcessSummary = async (req, res) => {
             hourMeter,
             totalRuntimeSec,
             shiftTotalProduction,
+            shiftTotalCfm,
             operatorName: shiftRow?.operatorName || "",
             inspectorName: shiftRow?.inspectorName || "",
             hours: reconciledHours,
+            cfmHours,
         });
     } catch (error) {
         return res.status(500).json({ error: error.message || "Failed to load C&C process summary" });

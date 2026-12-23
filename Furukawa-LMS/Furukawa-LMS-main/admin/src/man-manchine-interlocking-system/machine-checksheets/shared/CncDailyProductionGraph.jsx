@@ -955,7 +955,7 @@ export default function CncDailyProductionGraph({
               CFA Graph — Machine-wise CFM Errors
             </h4>
             <p className="text-xs text-slate-500 mt-0.5 mb-0">
-              Total CFM error counts across machines ({selectedDate} • {SHIFT_OPTIONS.find((s) => s.id === selectedShift)?.label || 'All Shifts'})
+              {onlyG448 ? 'Model: G_448 • ' : ''}Total CFM error counts across machines ({selectedDate} • {SHIFT_OPTIONS.find((s) => s.id === selectedShift)?.label || 'All Shifts'})
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs font-bold">

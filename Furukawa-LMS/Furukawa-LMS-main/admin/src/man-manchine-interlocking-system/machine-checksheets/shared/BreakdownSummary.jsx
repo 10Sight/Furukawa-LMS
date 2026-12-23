@@ -1,1203 +1,661 @@
 import React, { useState } from 'react';
-import { Plus, Wrench } from 'lucide-react';
+import { Plus, Trash2, Wrench } from 'lucide-react';
 import ChecksheetHeaderNav from './ChecksheetHeaderNav';
+import {
+  Cnc5MHeaderRows,
+  Cnc5MChangeTypeTable,
+  DEFAULT_CRIMPING_CONFIG,
+} from './Cnc5MSheetParts';
 
-const createEmptyIncident = (id) => ({
-  id,
-  srNo: id,
-  date: '',
-  mcNo: '',
-  shift: '',
-  startTime: '',
-  operatorName: '',
-  problemDescription: '',
-  breakdownStandTime: '',
-  duringSetupOrRunning: '',
-  typeOfProblem: '',
-  reason: '',
-  actionTaken: '',
-  sparePartUsed: '',
-  closeTime: '',
-  totalTime: '',
-  sign: '',
-  partNo: '',
-  lotNo: '',
-  circuitNo: '',
-  // Retroactive
-  chWh: { stdF: '', stdR: '', resF: '', resR: '' },
-  ihWw: { stdF: '', stdR: '', resF: '', resR: '' },
-  strength: { stdF: '', stdR: '', resF: '', resR: '' },
-  length: { std: '', res: '' },
-  visual: { totalQty: '', ngQty: '' },
-  prodSuprSign: '',
-  inspectorName: '',
-  setupPartLotCircuit: '',
-  // Process Parameters
-  cfmcfa: '',
-  mainAirPressure: '',
-  pokaYoke: '',
-  otherParam: '',
-  // Setup verification
-  setupCh: { resF: '', resR: '' },
-  setupIh: { resF: '', resR: '' },
-  setupStrength: { resF: '', resR: '' },
-  setupLength: '',
-  setupVisual: '',
-  qaShiftIncharge: '',
-  // Containment
-  containmentVisual: '',
-  containmentDim1: '',
-  containmentDim2: '',
-  containmentDim3: '',
-  verificationProcessOwner: '',
-  approvedByQaIncharge: ''
-});
-
-const INITIAL_INCIDENTS = () => [
-  createEmptyIncident(1),
-  createEmptyIncident(2),
-  createEmptyIncident(3),
-  createEmptyIncident(4)
+const PROBLEM_OPTIONS = [
+  'Associate on planned leave',
+  'Absent without information (During start of shift)',
+  'New associates',
+  'Job Rotation',
+  'Multi-skill',
+  'Associate work after Long vacation (1 month)',
+  'Planned Gate pass',
+  'Other',
 ];
 
-// Exact column definitions matching the panoramic screenshot
-const COLUMNS = [
-  { id: 'srNo', width: '32px' },
-  { id: 'date', width: '68px' },
-  { id: 'mcNo', width: '54px' },
-  { id: 'shift', width: '42px' },
-  { id: 'startTime', width: '58px' },
-  { id: 'operatorName', width: '92px' },
-  { id: 'problemDescription', width: '150px' },
-  { id: 'breakdownStandTime', width: '66px' },
-  { id: 'duringSetupOrRunning', width: '70px' },
-  { id: 'typeOfProblem', width: '84px' },
-  { id: 'reason', width: '140px' },
-  { id: 'actionTaken', width: '140px' },
-  { id: 'sparePartUsed', width: '70px' },
-  { id: 'closeTime', width: '58px' },
-  { id: 'totalTime', width: '58px' },
-  { id: 'sign', width: '50px' },
-  { id: 'partNo', width: '72px' },
-  { id: 'lotNo', width: '68px' },
-  { id: 'circuitNo', width: '56px' },
-  { id: 'paramName', width: '82px' },
-  { id: 'stdF', width: '42px' },
-  { id: 'stdR', width: '42px' },
-  { id: 'resF', width: '42px' },
-  { id: 'resR', width: '42px' },
-  { id: 'statusSign', width: '58px' },
-  { id: 'inspectorName', width: '75px' },
-  { id: 'setupPartCircuit', width: '88px' },
-  { id: 'processParam', width: '96px' },
-  { id: 'processRes', width: '48px' },
-  { id: 'setupParamName', width: '84px' },
-  { id: 'setupResF', width: '42px' },
-  { id: 'setupResR', width: '42px' },
-  { id: 'qaInchargeName', width: '76px' },
-  { id: 'visual100', width: '74px' },
-  { id: 'dim2Hourly', width: '88px' },
-  { id: 'verificationProcessOwner', width: '80px' },
-  { id: 'approvedByQaIncharge', width: '80px' }
-];
+const SKILL_LEVEL_OPTIONS = ['L1', 'L2', 'L3', 'L4'];
+
+const PARAMS = ['C/H', 'I/H', 'Strength', 'Length', 'Visual'];
+
+function CellInput({ value, onChange, placeholder = '', className = '', type = 'text', min, max }) {
+  return (
+    <input
+      type={type}
+      min={min}
+      max={max}
+      value={value || ''}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      className={`w-full bg-transparent outline-none px-1 py-0.5 text-center text-[13px] ${className}`}
+    />
+  );
+}
+
+function CellTextarea({ value, onChange, placeholder = '', className = '' }) {
+  return (
+    <textarea
+      rows={1}
+      value={value || ''}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      className={`w-full bg-transparent outline-none resize-none px-1 py-0.5 text-center text-[13px] leading-tight overflow-hidden ${className}`}
+    />
+  );
+}
+
+function ProblemSelectCell({ value, onChange }) {
+  const isPredefined = PROBLEM_OPTIONS.slice(0, -1).includes(value);
+  const showOtherInput = value === 'Other' || (value && !isPredefined);
+
+  return (
+    <div className="relative w-full h-full min-h-[36px] flex flex-col items-center justify-center p-1 min-w-[120px]">
+      {!showOtherInput ? (
+        <>
+          <div className="text-center leading-tight text-[13px] font-semibold text-blue-800 break-words whitespace-normal pointer-events-none select-none w-full">
+            {value ? value : <span className="text-slate-400 font-normal text-xs">Select Problem</span>}
+          </div>
+          <select
+            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+            value={isPredefined ? value : ''}
+            onChange={(e) => onChange(e.target.value)}
+          >
+            <option value="">Select Problem</option>
+            {PROBLEM_OPTIONS.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
+        </>
+      ) : (
+        <div className="flex flex-col gap-1 w-full">
+          <CellTextarea
+            value={value === 'Other' ? '' : value}
+            onChange={(v) => onChange(v || 'Other')}
+            placeholder="Specify problem..."
+            className="text-blue-800 font-semibold"
+          />
+          <button
+            type="button"
+            onClick={() => onChange('')}
+            className="text-[10px] text-slate-500 hover:text-slate-800 underline cursor-pointer"
+          >
+            Change
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CrimpingRecordRows({
+  recIndex,
+  formData,
+  onInputChange,
+  onDeleteRow,
+  canDelete,
+  machineName,
+}) {
+  const getVal = (field) => formData[`rec_${recIndex}_${field}`];
+  const setVal = (field, val) => onInputChange(recIndex, field, val);
+
+  return (
+    <>
+      {/* Row 1 of 5 */}
+      <tr className="hover:bg-slate-50">
+        <td rowSpan="5" className="border border-black py-0.5 px-1 text-center w-10 min-w-[36px] max-w-[48px] font-bold">
+          <div className="flex flex-col items-center justify-center gap-1">
+            <span>{recIndex + 1}</span>
+            {canDelete && (
+              <button
+                type="button"
+                onClick={() => onDeleteRow(recIndex)}
+                className="text-rose-500 hover:text-rose-700 p-0.5 rounded cursor-pointer"
+                title="Remove row"
+              >
+                <Trash2 size={12} />
+              </button>
+            )}
+          </div>
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0">
+          <input
+            type="date"
+            className="w-full text-center bg-transparent h-7 text-[13px] outline-none"
+            value={getVal('Date') || ''}
+            onChange={(e) => setVal('Date', e.target.value)}
+          />
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0 text-center align-middle min-w-[80px]">
+          <CellTextarea
+            value={getVal('SubSection') !== undefined ? getVal('SubSection') : 'C&C'}
+            onChange={(v) => setVal('SubSection', v)}
+            placeholder="Line / Area"
+          />
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0 min-w-[44px]">
+          <select
+            className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[13px]"
+            value={getVal('Shift') || ''}
+            onChange={(e) => setVal('Shift', e.target.value)}
+          >
+            <option value="">-</option>
+            <option value="A">A</option>
+            <option value="B">B</option>
+            <option value="G">G</option>
+            <option value="C">C</option>
+          </select>
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0 min-w-[88px]">
+          <select
+            className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[13px]"
+            value={getVal('Type') || ''}
+            onChange={(e) => setVal('Type', e.target.value)}
+          >
+            <option value="">Select Type</option>
+            <option value="Planned">Planned</option>
+            <option value="Un-Planned">Un-Planned</option>
+          </select>
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0">
+          <ProblemSelectCell
+            value={getVal('Problem') || ''}
+            onChange={(v) => setVal('Problem', v)}
+          />
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0 min-w-[86px]">
+          <CellTextarea
+            value={getVal('StationMC') !== undefined ? getVal('StationMC') : machineName}
+            onChange={(v) => setVal('StationMC', v)}
+            placeholder="M/C No."
+            className="font-semibold"
+          />
+        </td>
+
+        {/* Auth Person */}
+        <td rowSpan="5" className="border border-black p-0.5 min-w-[100px]">
+          <CellTextarea
+            value={getVal('OperatorName') || ''}
+            onChange={(v) => setVal('OperatorName', v)}
+            placeholder="Operator..."
+          />
+        </td>
+        <td rowSpan="5" className="border border-black p-0.5 text-center font-mono min-w-[70px]">
+          <CellInput
+            value={getVal('OperatorId') || ''}
+            onChange={(v) => setVal('OperatorId', v)}
+            placeholder="ID"
+          />
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0 text-center min-w-[54px]">
+          <CellTextarea
+            placeholder="CSL"
+            value={getVal('CSL') || ''}
+            onChange={(v) => setVal('CSL', v)}
+          />
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0 text-center min-w-[54px]">
+          <CellInput
+            placeholder="Req"
+            value={getVal('ReqSkill') || ''}
+            onChange={(v) => setVal('ReqSkill', v)}
+          />
+        </td>
+
+        {/* Deputed Person */}
+        <td rowSpan="5" className="border border-black p-0.5 min-w-[100px]">
+          <CellTextarea
+            placeholder="Deputed Person"
+            value={getVal('DeputedPerson') || ''}
+            onChange={(v) => setVal('DeputedPerson', v)}
+          />
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0 text-center min-w-[66px]">
+          <CellTextarea
+            placeholder="Emp Code"
+            value={getVal('EmpCode') || ''}
+            onChange={(v) => setVal('EmpCode', v)}
+          />
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0 min-w-[82px]">
+          <select
+            className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[13px]"
+            value={getVal('ActSkill') || ''}
+            onChange={(e) => setVal('ActSkill', e.target.value)}
+          >
+            <option value="">Act Skill</option>
+            <option value="Under Monitoring">Under Monitoring</option>
+            {SKILL_LEVEL_OPTIONS.map((lvl) => (
+              <option key={lvl} value={lvl}>
+                {lvl}
+              </option>
+            ))}
+          </select>
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0 min-w-[90px]">
+          <CellTextarea
+            placeholder="Deputed From"
+            value={getVal('From') || ''}
+            onChange={(v) => setVal('From', v)}
+          />
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0 min-w-[82px]">
+          <CellInput
+            type="date"
+            value={getVal('DeputedOnPlan') || ''}
+            onChange={(v) => setVal('DeputedOnPlan', v)}
+          />
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0 min-w-[60px]">
+          <select
+            className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[13px]"
+            value={getVal('OJT') || ''}
+            onChange={(e) => setVal('OJT', e.target.value)}
+          >
+            <option value="">Select</option>
+            <option value="Yes">Yes</option>
+            <option value="No">No</option>
+          </select>
+        </td>
+
+        {/* Retro Parameters (First of 5: C/H) */}
+        <td className="border border-black p-0.5 text-center font-bold bg-gray-50 min-w-[66px]">
+          <CellTextarea
+            className="font-bold"
+            value={getVal(`Param_${PARAMS[0]}`) !== undefined ? getVal(`Param_${PARAMS[0]}`) : PARAMS[0]}
+            onChange={(v) => setVal(`Param_${PARAMS[0]}`, v)}
+          />
+        </td>
+        <td className="border border-black py-0.5 px-0 min-w-[44px]">
+          <CellTextarea value={getVal(`Retro_${PARAMS[0]}_F`) || ''} onChange={(v) => setVal(`Retro_${PARAMS[0]}_F`, v)} />
+        </td>
+        <td className="border border-black py-0.5 px-0 min-w-[44px]">
+          <CellTextarea value={getVal(`Retro_${PARAMS[0]}_R`) || ''} onChange={(v) => setVal(`Retro_${PARAMS[0]}_R`, v)} />
+        </td>
+        <td className="border border-black py-0.5 px-0 min-w-[44px]">
+          <CellTextarea value={getVal(`Result_${PARAMS[0]}_F`) || ''} onChange={(v) => setVal(`Result_${PARAMS[0]}_F`, v)} />
+        </td>
+        <td className="border border-black py-0.5 px-0 min-w-[44px]">
+          <CellTextarea value={getVal(`Result_${PARAMS[0]}_R`) || ''} onChange={(v) => setVal(`Result_${PARAMS[0]}_R`, v)} />
+        </td>
+        <td rowSpan="2" className="border border-black p-0.5 text-center align-middle min-w-[68px]">
+          <select
+            className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[13px]"
+            value={getVal('Retro_Status_Top') !== undefined ? getVal('Retro_Status_Top') : 'OK'}
+            onChange={(e) => setVal('Retro_Status_Top', e.target.value)}
+          >
+            <option value="OK">OK</option>
+            <option value="Rework">Rework</option>
+            <option value="Scrap">Scrap</option>
+          </select>
+        </td>
+
+        {/* Setup Part Info */}
+        <td rowSpan="5" className="border border-black py-0.5 px-0 min-w-[80px]">
+          <CellTextarea value={getVal('InspectorName') || ''} onChange={(v) => setVal('InspectorName', v)} placeholder="Inspector" />
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0 w-16 min-w-[60px] max-w-[110px]">
+          <CellTextarea value={getVal('PartNo') || ''} onChange={(v) => setVal('PartNo', v)} placeholder="Part No" />
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0 w-14 min-w-[50px] max-w-[95px]">
+          <CellTextarea value={getVal('LotNo') || ''} onChange={(v) => setVal('LotNo', v)} placeholder="Lot No" />
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0 w-16 min-w-[60px] max-w-[100px]">
+          <CellTextarea value={getVal('CircuitNo') || ''} onChange={(v) => setVal('CircuitNo', v)} placeholder="Circuit" />
+        </td>
+
+        {/* Setup Verification sub-row 1 */}
+        <td className="border border-black p-0.5 text-center font-bold bg-gray-50 min-w-[66px]">
+          <div className="flex flex-col items-center leading-tight">
+            <span>{PARAMS[0]}</span>
+            <span className="text-[11px] text-gray-500 font-normal">W/H</span>
+          </div>
+        </td>
+        <td className="border border-black py-0.5 px-0 min-w-[44px]">
+          <CellTextarea value={getVal(`Setup_${PARAMS[0]}_F`) || ''} onChange={(v) => setVal(`Setup_${PARAMS[0]}_F`, v)} />
+        </td>
+        <td className="border border-black py-0.5 px-0 min-w-[44px]">
+          <CellTextarea value={getVal(`Setup_${PARAMS[0]}_R`) || ''} onChange={(v) => setVal(`Setup_${PARAMS[0]}_R`, v)} />
+        </td>
+
+        <td rowSpan="5" className="border border-black p-0.5 min-w-[84px]">
+          <CellTextarea value={getVal('QA_Incharge') || ''} onChange={(v) => setVal('QA_Incharge', v)} placeholder="QA Shift IC" />
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0 min-w-[64px]">
+          <CellTextarea value={getVal('Result_Status') || ''} onChange={(v) => setVal('Result_Status', v)} placeholder="NG Detail" />
+        </td>
+
+        {/* Containment */}
+        <td rowSpan="5" className="border border-black py-0.5 px-0 min-w-[92px]">
+          <CellTextarea value={getVal('Cont_SupportPerson') || ''} onChange={(v) => setVal('Cont_SupportPerson', v)} placeholder="Support Person" />
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0 w-12 min-w-[46px] max-w-[65px]">
+          <CellTextarea value={getVal('Cont_ProdQty') || ''} onChange={(v) => setVal('Cont_ProdQty', v)} placeholder="Qty" />
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0 w-12 min-w-[46px] max-w-[65px]">
+          <CellTextarea value={getVal('Cont_NGQty') || ''} onChange={(v) => setVal('Cont_NGQty', v)} placeholder="NG" />
+        </td>
+
+        {/* Dimension Check 1st, 2nd, 3rd (C/H) */}
+        {[1, 2, 3].map((chk) => (
+          <td key={`ch-${chk}`} rowSpan="2" className="border border-black p-0.5 align-top min-w-[78px]">
+            <div className="flex flex-col text-[12px] p-0.5 h-full">
+              <div className="font-semibold mb-1">C/H:</div>
+              <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5">
+                <span className="mr-0.5">Std.-</span>
+                <input
+                  className="flex-1 bg-transparent outline-none min-w-0"
+                  value={getVal(`Cont_CH_Std${chk}`) || ''}
+                  onChange={(e) => setVal(`Cont_CH_Std${chk}`, e.target.value)}
+                />
+              </label>
+              <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full">
+                <span className="mr-0.5">Obs.-</span>
+                <input
+                  className="flex-1 bg-transparent outline-none min-w-0"
+                  value={getVal(`Cont_CH_Obs${chk}`) || ''}
+                  onChange={(e) => setVal(`Cont_CH_Obs${chk}`, e.target.value)}
+                />
+              </label>
+            </div>
+          </td>
+        ))}
+
+        <td rowSpan="5" className="border border-black py-0.5 px-0 w-20 min-w-[70px] max-w-[130px]">
+          <CellTextarea placeholder="Remarks" value={getVal('Remarks') || ''} onChange={(v) => setVal('Remarks', v)} />
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0 min-w-[76px]">
+          <CellTextarea
+            className="font-bold text-blue-700"
+            value={getVal('Process_Owner') || ''}
+            onChange={(v) => setVal('Process_Owner', v)}
+            placeholder="Owner"
+          />
+        </td>
+        <td rowSpan="5" className="border border-black py-0.5 px-0 min-w-[76px]">
+          <CellTextarea
+            className="font-bold text-blue-700"
+            value={getVal('Approved_By') || ''}
+            onChange={(v) => setVal('Approved_By', v)}
+            placeholder="Approver"
+          />
+        </td>
+        <td rowSpan="5" className="border border-black p-0.5 align-middle text-center bg-slate-50/20 w-24">
+          <select
+            className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[12px] font-bold"
+            value={getVal('RowStatus') || ''}
+            onChange={(e) => setVal('RowStatus', e.target.value)}
+          >
+            <option value="">Pending</option>
+            <option value="APPROVED">APPROVED</option>
+            <option value="REJECTED">REJECTED</option>
+          </select>
+        </td>
+      </tr>
+
+      {/* Remaining 4 parameter sub-rows: I/H, Strength, Length, Visual */}
+      {PARAMS.slice(1).map((p) => (
+        <tr key={p} className="hover:bg-slate-50">
+          <td className="border border-black p-0.5 text-center font-bold bg-gray-50">
+            <CellTextarea
+              className="font-bold"
+              value={getVal(`Param_${p}`) !== undefined ? getVal(`Param_${p}`) : p}
+              onChange={(v) => setVal(`Param_${p}`, v)}
+            />
+          </td>
+
+          {p === 'Visual' ? (
+            <>
+              <td className="border border-black p-0.5 text-center text-[12px] bg-gray-50 font-bold">Total Qty</td>
+              <td className="border border-black py-0.5 px-0">
+                <CellInput value={getVal(`Retro_${p}_TQ`) || ''} onChange={(v) => setVal(`Retro_${p}_TQ`, v)} />
+              </td>
+              <td className="border border-black p-0.5 text-center text-[12px] bg-gray-50 font-bold">NG Qty</td>
+              <td className="border border-black py-0.5 px-0">
+                <CellInput value={getVal(`Retro_${p}_NG`) || ''} onChange={(v) => setVal(`Retro_${p}_NG`, v)} />
+              </td>
+            </>
+          ) : p === 'Length' ? (
+            <>
+              <td colSpan="2" className="border border-black py-0.5 px-0">
+                <CellTextarea value={getVal(`Retro_${p}_F`) || ''} onChange={(v) => setVal(`Retro_${p}_F`, v)} />
+              </td>
+              <td colSpan="2" className="border border-black py-0.5 px-0">
+                <CellTextarea value={getVal(`Result_${p}_F`) || ''} onChange={(v) => setVal(`Result_${p}_F`, v)} />
+              </td>
+            </>
+          ) : (
+            <>
+              <td className="border border-black py-0.5 px-0">
+                <CellTextarea value={getVal(`Retro_${p}_F`) || ''} onChange={(v) => setVal(`Retro_${p}_F`, v)} />
+              </td>
+              <td className="border border-black py-0.5 px-0">
+                <CellTextarea value={getVal(`Retro_${p}_R`) || ''} onChange={(v) => setVal(`Retro_${p}_R`, v)} />
+              </td>
+              <td className="border border-black py-0.5 px-0">
+                <CellTextarea value={getVal(`Result_${p}_F`) || ''} onChange={(v) => setVal(`Result_${p}_F`, v)} />
+              </td>
+              <td className="border border-black py-0.5 px-0">
+                <CellTextarea value={getVal(`Result_${p}_R`) || ''} onChange={(v) => setVal(`Result_${p}_R`, v)} />
+              </td>
+            </>
+          )}
+
+          {p === 'I/H' ? null : (
+            <td className="border border-black p-0.5 text-center align-middle">
+              <select
+                className="w-full text-center bg-transparent outline-none cursor-pointer h-7 text-[13px]"
+                value={getVal(`Retro_Status_${p}`) || 'OK'}
+                onChange={(e) => setVal(`Retro_Status_${p}`, e.target.value)}
+              >
+                <option value="OK">OK</option>
+                <option value="Rework">Rework</option>
+                <option value="Scrap">Scrap</option>
+              </select>
+            </td>
+          )}
+
+          <td className="border border-black p-0.5 text-center font-bold bg-gray-50">
+            <div className="flex flex-col items-center leading-tight">
+              <span>{p}</span>
+              {p === 'I/H' && <span className="text-[11px] text-gray-500 font-normal">W/W</span>}
+            </div>
+          </td>
+
+          {p === 'Visual' ? (
+            <td colSpan="2" className="border border-black py-0.5 px-0">
+              <select
+                className="w-full text-center bg-transparent h-7 text-[13px]"
+                value={getVal(`Setup_${p}_OK`) || ''}
+                onChange={(e) => setVal(`Setup_${p}_OK`, e.target.value)}
+              >
+                <option value="">-</option>
+                <option value="OK">OK</option>
+                <option value="N/A">N/A</option>
+              </select>
+            </td>
+          ) : (
+            <>
+              <td className="border border-black py-0.5 px-0">
+                <CellTextarea value={getVal(`Setup_${p}_F`) || ''} onChange={(v) => setVal(`Setup_${p}_F`, v)} />
+              </td>
+              <td className="border border-black py-0.5 px-0">
+                <CellTextarea value={getVal(`Setup_${p}_R`) || ''} onChange={(v) => setVal(`Setup_${p}_R`, v)} />
+              </td>
+            </>
+          )}
+
+          {p === 'Strength' && (
+            <>
+              {[1, 2, 3].map((chk) => (
+                <td key={`len-${chk}`} rowSpan="2" className="border border-black p-0.5 align-top">
+                  <div className="flex flex-col text-[12px] p-0.5 h-full">
+                    <div className="font-semibold mb-1">Length:</div>
+                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full mb-0.5">
+                      <span className="mr-0.5">Std.-</span>
+                      <input
+                        className="flex-1 bg-transparent outline-none min-w-0"
+                        value={getVal(`Cont_Len_Std${chk}`) || ''}
+                        onChange={(e) => setVal(`Cont_Len_Std${chk}`, e.target.value)}
+                      />
+                    </label>
+                    <label className="flex items-center whitespace-nowrap cursor-text text-blue-600 w-full">
+                      <span className="mr-0.5">Obs.-</span>
+                      <input
+                        className="flex-1 bg-transparent outline-none min-w-0"
+                        value={getVal(`Cont_Len_Obs${chk}`) || ''}
+                        onChange={(e) => setVal(`Cont_Len_Obs${chk}`, e.target.value)}
+                      />
+                    </label>
+                  </div>
+                </td>
+              ))}
+            </>
+          )}
+
+          {p === 'Visual' && (
+            <td colSpan="3" className="border border-black p-0.5 align-top">
+              <div className="flex items-center text-[12px] p-0.5 w-full">
+                <span className="whitespace-nowrap mr-1">Detail if NG:</span>
+                <input
+                  className="w-full min-w-0 bg-transparent outline-none text-black"
+                  value={getVal('Cont_NGDetail') || ''}
+                  onChange={(e) => setVal('Cont_NGDetail', e.target.value)}
+                />
+              </div>
+            </td>
+          )}
+        </tr>
+      ))}
+    </>
+  );
+}
 
 export default function BreakdownSummary({ machine, onClose }) {
   const machineName = machine?.name || 'C&C 01';
-  const [incidents, setIncidents] = useState(INITIAL_INCIDENTS);
-  const [savedToast, setSavedToast] = useState(false);
+  const [rowCount, setRowCount] = useState(1);
+  const [formData, setFormData] = useState({});
 
-  const handleFieldChange = (idx, field, value) => {
-    setIncidents((prev) => {
-      const copy = [...prev];
-      copy[idx] = { ...copy[idx], [field]: value };
-      return copy;
-    });
-  };
+  const activeConfig = DEFAULT_CRIMPING_CONFIG;
 
-  const handleNestedChange = (idx, parent, field, value) => {
-    setIncidents((prev) => {
-      const copy = [...prev];
-      copy[idx] = {
-        ...copy[idx],
-        [parent]: { ...copy[idx][parent], [field]: value }
-      };
-      return copy;
-    });
+  const handleInputChange = (recIndex, field, value) => {
+    setFormData((prev) => ({
+      ...prev,
+      [`rec_${recIndex}_${field}`]: value,
+    }));
   };
 
   const handleAddRow = () => {
-    setIncidents((prev) => [...prev, createEmptyIncident(prev.length + 1)]);
+    setRowCount((prev) => Math.min(20, prev + 1));
   };
 
-  const handleSave = () => {
-    setSavedToast(true);
-    setTimeout(() => setSavedToast(false), 3000);
+  const handleDeleteRow = (targetIdx) => {
+    if (rowCount <= 1) return;
+    setFormData((prev) => {
+      const next = {};
+      for (const [k, v] of Object.entries(prev)) {
+        const m = /^rec_(\d+)_(.+)$/.exec(k);
+        if (!m) continue;
+        const idx = Number(m[1]);
+        const field = m[2];
+        if (idx < targetIdx) {
+          next[k] = v;
+        } else if (idx > targetIdx) {
+          next[`rec_${idx - 1}_${field}`] = v;
+        }
+      }
+      return next;
+    });
+    setRowCount((prev) => Math.max(1, prev - 1));
   };
+
   const handleReset = () => {
-    if (window.confirm('Reset all values to blank spreadsheet?')) {
-      setIncidents(INITIAL_INCIDENTS());
+    if (window.confirm('Reset all 5M sheet values to blank?')) {
+      setFormData({});
+      setRowCount(1);
     }
   };
 
   return (
-    <div className="w-full bg-white text-black font-sans text-[10px] p-2 leading-none">
+    <div className="w-full bg-white text-black font-sans text-xs p-2">
       {/* Top Floating Control Bar */}
       <div className="mb-3">
         <ChecksheetHeaderNav
-          title="DAILY MAINTENANCE LOG BOOK & 5M CHANGE RECORD"
-          subtitle={<>Machine: <strong className="text-slate-800">{machineName}</strong></>}
+          title="DAILY 5M CHANGE RECORDING SHEET (CRIMPING)"
+          subtitle={
+            <>
+              Machine: <strong className="text-slate-800">{machineName}</strong>
+            </>
+          }
           icon={Wrench}
           iconBgClass="bg-amber-100 text-amber-700"
           onClose={onClose}
-          onSave={handleSave}
+          showSave={false}
           onReset={handleReset}
-          savedToast={savedToast ? 'Checksheet saved successfully!' : null}
+          resetTitle="Reset 5M sheet"
           extraActions={
             <button
               type="button"
               onClick={handleAddRow}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 cursor-pointer shadow-sm transition-colors"
+              disabled={rowCount >= 20}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 transition-colors cursor-pointer disabled:opacity-50"
             >
               <Plus size={14} />
-              <span>Add Incident</span>
+              <span>Add Row</span>
             </button>
           }
         />
       </div>
 
-      {/* Main Table Scroll Area */}
-      <div className="w-full overflow-x-auto">
-        <div className="min-w-[2670px]">
-          {/* Top Sheet Header */}
-          <div className="flex items-baseline justify-between pb-1 font-bold text-[11px] border-b-2 border-black mb-1">
-            <div className="text-[10px] font-bold">
-              * If any part NG during retroactive and containment inspection then 100% parts to be check since last OK (Set up / In-process)
-            </div>
-            <div className="text-[12.5px] font-black tracking-tight">
-              Daily Maintenance Log book & 5M Change record (Machine) - Crimping Section
-            </div>
-          </div>
-
-          {/* EXACT SPREADSHEET TABLE: FIXED COLUMN WIDTHS */}
-          <table className="border-collapse border border-black table-fixed w-[2670px] text-center text-black text-[9.5px]">
-            {/* Explicit Colgroup matching each column's exact width */}
-            <colgroup>
-              {COLUMNS.map((col) => (
-                <col key={col.id} style={{ width: col.width, minWidth: col.width, maxWidth: col.width }} />
-              ))}
-            </colgroup>
-
+      {/* Main 5M Sheet Table */}
+      <div className="w-full bg-white p-2 overflow-x-auto">
+        <div className="border-2 border-black block min-w-full">
+          <table className="w-max min-w-full border-collapse text-xs">
             <thead>
-              {/* Header Row 1: High Level Group Sections */}
-              <tr className="bg-white font-bold h-7">
-                <th colSpan={7} className="border border-black p-0.5 text-[10.5px] text-center align-middle">
-                  (To be filled by operator)
-                </th>
-                <th colSpan={9} className="border border-black p-0.5 text-[10.5px] text-center align-middle">
-                  (To be filled by PE/Maint. IT)
-                </th>
-                <th colSpan={9} className="border border-black p-0.5 text-[10.5px] text-center align-middle">
-                  Retroactive Inspection (To be filled by operator during breakdown time)
-                </th>
-                <th rowSpan={3} className="border border-black p-1 align-middle text-center text-[10px] leading-tight whitespace-normal">
-                  Inspector<br />name
-                </th>
-                <th colSpan={7} className="border border-black p-0.5 text-[10.5px] text-center align-middle">
-                  Set up Approval(To be filled by Quality dept., Pick 5 samples for judgement)
-                </th>
-                <th colSpan={2} className="border border-black p-0.5 text-[10px] leading-tight text-center align-middle">
-                  Containment Action<br />(Add Monitoring sheet if required)
-                </th>
-                <th rowSpan={3} className="border border-black p-0.5 align-middle text-center text-[10px] leading-tight whitespace-normal">
-                  Verification<br />By Process<br />Owner
-                </th>
-                <th rowSpan={3} className="border border-black p-0.5 align-middle text-center text-[10px] leading-tight whitespace-normal">
-                  Approved<br />By<br />(QA Incharge)
-                </th>
-              </tr>
-
-              {/* Header Row 2: Sub-Column Titles */}
-              <tr className="bg-white font-bold align-middle h-8">
-                {/* Operator Columns */}
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-center align-middle">Sr.<br />No.</th>
-                <th rowSpan={2} className="border border-black p-0.5 text-center align-middle">Date</th>
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-center align-middle">M/C No.</th>
-                <th rowSpan={2} className="border border-black p-0.5 text-center align-middle">Shift</th>
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-center align-middle">Start time</th>
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-center align-middle">Operator<br />Name</th>
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-[8px] text-center align-middle">
-                  Problem Description<br />
-                  <span className="font-normal">
-                    (Breakdown/PM/<br />Calibration/Abnormal<br />Condition)
-                  </span>
-                </th>
-
-                {/* PE / Maint. IT Columns */}
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-[8.5px] text-center align-middle">
-                  Breakdown<br />stand Time
-                </th>
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-[8.5px] text-center align-middle">
-                  During set up /<br />Running
-                </th>
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-[8px] text-center align-middle">
-                  Type of problem<br />
-                  <span className="font-normal">
-                    (Electrical/Mech-<br />anical/IT/Others)
-                  </span>
-                </th>
-                <th rowSpan={2} className="border border-black p-0.5 text-center align-middle">Reason</th>
-                <th rowSpan={2} className="border border-black p-0.5 text-center align-middle">Action taken</th>
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-[8.5px] text-center align-middle">
-                  Spare part<br />used
-                </th>
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-center align-middle">Close time</th>
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-center align-middle">Total time</th>
-                <th rowSpan={2} className="border border-black p-0.5 text-center align-middle">Sign</th>
-
-                {/* Retroactive Inspection Columns */}
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-center align-middle">Part No.</th>
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-center align-middle">Lot No.</th>
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-center align-middle">Circuit<br />No.</th>
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-[8.5px] text-center align-middle">
-                  Last Produced<br />Part Status<br />(Parameters)
-                </th>
-                <th colSpan={2} className="border border-black p-0.5 text-center align-middle">Standard</th>
-                <th colSpan={2} className="border border-black p-0.5 text-center align-middle">Result</th>
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-[8.5px] text-center align-middle">
-                  Status<br />
-                  <span className="font-normal text-[7.5px]">Prod Supr Sign</span>
-                </th>
-
-                {/* Set up Approval Columns */}
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-[8.5px] text-center align-middle">
-                  Part No./Lot<br />No./Circuit<br />No.
-                </th>
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-[8.5px] text-center align-middle">
-                  Process parameter
-                </th>
-                <th rowSpan={2} className="border border-black p-0.5 text-center align-middle">Result</th>
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-[8.5px] text-center align-middle">
-                  Set up<br />Verification<br />(Parameters)
-                </th>
-                <th colSpan={2} className="border border-black p-0.5 leading-tight text-[8.5px] text-center align-middle">
-                  Result<br />(After breakdown)
-                </th>
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-[8.5px] text-center align-middle">
-                  QA Shift In-<br />charge name
-                </th>
-
-                {/* Containment Action Columns */}
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-[8.5px] text-center align-middle">
-                  Visual<br />Insp(100%)
-                </th>
-                <th rowSpan={2} className="border border-black p-0.5 leading-tight text-[8.5px] text-center align-middle">
-                  Dimension<br />(2 Hourly)
-                </th>
-              </tr>
-
-              {/* Header Row 3: Sub-Headers (F, R) */}
-              <tr className="bg-white font-bold h-5">
-                {/* Under Retroactive Standard */}
-                <th className="border border-black p-0.5 text-center align-middle">F</th>
-                <th className="border border-black p-0.5 text-center align-middle">R</th>
-                {/* Under Retroactive Result */}
-                <th className="border border-black p-0.5 text-center align-middle">F</th>
-                <th className="border border-black p-0.5 text-center align-middle">R</th>
-                {/* Under Setup Approval Result (After breakdown) */}
-                <th className="border border-black p-0.5 text-center align-middle">F</th>
-                <th className="border border-black p-0.5 text-center align-middle">R</th>
-              </tr>
+              <Cnc5MHeaderRows headers={activeConfig.headers} />
             </thead>
-
             <tbody>
-              {incidents.map((row, idx) => (
-                <React.Fragment key={row.id || idx}>
-                  {/* SUB-ROW 1: C/H W/H | CFM/CFA | C/H */}
-                  <tr className="h-6">
-                    {/* Operator Fields (rowSpan 5) */}
-                    <td rowSpan={5} className="border border-black p-0.5 font-bold align-middle text-center">
-                      {row.srNo}
-                    </td>
-                    <td rowSpan={5} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.date}
-                        onChange={(e) => handleFieldChange(idx, 'date', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td rowSpan={5} className="border border-black p-0.5 font-bold align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.mcNo}
-                        onChange={(e) => handleFieldChange(idx, 'mcNo', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td rowSpan={5} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.shift}
-                        onChange={(e) => handleFieldChange(idx, 'shift', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td rowSpan={5} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.startTime}
-                        onChange={(e) => handleFieldChange(idx, 'startTime', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td rowSpan={5} className="border border-black p-0.5 text-left align-middle">
-                      <textarea
-                        rows={6}
-                        value={row.operatorName}
-                        onChange={(e) => handleFieldChange(idx, 'operatorName', e.target.value)}
-                        className="w-full h-full bg-transparent border-0 outline-none p-0 resize-none text-[9px]"
-                      />
-                    </td>
-                    <td rowSpan={5} className="border border-black p-0.5 text-left align-middle">
-                      <textarea
-                        rows={6}
-                        value={row.problemDescription}
-                        onChange={(e) => handleFieldChange(idx, 'problemDescription', e.target.value)}
-                        className="w-full h-full bg-transparent border-0 outline-none p-0 resize-none text-[8.5px] leading-tight"
-                      />
-                    </td>
-
-                    {/* PE / Maint. IT Fields (rowSpan 5) */}
-                    <td rowSpan={5} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.breakdownStandTime}
-                        onChange={(e) => handleFieldChange(idx, 'breakdownStandTime', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td rowSpan={5} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.duringSetupOrRunning}
-                        onChange={(e) => handleFieldChange(idx, 'duringSetupOrRunning', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td rowSpan={5} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.typeOfProblem}
-                        onChange={(e) => handleFieldChange(idx, 'typeOfProblem', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td rowSpan={5} className="border border-black p-0.5 text-left align-middle">
-                      <textarea
-                        rows={6}
-                        value={row.reason}
-                        onChange={(e) => handleFieldChange(idx, 'reason', e.target.value)}
-                        className="w-full h-full bg-transparent border-0 outline-none p-0 resize-none text-[8.5px] leading-tight"
-                      />
-                    </td>
-                    <td rowSpan={5} className="border border-black p-0.5 text-left align-middle">
-                      <textarea
-                        rows={6}
-                        value={row.actionTaken}
-                        onChange={(e) => handleFieldChange(idx, 'actionTaken', e.target.value)}
-                        className="w-full h-full bg-transparent border-0 outline-none p-0 resize-none text-[8.5px] leading-tight"
-                      />
-                    </td>
-                    <td rowSpan={5} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.sparePartUsed}
-                        onChange={(e) => handleFieldChange(idx, 'sparePartUsed', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0 text-[9px]"
-                      />
-                    </td>
-                    <td rowSpan={5} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.closeTime}
-                        onChange={(e) => handleFieldChange(idx, 'closeTime', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td rowSpan={5} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.totalTime}
-                        onChange={(e) => handleFieldChange(idx, 'totalTime', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td rowSpan={5} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.sign}
-                        onChange={(e) => handleFieldChange(idx, 'sign', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-
-                    {/* Retroactive Part/Lot/Circuit (rowSpan 5) */}
-                    <td rowSpan={5} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.partNo}
-                        onChange={(e) => handleFieldChange(idx, 'partNo', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0 text-[9px]"
-                      />
-                    </td>
-                    <td rowSpan={5} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.lotNo}
-                        onChange={(e) => handleFieldChange(idx, 'lotNo', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0 text-[9px]"
-                      />
-                    </td>
-                    <td rowSpan={5} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.circuitNo}
-                        onChange={(e) => handleFieldChange(idx, 'circuitNo', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0 text-[9px]"
-                      />
-                    </td>
-
-                    {/* Parameter 1: C/H W/H */}
-                    <td className="border border-black p-0.5 font-bold leading-tight text-center align-middle">C/H<br />W/H</td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.chWh.stdF}
-                        onChange={(e) => handleNestedChange(idx, 'chWh', 'stdF', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.chWh.stdR}
-                        onChange={(e) => handleNestedChange(idx, 'chWh', 'stdR', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.chWh.resF}
-                        onChange={(e) => handleNestedChange(idx, 'chWh', 'resF', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.chWh.resR}
-                        onChange={(e) => handleNestedChange(idx, 'chWh', 'resR', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-
-                    {/* Status cell (rowSpan 4): If NG (Scrap / Rework) */}
-                    <td rowSpan={4} className="border border-black p-0.5 align-middle leading-tight text-[8px] text-center">
-                      If NG<br />(Scrap /<br />Rework)
-                    </td>
-
-                    {/* Inspector name (rowSpan 5) */}
-                    <td rowSpan={5} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.inspectorName}
-                        onChange={(e) => handleFieldChange(idx, 'inspectorName', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0 text-[9px]"
-                      />
-                    </td>
-
-                    {/* Set up Approval: Part No./Lot No./Circuit No. (rowSpan 5) */}
-                    <td rowSpan={5} className="border border-black p-0.5 text-left align-middle">
-                      <textarea
-                        rows={6}
-                        value={row.setupPartLotCircuit}
-                        onChange={(e) => handleFieldChange(idx, 'setupPartLotCircuit', e.target.value)}
-                        className="w-full h-full bg-transparent border-0 outline-none p-0 resize-none text-[8.5px]"
-                      />
-                    </td>
-
-                    {/* Process parameter 1: CFM/CFA */}
-                    <td className="border border-black p-0.5 font-bold text-center align-middle">CFM/CFA</td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.cfmcfa}
-                        onChange={(e) => handleFieldChange(idx, 'cfmcfa', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-
-                    {/* Set up Verification 1: C/H */}
-                    <td className="border border-black p-0.5 font-bold text-center align-middle">C/H</td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.setupCh.resF}
-                        onChange={(e) => handleNestedChange(idx, 'setupCh', 'resF', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.setupCh.resR}
-                        onChange={(e) => handleNestedChange(idx, 'setupCh', 'resR', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-
-                    {/* QA Shift In-charge name (rowSpan 5) */}
-                    <td rowSpan={5} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.qaShiftIncharge}
-                        onChange={(e) => handleFieldChange(idx, 'qaShiftIncharge', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0 text-[9px]"
-                      />
-                    </td>
-
-                    {/* Containment Action: Visual Insp(100%) (rowSpan 5) */}
-                    <td rowSpan={5} className="border border-black p-1 text-left align-top leading-tight text-[8px]">
-                      <div className="flex flex-col justify-between h-full py-0.5">
-                        <div className="flex items-center gap-1">
-                          <span className="font-bold">OK:</span>
-                          <input
-                            type="text"
-                            value={row.containmentVisual}
-                            onChange={(e) => handleFieldChange(idx, 'containmentVisual', e.target.value)}
-                            className="w-8 border-b border-black outline-none bg-transparent p-0 text-[8px]"
-                          />
-                        </div>
-                        <div>
-                          <span className="font-bold">NG:</span>
-                        </div>
-                        <div>
-                          <span className="font-bold">Remark:</span>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Containment Action: Dimension (2 Hourly) (rowSpan 5) */}
-                    <td rowSpan={5} className="border border-black p-1 text-left align-top leading-tight text-[8px]">
-                      <div className="flex flex-col justify-between h-full py-0.5">
-                        <div>
-                          <span className="font-bold">1st:</span><br />
-                          Std C/H:<br />
-                          Obs:
-                        </div>
-                        <div>
-                          <span className="font-bold">2nd:</span><br />
-                          Std C/H:<br />
-                          Obs:
-                        </div>
-                        <div>
-                          <span className="font-bold">3rd:</span><br />
-                          Std C/H:<br />
-                          Obs:
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Verification By Process Owner (rowSpan 5) */}
-                    <td rowSpan={5} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.verificationProcessOwner}
-                        onChange={(e) => handleFieldChange(idx, 'verificationProcessOwner', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0 text-[9px]"
-                      />
-                    </td>
-
-                    {/* Approved By (QA Incharge) (rowSpan 5) */}
-                    <td rowSpan={5} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.approvedByQaIncharge}
-                        onChange={(e) => handleFieldChange(idx, 'approvedByQaIncharge', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0 text-[9px]"
-                      />
-                    </td>
-                  </tr>
-
-                  {/* SUB-ROW 2: I/H W/W | Main Air Pressure | I/H */}
-                  <tr className="h-6">
-                    <td className="border border-black p-0.5 font-bold leading-tight text-center align-middle">I/H<br />W/W</td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.ihWw.stdF}
-                        onChange={(e) => handleNestedChange(idx, 'ihWw', 'stdF', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.ihWw.stdR}
-                        onChange={(e) => handleNestedChange(idx, 'ihWw', 'stdR', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.ihWw.resF}
-                        onChange={(e) => handleNestedChange(idx, 'ihWw', 'resF', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.ihWw.resR}
-                        onChange={(e) => handleNestedChange(idx, 'ihWw', 'resR', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-
-                    {/* Process parameter 2: Main Air Pressure */}
-                    <td className="border border-black p-0.5 font-bold leading-tight text-[8px] text-center align-middle">Main Air Pressure</td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.mainAirPressure}
-                        onChange={(e) => handleFieldChange(idx, 'mainAirPressure', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-
-                    {/* Set up Verification 2: I/H */}
-                    <td className="border border-black p-0.5 font-bold text-center align-middle">I/H</td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.setupIh.resF}
-                        onChange={(e) => handleNestedChange(idx, 'setupIh', 'resF', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.setupIh.resR}
-                        onChange={(e) => handleNestedChange(idx, 'setupIh', 'resR', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                  </tr>
-
-                  {/* SUB-ROW 3: Strength | Poka Yoke | Strength */}
-                  <tr className="h-6">
-                    <td className="border border-black p-0.5 font-bold text-center align-middle">Strength</td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.strength.stdF}
-                        onChange={(e) => handleNestedChange(idx, 'strength', 'stdF', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.strength.stdR}
-                        onChange={(e) => handleNestedChange(idx, 'strength', 'stdR', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.strength.resF}
-                        onChange={(e) => handleNestedChange(idx, 'strength', 'resF', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.strength.resR}
-                        onChange={(e) => handleNestedChange(idx, 'strength', 'resR', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-
-                    {/* Process parameter 3: Poka Yoke */}
-                    <td className="border border-black p-0.5 font-bold text-[8.5px] text-center align-middle">Poka Yoke</td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.pokaYoke}
-                        onChange={(e) => handleFieldChange(idx, 'pokaYoke', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-
-                    {/* Set up Verification 3: Strength */}
-                    <td className="border border-black p-0.5 font-bold text-center align-middle">Strength</td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.setupStrength.resF}
-                        onChange={(e) => handleNestedChange(idx, 'setupStrength', 'resF', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.setupStrength.resR}
-                        onChange={(e) => handleNestedChange(idx, 'setupStrength', 'resR', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                  </tr>
-
-                  {/* SUB-ROW 4: Length | Other (if applicable) | Length */}
-                  <tr className="h-6">
-                    <td className="border border-black p-0.5 font-bold text-center align-middle">Length</td>
-                    <td colSpan={2} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.length.std}
-                        onChange={(e) => handleNestedChange(idx, 'length', 'std', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td colSpan={2} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.length.res}
-                        onChange={(e) => handleNestedChange(idx, 'length', 'res', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-
-                    {/* Process parameter 4: Other (if applicable) */}
-                    <td className="border border-black p-0.5 font-bold leading-tight text-[8px] text-center align-middle">
-                      Other (if<br />applicable)
-                    </td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.otherParam}
-                        onChange={(e) => handleFieldChange(idx, 'otherParam', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-
-                    {/* Set up Verification 4: Length */}
-                    <td className="border border-black p-0.5 font-bold text-center align-middle">Length</td>
-                    <td colSpan={2} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.setupLength}
-                        onChange={(e) => handleFieldChange(idx, 'setupLength', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                  </tr>
-
-                  {/* SUB-ROW 5: Visual (Last bunch) with Total Qty & NG Qty | Visual */}
-                  <tr className="h-6">
-                    <td className="border border-black p-0.5 font-bold leading-tight text-[8px] text-center align-middle">
-                      Visual<br />(Last bunch)
-                    </td>
-                    <td className="border border-black p-0.5 font-bold text-[7.5px] leading-tight text-center align-middle">Total Qty</td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.visual.totalQty}
-                        onChange={(e) => handleNestedChange(idx, 'visual', 'totalQty', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                    <td className="border border-black p-0.5 font-bold text-[7.5px] leading-tight text-center align-middle">NG Qty</td>
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.visual.ngQty}
-                        onChange={(e) => handleNestedChange(idx, 'visual', 'ngQty', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-
-                    {/* Status cell under 5th row: Prod Supr Sign */}
-                    <td className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.prodSuprSign}
-                        onChange={(e) => handleFieldChange(idx, 'prodSuprSign', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-
-                    {/* Process parameter 5: Blank */}
-                    <td className="border border-black p-0.5 align-middle text-center"></td>
-                    <td className="border border-black p-0.5 align-middle text-center"></td>
-
-                    {/* Set up Verification 5: Visual */}
-                    <td className="border border-black p-0.5 font-bold text-center align-middle">Visual</td>
-                    <td colSpan={2} className="border border-black p-0.5 align-middle text-center">
-                      <input
-                        type="text"
-                        value={row.setupVisual}
-                        onChange={(e) => handleFieldChange(idx, 'setupVisual', e.target.value)}
-                        className="w-full h-full text-center bg-transparent border-0 outline-none p-0"
-                      />
-                    </td>
-                  </tr>
-                </React.Fragment>
+              {Array.from({ length: rowCount }, (_, recIndex) => (
+                <CrimpingRecordRows
+                  key={`rec-${recIndex}`}
+                  recIndex={recIndex}
+                  formData={formData}
+                  onInputChange={handleInputChange}
+                  onDeleteRow={handleDeleteRow}
+                  canDelete={rowCount > 1}
+                  machineName={machineName}
+                />
               ))}
             </tbody>
           </table>
+        </div>
 
-          {/* LOWER SECTION 1: 5M Change type: Machine */}
-          <div className="mt-4 border-t-2 border-black pt-2 w-[2670px]">
-            <div className="font-bold text-[11px] mb-1">
-              5M Change type: Machine
-            </div>
+        {/* Footer Table: 5M Change Type */}
+        <Cnc5MChangeTypeTable />
 
-            <table className="w-full border-collapse border border-black text-[9px] text-left">
-              <tbody>
-                <tr className="align-top">
-                  {/* Column 1: Expected Change (Planned) */}
-                  <td className="border border-black p-1.5 w-[30%]">
-                    <div className="font-bold text-center border-b border-black pb-1 mb-1">
-                      Expected Change<br />(Planned)
-                    </div>
-                    <table className="w-full border-collapse border border-black text-[8.5px]">
-                      <tbody>
-                        <tr className="border-b border-black">
-                          <td rowSpan={3} className="border-r border-black p-1 font-bold w-1/3">
-                            M/C Idle under Preventive maintenance/periodic maintenance
-                          </td>
-                          <td className="border-r border-black p-1">
-                            Production shifted to other m/c (Same capacity where the part has been produced earlier)
-                          </td>
-                          <td className="p-1 font-semibold text-center whitespace-nowrap">
-                            Set up Approval
-                          </td>
-                        </tr>
-                        <tr className="border-b border-black">
-                          <td className="border-r border-black p-1">
-                            Production shifted to higher capacity m/c
-                          </td>
-                          <td className="p-1 font-semibold text-center whitespace-nowrap">
-                            Set up Approval &nbsp;|&nbsp; Containment Action
-                          </td>
-                        </tr>
-                        <tr className="border-b border-black">
-                          <td className="border-r border-black p-1">
-                            Production shifted to lower capacity m/c
-                          </td>
-                          <td className="p-1 font-semibold text-center whitespace-nowrap">
-                            Set up Approval &nbsp;|&nbsp; Containment Action
-                          </td>
-                        </tr>
-                        <tr className="border-b border-black">
-                          <td className="border-r border-black p-1 font-bold">
-                            Tool / Machine part change (For ex: After life over)
-                          </td>
-                          <td className="border-r border-black p-1">
-                            Start machine after setup
-                          </td>
-                          <td className="p-1 font-semibold text-center whitespace-nowrap">
-                            Set up Approval
-                          </td>
-                        </tr>
-                        <tr>
-                          <td className="border-r border-black p-1 font-bold">
-                            Change of production line
-                          </td>
-                          <td className="border-r border-black p-1">
-                            Production line shifted one place to another place with same M/C & process
-                          </td>
-                          <td className="p-1 font-semibold text-center whitespace-nowrap">
-                            Set up Approval
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </td>
+        {/* Revision Info Footer */}
+        <div className="mt-4 flex justify-between items-center px-1 pt-1 border-t border-black font-bold text-xs italic">
+          <span>Doc. No: FRM-WH-QA-241</span>
+          <span>Rev. No: 02</span>
+          <span>5M Change Record (Crimping)</span>
+        </div>
+        <div className="h-[3px] bg-blue-700 w-full mt-0.5" />
 
-                  {/* Column 2: Un-expected Change (Un-planned) */}
-                  <td className="border border-black p-1.5 w-[34%]">
-                    <div className="font-bold text-center border-b border-black pb-1 mb-1">
-                      Un-expected Change<br />(Un-planned)
-                    </div>
-                    <table className="w-full border-collapse border border-black text-[8.5px]">
-                      <tbody>
-                        <tr className="border-b border-black">
-                          <td rowSpan={3} className="border-r border-black p-1 font-bold w-1/3">
-                            Break down of M/C, Equipment, Jig & Fixture
-                          </td>
-                          <td className="border-r border-black p-1">
-                            Production shifted to other m/c (Same capacity where the part has been produced earlier)
-                          </td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Set up approval</td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Retroactive check</td>
-                          <td className="p-0.5 text-center"></td>
-                        </tr>
-                        <tr className="border-b border-black">
-                          <td className="border-r border-black p-1">
-                            M/C Restart after temporary repairs
-                          </td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Set up approval</td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Retroactive check</td>
-                          <td className="p-0.5 text-center whitespace-nowrap">Containment Action</td>
-                        </tr>
-                        <tr className="border-b border-black">
-                          <td className="border-r border-black p-1">
-                            Production shifted to higher/lower capacity m/c
-                          </td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Set up approval</td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Retroactive check</td>
-                          <td className="p-0.5 text-center whitespace-nowrap">Containment Action</td>
-                        </tr>
-                        <tr className="border-b border-black">
-                          <td className="border-r border-black p-1 font-bold">
-                            Machine parameter of out of spec
-                          </td>
-                          <td className="border-r border-black p-1">
-                            Stop production and re-start the production after resetting the parameter
-                          </td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Set up approval</td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Retroactive check</td>
-                          <td className="p-0.5 text-center"></td>
-                        </tr>
-                        <tr className="border-b border-black">
-                          <td className="border-r border-black p-1 font-bold">
-                            Checking fixture breakdown
-                          </td>
-                          <td className="border-r border-black p-1">
-                            Stop the production and start after correction
-                          </td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Set up approval</td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Retroactive check</td>
-                          <td className="p-0.5 text-center"></td>
-                        </tr>
-                        <tr>
-                          <td className="border-r border-black p-1 font-bold">
-                            Break down related to IT system
-                          </td>
-                          <td className="border-r border-black p-1">
-                            Stop working on station till correction
-                          </td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Set up approval</td>
-                          <td className="border-r border-black p-0.5 text-center"></td>
-                          <td className="p-0.5 text-center"></td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </td>
-
-                  {/* Column 3: Abnormal Condition & Explanatory Notes */}
-                  <td className="border border-black p-1.5 w-[36%]">
-                    <div className="font-bold text-center border-b border-black pb-1 mb-1">
-                      Abnormal Condition
-                    </div>
-                    <table className="w-full border-collapse border border-black text-[8.5px] mb-2">
-                      <tbody>
-                        <tr className="border-b border-black">
-                          <td className="border-r border-black p-1 font-bold w-1/3">
-                            Instrument Out of Calibration / NG during calibration
-                          </td>
-                          <td className="border-r border-black p-1">
-                            1. Inspection to be stopped<br />
-                            2. Submit to lab & issue ok calibrated instrument.
-                          </td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Setup</td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Retroactive check</td>
-                          <td className="p-0.5 text-center"></td>
-                        </tr>
-                        <tr className="border-b border-black">
-                          <td className="border-r border-black p-1 font-bold">Power failure</td>
-                          <td className="border-r border-black p-1">
-                            Operator inform to supervisor/restart the m/c
-                          </td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Setup</td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Retroactive check</td>
-                          <td className="p-0.5 text-center"></td>
-                        </tr>
-                        <tr className="border-b border-black">
-                          <td className="border-r border-black p-1 font-bold">Poka yoke not working</td>
-                          <td className="border-r border-black p-1">
-                            1. Validate the poka yoke<br />
-                            2. Rejected part should be used for validate.
-                          </td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Setup</td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Retroactive check</td>
-                          <td className="p-0.5 text-center"></td>
-                        </tr>
-                        <tr className="border-b border-black">
-                          <td className="border-r border-black p-1 font-bold">Noise level high</td>
-                          <td className="border-r border-black p-1">
-                            Stop production & restart production after rectifying the noise of m/c.
-                          </td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Setup</td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Retroactive check</td>
-                          <td className="p-0.5 text-center whitespace-nowrap">Containment Action</td>
-                        </tr>
-                        <tr>
-                          <td className="border-r border-black p-1 font-bold">Air pressure low/high</td>
-                          <td className="border-r border-black p-1">
-                            Stop production & restart production after correction in m/air pressure
-                          </td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Setup</td>
-                          <td className="border-r border-black p-0.5 text-center whitespace-nowrap">Retroactive check</td>
-                          <td className="p-0.5 text-center whitespace-nowrap">Containment Action</td>
-                        </tr>
-                      </tbody>
-                    </table>
-
-                    {/* Explanatory notes box */}
-                    <div className="border border-black p-1 text-[8px] leading-tight space-y-0.5">
-                      <div>* Retro parts are the parts which are already produced when we come to know of change in process like m/c breakdown, poka yoke failures etc.</div>
-                      <div>* Containment parts are the parts produced after change (ex. Part produced by lower operator, part produce at time of poka yoke bypass)</div>
-                      <div>* If any difficulty during set up by operator and maintenace change any spare part then machine run after set up approval (Shift with set up)</div>
-                    </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          {/* LOWER SECTION 2: 5M Recording matrix in case of production shifted to other M/C during PM OR Breakdown */}
-          <div className="mt-4 border-t-2 border-black pt-2 w-[2670px]">
-            <div className="font-bold text-[11px] mb-1">
-              5M Recording matrix in case of production shifted to other M/C during PM OR Breakdown.
-            </div>
-
-            <table className="w-full border-collapse border border-black text-[8.5px] text-center">
-              <tbody>
-                <tr className="border-b border-black">
-                  {/* KOMAX-252 */}
-                  <td rowSpan={4} className="border-r border-black p-1 font-bold w-[7%]">
-                    KOMAX-252
-                  </td>
-                  <td className="border-r border-black p-1 w-[8%] font-semibold">KOMAX-253</td>
-                  <td className="border-r border-black p-1 w-[8%]">Setup approval</td>
-                  <td className="border-r border-black p-1 w-[7%]">N/R</td>
-
-                  {/* KOMAX-253 */}
-                  <td rowSpan={4} className="border-r border-black p-1 font-bold w-[7%]">
-                    KOMAX-253
-                  </td>
-                  <td className="border-r border-black p-1 w-[8%] font-semibold">KOMAX-252</td>
-                  <td className="border-r border-black p-1 w-[8%]">Setup approval</td>
-                  <td className="border-r border-black p-1 w-[7%]">N/R</td>
-
-                  {/* TRD-301 */}
-                  <td rowSpan={4} className="border-r border-black p-1 font-bold w-[7%]">
-                    TRD-301
-                  </td>
-                  <td className="border-r border-black p-1 w-[8%] font-semibold">KOMAX-252</td>
-                  <td className="border-r border-black p-1 w-[8%]">Setup approval</td>
-                  <td className="border-r border-black p-1 w-[7%]">Containment Action</td>
-
-                  {/* TRD-411 */}
-                  <td rowSpan={4} className="border-r border-black p-1 font-bold w-[7%]">
-                    TRD-411
-                  </td>
-                  <td className="border-r border-black p-1 w-[8%] font-semibold">KOMAX-252</td>
-                  <td className="border-r border-black p-1 w-[8%]">Setup approval</td>
-                  <td className="border-r border-black p-1 w-[7%]">Containment Action</td>
-
-                  {/* TRD411F (LT) */}
-                  <td rowSpan={4} className="border-r border-black p-1 font-bold w-[7%]">
-                    TRD411F (LT)
-                  </td>
-                  <td className="border-r border-black p-1 w-[8%] font-semibold">TRD-301</td>
-                  <td className="border-r border-black p-1 w-[8%]">Setup approval</td>
-                  <td className="p-1 w-[7%]">Containment Action</td>
-                </tr>
-
-                <tr className="border-b border-black">
-                  <td className="border-r border-black p-1 font-semibold">TRD-441</td>
-                  <td className="border-r border-black p-1">Setup approval</td>
-                  <td className="border-r border-black p-1">Containment Action</td>
-
-                  <td className="border-r border-black p-1 font-semibold">TRD-441</td>
-                  <td className="border-r border-black p-1">Setup approval</td>
-                  <td className="border-r border-black p-1">Containment Action</td>
-
-                  <td className="border-r border-black p-1 font-semibold">KOMAX-253</td>
-                  <td className="border-r border-black p-1">Setup approval</td>
-                  <td className="border-r border-black p-1">Containment Action</td>
-
-                  <td className="border-r border-black p-1 font-semibold">KOMAX-253</td>
-                  <td className="border-r border-black p-1">Setup approval</td>
-                  <td className="border-r border-black p-1">Containment Action</td>
-
-                  <td className="border-r border-black p-1"></td>
-                  <td className="border-r border-black p-1"></td>
-                  <td className="p-1"></td>
-                </tr>
-
-                <tr className="border-b border-black">
-                  <td className="border-r border-black p-1 font-semibold">TRD-301</td>
-                  <td className="border-r border-black p-1">Setup approval</td>
-                  <td className="border-r border-black p-1">Containment Action</td>
-
-                  <td className="border-r border-black p-1 font-semibold">TRD-301</td>
-                  <td className="border-r border-black p-1">Setup approval</td>
-                  <td className="border-r border-black p-1">Containment Action</td>
-
-                  <td className="border-r border-black p-1 font-semibold">TRD-411</td>
-                  <td className="border-r border-black p-1">Setup approval</td>
-                  <td className="border-r border-black p-1">N/R</td>
-
-                  <td className="border-r border-black p-1 font-semibold">TRD-301</td>
-                  <td className="border-r border-black p-1">Setup approval</td>
-                  <td className="border-r border-black p-1">N/R</td>
-
-                  <td className="border-r border-black p-1"></td>
-                  <td className="border-r border-black p-1"></td>
-                  <td className="p-1"></td>
-                </tr>
-
-                <tr>
-                  <td className="border-r border-black p-1 font-semibold">Manual</td>
-                  <td className="border-r border-black p-1">Setup approval</td>
-                  <td className="border-r border-black p-1">Containment Action</td>
-
-                  <td className="border-r border-black p-1 font-semibold">Manual</td>
-                  <td className="border-r border-black p-1">Setup approval</td>
-                  <td className="border-r border-black p-1">Containment Action</td>
-
-                  <td className="border-r border-black p-1 font-semibold">Manual</td>
-                  <td className="border-r border-black p-1">Setup approval</td>
-                  <td className="border-r border-black p-1">Containment Action</td>
-
-                  <td className="border-r border-black p-1 font-semibold">Manual</td>
-                  <td className="border-r border-black p-1">Setup approval</td>
-                  <td className="border-r border-black p-1">Containment Action</td>
-
-                  <td className="border-r border-black p-1"></td>
-                  <td className="border-r border-black p-1"></td>
-                  <td className="p-1"></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          {/* Footer Document Numbers */}
-          <div className="flex items-center justify-between pt-2 mt-2 font-bold text-[10px] w-[2670px]">
-            <div>FRM-WH-QA-241</div>
-            <div>Rev. No:02</div>
-          </div>
+        <div className="mt-4 flex justify-center">
+          <button
+            type="button"
+            onClick={handleAddRow}
+            disabled={rowCount >= 20}
+            className="inline-flex items-center gap-2 px-4 py-1.5 rounded-lg text-xs font-bold border-2 border-dashed border-slate-300 hover:border-slate-500 text-slate-700 cursor-pointer disabled:opacity-50"
+          >
+            <Plus size={14} />
+            <span>{rowCount >= 20 ? 'Row limit reached (20)' : 'Add New Row'}</span>
+          </button>
         </div>
       </div>
     </div>

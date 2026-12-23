@@ -751,20 +751,42 @@ export default function CncDailyProductionGraph({
       {/* KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">
         <div className="bg-blue-50/60 border border-blue-100 rounded-xl px-4 py-3 flex items-center justify-between">
-          <div>
+          <div className="min-w-0 flex-1">
             <div className="text-[11px] font-bold text-blue-700 uppercase tracking-wider">
-              Total Daily Production
+              Total Target / Total Production / Gap
             </div>
-            <div className="flex flex-wrap items-baseline gap-2.5 mt-0.5">
-              <span className="text-xl font-extrabold text-slate-900">
-                {stats.totalProd.toLocaleString()}{' '}
-                <span className="text-xs font-semibold text-slate-500">pcs</span>
-              </span>
-              <span className="text-lg font-extrabold text-blue-700 bg-blue-100/80 px-2.5 py-0.5 rounded-lg">
-                Target: {stats.totalTarget.toLocaleString()}{' '}
-                <span className="text-xs font-semibold text-blue-600">pcs</span>
-              </span>
-            </div>
+            {(() => {
+              const gap = stats.totalProd - stats.totalTarget;
+              const isMet = gap >= 0;
+              return (
+                <div className="flex flex-wrap items-center gap-2 mt-1">
+                  <div className="flex flex-col">
+                    <span className="text-[10px] font-semibold text-slate-500 leading-none">Target</span>
+                    <span className="text-lg font-extrabold text-blue-700 leading-tight">
+                      {stats.totalTarget.toLocaleString()}
+                    </span>
+                  </div>
+                  <span className="text-slate-300 font-bold text-lg">/</span>
+                  <div className="flex flex-col">
+                    <span className="text-[10px] font-semibold text-slate-500 leading-none">Production</span>
+                    <span className="text-lg font-extrabold text-slate-900 leading-tight">
+                      {stats.totalProd.toLocaleString()}
+                    </span>
+                  </div>
+                  <span className="text-slate-300 font-bold text-lg">/</span>
+                  <div className="flex flex-col">
+                    <span className="text-[10px] font-semibold text-slate-500 leading-none">Gap</span>
+                    <span
+                      className={`text-lg font-extrabold leading-tight ${
+                        isMet ? 'text-emerald-600' : 'text-rose-600'
+                      }`}
+                    >
+                      {gap > 0 ? `+${gap.toLocaleString()}` : gap.toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
           <div className="w-9 h-9 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center">
             <Activity size={18} />

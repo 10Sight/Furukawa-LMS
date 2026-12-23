@@ -4471,8 +4471,19 @@ export default function PDCASheet({
       const d = findEmployeeDepartment(row.staffEmployee, dbEmployees) || findEmployeeDepartment(row.staffEmployee, VERIFIED_EMPLOYEE_MASTER);
       if (d && d !== 'CFT') depts.add(d);
     }
+    if (isLpaObservationSheet && isActivePDCARow(row)) {
+      const rowDeptValues = Array.isArray(row.departments) && row.departments.length > 0
+        ? row.departments
+        : (row.department && typeof row.department === 'string' ? row.department.split(/[,;/]/) : []);
+      rowDeptValues.forEach((d) => {
+        if (d && typeof d === 'string') {
+          const trimmed = d.trim();
+          if (trimmed && trimmed !== 'CFT') depts.add(trimmed);
+        }
+      });
+    }
     return Array.from(depts);
-  }, [dbEmployees]);
+  }, [dbEmployees, isLpaObservationSheet]);
 
   // Responsible Person Department Column Header multi-select filter state
   const [respDeptFilters, setRespDeptFilters] = useState([]);
@@ -6860,7 +6871,7 @@ export default function PDCASheet({
                           : [...prev, dept]
                       );
                     }}
-                    className={`group inline-flex items-center gap-2.5 px-5 py-2.5 min-h-[48px] rounded-lg border text-lg cursor-pointer transition-colors duration-150 select-none ${
+                    className={`group inline-flex items-center gap-2.5 px-5 py-2.5 min-h-[48px] rounded-lg border text-xl leading-none cursor-pointer transition-colors duration-150 select-none ${
                       isSelected
                         ? 'bg-blue-50 border-blue-600 text-blue-700 font-semibold ring-1 ring-blue-500/20 shadow-2xs'
                         : 'bg-white border-blue-500 text-slate-700 font-medium hover:bg-blue-50/50 hover:border-blue-600'
@@ -6883,7 +6894,7 @@ export default function PDCASheet({
                 <button
                   type="button"
                   onClick={() => setRespDeptFilters([])}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[48px] rounded-lg border border-blue-500 bg-white hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700 text-slate-600 text-base font-semibold cursor-pointer transition-colors duration-150"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[48px] rounded-lg border border-blue-500 bg-white hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700 text-slate-600 text-lg leading-none font-semibold cursor-pointer transition-colors duration-150"
                   title="Clear selected departments"
                 >
                   <X className="w-4 h-4" />

@@ -1128,7 +1128,8 @@ function LpaPageContent({ viewContext }) {
         createdById: rec.createdById,
         createdAt: rec.createdAt,
         isDefault: false,
-        sheet: rec.sheet
+        sheet: rec.sheet,
+        summary: rec.summary || null
       }));
 
     const map = new Map();
@@ -1482,6 +1483,7 @@ function LpaPageContent({ viewContext }) {
     setIsPdcaSheetOpen(false);
     setIsFormView(false);
     setMessage(null);
+    loadBackendPdcaSheets();
   };
 
   const handleOpenPdcaRecord = (row) => {

@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/common/ui/card.jsx';
 import { Button } from '@/components/common/ui/button.jsx';
-import { normalizePDCAStatus } from '../../pages/pdca/data/pdcaConstants.js';
+import { getEffectivePDCARowStatus, isActivePDCARow, normalizePDCAStatus } from '../../pages/pdca/data/pdcaConstants.js';
 
 const TIMEFRAMES = [
   { key: 'daily', label: 'Daily', Icon: CalendarDays },
@@ -209,13 +209,7 @@ export default function PDCAMonthlyGraph({
     const parseRow = (r) => {
       // Determine if row is active (has some data filled in)
       const hasContent = Boolean(
-        r.observation ||
-        r.counterMeasure ||
-        r.rootCause ||
-        r.lineArea ||
-        r.department ||
-        r.staffEmployee ||
-        r.date ||
+        isActivePDCARow(r) ||
         r.responseDate ||
         r.status
       );
@@ -241,7 +235,7 @@ export default function PDCAMonthlyGraph({
       const month = valid ? parsedDate.getMonth() : defaultMonth;
       const day = valid ? parsedDate.getDate() : 1;
 
-      const rawStatus = normalizePDCAStatus(r.status);
+      const rawStatus = getEffectivePDCARowStatus(r, defaultDateStr);
       let category = 'notStarted';
       if (rawStatus === 'Done') category = 'done';
       else if (rawStatus === 'In- Progress') category = 'inProgress';

@@ -106,6 +106,54 @@ export function createDefaultRows(count = 10, customDefaults = {}) {
 export const strippedSheetCache = new Map();
 export const lpaSummaryCache = new Map();
 
+const isActiveSheetRowServer = (r) => Boolean(
+    r && (
+        String(r.observation || '').trim() ||
+        String(r.lineArea || '').trim() ||
+        (Array.isArray(r.lineAreas) && r.lineAreas.some((l) => String(l?.lineArea || '').trim())) ||
+        String(r.rootCause || '').trim() ||
+        String(r.counterMeasure || '').trim() ||
+        String(r.department || '').trim() ||
+        String(r.staffEmployee || '').trim() ||
+        String(r.date || '').trim() ||
+        (Array.isArray(r.imagesBefore) && r.imagesBefore.length > 0) ||
+        Boolean(r.imageBefore) ||
+        (Array.isArray(r.imagesAfter) && r.imagesAfter.length > 0) ||
+        Boolean(r.imageAfter)
+    )
+);
+
+const computeSheetSummaryServer = (rows = []) => {
+    const list = Array.isArray(rows) ? rows : [];
+    let activeCount = 0;
+    let inProgress = 0;
+    let done = 0;
+    let delay = 0;
+    let notStarted = 0;
+
+    for (const r of list) {
+        if (!isActiveSheetRowServer(r)) continue;
+        activeCount += 1;
+        const st = String(r?.status || '').trim().toLowerCase().replace(/\s+/g, '');
+        const conf = String(r?.confirmation || r?.responsiblePersonConfirmation || '').trim().toLowerCase().replace(/\s+/g, '');
+        if (st === 'done' || conf === 'confirmed' || conf === 'confirm') {
+            done += 1;
+        } else if (conf === 'not-confirmed' || conf === 'not-confirm' || st === 'in-progress' || st === 'inprogress') {
+            inProgress += 1;
+        } else if (st === 'delay') {
+            delay += 1;
+        } else {
+            notStarted += 1;
+        }
+    }
+
+    return {
+        activeCount,
+        totalRows: list.length,
+        statusSummary: { inProgress, done, delay, notStarted }
+    };
+};
+
 const stripHeavyImagesFromRows = (rows) => {
     if (!Array.isArray(rows)) return rows;
     return rows.map((row) => {
@@ -461,7 +509,31 @@ class PDCAModel {
             const [rows] = await executeQuery(query, params);
             if (rows && rows.length > 0) {
                 if (summaryOnly) {
-                    const records = rows.map(r => PDCAModel.formatRecord({ ...r, sheetData: [] }, { summaryOnly: true }));
+                    const summaryByRecordId = new Map();
+                    if (lpaOnly) {
+                        const recIds = rows.map(r => r.recordId || String(r.id)).filter(Boolean);
+                        if (recIds.length > 0) {
+                            const placeholders = recIds.map(() => '?').join(', ');
+                            const [sheetDataRows] = await executeQuery(
+                                `SELECT pdcaRecordId, sheetData FROM pdca_sheets WHERE pdcaRecordId IN (${placeholders})`,
+                                recIds
+                            );
+                            for (const sr of (sheetDataRows || [])) {
+                                let parsed = [];
+                                try {
+                                    parsed = sr.sheetData ? (typeof sr.sheetData === 'string' ? JSON.parse(sr.sheetData) : sr.sheetData) : [];
+                                } catch { }
+                                summaryByRecordId.set(sr.pdcaRecordId, computeSheetSummaryServer(parsed));
+                            }
+                        }
+                    }
+                    const records = rows.map(r => {
+                        const formatted = PDCAModel.formatRecord({ ...r, sheetData: [] }, { summaryOnly: true });
+                        if (lpaOnly) {
+                            formatted.summary = summaryByRecordId.get(formatted.id) || computeSheetSummaryServer([]);
+                        }
+                        return formatted;
+                    });
                     if (lpaOnly) {
                         total = records.length;
                     }
@@ -800,18 +872,44 @@ class PDCAModel {
             return st === 'done' || conf === 'confirmed' || conf === 'confirm';
         };
         const buildSheetPayload = (headerInfo, normalized) => {
-            const totalRows = normalized.length;
-            const doneCount = normalized.filter(isRowDone).length;
-            let resultRows = excludeDone ? normalized.filter((r) => !isRowDone(r)) : normalized;
+            const withNumbers = normalized.map((r, idx) => ({
+                ...r,
+                _originalRowNumber: idx + 1
+            }));
+            const totalRows = withNumbers.length;
+            const doneCount = withNumbers.filter(isRowDone).length;
+            let resultRows = excludeDone ? withNumbers.filter((r) => !isRowDone(r)) : withNumbers;
             if (limit > 0) {
                 resultRows = resultRows.slice(0, limit);
             }
+            const isPartial = resultRows.length < totalRows;
+            const graphRows = isPartial
+                ? withNumbers.map((r) => ({
+                    rowId: r.rowId,
+                    _originalRowNumber: r._originalRowNumber,
+                    date: r.date || '',
+                    responseDate: r.responseDate || '',
+                    status: r.status || '',
+                    confirmation: r.confirmation || r.responsiblePersonConfirmation || '',
+                    observation: r.observation ? '1' : '',
+                    actionTaken: (r.actionTaken || r.correctiveAction) ? '1' : '',
+                    counterMeasure: r.counterMeasure ? '1' : '',
+                    rootCause: r.rootCause ? '1' : '',
+                    lineArea: (r.lineArea || (Array.isArray(r.lineAreas) && r.lineAreas.some(l => l?.lineArea))) ? '1' : '',
+                    department: r.department ? '1' : '',
+                    staffName: (r.staffName || (Array.isArray(r.staffEmployees) && r.staffEmployees.some(e => e?.name || e?.fullName))) ? '1' : '',
+                    staffEmployee: r.staffEmployee ? '1' : '',
+                    imageBefore: (r.imageBefore || (Array.isArray(r.imagesBefore) && r.imagesBefore.length > 0)) ? '1' : '',
+                    imageAfter: (r.imageAfter || (Array.isArray(r.imagesAfter) && r.imagesAfter.length > 0)) ? '1' : '',
+                }))
+                : null;
             return {
                 headerInfo,
                 rows: resultRows,
                 totalRows,
                 doneCount,
-                isPartial: resultRows.length < totalRows
+                isPartial,
+                ...(graphRows ? { graphRows } : {})
             };
         };
 

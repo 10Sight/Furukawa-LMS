@@ -46,7 +46,7 @@ import PDCAGraphSection from './PDCAGraphSection';
 import ResponsiblePersonInstructionCell from './ResponsiblePersonInstructionCell';
 import { usePDCA } from '@hooks/pdca/usePDCA.js';
 import pdcaApi from '@/services/api/pdcaApi.js';
-import { PDCA_DEPARTMENTS, PDCA_UNITS, PDCA_STATUS_OPTIONS, normalizePDCAStatus, computePDCAStatus, UNIT_DEPARTMENT_MAPPING, getDepartmentsForUnit } from '../../pages/pdca/data/pdcaConstants.js';
+import { PDCA_DEPARTMENTS, PDCA_UNITS, PDCA_STATUS_OPTIONS, normalizePDCAStatus, computePDCAStatus, getEffectivePDCARowStatus, isActivePDCARow, UNIT_DEPARTMENT_MAPPING, getDepartmentsForUnit } from '../../pages/pdca/data/pdcaConstants.js';
 import {
   isRecordCreator,
   isUserResponsibleForRow,
@@ -2561,6 +2561,7 @@ export default function PDCASheet({
 
   const [isHydratingSheet, setIsHydratingSheet] = useState(false);
   const [serverDoneCount, setServerDoneCount] = useState(0);
+  const [serverGraphRows, setServerGraphRows] = useState(null);
   const hasLoadedFullSheetRef = useRef(false);
 
   // Load saved sheet from backend on mount or when topic ID changes
@@ -2569,6 +2570,7 @@ export default function PDCASheet({
     let active = true;
     hasLoadedFullSheetRef.current = false;
     setServerDoneCount(0);
+    setServerGraphRows(null);
     setIsHydratingSheet(true);
     const initialParams = isLpaObservationSheet && !showDoneRows
       ? { limit: 200, excludeDone: true }
@@ -2579,6 +2581,36 @@ export default function PDCASheet({
         setServerDoneCount(savedSheet.doneCount);
       }
       hasLoadedFullSheetRef.current = !savedSheet.isPartial;
+      if (savedSheet.isPartial) {
+        if (Array.isArray(savedSheet.graphRows) && savedSheet.graphRows.length > 0) {
+          setServerGraphRows(savedSheet.graphRows);
+        } else {
+          setServerGraphRows(null);
+          pdcaApi.getSheet(topic.id).then((fullSheet) => {
+            if (!active || !fullSheet || !Array.isArray(fullSheet.rows)) return;
+            setServerGraphRows(fullSheet.rows.map((r, idx) => ({
+              rowId: r.rowId,
+              _originalRowNumber: r._originalRowNumber || (idx + 1),
+              date: r.date || '',
+              responseDate: r.responseDate || '',
+              status: r.status || '',
+              confirmation: r.confirmation || r.responsiblePersonConfirmation || '',
+              observation: r.observation ? '1' : '',
+              actionTaken: (r.actionTaken || r.correctiveAction) ? '1' : '',
+              counterMeasure: r.counterMeasure ? '1' : '',
+              rootCause: r.rootCause ? '1' : '',
+              lineArea: (r.lineArea || (Array.isArray(r.lineAreas) && r.lineAreas.some(l => l?.lineArea))) ? '1' : '',
+              department: r.department ? '1' : '',
+              staffName: (r.staffName || (Array.isArray(r.staffEmployees) && r.staffEmployees.some(e => e?.name || e?.fullName))) ? '1' : '',
+              staffEmployee: r.staffEmployee ? '1' : '',
+              imageBefore: (r.imageBefore || (Array.isArray(r.imagesBefore) && r.imagesBefore.length > 0)) ? '1' : '',
+              imageAfter: (r.imageAfter || (Array.isArray(r.imagesAfter) && r.imagesAfter.length > 0)) ? '1' : '',
+            })));
+          }).catch(() => {});
+        }
+      } else {
+        setServerGraphRows(null);
+      }
       // If user has already started typing in this session, protect their in-progress work
       if (isDirtyRef.current || userHasEditedRef.current) return;
       isInternalUpdateRef.current = true;
@@ -6290,23 +6322,50 @@ export default function PDCASheet({
     };
   }, [rows, dateWidth, departmentWidth, sectionWidth, lineAreaWidth, imageDimensions, topic?.lpaSource, counterMeasureWidth]);
 
-  // Live Cumulative Points calculation across this sheet
+  const graphRowsForChart = useMemo(() => {
+    if (!Array.isArray(serverGraphRows) || serverGraphRows.length === 0) return rows;
+    const liveByRowId = new Map();
+    const liveByRowNum = new Map();
+    const extraRows = [];
+    for (const r of (rows || [])) {
+      if (r?.rowId) liveByRowId.set(r.rowId, r);
+      else if (r?._originalRowNumber) liveByRowNum.set(r._originalRowNumber, r);
+    }
+    const seenIds = new Set();
+    const merged = serverGraphRows.map((gr) => {
+      const live = (gr?.rowId && liveByRowId.get(gr.rowId)) || (gr?._originalRowNumber && liveByRowNum.get(gr._originalRowNumber));
+      if (live) {
+        if (live.rowId) seenIds.add(live.rowId);
+        return live;
+      }
+      return gr;
+    });
+    for (const r of (rows || [])) {
+      if (r?.rowId && !seenIds.has(r.rowId) && !serverGraphRows.some(g => g?.rowId === r.rowId)) {
+        extraRows.push(r);
+      }
+    }
+    return extraRows.length > 0 ? [...merged, ...extraRows] : merged;
+  }, [serverGraphRows, rows]);
+
+  // Live Cumulative Points calculation across this sheet (includes all rows, even hidden Done rows)
   const liveCumulativeStats = useMemo(() => {
     let total = 0;
     let inProgress = 0;
     let done = 0;
     let delay = 0;
     let notStarted = 0;
+    const refDate = formDate || topic?.date || '';
 
-    (rows || []).forEach(r => {
+    (graphRowsForChart || []).forEach(r => {
       const hasContent = Boolean(
-        r.observation || r.counterMeasure || r.rootCause ||
-        r.lineArea || r.department || r.staffEmployee ||
-        r.date || r.responseDate || r.status
+        isActivePDCARow(r) ||
+        r.responseDate ||
+        r.status
       );
       if (!hasContent) return;
       total += 1;
-      const rawStatus = normalizePDCAStatus(r.status);
+      const rawStatus = getEffectivePDCARowStatus(r, refDate);
       if (rawStatus === 'Done') done += 1;
       else if (rawStatus === 'In- Progress') inProgress += 1;
       else if (rawStatus === 'Delay') delay += 1;
@@ -6314,7 +6373,7 @@ export default function PDCASheet({
     });
 
     return { total, inProgress, done, delay, notStarted };
-  }, [rows]);
+  }, [graphRowsForChart, formDate, topic?.date]);
 
   const totalCols = canShowRowActions ? 24 : 23;
 
@@ -6437,7 +6496,7 @@ export default function PDCASheet({
         : ['Bawal', 'Gujrat'].includes(row.respUnit || row.responsiblePersonUnit);
       const canEditActionCols = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere) || isRowResponsible));
       const canConfirmThisRow = Boolean(!readOnly && (isAdmin || isCreator || (isSameDepartmentAsSheet && !isAssignedStaffAnywhere)) && !isResponsiblePerson);
-      const sNo = idx + 1;
+      const sNo = row._originalRowNumber || (idx + 1);
       const canEditRemarks = Boolean(canConfirmThisRow && !(isRowResponsible && !isAdmin && !isCreator));
 
       result.push({
@@ -6673,6 +6732,7 @@ export default function PDCASheet({
                           setRows(merged);
                         });
                         hasLoadedFullSheetRef.current = true;
+                        setServerGraphRows(null);
                         if (typeof fullSheet.doneCount === 'number') {
                           setServerDoneCount(fullSheet.doneCount);
                         }
@@ -6776,15 +6836,15 @@ export default function PDCASheet({
         {/* Multi-Select Checkbox Department Buttons for LPA Observation PDCA Sheet */}
         {isLpaObservationSheet && allDepartmentOptions.length > 0 && (
           <div
-            className="px-4 py-2 border-t border-slate-200/80 bg-slate-50/70 flex flex-row-reverse flex-wrap items-center gap-2"
+            className="px-4 py-2.5 border-t border-slate-200/80 bg-slate-50/70 flex flex-row-reverse flex-wrap items-center gap-2.5"
             role="group"
             aria-label="Filter by Department"
           >
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 ml-1 select-none">
-              <Filter className="w-3.5 h-3.5 text-blue-600" />
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 ml-1 select-none">
+              <Filter className="w-4 h-4 text-blue-600" />
               <span>Departments</span>
             </span>
-            <div className="flex flex-row-reverse flex-wrap items-center gap-1.5 flex-1">
+            <div className="flex flex-row-reverse flex-wrap items-center gap-2 flex-1">
               {allDepartmentOptions.map((dept) => {
                 const isSelected = respDeptFilters.includes(dept);
                 return (
@@ -6800,20 +6860,20 @@ export default function PDCASheet({
                           : [...prev, dept]
                       );
                     }}
-                    className={`group inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg border text-xs cursor-pointer transition-colors duration-150 select-none ${
+                    className={`group inline-flex items-center gap-2.5 px-5 py-2.5 min-h-[48px] rounded-lg border text-lg cursor-pointer transition-colors duration-150 select-none ${
                       isSelected
                         ? 'bg-blue-50 border-blue-600 text-blue-700 font-semibold ring-1 ring-blue-500/20 shadow-2xs'
                         : 'bg-white border-blue-500 text-slate-700 font-medium hover:bg-blue-50/50 hover:border-blue-600'
                     }`}
                   >
                     <span
-                      className={`w-3.5 h-3.5 rounded-[4px] border flex items-center justify-center transition-colors duration-150 ${
+                      className={`w-5 h-5 rounded-[4px] border flex items-center justify-center transition-colors duration-150 ${
                         isSelected
                           ? 'bg-blue-600 border-blue-600 text-white'
                           : 'bg-white border-blue-400 group-hover:border-blue-600'
                       }`}
                     >
-                      {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                      {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                     </span>
                     <span>{dept}</span>
                   </button>
@@ -6823,10 +6883,10 @@ export default function PDCASheet({
                 <button
                   type="button"
                   onClick={() => setRespDeptFilters([])}
-                  className="inline-flex items-center gap-1 px-3 py-2 min-h-[36px] rounded-lg border border-blue-500 bg-white hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700 text-slate-600 text-[11px] font-semibold cursor-pointer transition-colors duration-150"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[48px] rounded-lg border border-blue-500 bg-white hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700 text-slate-600 text-base font-semibold cursor-pointer transition-colors duration-150"
                   title="Clear selected departments"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-4 h-4" />
                   <span>Clear ({respDeptFilters.length})</span>
                 </button>
               )}
@@ -6839,7 +6899,7 @@ export default function PDCASheet({
       <div ref={bodyScrollRef} className="pdca-body-scroll-container w-full min-w-0 flex-1 min-h-0 flex flex-col gap-2 overflow-x-hidden overflow-y-auto">
         {/* Monthly PDCA Status Analytics Graph */}
         <PDCAGraphSection
-          rows={rows}
+          rows={graphRowsForChart}
           currentDate={formDate}
           topic={topic}
           graphFilter={graphFilter}

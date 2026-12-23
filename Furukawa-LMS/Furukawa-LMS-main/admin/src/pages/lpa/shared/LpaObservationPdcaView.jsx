@@ -160,15 +160,21 @@ function LpaObservationPdcaView({
                           } catch { }
 
                           const isRowsLoaded = rows.length > 0;
-                          const activeCount = rows.filter(r =>
-                            Boolean(
-                              r.observation?.trim() ||
-                              r.lineArea?.trim() ||
-                              (Array.isArray(r.lineAreas) && r.lineAreas.some(l => l?.lineArea?.trim())) ||
-                              r.rootCause?.trim() ||
-                              r.counterMeasure?.trim()
-                            )
-                          ).length;
+                          const serverSummary = sh.summary || null;
+                          const hasServerSummary = Boolean(serverSummary && typeof serverSummary.totalRows === 'number');
+                          const isStatusLoading = Boolean(sh.isPendingLoad || (isPdcaLoading && !isRowsLoaded && !hasServerSummary));
+                          const activeCount = isRowsLoaded
+                            ? rows.filter(r =>
+                                Boolean(
+                                  r.observation?.trim() ||
+                                  r.lineArea?.trim() ||
+                                  (Array.isArray(r.lineAreas) && r.lineAreas.some(l => l?.lineArea?.trim())) ||
+                                  r.rootCause?.trim() ||
+                                  r.counterMeasure?.trim()
+                                )
+                              ).length
+                            : (serverSummary?.activeCount ?? 0);
+                          const displayTotalRows = isRowsLoaded ? rows.length : (serverSummary?.totalRows ?? 0);
 
                           return (
                             <tr key={sh.id} className="hover:bg-slate-50 transition-colors">
@@ -186,16 +192,20 @@ function LpaObservationPdcaView({
                               <td className="px-4 py-4 text-slate-700">{sh.unit || selectedUnit || 'Bawal'}</td>
                               <td className="px-4 py-4 text-slate-700">{sh.department || (activeSection === 'assembly' ? 'Assembly' : 'C&C')}</td>
                               <td className="px-4 py-4 text-slate-700">
-                                {isRowsLoaded ? (
+                                {isRowsLoaded || hasServerSummary ? (
                                   activeCount > 0 ? (
                                     <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                                      {activeCount} active observation{activeCount === 1 ? '' : 's'} ({rows.length} total rows)
+                                      {activeCount} active observation{activeCount === 1 ? '' : 's'} ({displayTotalRows} total rows)
                                     </span>
                                   ) : (
                                     <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-50 text-slate-600 border border-slate-200">
-                                      {rows.length || 10} rows (Click to add observations)
+                                      {displayTotalRows || 10} rows (Click to add observations)
                                     </span>
                                   )
+                                ) : isStatusLoading ? (
+                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 animate-pulse">
+                                    Loading observations...
+                                  </span>
                                 ) : (
                                   <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-50 text-slate-600 border border-slate-200">
                                     Click Open to load observations
@@ -204,7 +214,26 @@ function LpaObservationPdcaView({
                               </td>
                               <td className="px-4 py-4 text-slate-700">
                                 <div className="grid grid-cols-2 gap-1.5 min-w-[215px]">
-                                  {!isRowsLoaded ? (
+                                  {isStatusLoading ? (
+                                    <>
+                                      <span className="inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap animate-pulse">
+                                        <span>In-progress</span>
+                                        <span className="px-1.5 py-0.5 rounded bg-amber-100/80 text-amber-900 font-bold text-[10px] leading-none">...</span>
+                                      </span>
+                                      <span className="inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap animate-pulse">
+                                        <span>Done</span>
+                                        <span className="px-1.5 py-0.5 rounded bg-emerald-100/80 text-emerald-900 font-bold text-[10px] leading-none">...</span>
+                                      </span>
+                                      <span className="inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap animate-pulse">
+                                        <span>Delay</span>
+                                        <span className="px-1.5 py-0.5 rounded bg-rose-100/80 text-rose-900 font-bold text-[10px] leading-none">...</span>
+                                      </span>
+                                      <span className="inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap animate-pulse">
+                                        <span>Not-Started</span>
+                                        <span className="px-1.5 py-0.5 rounded bg-blue-100/80 text-blue-900 font-bold text-[10px] leading-none">...</span>
+                                      </span>
+                                    </>
+                                  ) : (!isRowsLoaded && !hasServerSummary) ? (
                                     <>
                                       <span className="inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
                                         <span>In-progress</span>
@@ -224,39 +253,42 @@ function LpaObservationPdcaView({
                                       </span>
                                     </>
                                   ) : (() => {
-                                    const sourceRows = rows.length > 0
-                                      ? rows
-                                      : resolvePDCASheetRows(sh, sh.isDefault ? (pdcaTopic?.sheet?.rows || []) : []);
-                                    const activeRows = (sourceRows || []).filter((r) =>
-                                      Boolean(
-                                        r?.observation?.trim() ||
-                                        r?.lineArea?.trim() ||
-                                        (Array.isArray(r?.lineAreas) && r.lineAreas.some((l) => l?.lineArea?.trim())) ||
-                                        r?.rootCause?.trim() ||
-                                        r?.counterMeasure?.trim() ||
-                                        r?.department?.trim() ||
-                                        r?.staffEmployee?.trim() ||
-                                        r?.date?.trim()
-                                      )
-                                    );
-                                    const statusSummary = getPDCASheetStatusSummary(activeRows, pdcaDate);
+                                    let statusSummary = serverSummary?.statusSummary;
+                                    if (isRowsLoaded) {
+                                      const sourceRows = rows.length > 0
+                                        ? rows
+                                        : resolvePDCASheetRows(sh, sh.isDefault ? (pdcaTopic?.sheet?.rows || []) : []);
+                                      const activeRows = (sourceRows || []).filter((r) =>
+                                        Boolean(
+                                          r?.observation?.trim() ||
+                                          r?.lineArea?.trim() ||
+                                          (Array.isArray(r?.lineAreas) && r.lineAreas.some((l) => l?.lineArea?.trim())) ||
+                                          r?.rootCause?.trim() ||
+                                          r?.counterMeasure?.trim() ||
+                                          r?.department?.trim() ||
+                                          r?.staffEmployee?.trim() ||
+                                          r?.date?.trim()
+                                        )
+                                      );
+                                      statusSummary = getPDCASheetStatusSummary(activeRows, pdcaDate);
+                                    }
                                     return (
                                       <>
                                         <span className="inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
                                           <span>In-progress</span>
-                                          <span className="px-1.5 py-0.5 rounded bg-amber-100/80 text-amber-900 font-bold text-[10px] leading-none">{statusSummary.inProgress}</span>
+                                          <span className="px-1.5 py-0.5 rounded bg-amber-100/80 text-amber-900 font-bold text-[10px] leading-none">{statusSummary?.inProgress ?? 0}</span>
                                         </span>
                                         <span className="inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
                                           <span>Done</span>
-                                          <span className="px-1.5 py-0.5 rounded bg-emerald-100/80 text-emerald-900 font-bold text-[10px] leading-none">{statusSummary.done}</span>
+                                          <span className="px-1.5 py-0.5 rounded bg-emerald-100/80 text-emerald-900 font-bold text-[10px] leading-none">{statusSummary?.done ?? 0}</span>
                                         </span>
                                         <span className="inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
                                           <span>Delay</span>
-                                          <span className="px-1.5 py-0.5 rounded bg-rose-100/80 text-rose-900 font-bold text-[10px] leading-none">{statusSummary.delay}</span>
+                                          <span className="px-1.5 py-0.5 rounded bg-rose-100/80 text-rose-900 font-bold text-[10px] leading-none">{statusSummary?.delay ?? 0}</span>
                                         </span>
                                         <span className="inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">
                                           <span>Not-Started</span>
-                                          <span className="px-1.5 py-0.5 rounded bg-blue-100/80 text-blue-900 font-bold text-[10px] leading-none">{statusSummary.notStarted}</span>
+                                          <span className="px-1.5 py-0.5 rounded bg-blue-100/80 text-blue-900 font-bold text-[10px] leading-none">{statusSummary?.notStarted ?? 0}</span>
                                         </span>
                                       </>
                                     );

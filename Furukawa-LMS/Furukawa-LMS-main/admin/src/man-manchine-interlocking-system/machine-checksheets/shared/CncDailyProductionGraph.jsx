@@ -75,6 +75,20 @@ function getSlotDurationHours(slotStr) {
   return diff > 0 ? diff / 60 : 1;
 }
 
+function resolveChartItemByPointer(event, containerEl, items) {
+  if (!event || !containerEl || !Array.isArray(items) || items.length === 0) return null;
+  const gridEl =
+    containerEl.querySelector('.recharts-cartesian-grid') ||
+    containerEl.querySelector('.recharts-surface');
+  if (!gridEl) return null;
+  const rect = gridEl.getBoundingClientRect();
+  if (!rect || rect.width <= 0) return null;
+  const relX = event.clientX - rect.left;
+  if (relX < 0 || relX > rect.width) return null;
+  const idx = Math.min(items.length - 1, Math.max(0, Math.floor((relX / rect.width) * items.length)));
+  return items[idx] || null;
+}
+
 function MachineAxisTick({ x, y, payload, modelByLabel }) {
   const label = payload?.value || '';
   const rawModel = modelByLabel?.get(label) || '';
@@ -511,6 +525,30 @@ export default function CncDailyProductionGraph({
     [chartData, selectedMachineNum]
   );
 
+  const shiftModalData = useMemo(() => {
+    if (!selectedMachine) return [];
+    return [
+      {
+        shiftId: 'A',
+        label: 'Shift A (06:00 - 14:30)',
+        activeValue: selectedMachine.shiftA,
+        activeTarget: selectedMachine.targetA,
+      },
+      {
+        shiftId: 'B',
+        label: 'Shift B (14:30 - 23:00)',
+        activeValue: selectedMachine.shiftB,
+        activeTarget: selectedMachine.targetB,
+      },
+      {
+        shiftId: 'C',
+        label: 'Shift C (23:00 - 06:00)',
+        activeValue: selectedMachine.shiftC,
+        activeTarget: selectedMachine.targetC,
+      },
+    ];
+  }, [selectedMachine]);
+
   const stats = useMemo(() => {
     let totalProd = 0;
     let onlineCount = 0;
@@ -720,8 +758,9 @@ export default function CncDailyProductionGraph({
               height: isFullScreen ? 390 : 380,
               cursor: 'pointer',
             }}
-            onClick={() => {
-              const num = hoveredMachineRef.current;
+            onClick={(e) => {
+              const hit = resolveChartItemByPointer(e, e.currentTarget, chartData);
+              const num = hit?.num ?? hoveredMachineRef.current;
               if (num != null) {
                 setSelectedHourlyShift(null);
                 setSelectedMachineNum(num);
@@ -742,17 +781,6 @@ export default function CncDailyProductionGraph({
                 }}
                 onMouseLeave={() => {
                   hoveredMachineRef.current = null;
-                }}
-                onClick={(chartState) => {
-                  const rawIdx = chartState?.activeTooltipIndex;
-                  const idx = rawIdx !== undefined && rawIdx !== null ? Number(rawIdx) : -1;
-                  const fromIdx = Number.isInteger(idx) && idx >= 0 ? chartData[idx]?.num : null;
-                  const fromPayload = chartState?.activePayload?.[0]?.payload?.num ?? null;
-                  const num = fromPayload ?? fromIdx ?? hoveredMachineRef.current;
-                  if (num != null) {
-                    setSelectedHourlyShift(null);
-                    setSelectedMachineNum(num);
-                  }
                 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
@@ -783,17 +811,6 @@ export default function CncDailyProductionGraph({
                   maxBarSize={48}
                   isAnimationActive={false}
                   cursor="pointer"
-                  onClick={(barData, index) => {
-                    const num =
-                      barData?.payload?.num ??
-                      barData?.num ??
-                      chartData[index]?.num ??
-                      hoveredMachineRef.current;
-                    if (num != null) {
-                      setSelectedHourlyShift(null);
-                      setSelectedMachineNum(num);
-                    }
-                  }}
                 >
                   {chartData.map((entry) => {
                     const met = entry.activeValue >= entry.activeTarget;
@@ -805,10 +822,6 @@ export default function CncDailyProductionGraph({
                         fill={met ? '#059669' : '#e11d48'}
                         stroke={isSelected ? '#0f172a' : 'none'}
                         strokeWidth={isSelected ? 2 : 0}
-                        onClick={() => {
-                          setSelectedHourlyShift(null);
-                          setSelectedMachineNum(entry.num);
-                        }}
                       />
                     );
                   })}
@@ -987,33 +1000,15 @@ export default function CncDailyProductionGraph({
             <div
               className="w-full h-[300px] cnc-chart-area"
               style={{ cursor: 'pointer' }}
-              onClick={() => {
-                const sid = hoveredShiftRef.current;
+              onClick={(e) => {
+                const hit = resolveChartItemByPointer(e, e.currentTarget, shiftModalData);
+                const sid = hit?.shiftId ?? hoveredShiftRef.current;
                 if (sid) openHourlyBreakup(sid, selectedMachine.label);
               }}
             >
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart
-                  data={[
-                    {
-                      shiftId: 'A',
-                      label: 'Shift A (06:00 - 14:30)',
-                      activeValue: selectedMachine.shiftA,
-                      activeTarget: selectedMachine.targetA,
-                    },
-                    {
-                      shiftId: 'B',
-                      label: 'Shift B (14:30 - 23:00)',
-                      activeValue: selectedMachine.shiftB,
-                      activeTarget: selectedMachine.targetB,
-                    },
-                    {
-                      shiftId: 'C',
-                      label: 'Shift C (23:00 - 06:00)',
-                      activeValue: selectedMachine.shiftC,
-                      activeTarget: selectedMachine.targetC,
-                    },
-                  ]}
+                  data={shiftModalData}
                   margin={{ top: 32, right: 24, left: 8, bottom: 8 }}
                   onMouseMove={(chartState) => {
                     const shiftIds = ['A', 'B', 'C'];
@@ -1025,15 +1020,6 @@ export default function CncDailyProductionGraph({
                   }}
                   onMouseLeave={() => {
                     hoveredShiftRef.current = null;
-                  }}
-                  onClick={(chartState) => {
-                    const shiftIds = ['A', 'B', 'C'];
-                    const rawIdx = chartState?.activeTooltipIndex;
-                    const idx = rawIdx !== undefined && rawIdx !== null ? Number(rawIdx) : -1;
-                    const fromIdx = Number.isInteger(idx) && idx >= 0 && idx < 3 ? shiftIds[idx] : null;
-                    const fromPayload = chartState?.activePayload?.[0]?.payload?.shiftId ?? null;
-                    const sid = fromPayload ?? fromIdx ?? hoveredShiftRef.current;
-                    if (sid) openHourlyBreakup(sid, selectedMachine.label);
                   }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
@@ -1062,26 +1048,12 @@ export default function CncDailyProductionGraph({
                     isAnimationActive={false}
                     cursor="pointer"
                     className="cursor-pointer"
-                    onClick={(barData, index) => {
-                      const shiftIds = ['A', 'B', 'C'];
-                      const sid =
-                        barData?.payload?.shiftId ??
-                        barData?.shiftId ??
-                        shiftIds[index] ??
-                        hoveredShiftRef.current;
-                      if (sid) openHourlyBreakup(sid, selectedMachine.label);
-                    }}
                   >
-                    {[
-                      { val: selectedMachine.shiftA, tgt: selectedMachine.targetA, key: 'A' },
-                      { val: selectedMachine.shiftB, tgt: selectedMachine.targetB, key: 'B' },
-                      { val: selectedMachine.shiftC, tgt: selectedMachine.targetC, key: 'C' },
-                    ].map((s) => (
+                    {shiftModalData.map((s) => (
                       <Cell
-                        key={s.key}
+                        key={s.shiftId}
                         cursor="pointer"
-                        fill={s.val >= s.tgt ? '#059669' : '#e11d48'}
-                        onClick={() => openHourlyBreakup(s.key, selectedMachine.label)}
+                        fill={s.activeValue >= s.activeTarget ? '#059669' : '#e11d48'}
                       />
                     ))}
                     <LabelList

@@ -177,7 +177,7 @@ test('6. createBlankCcSheet dynamically expands legend merges to lastCol without
 
 test('7. C&C check sheet sticky header CSS rules ensure stable 48px/26px heights and alignment', async () => {
   const fs = await import('node:fs');
-  const cssSource = fs.readFileSync(new URL('../../components/lpa/ccSheet.css', import.meta.url), 'utf-8');
+  const cssSource = fs.readFileSync(new URL('../../components/lpacss/ccSheet.css', import.meta.url), 'utf-8');
   assert.ok(cssSource.includes('tr.cc-header-row-2'));
   assert.ok(cssSource.includes('height: 48px !important'));
   assert.ok(cssSource.includes('tr.cc-header-row-3'));

@@ -303,7 +303,7 @@ test('13. Area column width is reduced to 40px and supports wrapping', async () 
 
 test('14. Centered Score column output and styling rules', async () => {
   const fs = await import('fs');
-  const css = fs.readFileSync(new URL('../../components/lpa/assemblySheet.css', import.meta.url), 'utf-8');
+  const css = fs.readFileSync(new URL('../../components/lpacss/assemblySheet.css', import.meta.url), 'utf-8');
 
   // Verify score column centering CSS classes
   assert.ok(css.includes('.assembly-score-cell'));
@@ -348,7 +348,7 @@ test('16. Assembly Legend section layout and formatting', async () => {
 
   // Verify CSS ensures horizontal orientation for legend
   const fs = await import('fs');
-  const css = fs.readFileSync(new URL('../../components/lpa/assemblySheet.css', import.meta.url), 'utf-8');
+  const css = fs.readFileSync(new URL('../../components/lpacss/assemblySheet.css', import.meta.url), 'utf-8');
   assert.ok(css.includes('.assembly-legend-cell'));
   assert.ok(css.includes('writing-mode: horizontal-tb !important;'));
 });
@@ -356,7 +356,7 @@ test('16. Assembly Legend section layout and formatting', async () => {
 test('17. LPA Assembly Form - Header layout matches reference drawing structure', async () => {
   const fs = await import('fs');
   const sheetSource = fs.readFileSync(new URL('../../components/lpa/AssemblySheet.jsx', import.meta.url), 'utf-8');
-  const cssSource = fs.readFileSync(new URL('../../components/lpa/assemblySheet.css', import.meta.url), 'utf-8');
+  const cssSource = fs.readFileSync(new URL('../../components/lpacss/assemblySheet.css', import.meta.url), 'utf-8');
 
   // Verify structure in JSX
   assert.ok(sheetSource.includes('assembly-form-header-box'), 'Contains assembly-form-header-box container');
@@ -496,7 +496,7 @@ test('21. createBlankAssemblySheet creates dynamic columns for multiple levels (
 });
 
 test('22. Table header row is fixed / sticky with the screen while scrolling', () => {
-  const cssSource = fs.readFileSync(new URL('../../components/lpa/assemblySheet.css', import.meta.url), 'utf-8');
+  const cssSource = fs.readFileSync(new URL('../../components/lpacss/assemblySheet.css', import.meta.url), 'utf-8');
   assert.ok(cssSource.includes('.assembly-audit-table thead'));
   assert.ok(cssSource.includes('position: sticky'));
   assert.ok(cssSource.includes('.assembly-sticky-th'));
@@ -612,7 +612,7 @@ test('26. Multi-shift columns under Level 3 and same-day data merging', () => {
 });
 
 test('27. Assembly Form Legend UI fix: complete cell borders and enlarged readable typography', () => {
-  const cssSource = fs.readFileSync(new URL('../../components/lpa/assemblySheet.css', import.meta.url), 'utf-8');
+  const cssSource = fs.readFileSync(new URL('../../components/lpacss/assemblySheet.css', import.meta.url), 'utf-8');
   // Row 40 top border
   assert.ok(cssSource.includes('border-top: 2px solid #0f172a !important'));
   // Legend cells have solid borders

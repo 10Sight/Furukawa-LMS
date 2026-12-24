@@ -10,8 +10,8 @@ import { fetchPdcaSections } from '@components/pdca/CascadingLineAreaSelect.jsx'
 import { VERIFIED_SECTION_MASTER } from '@pages/pdca/data/pdcaSections';
 import { VERIFIED_EMPLOYEE_MASTER } from '@pages/pdca/data/pdcaEmployees';
 import pdcaApi from '@/services/api/pdcaApi';
-import './assemblySheet.css';
-import './ccSheet.css';
+import '../lpacss/assemblySheet.css';
+import '../lpacss/ccSheet.css';
 
 export default function CcSheet({
   sheet: rawSheet,

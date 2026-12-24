@@ -4487,19 +4487,8 @@ export default function PDCASheet({
       const d = findEmployeeDepartment(row.staffEmployee, dbEmployees) || findEmployeeDepartment(row.staffEmployee, VERIFIED_EMPLOYEE_MASTER);
       if (d && d !== 'CFT') depts.add(d);
     }
-    if (isLpaObservationSheet && isActivePDCARow(row)) {
-      const rowDeptValues = Array.isArray(row.departments) && row.departments.length > 0
-        ? row.departments
-        : (row.department && typeof row.department === 'string' ? row.department.split(/[,;/]/) : []);
-      rowDeptValues.forEach((d) => {
-        if (d && typeof d === 'string') {
-          const trimmed = d.trim();
-          if (trimmed && trimmed !== 'CFT') depts.add(trimmed);
-        }
-      });
-    }
     return Array.from(depts);
-  }, [dbEmployees, isLpaObservationSheet]);
+  }, [dbEmployees]);
 
   // Responsible Person Department Column Header multi-select filter state
   const [respDeptFilters, setRespDeptFilters] = useState([]);

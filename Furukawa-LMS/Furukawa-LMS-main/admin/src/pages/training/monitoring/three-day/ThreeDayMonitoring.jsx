@@ -384,7 +384,7 @@ const ThreeDayMonitoring = () => {
         const operatorCode = sheetOperator?.empId;
 
         return createPortal(
-            <div ref={setFullScreenScrollEl} className="fixed inset-0 z-50 bg-slate-100 overflow-auto w-screen h-screen animate-in fade-in duration-200">
+            <div ref={setFullScreenScrollEl} className="sheet-fullscreen-portal print-visible fixed inset-0 z-50 bg-slate-100 overflow-auto w-screen h-screen animate-in fade-in duration-200 print:static print:w-auto print:h-auto print:overflow-visible print:bg-white">
                 {/* Grows to the widest sheet so the header bar spans the whole horizontal scroll */}
                 <div className="min-w-full w-max min-h-full flex flex-col">
                     <div ref={setFullScreenHeaderEl} className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm print:hidden">

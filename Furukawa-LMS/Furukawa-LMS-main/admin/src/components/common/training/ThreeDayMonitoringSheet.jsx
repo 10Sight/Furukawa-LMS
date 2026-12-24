@@ -1,9 +1,12 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useSelector } from 'react-redux';
 import { useNavigate, useLocation } from 'react-router-dom';
 import axiosInstance from "@/services/requests/axiosInstance.js";
 import useRevisionInfo from "@/hooks/useRevisionInfo.js";
+import useMonitoringSheetPrint from "@/hooks/useMonitoringSheetPrint.js";
+import { buildThreeDayPrintCopy } from "@/utils/monitoringSheetPrint.js";
+import "./monitoringSheetPrint.css";
 import { toast } from "sonner";
 import { exportToExcel } from "@/utils/exportHelper.js";
 import { cn } from "@/utils/classNames.js";
@@ -147,6 +150,9 @@ const ThreeDayMonitoringSheet = ({
     const isOwner = !!studentId && String(authUser?.id || authUser?._id) === String(studentId);
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
+
+    const sheetRef = useRef(null);
+    useMonitoringSheetPrint(sheetRef, buildThreeDayPrintCopy);
 
     const [zoom, setZoom] = useState(readStoredZoom);
     const handleZoomChange = (value) => {
@@ -1210,7 +1216,11 @@ const ThreeDayMonitoringSheet = ({
                 )}
 
                 {/* --sheet-zoom lets zoomed descendants undo the scaling on page-level lengths (sticky top) */}
-                <div className="print:![zoom:1]" style={{ zoom, '--sheet-zoom': zoom }}>
+                <div
+                    ref={sheetRef}
+                    data-print-caption={`${headerInfo.employeeName || ""} (${headerInfo.employeeCode || "-"}) · 3-Day Effectiveness Check`}
+                    style={{ zoom, '--sheet-zoom': zoom }}
+                >
                 <CardHeader className="border-t">
                     <div className="flex flex-col gap-1">
                         <div className="flex items-center gap-2">
@@ -1219,7 +1229,7 @@ const ThreeDayMonitoringSheet = ({
                             </Badge>
                             {isLocked && <Badge variant="outline" className="text-[9px] text-orange-600 border-orange-200 bg-orange-50 h-fit">View Only</Badge>}
                         </div>
-                        <div className="text-left">
+                        <div data-print-part="title" className="text-left">
                             <CardTitle className="text-lg font-bold uppercase tracking-wider">ASSOCIATE EFFECTIVENESS CHECK SHEET</CardTitle>
                             <p className="text-[10px] font-bold mt-0.5">(WORKING IN {headerInfo.dept || "DEPARTMENT / SECTION"})</p>
                         </div>
@@ -1227,7 +1237,7 @@ const ThreeDayMonitoringSheet = ({
                 </CardHeader>
 
                 <CardContent className="p-0">
-                    <div className="border-black border mb-6 text-[13px] m-4 min-w-max">
+                    <div data-print-part="header" className="border-black border mb-6 text-[13px] m-4 min-w-max">
                         {[
                             { label: "Employee Name", field: "employeeName" },
                             { label: "Employee Code", field: "employeeCode" },
@@ -1314,7 +1324,7 @@ const ThreeDayMonitoringSheet = ({
                     )}
 
                     {/* Main Monitoring Table */}
-                    <div className="ml-[15px] border-l border-t border-black min-w-max">
+                    <div data-print-part="grid" className="ml-[15px] border-l border-t border-black min-w-max">
                         <table className="w-full border-collapse text-[12px]">
                             {/* Frozen for vertical scroll beneath the full-screen header (--sheet-sticky-top is set
                                 by the page to that header's height, divided by the sheet zoom so it isn't scaled with the sheet). Collapsed grid borders don't travel with a
@@ -1345,7 +1355,7 @@ const ThreeDayMonitoringSheet = ({
                                                         title={`Complete Day ${dayIdx - 1} to unlock Day ${dayIdx}`}
                                                     >
                                                         <span>Day-{dayIdx}</span>
-                                                        <span className="text-[11px] text-gray-400 font-normal italic flex items-center justify-center gap-1">
+                                                        <span data-print-hide className="text-[11px] text-gray-400 font-normal italic flex items-center justify-center gap-1">
                                                             <Lock className="h-3 w-3" /> Locked
                                                         </span>
                                                     </div>
@@ -1354,7 +1364,7 @@ const ThreeDayMonitoringSheet = ({
                                                         <PopoverTrigger asChild>
                                                             <div className="flex flex-col items-center justify-center cursor-pointer hover:bg-gray-100 h-full w-full py-1">
                                                                 <span>Day-{dayIdx}</span>
-                                                                <span className={`text-[12px] ${val ? 'text-blue-700 underline decoration-dotted' : 'text-gray-400 font-normal italic'}`}>
+                                                                <span data-print-hide={val ? undefined : true} className={`text-[12px] ${val ? 'text-blue-700 underline decoration-dotted' : 'text-gray-400 font-normal italic'}`}>
                                                                     ({val || "Click to set date"})
                                                                 </span>
                                                             </div>
@@ -1732,7 +1742,7 @@ const ThreeDayMonitoringSheet = ({
                                     });
                                 })}
                                 {/* Attendance Row */}
-                                <tr>
+                                <tr data-print-part="attendance-row">
                                     <td className={`border-r border-b border-black p-2 text-center font-bold text-[13px] ${FROZEN_SNO} bg-white`} rowSpan={5}>6</td>
                                     <td className={`border-r border-b border-black p-2 font-bold uppercase whitespace-pre-line text-[12px] text-center leading-snug break-words align-top ${FROZEN_PARAM} bg-white`} rowSpan={5}>ATTENDANCE</td>
                                     <td className={`${FROZEN_CHECK} border-r border-b border-black p-2 font-bold text-[12px] bg-white`}>Total no. of Monitoring day's :</td>
@@ -1831,9 +1841,9 @@ const ThreeDayMonitoringSheet = ({
                                     </td>
                                 </tr>
                                 {/* Bottom Layout integrated into main table */}
-                                <tr>
+                                <tr data-print-part="summary-row">
                                     <td className="border-r border-b border-black p-0 bg-white" colSpan={38}>
-                                        <div className="h-6 w-full"></div>
+                                        <div data-print-hide className="h-6 w-full"></div>
                                         {/* Overall Score Assessment Table */}
                                         <div className="flex justify-between items-start w-full pr-8">
                                             <div className="border-y border-r border-black text-[12px] w-[65%] flex-none">
@@ -1928,7 +1938,7 @@ const ThreeDayMonitoringSheet = ({
 
                                             {/* Signatures and Remarks Section */}
                                             <div className="w-[32%] border border-black p-4 flex flex-col justify-between text-[11px] uppercase font-bold bg-white mr-4">
-                                                <div className="flex justify-between h-[150px]">
+                                                <div data-print-signoffs className="flex justify-between h-[150px]">
                                                     {/* Checked By */}
                                                     <div className="flex flex-col justify-between items-center text-center">
                                                         <span className="font-bold whitespace-nowrap">Checked By:-</span>
@@ -2008,7 +2018,7 @@ const ThreeDayMonitoringSheet = ({
                                             <div className="w-1/4">{revisionInfo.docNo}</div>
                                             <div className="w-1/4 text-center">Rev No {revisionInfo.revNo}</div>
                                             <div className="w-1/4 text-center">Issue Date: {revisionInfo.issueDate || revisionInfo.revDate}</div>
-                                            <div className="w-1/4 text-right">PG: 1 OF 1</div>
+                                            <div data-print-hide className="w-1/4 text-right">PG: 1 OF 1</div>
                                         </div>
                                     </td>
                                 </tr>

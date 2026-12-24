@@ -72,3 +72,26 @@ export const rotatedBounds = (width, height, degrees) => {
     const cos = Math.abs(Math.cos(t)), sin = Math.abs(Math.sin(t));
     return { width: width * cos + height * sin, height: width * sin + height * cos };
 };
+
+/**
+ * A resize gesture's change in size with the box's proportions kept: it follows
+ * whichever side was pulled further, and neither side ends up under `minSize`.
+ * @param {{ dw: number, dh: number }} delta along the box's own width and height
+ * @returns {{ dw: number, dh: number }}
+ */
+export const lockAspect = (width, height, { dw, dh }, minSize = 1) => {
+    const byWidth = dw / width, byHeight = dh / height;
+    const pulled = Math.abs(byWidth) >= Math.abs(byHeight) ? byWidth : byHeight;
+    const scale = Math.max(1 + pulled, minSize / width, minSize / height);
+    return { dw: width * (scale - 1), dh: height * (scale - 1) };
+};
+
+/**
+ * `media` as one viewer has resized it: `sizes` maps an item's id to what replaces its
+ * saved geometry (`width`, `height`, and for a rotated item its anchor). The saved
+ * items aren't touched; `media` itself is returned when none of them is resized.
+ */
+export const withViewSizes = (media, sizes) => {
+    if (!sizes || !media.some((item) => sizes[item.id])) return media;
+    return media.map((item) => (sizes[item.id] ? { ...item, ...sizes[item.id] } : item));
+};

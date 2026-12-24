@@ -1,13 +1,16 @@
 import React, { useState, useEffect, useMemo, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import useRevisionInfo from "@/hooks/useRevisionInfo.js";
+import useMonitoringSheetPrint from "@/hooks/useMonitoringSheetPrint.js";
+import { buildTenCyclePrintCopy } from "@/utils/monitoringSheetPrint.js";
+import "@/components/common/training/monitoringSheetPrint.css";
 import { useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { Card, CardContent } from "@/components/common/ui/card.jsx";
 import { Badge } from "@/components/common/ui/badge.jsx";
 import { Button } from "@/components/common/ui/button.jsx";
 import { Input } from "@/components/forms/primitives/input.jsx";
-import { Plus, Trash2, Loader2, Save, Download, CheckCircle, XCircle, Pencil, PenLine, Edit2, ArrowLeft, CalendarDays, Minus } from "lucide-react";
+import { Plus, Trash2, Loader2, Save, Download, CheckCircle, XCircle, Pencil, PenLine, Edit2, ArrowLeft, CalendarDays, Minus, Printer } from "lucide-react";
 import axiosInstance from "@/services/requests/axiosInstance.js";
 import { exportToExcel } from "@/utils/exportHelper.js";
 import { toast } from "sonner";
@@ -411,10 +414,14 @@ const Cycle10 = () => {
     const [rowPage, setRowPage] = useState(1);
     const totalRowPages = Math.max(1, Math.ceil(rows.length / ROWS_PER_PAGE));
     const currentRowPage = Math.min(rowPage, totalRowPages);
-    const rowOffset = (currentRowPage - 1) * ROWS_PER_PAGE;
+    // Printing needs every row, not just the page on screen.
+    const [showAllRows, setShowAllRows] = useState(false);
+    const sheetRef = useRef(null);
+    useMonitoringSheetPrint(sheetRef, buildTenCyclePrintCopy, setShowAllRows);
+    const rowOffset = showAllRows ? 0 : (currentRowPage - 1) * ROWS_PER_PAGE;
     const pagedRows = useMemo(
-        () => rows.slice(rowOffset, rowOffset + ROWS_PER_PAGE),
-        [rows, rowOffset]
+        () => (showAllRows ? rows : rows.slice(rowOffset, rowOffset + ROWS_PER_PAGE)),
+        [rows, rowOffset, showAllRows]
     );
 
     const getAvailableFormTypes = () => {
@@ -1035,18 +1042,22 @@ const Cycle10 = () => {
         return { label: 'DRAFT', color: 'bg-slate-500', icon: null, by: null };
     };
 
-    const renderFullScreenHeader = () => {
-        const status = currentSheet ? getSheetStatus(currentSheet) : null;
+    // Which sheet this is, e.g. "Dept: Assembly", "Line: L4" - header badges and print caption.
+    const getSheetMetaLabels = () => {
         const sectionName = selectedSectionFilter && sections.find(s => String(s._id || s.id) === selectedSectionFilter)?.name;
         const lineName = selectedLineFilter && lines.find(l => String(l._id || l.id) === selectedLineFilter)?.name;
         const subSectionName = selectedSubSectionFilter && subSections.find(ss => String(ss._id || ss.id) === selectedSubSectionFilter)?.name;
-        const metaBadges = [
+        return [
             currentDepartmentName && `Dept: ${currentDepartmentName}`,
             sectionName && `Sec: ${sectionName}`,
             lineName && `Line: ${lineName}`,
             subSectionName && `Sub-Sec: ${subSectionName}`,
             createdDate && `Created: ${createdDate}`,
         ].filter(Boolean);
+    };
+
+    const renderFullScreenHeader = () => {
+        const status = currentSheet ? getSheetStatus(currentSheet) : null;
         const formTypeLabel = formType === "form3" ? "10 Cycle (Assembly)" : formType === "form2" ? "Form 2 (Text Observations)" : "Form 1 (Standard Checkbox)";
 
         // Solid background, not backdrop-blur: blurring a sheet-wide sticky bar re-renders it on every scroll frame.
@@ -1072,7 +1083,7 @@ const Cycle10 = () => {
                                     <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 text-[10px] font-bold px-1.5 py-0">
                                         {formTypeLabel}
                                     </Badge>
-                                    {metaBadges.map(label => (
+                                    {getSheetMetaLabels().map(label => (
                                         <Badge key={label} variant="outline" className="bg-slate-50 text-slate-600 border-slate-200 text-[10px] font-semibold px-1.5 py-0">
                                             {label}
                                         </Badge>
@@ -1150,6 +1161,9 @@ const Cycle10 = () => {
                                 <Download className="mr-2 h-4 w-4" />
                                 Export
                             </Button>
+                            <Button variant="outline" className="h-9 gap-2" onClick={() => window.print()} disabled={loading}>
+                                <Printer className="w-4 h-4" /> Print
+                            </Button>
                             {isEditMode && (
                                 <>
                                     <div className="h-7 w-px bg-slate-200" />
@@ -1174,7 +1188,7 @@ const Cycle10 = () => {
 
     // ─── Shared approval footer (used by all three form types) ────────────────
     const renderApprovalFooter = () => (
-        <>
+        <div data-print-part="log-approval">
             <div className="mt-4 grid grid-cols-3 text-[10px] font-bold text-center border-t border-black pt-4 gap-4">
                 <div className="space-y-2">
                     <div className="uppercase">Checked By</div>
@@ -1276,7 +1290,7 @@ const Cycle10 = () => {
                     </div>
                 ) : null;
             })()}
-        </>
+        </div>
     );
 
     return (
@@ -1533,7 +1547,7 @@ const Cycle10 = () => {
                 {isFullScreenSheet && createPortal(
                     <div
                         ref={setFullScreenScrollEl}
-                        className="fixed inset-0 z-50 bg-slate-100 overflow-auto overscroll-contain w-screen h-screen animate-in fade-in duration-200 print:static print:w-auto print:h-auto print:overflow-visible print:bg-white"
+                        className="sheet-fullscreen-portal print-visible fixed inset-0 z-50 bg-slate-100 overflow-auto overscroll-contain w-screen h-screen animate-in fade-in duration-200 print:static print:w-auto print:h-auto print:overflow-visible print:bg-white"
                     >
                         {/* Grows to the widest sheet so the header bar spans the whole horizontal scroll */}
                         <div className="min-w-full w-max min-h-full flex flex-col">
@@ -1541,7 +1555,9 @@ const Cycle10 = () => {
 
                             <div className="p-4 sm:p-6 pb-20 print:p-0">
                                 <div
-                                    className="bg-white border border-slate-300 rounded-xl p-6 shadow-sm space-y-4 print:border-none print:shadow-none print:rounded-none print:p-0 print:![zoom:1]"
+                                    ref={loading ? null : sheetRef}
+                                    data-print-caption={["10 Cycle Check Sheet", ...getSheetMetaLabels()].join(" · ")}
+                                    className="bg-white border border-slate-300 rounded-xl p-6 shadow-sm space-y-4"
                                     style={{ zoom }}
                                 >
                         {loading ? (
@@ -1549,7 +1565,7 @@ const Cycle10 = () => {
                         ) : (
                             <>
                                 {/* Sheet header */}
-                                <div className="flex flex-col space-y-2 mb-4">
+                                <div data-print-part="log-header" className="flex flex-col space-y-2 mb-4">
                                     <div className="flex justify-between items-center border-b-2 border-black pb-1 relative mt-6">
                                         <h1 className="text-xl font-bold uppercase w-full text-center">
                                             10 CYCLE CHECK MONITORING SHEET ( Existing Operators )
@@ -1619,7 +1635,7 @@ const Cycle10 = () => {
                                     </div>
                                 </div>
 
-                                <div className="border-2 border-black">
+                                <div data-print-part="log" className="border-2 border-black">
                                     {formType === 'form1' ? (
                                         /* FORM 1: Checkbox Style with Dropdowns */
                                         <div style={{ minWidth: `${sheetTableWidth}px` }}>
@@ -1788,7 +1804,7 @@ const Cycle10 = () => {
                                             </table>
                                             {renderRowPagination()}
 
-                                            <div className="mt-4 p-2 border-t-2 border-black grid grid-cols-1 md:grid-cols-4 gap-4 text-[9px]">
+                                            <div data-print-part="log-legend" className="mt-4 p-2 border-t-2 border-black grid grid-cols-1 md:grid-cols-4 gap-4 text-[9px]">
                                                 <div className="border border-gray-300 p-2 rounded">
                                                     <h3 className="font-bold border-b border-black mb-1">Note :-</h3>
                                                     <p>If any abnormality found which is related to Man, Machine, SOP & other then write it in remark section.</p>
@@ -1826,7 +1842,7 @@ const Cycle10 = () => {
                                     ) : formType === 'form2' ? (
                                         /* FORM 2: Complete Monitoring Sheet (Markings + Observations) */
                                         <div style={{ minWidth: `${sheetTableWidth}px` }}>
-                                            <div className="flex justify-between items-center border-b-2 border-black pb-1 relative mb-2">
+                                            <div data-print-part="log-title" className="flex justify-between items-center border-b-2 border-black pb-1 relative mb-2">
                                                 <h1 className="text-xl font-bold uppercase w-full text-center">
                                                     10 CYCLE CHECK MONITORING SHEET ( Complete )
                                                 </h1>
@@ -1975,7 +1991,7 @@ const Cycle10 = () => {
                                             </table>
                                             {renderRowPagination()}
 
-                                            <div className="mt-4 p-2 border-t-2 border-black grid grid-cols-1 md:grid-cols-4 gap-4 text-[9px]">
+                                            <div data-print-part="log-legend" className="mt-4 p-2 border-t-2 border-black grid grid-cols-1 md:grid-cols-4 gap-4 text-[9px]">
                                                 <div className="border border-gray-300 p-2 rounded">
                                                     <h3 className="font-bold border-b border-black mb-1">Note :-</h3>
                                                     <p>If any abnormality found which is related to Man, Machine, SOP & other then write it in remark section.</p>
@@ -2013,7 +2029,7 @@ const Cycle10 = () => {
                                     ) : (
                                         /* FORM 3: Numerical 10 Cycle Sheet */
                                         <div style={{ minWidth: `${sheetTableWidth}px` }}>
-                                            <div className="flex justify-between items-center border-b-2 border-black pb-1 relative mb-2">
+                                            <div data-print-part="log-title" className="flex justify-between items-center border-b-2 border-black pb-1 relative mb-2">
                                                 <h1 className="text-xl font-bold uppercase w-full text-center">
                                                     10 CYCLE CHECK MONITORING SHEET ( Numerical )
                                                 </h1>
@@ -2167,7 +2183,7 @@ const Cycle10 = () => {
                                             </table>
                                             {renderRowPagination()}
 
-                                            <div className="mt-4 p-2 border-t-2 border-black grid grid-cols-1 md:grid-cols-4 gap-4 text-[9px]">
+                                            <div data-print-part="log-legend" className="mt-4 p-2 border-t-2 border-black grid grid-cols-1 md:grid-cols-4 gap-4 text-[9px]">
                                                 <div className="border border-gray-300 p-2 rounded">
                                                     <h3 className="font-bold border-b border-black mb-1">Note :-</h3>
                                                     <p>If any abnormality found which is related to Man, Machine, SOP & other then write it in remark section.</p>

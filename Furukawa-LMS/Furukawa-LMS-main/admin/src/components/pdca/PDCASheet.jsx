@@ -2607,10 +2607,16 @@ export default function PDCASheet({
       }
       hasLoadedFullSheetRef.current = !savedSheet.isPartial;
       if (savedSheet.isPartial) {
-        if (Array.isArray(savedSheet.graphRows) && savedSheet.graphRows.length > 0) {
+        const hasGraphRows = Array.isArray(savedSheet.graphRows) && savedSheet.graphRows.length > 0;
+        const hasGraphDeptFields = hasGraphRows && savedSheet.graphRows.some(
+          (g) => g && ('responsiblePersonDept' in g || 'respDeptsByUnit' in g)
+        );
+        if (hasGraphRows) {
           setServerGraphRows(savedSheet.graphRows);
         } else {
           setServerGraphRows(null);
+        }
+        if (!hasGraphDeptFields) {
           pdcaApi.getSheet(topic.id).then((fullSheet) => {
             if (!active || !fullSheet || !Array.isArray(fullSheet.rows)) return;
             setServerGraphRows(fullSheet.rows.map((r, idx) => ({

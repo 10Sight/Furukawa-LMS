@@ -33,7 +33,8 @@ import {
   Mail,
   Lock,
   Clock,
-  Video
+  Video,
+  Loader2
 } from 'lucide-react';
 import ImageEditorModal from './ImageEditorModal';
 import FileUploadSelectionModal from './FileUploadSelectionModal';
@@ -2561,9 +2562,26 @@ export default function PDCASheet({
   }, [remarksWidth, colScope]);
 
   const [isHydratingSheet, setIsHydratingSheet] = useState(false);
+  const [loadingProgress, setLoadingProgress] = useState(0);
   const [serverDoneCount, setServerDoneCount] = useState(0);
   const [serverGraphRows, setServerGraphRows] = useState(null);
   const hasLoadedFullSheetRef = useRef(false);
+
+  useEffect(() => {
+    if (!isHydratingSheet) {
+      setLoadingProgress(0);
+      return undefined;
+    }
+    setLoadingProgress(12);
+    const interval = setInterval(() => {
+      setLoadingProgress((prev) => {
+        if (prev >= 92) return prev;
+        const step = Math.max(1, Math.round((92 - prev) * 0.18));
+        return Math.min(92, prev + step);
+      });
+    }, 180);
+    return () => clearInterval(interval);
+  }, [isHydratingSheet]);
 
   // Load saved sheet from backend on mount or when topic ID changes
   useEffect(() => {
@@ -2576,7 +2594,13 @@ export default function PDCASheet({
     const initialParams = isLpaObservationSheet && !showDoneRows
       ? { limit: 200, excludeDone: true }
       : {};
-    pdcaApi.getSheet(topic.id, initialParams).then(savedSheet => {
+    pdcaApi.getSheet(topic.id, initialParams, {
+      onDownloadProgress: (progressEvent) => {
+        if (!active || !progressEvent?.total) return;
+        const pct = Math.min(95, Math.round((progressEvent.loaded * 95) / progressEvent.total));
+        setLoadingProgress((prev) => Math.max(prev, pct));
+      }
+    }).then(savedSheet => {
       if (!active || !savedSheet) return;
       if (typeof savedSheet.doneCount === 'number') {
         setServerDoneCount(savedSheet.doneCount);
@@ -2603,7 +2627,14 @@ export default function PDCASheet({
               lineArea: (r.lineArea || (Array.isArray(r.lineAreas) && r.lineAreas.some(l => l?.lineArea))) ? '1' : '',
               department: r.department ? '1' : '',
               staffName: (r.staffName || (Array.isArray(r.staffEmployees) && r.staffEmployees.some(e => e?.name || e?.fullName))) ? '1' : '',
-              staffEmployee: r.staffEmployee ? '1' : '',
+              staffEmployee: r.staffEmployee || '',
+              respUnits: r.respUnits,
+              respUnit: r.respUnit,
+              respDeptsByUnit: r.respDeptsByUnit,
+              responsiblePersonDept: r.responsiblePersonDept,
+              staffEmployees: Array.isArray(r.staffEmployees)
+                ? r.staffEmployees.map((e) => ({ unit: e?.unit || '', department: e?.department || '' }))
+                : [],
               imageBefore: (r.imageBefore || (Array.isArray(r.imagesBefore) && r.imagesBefore.length > 0)) ? '1' : '',
               imageAfter: (r.imageAfter || (Array.isArray(r.imagesAfter) && r.imagesAfter.length > 0)) ? '1' : '',
             })));
@@ -4604,6 +4635,11 @@ export default function PDCASheet({
       getRowResponsibleDepartments(r).forEach((d) => set.add(d));
     });
     if (isLpaObservationSheet) {
+      if (Array.isArray(serverGraphRows)) {
+        serverGraphRows.forEach((r) => {
+          getRowResponsibleDepartments(r).forEach((d) => set.add(d));
+        });
+      }
       companionRawSheets.forEach(({ rawRows }) => {
         rawRows.forEach((r) => {
           getRowResponsibleDepartments(r).forEach((d) => set.add(d));
@@ -4619,7 +4655,7 @@ export default function PDCASheet({
       }
     }
     return Array.from(set);
-  }, [rows, companionRawSheets, getRowResponsibleDepartments, isLpaObservationSheet, companionLpaPdcaSheets]);
+  }, [rows, serverGraphRows, companionRawSheets, getRowResponsibleDepartments, isLpaObservationSheet, companionLpaPdcaSheets]);
 
   const filteredDeptOptions = useMemo(() => {
     if (!deptFilterSearch.trim()) return allDepartmentOptions;
@@ -6643,6 +6679,37 @@ export default function PDCASheet({
 
   return (
     <div className="pdca-form-root w-full min-w-0 flex-1 flex flex-col min-h-0 space-y-2 animate-in fade-in duration-150">
+      {isHydratingSheet && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/25 backdrop-blur-[2px]"
+          role="status"
+          aria-live="polite"
+          aria-label={`Loading sheet data ${loadingProgress}%`}
+        >
+          <div className="w-full max-w-md mx-4 rounded-2xl border border-slate-200 bg-white px-7 py-6 shadow-2xl">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex-shrink-0">
+                <Loader2 className="w-5 h-5 animate-spin" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-slate-800 leading-tight">Loading sheet data...</p>
+                <p className="text-xs text-slate-500 mt-0.5">Please wait while observations are synced</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="h-3 flex-1 rounded-full bg-slate-100 border border-slate-200/80 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-blue-500 to-blue-600 transition-all duration-200 ease-out"
+                  style={{ width: `${loadingProgress}%` }}
+                />
+              </div>
+              <span className="text-sm font-bold text-blue-700 tabular-nums min-w-[3.2rem] text-right">
+                {loadingProgress}%
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Control Bar: Back Button, Save, Calendar Date, Excel Export, Search & Add Row (Frozen with screen) */}
       <div className="sticky top-0 shrink-0 z-50 w-full min-w-0 bg-white rounded-xl border border-[#D5DCE5] shadow-[0_2px_8px_rgba(0,0,0,0.08)]">
         {/* Control Toolbar */}
@@ -6677,12 +6744,6 @@ export default function PDCASheet({
               <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-300 text-blue-800 text-xs font-bold shadow-2xs">
                 <User className="w-3.5 h-3.5 text-blue-600" />
                 <span>Responsible Staff Mode</span>
-              </span>
-            )}
-            {isHydratingSheet && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold">
-                <span className="h-2 w-2 rounded-full bg-blue-600 animate-ping" />
-                <span>Loading sheet data...</span>
               </span>
             )}
             {effectiveReadOnly && (
@@ -6738,7 +6799,13 @@ export default function PDCASheet({
                   if (nextShow && isLpaObservationSheet && !hasLoadedFullSheetRef.current && topic?.id) {
                     setIsHydratingSheet(true);
                     try {
-                      const fullSheet = await pdcaApi.getSheet(topic.id);
+                      const fullSheet = await pdcaApi.getSheet(topic.id, {}, {
+                        onDownloadProgress: (progressEvent) => {
+                          if (!progressEvent?.total) return;
+                          const pct = Math.min(95, Math.round((progressEvent.loaded * 95) / progressEvent.total));
+                          setLoadingProgress((prev) => Math.max(prev, pct));
+                        }
+                      });
                       if (fullSheet && Array.isArray(fullSheet.rows) && fullSheet.rows.length > 0) {
                         const normalizedFull = fullSheet.rows.map(normalizeRow);
                         const dirtyIds = recomputeDirtyRowIds(rowsRef.current);

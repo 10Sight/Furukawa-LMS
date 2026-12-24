@@ -26,8 +26,8 @@ if %ERRORLEVEL% NEQ 0 (
     set "PM2_CMD=pm2"
 )
 
-echo [INFO] Stopping lms-backend and lms-frontend...
-call %PM2_CMD% stop lms-backend lms-frontend
+echo [INFO] Stopping lms-backend, lms-frontend, and lms-video-worker...
+call %PM2_CMD% stop ecosystem.config.js
 call %PM2_CMD% save >nul 2>&1
 
 echo.

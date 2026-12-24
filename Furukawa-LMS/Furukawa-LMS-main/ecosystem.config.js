@@ -27,6 +27,19 @@ module.exports = {
         NODE_ENV: "production",
         VITE_BASE_URL: ""
       }
+    },
+    {
+      name: "lms-video-worker",
+      cwd: "./worker",
+      script: "video.py",
+      interpreter: process.platform === "win32" ? "python" : "python3",
+      instances: 1,
+      exec_mode: "fork",
+      autorestart: true,
+      watch: false,
+      env: {
+        PYTHONUNBUFFERED: "1"
+      }
     }
   ]
 };

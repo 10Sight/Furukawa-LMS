@@ -13,6 +13,12 @@ import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import ENV from "../configs/env.config.js";
 import { hasPermission } from "../middlewares/roleAuth.middleware.js";
+import {
+    buildRequirementsWorkbook,
+    findUnchangedSectionYears,
+    pivotRequirements,
+    sectionYearKey,
+} from "../utils/requirementExcel.js";
 
 /* ============================================================
    SQL HELPER
@@ -1406,6 +1412,7 @@ export const addRequirements = asyncHandler(async (req, res) => {
     }
 
     const rowsToProcess = [];
+    let blankRowCount = 0;
 
     targetSheet.eachRow((row, rowNumber) => {
         if (rowNumber <= subHeaderRowIdx) return;
@@ -1425,6 +1432,20 @@ export const addRequirements = asyncHandler(async (req, res) => {
             ? parseInt(String(yearStr).trim(), 10)
             : new Date().getFullYear();
 
+        // A row with no monthly values at all means "no change": skip it, so an unfilled
+        // template row does not overwrite that section's saved plan with zeros.
+        const hasAnyValue = Object.values(monthColMap).some((m) =>
+            [m.salesCol, m.fn01Col, m.fn02Col].some((col) => readCell(row.getCell(col)))
+        );
+        if (!hasAnyValue) {
+            blankRowCount++;
+            return;
+        }
+
+        if (!Number.isInteger(year)) {
+            throw new ApiError(`Row ${rowNumber}: '${yearStr}' is not a valid year.`, 400);
+        }
+
         for (const mk of MONTH_KEYS) {
             const m = monthColMap[mk];
             if (!m) continue;
@@ -1433,11 +1454,8 @@ export const addRequirements = asyncHandler(async (req, res) => {
             const fn01 = safeNumber(readCell(row.getCell(m.fn01Col)));
             const fn02 = safeNumber(readCell(row.getCell(m.fn02Col)));
 
-            // IMPORTANT:
-            // Earlier code skipped the month when Sales/FN01/FN02 were all blank/null.
-            // Requirement: if Section Code is present in Excel, the section must be saved
-            // even when all monthly values are 0/blank. So every detected month is inserted
-            // with 0 values. Explicit 0 and blank are both treated as 0 for upload rows.
+            // Once a row has any value, every detected month is saved and its blank
+            // cells count as 0. Completely blank rows were skipped above.
             const pp = (fn01 || 0) + (fn02 || 0);
 
             rowsToProcess.push({
@@ -1460,7 +1478,12 @@ export const addRequirements = asyncHandler(async (req, res) => {
     });
 
     if (rowsToProcess.length === 0) {
-        throw new ApiError("No valid data found in the Excel file.", 400);
+        throw new ApiError(
+            blankRowCount > 0
+                ? "No values found in the Excel file. Fill in at least one month for a section and upload again."
+                : "No valid data found in the Excel file.",
+            400
+        );
     }
 
     const [dbSections] = await executeSql("SELECT id, name, uniCode FROM [sections]");
@@ -1575,50 +1598,82 @@ export const addRequirements = asyncHandler(async (req, res) => {
     const conn = await poolPromise;
     const transaction = new mssql.Transaction(conn);
     let totalInsertedRows = 0;
+    let unchangedCount = 0;
+
+    const uploadSummary = () => ({
+        unchangedCount,
+        blankRowCount,
+        skippedSectionCodes: [...invalidSections],
+    });
 
     try {
         await transaction.begin();
 
-
-
         const uploadBatchId = `BATCH_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-        const yearsToUpdate = [...new Set(rowsToProcess.map((r) => r.year).filter(Boolean))];
-        const sectionCodesToReplace = [
-            ...new Set(rowsToProcess.map((r) => safeTrim(r.sectionCode)).filter(Boolean)),
+
+        // One entry per section and year in the file. Reads and deletes use these exact
+        // pairs, so a file with A/2025 and B/2026 leaves A/2026 and B/2025 alone.
+        const sectionYearPairs = [
+            ...new Map(rowsToProcess.map((r) => [sectionYearKey(r), r])).values(),
         ];
-        const placeholdersYears = yearsToUpdate.map(() => "?").join(",");
-        const placeholdersSectionCodes = sectionCodesToReplace.map(() => "?").join(",");
+        const forEachPairChunk = async (pairs, run) => {
+            const size = 500; // two parameters each; SQL Server allows 2100 per query
+            for (let i = 0; i < pairs.length; i += size) {
+                const chunk = pairs.slice(i, i + size);
+                await run(
+                    chunk.map(() => "(year = ? AND sectionCode = ?)").join(" OR "),
+                    chunk.flatMap((r) => [r.year, r.sectionCode])
+                );
+            }
+        };
 
         // Captured BEFORE the delete below so the upload history log can show
         // what each section/month/year requirement looked like beforehand.
         let priorRequirementRows = [];
 
-        if (yearsToUpdate.length > 0 && sectionCodesToReplace.length > 0) {
-            const scopeParams = [...yearsToUpdate, ...sectionCodesToReplace];
-
+        await forEachPairChunk(sectionYearPairs, async (where, params) => {
             const [priorRows] = await executeSql(
-                `
-                SELECT *
-                FROM requirements WITH (NOLOCK)
-                WHERE year IN (${placeholdersYears})
-                  AND sectionCode IN (${placeholdersSectionCodes})
-                `,
-                scopeParams,
+                `SELECT * FROM requirements WHERE ${where}`,
+                params,
                 transaction
             );
+            priorRequirementRows.push(...(priorRows || []));
+        });
 
-            priorRequirementRows = priorRows || [];
+        // Section-years that match what is saved are left alone, so they keep their
+        // approval and their section head gets no mail.
+        const unchangedKeys = findUnchangedSectionYears(rowsToProcess, priorRequirementRows);
+        unchangedCount = unchangedKeys.size;
 
-            await executeSql(
-                `
-                DELETE FROM requirements
-                WHERE year IN (${placeholdersYears})
-                  AND sectionCode IN (${placeholdersSectionCodes})
-                `,
-                scopeParams,
-                transaction
+        const changedRows = rowsToProcess.filter((r) => !unchangedKeys.has(sectionYearKey(r)));
+        rowsToProcess.length = 0;
+        rowsToProcess.push(...changedRows);
+        priorRequirementRows = priorRequirementRows.filter((r) => !unchangedKeys.has(sectionYearKey(r)));
+
+        if (rowsToProcess.length === 0) {
+            await transaction.commit();
+            return res.status(200).json(
+                new ApiResponse(
+                    200,
+                    {
+                        totalExcelMonthRows: 0,
+                        insertedRows: 0,
+                        uploadBatchId: null,
+                        ...uploadSummary(),
+                    },
+                    "No changes found. The file matches the saved requirements."
+                )
             );
         }
+
+        await forEachPairChunk(
+            sectionYearPairs.filter((r) => !unchangedKeys.has(sectionYearKey(r))),
+            (where, params) =>
+                executeSql(`DELETE FROM requirements WHERE ${where}`, params, transaction)
+        );
+
+        const yearsToUpdate = [...new Set(rowsToProcess.map((r) => r.year))];
+        const placeholdersYears = yearsToUpdate.map(() => "?").join(",");
 
         const [existingReqs] = await executeSql(
             `
@@ -2353,6 +2408,7 @@ export const addRequirements = asyncHandler(async (req, res) => {
                     totalExcelMonthRows: rowsToProcess.length,
                     insertedRows: totalInsertedRows,
                     uploadBatchId,
+                    ...uploadSummary(),
                 },
                 "Requirements uploaded successfully."
             )
@@ -2750,57 +2806,10 @@ const appendAssignedSectionsFilter = (countSql, sql, params, assignedSections, a
     };
 };
 
-export const getRequirements = asyncHandler(async (req, res) => {
-    const dbPool = await poolPromise;
-    if (!dbPool) { return res.status(503).json({ success: false, message: "Database unavailable. Please try again later." }); }
-
-    if (!hasActionPermission(req.user, "view")) {
-        throw new ApiError("You do not have permission to view requirements.", 403);
-    }
-
-    await autoApproveExpiredRequirements();
-
-    const { section, sub_section, startDate, endDate, search } = req.query;
-
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 100;
-    const offset = (page - 1) * limit;
-
-    let countSql = "SELECT COUNT(r.id) AS total FROM requirements r WHERE 1=1";
-    let sql = "SELECT r.*, (SELECT TOP 1 category FROM [sections] sec WHERE r.sectionCode = sec.uniCode OR r.sectionName = sec.name) AS sectionCategory, COALESCE(TRY_CONVERT(INT, r.sectionId), (SELECT TOP 1 id FROM [sections] sec WHERE r.sectionCode = sec.uniCode OR r.sectionName = sec.name)) AS approvalSectionId FROM requirements r WHERE 1=1";
-    let params = [];
-
-    const hasViewAllSections = hasPermission(req.user, "mps_requirement:view_all_sections");
-    const assignedSections = await getAssignedRequirementSectionsForUser(req);
-
-    if (assignedSections?.noAssignedSection && !hasViewAllSections) {
-        return res.status(200).json(
-            new ApiResponse(
-                200,
-                {
-                    pagination: {
-                        totalItems: 0,
-                        totalPages: 1,
-                        currentPage: page,
-                        limit,
-                    },
-                    totalManpower: 0,
-                    filtersApplied: {
-                        department: "Assigned section not found",
-                        section: "Assigned section not found",
-                        line: "All",
-                        dateMode: startDate || endDate ? "Range" : "Current Month",
-                    },
-                    data: [],
-                },
-                "No assigned section found for this custom user."
-            )
-        );
-    }
-
-    if (!hasViewAllSections) {
-        ({ countSql, sql, params } = appendAssignedSectionsFilter(countSql, sql, params, assignedSections, "r"));
-    }
+// Filters shared by the requirements table and the Excel export. Expects alias "r".
+const appendRequirementFilters = (countSql, sql, params, query) => {
+    const { section, sub_section, startDate, endDate, search } = query;
+    params = [...params];
 
     // Frontend first dropdown is Department. In requirements data this is stored either
     // in requirements.category or in sections.category. Keep r.sectionName fallback for older data.
@@ -2880,6 +2889,63 @@ export const getRequirements = asyncHandler(async (req, res) => {
         }
     }
 
+    return { countSql, sql, params };
+};
+
+export const getRequirements = asyncHandler(async (req, res) => {
+    const dbPool = await poolPromise;
+    if (!dbPool) { return res.status(503).json({ success: false, message: "Database unavailable. Please try again later." }); }
+
+    if (!hasActionPermission(req.user, "view")) {
+        throw new ApiError("You do not have permission to view requirements.", 403);
+    }
+
+    await autoApproveExpiredRequirements();
+
+    const { section, sub_section, startDate, endDate } = req.query;
+
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 100;
+    const offset = (page - 1) * limit;
+
+    let countSql = "SELECT COUNT(r.id) AS total FROM requirements r WHERE 1=1";
+    let sql = "SELECT r.*, (SELECT TOP 1 category FROM [sections] sec WHERE r.sectionCode = sec.uniCode OR r.sectionName = sec.name) AS sectionCategory, COALESCE(TRY_CONVERT(INT, r.sectionId), (SELECT TOP 1 id FROM [sections] sec WHERE r.sectionCode = sec.uniCode OR r.sectionName = sec.name)) AS approvalSectionId FROM requirements r WHERE 1=1";
+    let params = [];
+
+    const hasViewAllSections = hasPermission(req.user, "mps_requirement:view_all_sections");
+    const assignedSections = await getAssignedRequirementSectionsForUser(req);
+
+    if (assignedSections?.noAssignedSection && !hasViewAllSections) {
+        return res.status(200).json(
+            new ApiResponse(
+                200,
+                {
+                    pagination: {
+                        totalItems: 0,
+                        totalPages: 1,
+                        currentPage: page,
+                        limit,
+                    },
+                    totalManpower: 0,
+                    filtersApplied: {
+                        department: "Assigned section not found",
+                        section: "Assigned section not found",
+                        line: "All",
+                        dateMode: startDate || endDate ? "Range" : "Current Month",
+                    },
+                    data: [],
+                },
+                "No assigned section found for this custom user."
+            )
+        );
+    }
+
+    if (!hasViewAllSections) {
+        ({ countSql, sql, params } = appendAssignedSectionsFilter(countSql, sql, params, assignedSections, "r"));
+    }
+
+    ({ countSql, sql, params } = appendRequirementFilters(countSql, sql, params, req.query));
+
     const [countResult] = await executeSql(countSql, params);
     const totalItems = countResult[0]?.total || 0;
     const totalPages = Math.max(1, Math.ceil(totalItems / limit));
@@ -2957,6 +3023,195 @@ export const getRequirements = asyncHandler(async (req, res) => {
             "Requirements fetched successfully"
         )
     );
+});
+
+/* ============================================================
+   EXPORT REQUIREMENTS TO EXCEL
+============================================================ */
+
+const MAX_EXPORT_ROWS = 50000;
+
+const fetchTemplateGroups = async ({ department, year, sectionIds }) => {
+    const params = [];
+    let where = "s.isActive = 1 AND LTRIM(RTRIM(ISNULL(s.uniCode, ''))) <> ''";
+
+    if (sectionIds) {
+        where += ` AND s.id IN (${sectionIds.map(() => "?").join(",")})`;
+        params.push(...sectionIds);
+    }
+
+    if (department && String(department).toLowerCase() !== "all") {
+        where += `
+            AND (
+                UPPER(LTRIM(RTRIM(ISNULL(s.category, '')))) = UPPER(LTRIM(RTRIM(?)))
+                OR EXISTS (
+                    SELECT 1
+                    FROM requirements r WITH (NOLOCK)
+                    WHERE r.sectionCode = s.uniCode
+                      AND UPPER(LTRIM(RTRIM(ISNULL(r.category, '')))) = UPPER(LTRIM(RTRIM(?)))
+                )
+            )`;
+        params.push(department, department);
+    }
+
+    // Description and category come from the section's latest requirement, so that
+    // uploading the template does not blank them.
+    const [rows] = await executeSql(
+        `
+        SELECT
+            s.uniCode AS sectionCode,
+            s.name AS sectionName,
+            latest.lineDescription,
+            COALESCE(NULLIF(latest.category, ''), s.category) AS category
+        FROM [sections] s WITH (NOLOCK)
+        OUTER APPLY (
+            SELECT TOP 1 r.lineDescription, r.category
+            FROM requirements r WITH (NOLOCK)
+            WHERE r.sectionCode = s.uniCode
+            ORDER BY r.year DESC, r.id DESC
+        ) latest
+        WHERE ${where}
+        ORDER BY s.category, s.uniCode
+        `,
+        params
+    );
+
+    const groups = new Map();
+    for (const row of rows) {
+        const key = safeTrim(row.sectionCode).toLowerCase();
+        if (groups.has(key)) continue;
+        groups.set(key, {
+            sectionCode: safeTrim(row.sectionCode),
+            sectionName: safeTrim(row.sectionName),
+            lineDescription: safeTrim(row.lineDescription),
+            category: safeTrim(row.category),
+            year,
+            values: new Array(36).fill(null),
+        });
+    }
+    return [...groups.values()];
+};
+
+const fetchExportData = async ({ query, assignedSections }) => {
+    let scope = "";
+    let scopeParams = [];
+
+    if (assignedSections) {
+        // Section Code only, not name: the upload checks access by code.
+        const codes = assignedSections.sectionCodes || [];
+        if (codes.length === 0) return { groups: [], unknownCodes: [], omittedRows: 0 };
+        scope = ` AND LTRIM(RTRIM(r.sectionCode)) IN (${codes.map(() => "?").join(",")})`;
+        scopeParams = codes;
+    }
+
+    const { sql: where, params } = appendRequirementFilters("", scope, scopeParams, query);
+    const hasKey = "(LTRIM(RTRIM(ISNULL(r.sectionCode, ''))) <> '' AND ISNULL(r.year, 0) <> 0)";
+
+    // The filters choose which section-years to export, but every month of each one is
+    // fetched. The upload replaces a whole section-year, so a month left out here would
+    // be saved as 0 when the file is uploaded again.
+    const [rows] = await executeSql(
+        `
+        SELECT TOP ${MAX_EXPORT_ROWS + 1}
+            x.id, x.sectionCode, x.sectionName, x.lineDescription, x.category,
+            x.monthName, x.monthNumber, x.year,
+            x.salesPlan, x.prodPlan, x.prodPlanFN01, x.prodPlanFN02
+        FROM requirements x
+        INNER JOIN (
+            SELECT DISTINCT r.sectionCode, r.year
+            FROM requirements r
+            WHERE ${hasKey} ${where}
+        ) picked ON picked.sectionCode = x.sectionCode AND picked.year = x.year
+        ORDER BY x.id DESC
+        `,
+        params
+    );
+
+    // A cut-off file would have missing months, so refuse instead of truncating.
+    if (rows.length > MAX_EXPORT_ROWS) {
+        throw new ApiError("Too many records to export. Please narrow the filters and try again.", 400);
+    }
+
+    const groups = pivotRequirements(rows);
+
+    const [sectionRows] = await executeSql("SELECT uniCode FROM [sections]");
+    const known = new Set(sectionRows.map((s) => safeTrim(s.uniCode).toLowerCase()));
+    const unknownCodes = [
+        ...new Set(groups.map((g) => g.sectionCode).filter((c) => !known.has(c.toLowerCase()))),
+    ];
+
+    const [omitted] = await executeSql(
+        `SELECT COUNT(r.id) AS total FROM requirements r WHERE NOT ${hasKey} ${where}`,
+        params
+    );
+
+    return { groups, unknownCodes, omittedRows: omitted[0]?.total || 0 };
+};
+
+export const exportRequirements = asyncHandler(async (req, res) => {
+    const dbPool = await poolPromise;
+    if (!dbPool) { return res.status(503).json({ success: false, message: "Database unavailable. Please try again later." }); }
+
+    if (!hasActionPermission(req.user, "view")) {
+        throw new ApiError("You do not have permission to view requirements.", 403);
+    }
+
+    const mode = req.query.mode || "data";
+    if (!["data", "template"].includes(mode)) {
+        throw new ApiError("Invalid export mode.", 400);
+    }
+
+    const hasViewAllSections = hasPermission(req.user, "mps_requirement:view_all_sections");
+    const assignedSections = hasViewAllSections
+        ? null
+        : await getAssignedRequirementSectionsForUser(req);
+
+    if (assignedSections?.noAssignedSection) {
+        throw new ApiError("No section is assigned to your account.", 403);
+    }
+
+    let groups;
+    let notes = {};
+
+    if (mode === "template") {
+        const year = Number(req.query.year || new Date().getFullYear());
+        if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+            throw new ApiError("Please enter a valid year.", 400);
+        }
+        groups = await fetchTemplateGroups({
+            department: req.query.section,
+            year,
+            sectionIds: assignedSections?.sectionIds,
+        });
+    } else {
+        ({ groups, ...notes } = await fetchExportData({ query: req.query, assignedSections }));
+    }
+
+    if (groups.length === 0) {
+        throw new ApiError(
+            mode === "template"
+                ? "No sections found for the template."
+                : "No requirement records found to export.",
+            404
+        );
+    }
+
+    const buffer = await buildRequirementsWorkbook(groups, notes).xlsx.writeBuffer();
+
+    Audit.create({
+        user: req.user?._id || req.user?.id,
+        action: "EXPORT_REQUIREMENTS",
+        resourceType: "Requirement",
+        details: { mode, rowCount: groups.length, filters: req.query },
+    }).catch((logErr) => console.error("Failed to log requirement export:", logErr.message));
+
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="MPS_Requirements_${mode}_${new Date().toISOString().slice(0, 10)}.xlsx"`
+    );
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).send(Buffer.from(buffer));
 });
 
 /* ============================================================

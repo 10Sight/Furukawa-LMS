@@ -25,7 +25,7 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 
 // Native SQL Server .bak files live here; SQL Server itself must be able to read/write
 // this path since RESTORE DATABASE runs inside the SQL Server service, not this process.
-const BACKUP_DIR = "C:\\DojoBackup";
+const BACKUP_DIR = "D:\\DojoBackup";
 
 // Resolves a backupId (filename) to a path inside BACKUP_DIR, rejecting anything that
 // isn't a plain "<name>.bak" filename so it can't be used for directory traversal.

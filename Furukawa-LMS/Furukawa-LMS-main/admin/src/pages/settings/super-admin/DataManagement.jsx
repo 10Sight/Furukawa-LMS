@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import {
   useGetBackupHistoryQuery,
@@ -280,7 +280,7 @@ const DataManagement = () => {
               <div className="p-6 border-b">
                 <h3 className="text-lg font-semibold text-gray-900">Backup History</h3>
                 <p className="text-sm text-gray-600 mt-1">
-                  Native SQL Server .bak files found in C:\DojoBackup
+                  Native SQL Server .bak files found in D:\DojoBackup
                 </p>
               </div>
               <div className="overflow-x-auto">

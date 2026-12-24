@@ -329,7 +329,7 @@ export default function QALabDocumentTableView({
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
-                            {loading ? (
+                            {loading && filteredItems.length === 0 ? (
                                 <tr>
                                     <td colSpan={5} className="py-12 text-center text-slate-400">
                                         <div className="flex items-center justify-center gap-2">

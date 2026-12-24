@@ -17,6 +17,9 @@ import {
 import TestingMethodView from '../../components/requisition/TestingMethodView';
 import SupplierTestReportView from '../../components/requisition/SupplierTestReportView';
 import MachineLabView from '../../components/requisition/MachineLabView';
+import PillTabs from '../../components/requisition/PillTabs';
+import UnitSelect from '../../components/requisition/UnitSelect';
+import { useGetUnitOptionsQuery } from '@/services/api/UnitApi.js';
 import { usePrivileges } from '../../hooks/usePrivileges.jsx';
 import {
     Building2,
@@ -39,6 +42,16 @@ import {
     Lock,
     Eye
 } from 'lucide-react';
+
+// Used only while the units table cannot be read
+const FALLBACK_UNITS = ['Bawal', 'Gujrat'];
+
+const QA_LAB_PAGES = [
+    { id: 'requisition', label: 'Requisition', Icon: ClipboardList, domId: 'toggle-requisition-workspace-btn' },
+    { id: 'testing-method', label: 'Testing Method', Icon: FlaskConical, domId: 'nav-testing-method-btn' },
+    { id: 'supplier-report', label: 'Supplier Inspection Report', Icon: FileCheck2, domId: 'nav-supplier-report-btn' },
+    { id: 'machine-lab', label: 'Machine Lab', Icon: Cpu, domId: 'nav-machine-lab-btn' },
+];
 
 /**
  * Custom select dropdown that always opens downward (lower side) with vertical & horizontal scrollbars.
@@ -140,32 +153,21 @@ export default function DashboardPage({ embeddedInCms = false }) {
     const [collapsed, setCollapsed] = useState(false);
     const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
-    // 2. Unit Dropdown & plants master list
+    // 2. Unit dropdown, filled from the units table (SuperAdmin: all active units, others: their own)
     const [selectedUnit, setSelectedUnit] = useState('Bawal');
-    const [unitDropdownOpen, setUnitDropdownOpen] = useState(false);
-    const [plants, setPlants] = useState([]);
     const [loading, setLoading] = useState(false);
+    const { data: unitOptionsRes } = useGetUnitOptionsQuery();
+    const unitNames = useMemo(() => {
+        const names = (unitOptionsRes?.data || []).map((u) => u.name).filter(Boolean);
+        return names.length > 0 ? names : FALLBACK_UNITS;
+    }, [unitOptionsRes]);
 
-    // Load active plants on mount
+    // Start on the default unit, or the user's own when that is the only one they have
     useEffect(() => {
-        let isMounted = true;
-        async function fetchPlants() {
-            try {
-                const plantList = await requisitionApi.getPlants();
-                if (isMounted && Array.isArray(plantList) && plantList.length > 0) {
-                    setPlants(plantList);
-                    const defPlant = plantList.find((p) => p.is_default);
-                    if (defPlant && !location.state?.selectedUnit) {
-                        setSelectedUnit(defPlant.name);
-                    }
-                }
-            } catch (err) {
-                console.warn('[DashboardPage] Failed to fetch plants list:', err);
-            }
-        }
-        fetchPlants();
-        return () => { isMounted = false; };
-    }, []);
+        const options = unitOptionsRes?.data || [];
+        const initial = options.find((u) => u.isDefault) || options[0];
+        if (initial) setSelectedUnit(initial.name);
+    }, [unitOptionsRes]);
 
     // 3. Top QA-LAB Page Switcher ('requisition' | 'testing-method' | 'supplier-report' | 'machine-lab')
     // Requisition dashboard is always open by default and clicking Requisition keeps it open
@@ -174,8 +176,8 @@ export default function DashboardPage({ embeddedInCms = false }) {
 
     // Requisition Type Tabs: 'General Test Requisition' placed first on far left, 'Event Test Requisition' directly to its right
     const REQUISITION_TABS = [
-        { id: 'General Test Requisition', label: 'General Test Requisition' },
-        { id: 'Event Test Requisition', label: 'Event Test Requisition' },
+        { id: 'General Test Requisition', label: 'General Test Requisition', domId: 'tab-general-test-requisition' },
+        { id: 'Event Test Requisition', label: 'Event Test Requisition', domId: 'tab-event-test-requisition' },
     ];
     const [activeTab, setActiveTab] = useState(() =>
         !isBrowserReload() && location.state?.activeTab
@@ -188,8 +190,8 @@ export default function DashboardPage({ embeddedInCms = false }) {
         Boolean(!isBrowserReload() && (location.state?.showStatusPages || location.state?.showSubPages))
     );
     const SUB_PAGES = [
-        { id: 'Request', label: 'Request' },
-        { id: 'Status', label: 'Status' },
+        { id: 'Request', label: 'Request', domId: 'subpage-tab-request' },
+        { id: 'Status', label: 'Status', domId: 'subpage-tab-status' },
     ];
     const [subPageByTab, setSubPageByTab] = useState(() => {
         const reload = isBrowserReload();
@@ -212,9 +214,9 @@ export default function DashboardPage({ embeddedInCms = false }) {
 
     // 3c. Status sub-page tabs (Approved, Rejected, Pending)
     const STATUS_TABS = [
-        { id: 'Approved', label: 'Approved' },
-        { id: 'Reject', label: 'Rejected' },
-        { id: 'Pending', label: 'Pending' },
+        { id: 'Approved', label: 'Approved', domId: 'status-tab-approved', pillClass: 'bg-emerald-600', countClass: 'bg-emerald-100 text-emerald-700' },
+        { id: 'Reject', label: 'Rejected', domId: 'status-tab-reject', pillClass: 'bg-rose-600', countClass: 'bg-rose-100 text-rose-700' },
+        { id: 'Pending', label: 'Pending', domId: 'status-tab-pending', pillClass: 'bg-amber-600', countClass: 'bg-amber-100 text-amber-800' },
     ];
     const [statusByTab, setStatusByTab] = useState(() => {
         const reload = isBrowserReload();
@@ -242,8 +244,8 @@ export default function DashboardPage({ embeddedInCms = false }) {
 
     // 3d. Request sub-page tabs (Ongoing & Complete)
     const REQUEST_STAGES = [
-        { id: 'Ongoing', label: 'Ongoing' },
-        { id: 'Complete', label: 'Complete' },
+        { id: 'Ongoing', label: 'Ongoing', domId: 'request-stage-ongoing', pillClass: 'bg-sky-600', countClass: 'bg-sky-100 text-sky-700' },
+        { id: 'Complete', label: 'Complete', Icon: Lock, domId: 'request-stage-complete', pillClass: 'bg-emerald-600', countClass: 'bg-emerald-100 text-emerald-700' },
     ];
     const [requestStageByTab, setRequestStageByTab] = useState(() => {
         const reload = isBrowserReload();
@@ -277,7 +279,10 @@ export default function DashboardPage({ embeddedInCms = false }) {
     const [searchQuery, setSearchQuery] = useState('');
 
     // 5. Topics list
-    const [topics, setTopics] = useState(loadStoredTopics());
+    const [topics, setTopics] = useState(loadStoredTopics);
+    // Last loaded rows per checksheet + unit, shown at once when returning to a tab
+    const topicsCacheRef = useRef(new Map());
+    const latestFetchRef = useRef(0);
 
     const resolveItemType = (t) => {
         if (t?.requisitionType) return t.requisitionType;
@@ -296,6 +301,8 @@ export default function DashboardPage({ embeddedInCms = false }) {
 
     // Fetch topics from backend API strictly for the clicked checksheet
     const fetchTopics = useCallback(async () => {
+        // Replies to an older request (previous tab, unit or search) are ignored
+        const fetchId = ++latestFetchRef.current;
         if (!activeTab) {
             setTopics([]);
             setLoading(false);
@@ -313,6 +320,7 @@ export default function DashboardPage({ embeddedInCms = false }) {
                     plant: plantParam,
                     search: searchQuery || undefined,
                 });
+            if (fetchId !== latestFetchRef.current) return;
             const items = res?.data || [];
             const cachedTopics = loadStoredTopics();
             const cachedById = new Map(cachedTopics.map((c) => [c.id, c]));
@@ -348,12 +356,15 @@ export default function DashboardPage({ embeddedInCms = false }) {
                 };
             });
             setTopics(mergedItems);
+            if (!searchQuery) topicsCacheRef.current.set(`${activeTab}|${selectedUnit}`, mergedItems);
         } catch (err) {
+            if (fetchId !== latestFetchRef.current) return;
             console.warn('[DashboardPage] API fetch failed, fallback to local storage:', err);
             const cached = loadStoredTopics().filter((t) => resolveItemType(t) === activeTab);
             setTopics(cached);
+            if (!searchQuery) topicsCacheRef.current.set(`${activeTab}|${selectedUnit}`, cached);
         } finally {
-            setLoading(false);
+            if (fetchId === latestFetchRef.current) setLoading(false);
         }
     }, [activeTab, selectedUnit, searchQuery]);
 
@@ -957,163 +968,24 @@ export default function DashboardPage({ embeddedInCms = false }) {
                     {/* Main Container Card fitted cleanly to viewport width */}
                     <div className="w-full max-w-full bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3 sm:p-4 flex flex-col gap-3">
 
-                        {/* 1. TOP CONTROL BAR: Select Plant Dropdown FIRST (hidden on Machine Lab), followed by Requisition, Testing Method, Supplier Inspection Report & Machine Lab */}
+                        {/* 1. TOP CONTROL BAR: Select Plant Dropdown FIRST, followed by Requisition, Testing Method, Supplier Inspection Report & Machine Lab */}
                         <div className="flex flex-wrap items-center gap-2.5 pb-3 border-b border-slate-100">
-                            {/* First: Select Plant / Unit Dropdown (hidden on Machine Lab since Machine Lab has its own unit dropdown) */}
-                            {effectiveActiveTopPage !== 'machine-lab' && (
-                            <div className="relative">
-                                <button
-                                    type="button"
-                                    id="select-plant-dropdown-btn"
-                                    onClick={() => setUnitDropdownOpen(!unitDropdownOpen)}
-                                    className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium transition-all shadow-2xs cursor-pointer"
-                                    title="Select Plant / Unit"
-                                >
-                                    <Building2 className="w-4 h-4 text-slate-500 flex-shrink-0" />
-                                    <span>
-                                        <strong className={selectedUnit ? 'text-slate-900 font-semibold' : 'text-slate-400 font-normal'}>
-                                            {selectedUnit || 'Select Plant / Unit'}
-                                        </strong>
-                                    </span>
-                                    <ChevronDown
-                                        className={`w-3.5 h-3.5 text-slate-400 stroke-[2.5] transition-transform duration-200 ${unitDropdownOpen ? 'rotate-180' : ''
-                                            }`}
-                                    />
-                                </button>
-
-                                {/* Dropdown Menu */}
-                                {unitDropdownOpen && (
-                                    <>
-                                        <div
-                                            className="fixed inset-0 z-40"
-                                            onClick={() => setUnitDropdownOpen(false)}
-                                        />
-                                        <div className="absolute left-0 mt-2 w-48 bg-white rounded-xl shadow-lg border border-slate-100 py-1.5 z-50 text-xs sm:text-sm font-medium animate-in fade-in duration-150">
-                                            <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-                                                Select Plant / Unit
-                                            </div>
-                                            {(plants.length > 0 ? Array.from(new Set([...plants.map((p) => p.name), 'All Units'])) : ['Bawal', 'Gujrat', 'All Units']).map((unit) => {
-                                                const isSelected = selectedUnit === unit;
-                                                return (
-                                                    <button
-                                                        key={unit}
-                                                        type="button"
-                                                        onClick={() => {
-                                                            setSelectedUnit(unit);
-                                                            setUnitDropdownOpen(false);
-                                                            showToast(unit === 'All Units' ? 'Showing records for All Units' : `Switched to Unit: ${unit}`);
-                                                        }}
-                                                        className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors cursor-pointer ${isSelected
-                                                            ? 'bg-blue-50/80 text-blue-700 font-semibold'
-                                                            : 'text-slate-700 hover:bg-slate-50'
-                                                            }`}
-                                                    >
-                                                        <div className="flex items-center gap-2">
-                                                            <span
-                                                                className={`w-2 h-2 rounded-full ${isSelected ? 'bg-blue-600' : 'bg-slate-300'
-                                                                    }`}
-                                                            />
-                                                            <span>{unit}</span>
-                                                        </div>
-                                                        {isSelected && (
-                                                            <Check className="w-4 h-4 text-blue-600 stroke-[2.5]" />
-                                                        )}
-                                                    </button>
-                                                );
-                                            })}
-
-                                            <div className="my-1 border-t border-slate-100"></div>
-
-                                            {/* Clear selection to test empty state */}
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setSelectedUnit('');
-                                                    setUnitDropdownOpen(false);
-                                                }}
-                                                className="w-full text-left px-3.5 py-1.5 text-xs text-slate-500 hover:bg-slate-50 hover:text-slate-700 flex items-center gap-2 cursor-pointer"
-                                            >
-                                                <span>None (Clear selection)</span>
-                                            </button>
-                                        </div>
-                                    </>
-                                )}
-                            </div>
-                            )}
+                            {/* First: Unit dropdown, shared by all QA-LAB pages */}
+                            <UnitSelect units={unitNames} value={selectedUnit} onChange={setSelectedUnit} />
 
                             {/* After Select Plant: Requisition, Testing Method, Supplier Inspection Report & Machine Lab */}
-                            <div className="flex flex-wrap items-center gap-2">
-                                <button
-                                    type="button"
-                                    id="toggle-requisition-workspace-btn"
-                                    aria-expanded={effectiveActiveTopPage === 'requisition' && requisitionWorkspaceOpen}
-                                    onClick={() => {
-                                        setActiveTopPage('requisition');
+                            <PillTabs
+                                tabs={QA_LAB_PAGES}
+                                activeId={effectiveActiveTopPage}
+                                ariaLabel="QA-LAB Pages"
+                                onSelect={(page) => {
+                                    setActiveTopPage(page.id);
+                                    if (page.id === 'requisition') {
                                         setRequisitionWorkspaceOpen(true);
                                         fetchTopics();
-                                        showToast('Requisition dashboard open');
-                                    }}
-                                    className={`flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer border ${effectiveActiveTopPage === 'requisition'
-                                        ? 'bg-[#2563EB] border-blue-600 text-white shadow-sm shadow-blue-500/25 hover:bg-blue-700'
-                                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-                                        }`}
-                                    title="Requisition Dashboard Always Open"
-                                >
-                                    <ClipboardList className="w-4 h-4 flex-shrink-0" />
-                                    <span>Requisition</span>
-                                </button>
-
-                                <button
-                                    type="button"
-                                    id="nav-testing-method-btn"
-                                    onClick={() => {
-                                        setActiveTopPage('testing-method');
-                                        showToast('Showing: Testing Method');
-                                    }}
-                                    className={`flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer border ${effectiveActiveTopPage === 'testing-method'
-                                        ? 'bg-[#2563EB] border-blue-600 text-white shadow-sm shadow-blue-500/25 hover:bg-blue-700'
-                                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-                                        }`}
-                                    title="Open Testing Method Page"
-                                >
-                                    <FlaskConical className="w-4 h-4 flex-shrink-0" />
-                                    <span>Testing Method</span>
-                                </button>
-
-                                <button
-                                    type="button"
-                                    id="nav-supplier-report-btn"
-                                    onClick={() => {
-                                        setActiveTopPage('supplier-report');
-                                        showToast('Showing: Supplier Inspection Report');
-                                    }}
-                                    className={`flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer border ${effectiveActiveTopPage === 'supplier-report'
-                                        ? 'bg-[#2563EB] border-blue-600 text-white shadow-sm shadow-blue-500/25 hover:bg-blue-700'
-                                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-                                        }`}
-                                    title="Open Supplier Inspection Report Page"
-                                >
-                                    <FileCheck2 className="w-4 h-4 flex-shrink-0" />
-                                    <span>Supplier Inspection Report</span>
-                                </button>
-
-                                <button
-                                    type="button"
-                                    id="nav-machine-lab-btn"
-                                    onClick={() => {
-                                        setActiveTopPage('machine-lab');
-                                        showToast('Showing: Machine Lab');
-                                    }}
-                                    className={`flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer border ${effectiveActiveTopPage === 'machine-lab'
-                                        ? 'bg-[#2563EB] border-blue-600 text-white shadow-sm shadow-blue-500/25 hover:bg-blue-700'
-                                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-                                        }`}
-                                    title="Open Machine Lab Page"
-                                >
-                                    <Cpu className="w-4 h-4 flex-shrink-0" />
-                                    <span>Machine Lab</span>
-                                </button>
-                            </div>
+                                    }
+                                }}
+                            />
                         </div>
 
                         {effectiveActiveTopPage === 'testing-method' ? (
@@ -1135,6 +1007,8 @@ export default function DashboardPage({ embeddedInCms = false }) {
                             />
                         ) : effectiveActiveTopPage === 'machine-lab' ? (
                             <MachineLabView
+                                units={unitNames}
+                                selectedUnit={selectedUnit}
                                 showToast={showToast}
                             />
                         ) : !requisitionWorkspaceOpen ? (
@@ -1154,74 +1028,29 @@ export default function DashboardPage({ embeddedInCms = false }) {
 
                                 {/* 2. REQUISITION TABS: 'General Test Requisition' first on far left, 'Event Test Requisition' directly to its right */}
                                 <div className="flex flex-col gap-2.5 no-print max-w-full">
-                                    <div className="flex items-center max-w-full overflow-x-auto scrollbar-none pb-0.5">
-                                        <div
-                                            role="tablist"
-                                            aria-label="Requisition Type Tabs"
-                                            className="bg-[#F8FAFC] sm:bg-slate-50/80 border border-slate-200/90 rounded-2xl p-1 inline-flex items-center gap-1 sm:gap-1.5 shadow-2xs flex-nowrap"
-                                        >
-                                            {REQUISITION_TABS.map((tab) => {
-                                                const isActive = activeTab === tab.id;
-                                                return (
-                                                    <button
-                                                        key={tab.id}
-                                                        role="tab"
-                                                        aria-selected={isActive}
-                                                        id={`tab-${tab.id.toLowerCase().replace(/\s+/g, '-')}`}
-                                                        type="button"
-                                                        onClick={() => {
-                                                            if (activeTab !== tab.id) {
-                                                                setTopics([]);
-                                                            }
-                                                            setActiveTab(tab.id);
-                                                            setShowChecksheetSubPages(true);
-                                                            showToast(`Showing: ${tab.label}`);
-                                                        }}
-                                                        className={`px-3.5 sm:px-6 py-2 sm:py-2.5 text-xs sm:text-sm font-semibold rounded-xl transition-all cursor-pointer whitespace-nowrap select-none flex-shrink-0 ${isActive
-                                                            ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                                                            : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent font-medium'
-                                                            }`}
-                                                    >
-                                                        {tab.label}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
+                                    <PillTabs
+                                        tabs={REQUISITION_TABS}
+                                        activeId={activeTab}
+                                        ariaLabel="Requisition Type Tabs"
+                                        onSelect={(tab) => {
+                                            if (activeTab !== tab.id) {
+                                                setTopics(topicsCacheRef.current.get(`${tab.id}|${selectedUnit}`) || []);
+                                            }
+                                            setActiveTab(tab.id);
+                                            setShowChecksheetSubPages(true);
+                                        }}
+                                    />
 
                                     {/* 2b. SUB-PAGES ON CHECKSHEET CLICK: 'Request' & 'Status' */}
                                     {showChecksheetSubPages && (
                                         <div className="flex flex-col gap-2.5">
-                                            <div>
-                                                <div
-                                                    role="tablist"
-                                                    aria-label={`${activeTab} Sub-Pages`}
-                                                    className="bg-slate-100/90 border border-slate-200/90 rounded-xl p-1 inline-flex items-center gap-1 shadow-2xs flex-nowrap"
-                                                >
-                                                    {SUB_PAGES.map((sp) => {
-                                                        const isSelected = activeSubPage === sp.id;
-                                                        return (
-                                                            <button
-                                                                key={`${activeTab}-sub-${sp.id}`}
-                                                                role="tab"
-                                                                aria-selected={isSelected}
-                                                                id={`subpage-tab-${sp.id.toLowerCase()}`}
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    setActiveSubPage(sp.id);
-                                                                    showToast(`${activeTab} — ${sp.label}`);
-                                                                }}
-                                                                className={`px-4 sm:px-5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap select-none flex-shrink-0 ${isSelected
-                                                                    ? 'bg-[#2563EB] text-white shadow-xs'
-                                                                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
-                                                                    }`}
-                                                            >
-                                                                {sp.label}
-                                                            </button>
-                                                        );
-                                                    })}
-                                                </div>
-                                            </div>
+                                            <PillTabs
+                                                size="sm"
+                                                tabs={SUB_PAGES}
+                                                activeId={activeSubPage}
+                                                ariaLabel={`${activeTab} Sub-Pages`}
+                                                onSelect={(sp) => setActiveSubPage(sp.id)}
+                                            />
 
                                             {/* 2c. INSIDE REQUEST PAGE: Ongoing & Complete Pages */}
                                             {effectiveShowRequestPages && (
@@ -1229,50 +1058,13 @@ export default function DashboardPage({ embeddedInCms = false }) {
                                                     id="request-page-controls"
                                                     className="flex flex-wrap items-center justify-between gap-2.5"
                                                 >
-                                                    <div
-                                                        role="tablist"
-                                                        aria-label={`${activeTab} Request Pages`}
-                                                        className="bg-slate-100/80 border border-slate-200/90 rounded-xl p-1 inline-flex items-center gap-1 shadow-2xs flex-nowrap"
-                                                    >
-                                                        {REQUEST_STAGES.map((stage) => {
-                                                            const isSelected = activeRequestStage === stage.id;
-                                                            const count = requestCounts[stage.id] ?? 0;
-                                                            const activeStyle =
-                                                                stage.id === 'Complete'
-                                                                    ? 'bg-emerald-600 text-white shadow-xs'
-                                                                    : 'bg-sky-600 text-white shadow-xs';
-                                                            const countPillStyle = isSelected
-                                                                ? 'bg-white/20 text-white'
-                                                                : stage.id === 'Complete'
-                                                                    ? 'bg-emerald-100 text-emerald-700'
-                                                                    : 'bg-sky-100 text-sky-700';
-                                                            return (
-                                                                <button
-                                                                    key={`${activeTab}-stage-${stage.id}`}
-                                                                    role="tab"
-                                                                    aria-selected={isSelected}
-                                                                    id={`request-stage-${stage.id.toLowerCase()}`}
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                        setActiveRequestStage(stage.id);
-                                                                        showToast(`${activeTab} Request — ${stage.label}`);
-                                                                    }}
-                                                                    className={`px-3.5 sm:px-5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap select-none flex-shrink-0 inline-flex items-center gap-1.5 ${isSelected
-                                                                        ? activeStyle
-                                                                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
-                                                                        }`}
-                                                                >
-                                                                    {stage.id === 'Complete' && (
-                                                                        <Lock className="w-3.5 h-3.5 flex-shrink-0" />
-                                                                    )}
-                                                                    <span>{stage.label}</span>
-                                                                    <span className={`px-1.5 py-0.2 rounded-full text-[11px] font-bold ${countPillStyle}`}>
-                                                                        {count}
-                                                                    </span>
-                                                                </button>
-                                                            );
-                                                        })}
-                                                    </div>
+                                                    <PillTabs
+                                                        size="sm"
+                                                        tabs={REQUEST_STAGES.map((stage) => ({ ...stage, count: requestCounts[stage.id] ?? 0 }))}
+                                                        activeId={activeRequestStage}
+                                                        ariaLabel={`${activeTab} Request Pages`}
+                                                        onSelect={(stage) => setActiveRequestStage(stage.id)}
+                                                    />
 
                                                     {activeRequestStage === 'Complete' ? (
                                                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
@@ -1293,51 +1085,13 @@ export default function DashboardPage({ embeddedInCms = false }) {
                                                     id="status-page-controls"
                                                     className="flex flex-wrap items-center gap-2.5"
                                                 >
-                                                    <div
-                                                        role="tablist"
-                                                        aria-label={`${activeTab} Status Pages`}
-                                                        className="bg-slate-100/80 border border-slate-200/90 rounded-xl p-1 inline-flex items-center gap-1 shadow-2xs flex-nowrap"
-                                                    >
-                                                        {STATUS_TABS.map((st) => {
-                                                            const isSelected = activeStatusTab === st.id;
-                                                            const count = statusCounts[st.id] ?? 0;
-                                                            const activeStyle =
-                                                                st.id === 'Approved'
-                                                                    ? 'bg-emerald-600 text-white shadow-xs'
-                                                                    : st.id === 'Reject'
-                                                                        ? 'bg-rose-600 text-white shadow-xs'
-                                                                        : 'bg-amber-500 text-white shadow-xs';
-                                                            const countPillStyle = isSelected
-                                                                ? 'bg-white/20 text-white'
-                                                                : st.id === 'Approved'
-                                                                    ? 'bg-emerald-100 text-emerald-700'
-                                                                    : st.id === 'Reject'
-                                                                        ? 'bg-rose-100 text-rose-700'
-                                                                        : 'bg-amber-100 text-amber-800';
-                                                            return (
-                                                                <button
-                                                                    key={`${activeTab}-${st.id}`}
-                                                                    role="tab"
-                                                                    aria-selected={isSelected}
-                                                                    id={`status-tab-${st.id.toLowerCase()}`}
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                        setActiveStatusTab(st.id);
-                                                                        showToast(`${activeTab} Status — ${st.label}`);
-                                                                    }}
-                                                                    className={`px-3.5 sm:px-5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap select-none flex-shrink-0 inline-flex items-center gap-1.5 ${isSelected
-                                                                        ? activeStyle
-                                                                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
-                                                                        }`}
-                                                                >
-                                                                    <span>{st.label}</span>
-                                                                    <span className={`px-1.5 py-0.2 rounded-full text-[11px] font-bold ${countPillStyle}`}>
-                                                                        {count}
-                                                                    </span>
-                                                                </button>
-                                                            );
-                                                        })}
-                                                    </div>
+                                                    <PillTabs
+                                                        size="sm"
+                                                        tabs={STATUS_TABS.map((st) => ({ ...st, count: statusCounts[st.id] ?? 0 }))}
+                                                        activeId={activeStatusTab}
+                                                        ariaLabel={`${activeTab} Status Pages`}
+                                                        onSelect={(st) => setActiveStatusTab(st.id)}
+                                                    />
                                                 </div>
                                             )}
                                         </div>
@@ -1531,7 +1285,7 @@ export default function DashboardPage({ embeddedInCms = false }) {
                                                     </tr>
                                                 </thead>
                                                 <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
-                                                    {loading ? (
+                                                    {loading && filteredTopics.length === 0 ? (
                                                         <tr>
                                                             <td colSpan={8} className="py-12 text-center text-slate-400">
                                                                 <div className="flex items-center justify-center gap-2">

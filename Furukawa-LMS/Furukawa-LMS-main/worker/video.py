@@ -5,7 +5,7 @@ import socket
 import subprocess
 import time
 import uuid
-from pathlib import th
+from pathlib import Path
 
 import edge_tts
 from flask import (Flask, abort, redirect, render_template_string, request,

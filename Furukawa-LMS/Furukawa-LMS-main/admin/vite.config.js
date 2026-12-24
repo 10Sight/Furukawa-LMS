@@ -103,7 +103,7 @@ export default defineConfig({
           // recharts v3 imports @reduxjs/toolkit + immer, so letting Rollup hoist immer into `charts`
           // creates a circular redux <-> charts chunk cycle ("TypeError: br is not a function").
           redux: ['@reduxjs/toolkit', 'react-redux', 'redux', 'redux-thunk', 'reselect', 'immer'],
-          charts: ['highcharts', 'highcharts-3d', 'highcharts-react-official', 'recharts'],
+          charts: ['highcharts', 'highcharts/modules/accessibility', 'highcharts-3d', 'highcharts-react-official', 'recharts'],
           spreadsheets: ['exceljs', 'xlsx'],
           pdf: ['jspdf', 'html-to-image'],
           editor: [

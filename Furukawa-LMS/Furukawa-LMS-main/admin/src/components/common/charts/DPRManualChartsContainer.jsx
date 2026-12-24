@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import Highcharts from 'highcharts';
+import Highcharts from '@/utils/highcharts.js';
 import HighchartsReact from 'highcharts-react-official';
 import { toast } from 'sonner';
 import {

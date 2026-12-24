@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import Highcharts from 'highcharts';
+import Highcharts from '@/utils/highcharts.js';
 import HighchartsReact from 'highcharts-react-official';
 import highcharts3d from 'highcharts/highcharts-3d';
 import { format } from 'date-fns';

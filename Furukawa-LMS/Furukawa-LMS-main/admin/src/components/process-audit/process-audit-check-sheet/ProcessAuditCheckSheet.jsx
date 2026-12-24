@@ -1953,12 +1953,13 @@ export default function ProcessAuditCheckSheet({
       />
 
       {cpViewerDoc && (
-        <div className="fixed inset-0 z-[330] flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-3 sm:p-5 print:hidden">
-          <div className="relative flex h-[92vh] w-[96vw] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl border border-slate-300 [&>main]:static [&>main]:h-full [&>main]:w-full">
+        <div className="fixed inset-0 z-[330] flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-2 sm:p-4 print:hidden">
+          <div className="relative flex h-[94vh] w-[98vw] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl border border-slate-300 [&>main]:static [&>main]:h-full [&>main]:w-full [&>main]:min-h-0">
             <ControlPlanSheet
               key={cpViewerDoc.id}
               doc={cpViewerDoc}
-              readOnly={true}
+              auditLinkMode={true}
+              showToast={showToast}
               onBack={() => setCpViewerDoc(null)}
             />
           </div>

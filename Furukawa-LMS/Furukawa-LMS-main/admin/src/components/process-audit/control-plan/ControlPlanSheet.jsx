@@ -35,8 +35,10 @@ const CellTextarea = memo(function CellTextarea({
   className = '',
   placeholder = '',
   style = {},
+  readOnly = false,
 }) {
   const handleInput = (e) => {
+    if (readOnly) return;
     const el = e.target;
     el.style.height = 'auto';
     el.style.height = `${Math.max(el.scrollHeight, 22)}px`;
@@ -57,9 +59,11 @@ const CellTextarea = memo(function CellTextarea({
       onChange={handleInput}
       onFocus={handleFocus}
       onBlur={onBlur}
+      readOnly={readOnly}
+      tabIndex={readOnly ? -1 : undefined}
       rows={1}
       placeholder={placeholder}
-      className={`cp-cell-textarea ${className}`}
+      className={`cp-cell-textarea ${readOnly ? 'cursor-default' : ''} ${className}`}
       style={style}
     />
   );
@@ -73,7 +77,12 @@ const ControlPlanRow = memo(function ControlPlanRow({
   idx,
   onCellChange,
   onDeleteRow,
+  readOnly = false,
+  auditLinkMode = false,
 }) {
+  const isOtherColLocked = Boolean(readOnly || auditLinkMode);
+  const isProcessColLocked = Boolean(readOnly && !auditLinkMode);
+  const isAuditPurposeLocked = Boolean(readOnly && !auditLinkMode);
   const isPokaYokeP =
     row.pokaYoke &&
     (row.pokaYoke.includes('(P)') ||
@@ -85,15 +94,17 @@ const ControlPlanRow = memo(function ControlPlanRow({
       {/* Action / Row Index */}
       <td className="cp-cell-center text-slate-400 font-mono text-[10px]">
         <div className="relative group flex items-center justify-center">
-          <span className="group-hover:hidden">{idx + 1}</span>
-          <button
-            type="button"
-            onClick={() => onDeleteRow(row.id)}
-            className="hidden group-hover:inline-flex cp-btn-del-row"
-            title="Delete row"
-          >
-            <Trash2 className="h-3 w-3" />
-          </button>
+          <span className={isOtherColLocked ? '' : 'group-hover:hidden'}>{idx + 1}</span>
+          {!isOtherColLocked && (
+            <button
+              type="button"
+              onClick={() => onDeleteRow(row.id)}
+              className="hidden group-hover:inline-flex cp-btn-del-row"
+              title="Delete row"
+            >
+              <Trash2 className="h-3 w-3" />
+            </button>
+          )}
         </div>
       </td>
 
@@ -102,6 +113,7 @@ const ControlPlanRow = memo(function ControlPlanRow({
         <CellTextarea
           value={row.partProcessNumber}
           onChange={(v) => onCellChange(row.id, 'partProcessNumber', v)}
+          readOnly={isOtherColLocked}
         />
       </td>
 
@@ -110,6 +122,7 @@ const ControlPlanRow = memo(function ControlPlanRow({
         <CellTextarea
           value={row.processName}
           onChange={(v) => onCellChange(row.id, 'processName', v)}
+          readOnly={isOtherColLocked}
         />
       </td>
 
@@ -118,6 +131,7 @@ const ControlPlanRow = memo(function ControlPlanRow({
         <CellTextarea
           value={row.machineDeviceJig}
           onChange={(v) => onCellChange(row.id, 'machineDeviceJig', v)}
+          readOnly={isOtherColLocked}
         />
       </td>
 
@@ -126,6 +140,7 @@ const ControlPlanRow = memo(function ControlPlanRow({
         <CellTextarea
           value={row.charNo}
           onChange={(v) => onCellChange(row.id, 'charNo', v)}
+          readOnly={isOtherColLocked}
         />
       </td>
 
@@ -134,14 +149,16 @@ const ControlPlanRow = memo(function ControlPlanRow({
         <CellTextarea
           value={row.charProduct}
           onChange={(v) => onCellChange(row.id, 'charProduct', v)}
+          readOnly={isOtherColLocked}
         />
       </td>
 
       {/* Col 6: Process (Characteristics) */}
-      <td>
+      <td className={auditLinkMode ? 'cp-process-highlight-td' : ''}>
         <CellTextarea
           value={row.charProcess}
           onChange={(v) => onCellChange(row.id, 'charProcess', v)}
+          readOnly={isProcessColLocked}
         />
       </td>
 
@@ -162,6 +179,7 @@ const ControlPlanRow = memo(function ControlPlanRow({
             value={row.specialCharClass}
             onChange={(v) => onCellChange(row.id, 'specialCharClass', v)}
             className="text-center"
+            readOnly={isOtherColLocked}
           />
         </div>
       </td>
@@ -171,6 +189,7 @@ const ControlPlanRow = memo(function ControlPlanRow({
         <CellTextarea
           value={row.methodSpec}
           onChange={(v) => onCellChange(row.id, 'methodSpec', v)}
+          readOnly={isOtherColLocked}
         />
       </td>
 
@@ -179,8 +198,58 @@ const ControlPlanRow = memo(function ControlPlanRow({
         <CellTextarea
           value={row.methodEval}
           onChange={(v) => onCellChange(row.id, 'methodEval', v)}
+          readOnly={isOtherColLocked}
         />
       </td>
+
+      {/* Added For Audit purpose Only (when opened from Process Audit Check Sheet) */}
+      {auditLinkMode && (() => {
+        const hasProcessValue = Boolean(String(row.charProcess ?? '').trim());
+        const canEditAuditPurpose = Boolean(!isAuditPurposeLocked && hasProcessValue);
+        const statusVal = String(row.addedForAuditPurposeStatus ?? '').trim();
+        const statusStyle =
+          statusVal === 'OK'
+            ? 'bg-emerald-50 border-emerald-400 text-emerald-700 font-bold'
+            : statusVal === 'NG'
+              ? 'bg-rose-50 border-rose-400 text-rose-700 font-bold'
+              : 'bg-white border-slate-300 text-slate-700 font-medium';
+
+        return (
+          <td
+            className={`cp-audit-purpose-td ${
+              !canEditAuditPurpose ? 'bg-slate-100/90 text-slate-400 select-none' : ''
+            }`}
+          >
+            {canEditAuditPurpose ? (
+              <div className="flex flex-col gap-1 w-full">
+                <select
+                  value={statusVal}
+                  onChange={(e) => onCellChange(row.id, 'addedForAuditPurposeStatus', e.target.value)}
+                  aria-label="Audit status (OK or NG)"
+                  className={`w-full rounded border px-1.5 py-0.5 text-[11px] focus:outline-none focus:ring-1 focus:ring-blue-400 cursor-pointer ${statusStyle}`}
+                >
+                  <option value="">Select (OK / NG)</option>
+                  <option value="OK">OK</option>
+                  <option value="NG">NG</option>
+                </select>
+                <CellTextarea
+                  value={row.addedForAuditPurposeOnly}
+                  onChange={(v) => onCellChange(row.id, 'addedForAuditPurposeOnly', v)}
+                  placeholder="Enter manual note..."
+                  className="bg-white/80 rounded border border-slate-200 px-1"
+                />
+              </div>
+            ) : (
+              <div
+                className="w-full text-center text-[10px] text-slate-400 italic py-1 cursor-not-allowed"
+                title="Fill Process column first to enable editing"
+              >
+                —
+              </div>
+            )}
+          </td>
+        );
+      })()}
 
       {/* Col 10: size */}
       <td className="cp-cell-center">
@@ -188,6 +257,7 @@ const ControlPlanRow = memo(function ControlPlanRow({
           value={row.sampleSize}
           onChange={(v) => onCellChange(row.id, 'sampleSize', v)}
           className="text-center"
+          readOnly={isOtherColLocked}
         />
       </td>
 
@@ -196,6 +266,7 @@ const ControlPlanRow = memo(function ControlPlanRow({
         <CellTextarea
           value={row.sampleFreq}
           onChange={(v) => onCellChange(row.id, 'sampleFreq', v)}
+          readOnly={isOtherColLocked}
         />
       </td>
 
@@ -204,6 +275,7 @@ const ControlPlanRow = memo(function ControlPlanRow({
         <CellTextarea
           value={row.controlPrevention}
           onChange={(v) => onCellChange(row.id, 'controlPrevention', v)}
+          readOnly={isOtherColLocked}
         />
       </td>
 
@@ -212,6 +284,7 @@ const ControlPlanRow = memo(function ControlPlanRow({
         <CellTextarea
           value={row.controlDetection}
           onChange={(v) => onCellChange(row.id, 'controlDetection', v)}
+          readOnly={isOtherColLocked}
         />
       </td>
 
@@ -220,6 +293,7 @@ const ControlPlanRow = memo(function ControlPlanRow({
         <CellTextarea
           value={row.controlRecording}
           onChange={(v) => onCellChange(row.id, 'controlRecording', v)}
+          readOnly={isOtherColLocked}
         />
       </td>
 
@@ -229,6 +303,7 @@ const ControlPlanRow = memo(function ControlPlanRow({
           value={row.controlResp}
           onChange={(v) => onCellChange(row.id, 'controlResp', v)}
           className="text-center"
+          readOnly={isOtherColLocked}
         />
       </td>
 
@@ -237,6 +312,7 @@ const ControlPlanRow = memo(function ControlPlanRow({
         <CellTextarea
           value={row.transportationMethod}
           onChange={(v) => onCellChange(row.id, 'transportationMethod', v)}
+          readOnly={isOtherColLocked}
         />
       </td>
 
@@ -251,6 +327,7 @@ const ControlPlanRow = memo(function ControlPlanRow({
           <CellTextarea
             value={row.pokaYoke}
             onChange={(v) => onCellChange(row.id, 'pokaYoke', v)}
+            readOnly={isOtherColLocked}
           />
         </div>
       </td>
@@ -260,6 +337,7 @@ const ControlPlanRow = memo(function ControlPlanRow({
         <CellTextarea
           value={row.reactionPlan}
           onChange={(v) => onCellChange(row.id, 'reactionPlan', v)}
+          readOnly={isOtherColLocked}
         />
       </td>
 
@@ -268,13 +346,14 @@ const ControlPlanRow = memo(function ControlPlanRow({
         <CellTextarea
           value={row.disposablePlan}
           onChange={(v) => onCellChange(row.id, 'disposablePlan', v)}
+          readOnly={isOtherColLocked}
         />
       </td>
     </tr>
   );
 });
 
-export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = false }) {
+export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = false, auditLinkMode = false }) {
   const sheetId = doc?.id || 'cp_default';
 
   // Instant initial load: try synchronous localStorage first, fallback to initial templates
@@ -613,7 +692,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
             <span>Back</span>
           </button>
 
-          {readOnly ? (
+          {readOnly && !auditLinkMode ? (
             <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
               View Only
             </span>
@@ -654,16 +733,24 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                 <Redo2 className="h-4 w-4" />
               </button>
 
-              {/* 5. + Add row */}
-              <button
-                type="button"
-                onClick={handleAddRow}
-                className="cp-btn-add-row"
-                title="Add a new row to the table"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>+ Add row</span>
-              </button>
+              {/* 5. + Add row (hidden in auditLinkMode) */}
+              {!auditLinkMode && (
+                <button
+                  type="button"
+                  onClick={handleAddRow}
+                  className="cp-btn-add-row"
+                  title="Add a new row to the table"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>+ Add row</span>
+                </button>
+              )}
+
+              {auditLinkMode && (
+                <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-bold bg-amber-50 text-amber-800 border border-amber-300">
+                  Audit Edit Mode: Process &amp; Audit Purpose Only
+                </span>
+              )}
             </>
           )}
         </div>
@@ -711,9 +798,8 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
         <div
           className="cp-paper"
           style={{
-            transform: `scale(${zoomScale})`,
-            transformOrigin: 'top center',
-            pointerEvents: readOnly ? 'none' : undefined,
+            transform: zoomScale !== 1 ? `scale(${zoomScale})` : undefined,
+            transformOrigin: 'top left',
           }}
         >
           {/* ── TOP METADATA BLOCK (Rows 1-13) ── */}
@@ -742,6 +828,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                   name="docType"
                   value="Prototype"
                   checked={metadata.docType === 'Prototype'}
+                  disabled={readOnly || auditLinkMode}
                   onChange={(e) => handleMetadataChange('docType', e.target.value)}
                 />
                 <span>Prototype</span>
@@ -753,6 +840,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                   name="docType"
                   value="Prelaunch"
                   checked={metadata.docType === 'Prelaunch'}
+                  disabled={readOnly || auditLinkMode}
                   onChange={(e) => handleMetadataChange('docType', e.target.value)}
                 />
                 <span>Prelaunch</span>
@@ -764,6 +852,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                   name="docType"
                   value="Production"
                   checked={metadata.docType === 'Production'}
+                  disabled={readOnly || auditLinkMode}
                   onChange={(e) => handleMetadataChange('docType', e.target.value)}
                 />
                 <span>Production</span>
@@ -779,6 +868,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                   <input
                     type="text"
                     value={metadata.customerName}
+                    readOnly={readOnly || auditLinkMode}
                     onChange={(e) => handleMetadataChange('customerName', e.target.value)}
                     className="cp-meta-input font-bold"
                   />
@@ -788,6 +878,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                   <input
                     type="text"
                     value={metadata.partNumber}
+                    readOnly={readOnly || auditLinkMode}
                     onChange={(e) => handleMetadataChange('partNumber', e.target.value)}
                     className="cp-meta-input font-bold"
                   />
@@ -797,6 +888,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                   <input
                     type="text"
                     value={metadata.issueLevel}
+                    readOnly={readOnly || auditLinkMode}
                     onChange={(e) => handleMetadataChange('issueLevel', e.target.value)}
                     className="cp-meta-input"
                   />
@@ -806,6 +898,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                   <input
                     type="text"
                     value={metadata.designNoteNo}
+                    readOnly={readOnly || auditLinkMode}
                     onChange={(e) => handleMetadataChange('designNoteNo', e.target.value)}
                     className="cp-meta-input"
                   />
@@ -819,6 +912,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                   <input
                     type="text"
                     value={metadata.supplierPlant}
+                    readOnly={readOnly || auditLinkMode}
                     onChange={(e) => handleMetadataChange('supplierPlant', e.target.value)}
                     className="cp-meta-input"
                   />
@@ -828,6 +922,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                   <input
                     type="text"
                     value={metadata.partName}
+                    readOnly={readOnly || auditLinkMode}
                     onChange={(e) => handleMetadataChange('partName', e.target.value)}
                     className="cp-meta-input font-bold"
                   />
@@ -838,6 +933,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                     <input
                       type="text"
                       value={metadata.cpDateOriginal}
+                      readOnly={readOnly || auditLinkMode}
                       onChange={(e) => handleMetadataChange('cpDateOriginal', e.target.value)}
                       className="cp-meta-input"
                     />
@@ -847,6 +943,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                     <input
                       type="text"
                       value={metadata.revDate}
+                      readOnly={readOnly || auditLinkMode}
                       onChange={(e) => handleMetadataChange('revDate', e.target.value)}
                       className="cp-meta-input"
                     />
@@ -857,6 +954,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                   <input
                     type="text"
                     value={metadata.drawingLevel}
+                    readOnly={readOnly || auditLinkMode}
                     onChange={(e) => handleMetadataChange('drawingLevel', e.target.value)}
                     className="cp-meta-input"
                   />
@@ -870,6 +968,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                   <input
                     type="text"
                     value={metadata.supplierCode}
+                    readOnly={readOnly || auditLinkMode}
                     onChange={(e) => handleMetadataChange('supplierCode', e.target.value)}
                     className="cp-meta-input font-bold"
                   />
@@ -879,6 +978,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                   <input
                     type="text"
                     value={metadata.project}
+                    readOnly={readOnly || auditLinkMode}
                     onChange={(e) => handleMetadataChange('project', e.target.value)}
                     className="cp-meta-input font-bold"
                   />
@@ -889,6 +989,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                     <input
                       type="text"
                       value={metadata.cpKeyDate}
+                      readOnly={readOnly || auditLinkMode}
                       onChange={(e) => handleMetadataChange('cpKeyDate', e.target.value)}
                       className="cp-meta-input"
                     />
@@ -898,6 +999,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                     <input
                       type="text"
                       value={metadata.reasonForReissue}
+                      readOnly={readOnly || auditLinkMode}
                       onChange={(e) => handleMetadataChange('reasonForReissue', e.target.value)}
                       className="cp-meta-input font-bold"
                     />
@@ -908,6 +1010,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                   <input
                     type="text"
                     value={metadata.controlPlanNo}
+                    readOnly={readOnly || auditLinkMode}
                     onChange={(e) => handleMetadataChange('controlPlanNo', e.target.value)}
                     className="cp-meta-input font-bold"
                   />
@@ -931,6 +1034,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                 <col style={{ width: '70px' }} /> {/* 7. special char. class */}
                 <col style={{ width: '220px' }} /> {/* 8. Product/Process spec/tolerance */}
                 <col style={{ width: '140px' }} /> {/* 9. Evaluation/Measurement Technique */}
+                {auditLinkMode && <col style={{ width: '185px' }} />} {/* Added For Audit purpose Only */}
                 <col style={{ width: '60px' }} /> {/* 10. size */}
                 <col style={{ width: '110px' }} /> {/* 11. Freq. */}
                 <col style={{ width: '170px' }} /> {/* 12. Prevention */}
@@ -958,6 +1062,11 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                   <th colSpan={3}>characteristics</th>
                   <th rowSpan={3}>special char. class</th>
                   <th colSpan={2}>Methods</th>
+                  {auditLinkMode && (
+                    <th rowSpan={3} className="cp-audit-purpose-th">
+                      Added For Audit purpose Only
+                    </th>
+                  )}
                   <th colSpan={6}>Sample</th>
                   <th rowSpan={3}>Transportation Method</th>
                   <th rowSpan={3}>Poka Yoke</th>
@@ -969,7 +1078,9 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                 <tr>
                   <th rowSpan={2}>NO</th>
                   <th rowSpan={2}>Product</th>
-                  <th rowSpan={2}>Process</th>
+                  <th rowSpan={2} className={auditLinkMode ? 'cp-process-highlight-th' : ''}>
+                    Process
+                  </th>
                   <th rowSpan={2}>Product/Process specification/tolerance</th>
                   <th rowSpan={2}>Evalution /Measurement Technique</th>
                   <th rowSpan={2}>size</th>
@@ -994,6 +1105,8 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                     idx={idx}
                     onCellChange={handleCellChange}
                     onDeleteRow={handleDeleteRow}
+                    readOnly={readOnly}
+                    auditLinkMode={auditLinkMode}
                   />
                 ))}
               </tbody>
@@ -1070,13 +1183,15 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
             <div>
               <div className="flex items-center justify-between pb-1">
                 <span className="text-xs font-bold text-slate-800">Revision History:</span>
-                <button
-                  type="button"
-                  onClick={handleAddRevRow}
-                  className="text-xs font-semibold text-blue-600 hover:text-blue-800 inline-flex items-center gap-1"
-                >
-                  <Plus className="h-3 w-3" /> Add Revision
-                </button>
+                {!readOnly && !auditLinkMode && (
+                  <button
+                    type="button"
+                    onClick={handleAddRevRow}
+                    className="text-xs font-semibold text-blue-600 hover:text-blue-800 inline-flex items-center gap-1"
+                  >
+                    <Plus className="h-3 w-3" /> Add Revision
+                  </button>
+                )}
               </div>
               <table className="cp-rev-table">
                 <thead>
@@ -1095,6 +1210,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                           value={rev.revNo}
                           onChange={(v) => handleRevChange(idx, 'revNo', v)}
                           className="text-center"
+                          readOnly={readOnly || auditLinkMode}
                         />
                       </td>
                       <td className="text-center">
@@ -1102,12 +1218,14 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                           value={rev.revDate}
                           onChange={(v) => handleRevChange(idx, 'revDate', v)}
                           className="text-center"
+                          readOnly={readOnly || auditLinkMode}
                         />
                       </td>
                       <td>
                         <CellTextarea
                           value={rev.revisionDetail}
                           onChange={(v) => handleRevChange(idx, 'revisionDetail', v)}
+                          readOnly={readOnly || auditLinkMode}
                         />
                       </td>
                       <td className="text-center">
@@ -1115,6 +1233,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                           value={rev.remarks}
                           onChange={(v) => handleRevChange(idx, 'remarks', v)}
                           className="text-center font-medium"
+                          readOnly={readOnly || auditLinkMode}
                         />
                       </td>
                     </tr>
@@ -1156,6 +1275,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                         value={signOff?.plantLevel?.projectLeader}
                         onChange={(v) => handleSignOffPlantChange('projectLeader', v)}
                         className="text-center font-bold"
+                        readOnly={readOnly || auditLinkMode}
                       />
                     </td>
                     <td className="text-center">
@@ -1163,6 +1283,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                         value={signOff?.plantLevel?.processEngineering}
                         onChange={(v) => handleSignOffPlantChange('processEngineering', v)}
                         className="text-center font-bold"
+                        readOnly={readOnly || auditLinkMode}
                       />
                     </td>
                     <td className="text-center">
@@ -1170,6 +1291,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                         value={signOff?.plantLevel?.qa}
                         onChange={(v) => handleSignOffPlantChange('qa', v)}
                         className="text-center font-bold"
+                        readOnly={readOnly || auditLinkMode}
                       />
                     </td>
                     <td className="text-center">
@@ -1177,6 +1299,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                         value={signOff?.plantLevel?.production}
                         onChange={(v) => handleSignOffPlantChange('production', v)}
                         className="text-center font-bold"
+                        readOnly={readOnly || auditLinkMode}
                       />
                     </td>
                     <td className="text-center">
@@ -1184,6 +1307,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                         value={signOff?.plantLevel?.maintenance}
                         onChange={(v) => handleSignOffPlantChange('maintenance', v)}
                         className="text-center font-bold"
+                        readOnly={readOnly || auditLinkMode}
                       />
                     </td>
                     <td className="text-center">
@@ -1191,6 +1315,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                         value={signOff?.plantLevel?.logistic}
                         onChange={(v) => handleSignOffPlantChange('logistic', v)}
                         className="text-center font-bold"
+                        readOnly={readOnly || auditLinkMode}
                       />
                     </td>
                     <td className="text-center">
@@ -1198,6 +1323,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                         value={signOff?.plantLevel?.purchase}
                         onChange={(v) => handleSignOffPlantChange('purchase', v)}
                         className="text-center font-bold"
+                        readOnly={readOnly || auditLinkMode}
                       />
                     </td>
                   </tr>
@@ -1228,6 +1354,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                           handleSignOffCenterChange('processEngineeringCenterlize', v)
                         }
                         className="text-center font-bold"
+                        readOnly={readOnly || auditLinkMode}
                       />
                     </td>
                     <td className="text-center">
@@ -1238,6 +1365,7 @@ export default function ControlPlanSheet({ doc, onBack, showToast, readOnly = fa
                         value={signOff?.centerlizeLevel?.qualityCenterlize}
                         onChange={(v) => handleSignOffCenterChange('qualityCenterlize', v)}
                         className="text-center font-bold"
+                        readOnly={readOnly || auditLinkMode}
                       />
                     </td>
                     <td></td>

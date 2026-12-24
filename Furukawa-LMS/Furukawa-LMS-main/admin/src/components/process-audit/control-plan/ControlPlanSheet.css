@@ -194,11 +194,13 @@
 /* ── Workspace / Scrollport ── */
 .cp-sheet-viewport {
   flex: 1;
+  min-height: 0;
+  width: 100%;
   overflow: auto;
   padding: 16px;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
 }
 
 .cp-paper {
@@ -206,8 +208,8 @@
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
   border: 1px solid #94a3b8;
   padding: 20px;
-  width: 100%;
-  max-width: 2400px;
+  width: max-content;
+  min-width: 100%;
   box-sizing: border-box;
 }
 
@@ -340,10 +342,32 @@
 }
 
 .cp-table {
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
   border-collapse: collapse;
   font-size: 11px;
   table-layout: fixed;
+}
+
+.cp-process-highlight-th {
+  background-color: #fef3c7 !important;
+  color: #92400e !important;
+  box-shadow: inset 0 0 0 2px #f59e0b;
+}
+
+.cp-process-highlight-td {
+  background-color: #fffbeb !important;
+  box-shadow: inset 0 0 0 1.5px #f59e0b;
+}
+
+.cp-audit-purpose-th {
+  background-color: #eff6ff !important;
+  color: #1e40af !important;
+  box-shadow: inset 0 0 0 1.5px #60a5fa;
+}
+
+.cp-audit-purpose-td {
+  background-color: #f8fafc !important;
 }
 
 /* All cells get black border */

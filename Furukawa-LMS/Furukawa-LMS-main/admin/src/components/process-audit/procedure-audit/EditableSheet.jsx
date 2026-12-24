@@ -141,8 +141,9 @@ export default function EditableSheet({
   }, [cpPicker.isOpen, cpPicker.anchorEl]);
 
   useEffect(() => {
-    if (!auditorPicker.isOpen || !auditorPicker.anchorEl) return;
+    if (!auditorPicker.isOpen || typeof auditorPicker.anchorEl?.getBoundingClientRect !== 'function') return;
     const updatePos = () => {
+      if (typeof auditorPicker.anchorEl?.getBoundingClientRect !== 'function') return;
       const rect = auditorPicker.anchorEl.getBoundingClientRect();
       const spaceBelow = window.innerHeight - rect.bottom;
       const openUp = spaceBelow < 280 && rect.top > 280;
@@ -1858,10 +1859,10 @@ export default function EditableSheet({
                             ) : (
                               <>
                                 <span
-                                  className="text-[15px] font-medium text-slate-700 whitespace-normal break-words leading-snug flex-1 min-w-0 text-left"
-                                  title={displayLabel}
+                                  className="text-[15px] font-medium text-slate-500 whitespace-normal break-words leading-snug flex-1 min-w-0 text-left"
+                                  title="Select Plan"
                                 >
-                                  {displayLabel || 'Select Control Plan'}
+                                  Select Plan
                                 </span>
                                 {!readOnly && (
                                   <button
@@ -1945,35 +1946,39 @@ export default function EditableSheet({
                                   type="text"
                                   value={isThisOpen ? auditorPicker.search : selectedList.join(', ')}
                                   placeholder={selectedList.length > 0 ? selectedList.join(', ') : 'Search & select auditors...'}
-                                  onFocus={(e) =>
+                                  onFocus={(e) => {
+                                    const anchorEl = e.currentTarget?.closest('td') || null;
                                     setAuditorPicker({
                                       isOpen: true,
                                       address,
                                       search: '',
                                       showCustomInput: false,
                                       customName: '',
-                                      anchorEl: e.currentTarget.closest('td'),
-                                    })
-                                  }
-                                  onClick={(e) =>
+                                      anchorEl,
+                                    });
+                                  }}
+                                  onClick={(e) => {
+                                    const anchorEl = e.currentTarget?.closest('td') || null;
                                     setAuditorPicker((prev) => ({
                                       isOpen: true,
                                       address,
                                       search: prev.isOpen && prev.address === address ? prev.search : '',
                                       showCustomInput: false,
                                       customName: '',
-                                      anchorEl: e.currentTarget.closest('td'),
-                                    }))
-                                  }
-                                  onChange={(e) =>
+                                      anchorEl,
+                                    }));
+                                  }}
+                                  onChange={(e) => {
+                                    const anchorEl = e.currentTarget?.closest('td') || null;
+                                    const nextSearch = e.target?.value ?? '';
                                     setAuditorPicker((prev) => ({
                                       ...prev,
                                       isOpen: true,
                                       address,
-                                      search: e.target.value,
-                                      anchorEl: e.currentTarget.closest('td'),
-                                    }))
-                                  }
+                                      search: nextSearch,
+                                      anchorEl,
+                                    }));
+                                  }}
                                   className="flex-1 min-w-0 bg-transparent text-[14px] font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none px-1 py-0.5"
                                 />
                                 <button
@@ -2780,18 +2785,29 @@ export default function EditableSheet({
           </div>
         )}
         {auditorPicker.isOpen && (() => {
-          const selectedNames = parseSelectedAuditors(values[auditorPicker.address]);
-          const q = auditorPicker.search.trim().toLowerCase();
-          const filteredEmps = employees.filter((emp) => {
-            if (!q) return true;
-            return [emp.name, emp.code, emp.department]
-              .filter(Boolean)
-              .some((v) => String(v).toLowerCase().includes(q));
-          });
+          const selectedNames = parseSelectedAuditors(values?.[auditorPicker.address]);
+          const q = String(auditorPicker.search || '').trim().toLowerCase();
+          const empList = Array.isArray(employees) ? employees : [];
+          const filteredEmps = empList
+            .map((emp) => {
+              if (!emp || typeof emp !== 'object') return null;
+              const empName = String(emp.name || emp.fullName || emp.username || '').trim();
+              if (!empName) return null;
+              return { ...emp, name: empName };
+            })
+            .filter((emp) => {
+              if (!emp) return false;
+              if (!q) return true;
+              return [emp.name, emp.code, emp.department]
+                .filter(Boolean)
+                .some((v) => String(v).toLowerCase().includes(q));
+            });
           const toggleAuditorName = (empName) => {
-            const exists = selectedNames.some((n) => n.toLowerCase() === empName.toLowerCase());
+            const target = String(empName || '').trim().toLowerCase();
+            if (!target) return;
+            const exists = selectedNames.some((n) => String(n || '').toLowerCase() === target);
             const next = exists
-              ? selectedNames.filter((n) => n.toLowerCase() !== empName.toLowerCase())
+              ? selectedNames.filter((n) => String(n || '').toLowerCase() !== target)
               : [...selectedNames, empName];
             onCellChange(auditorPicker.address, next.join(', '));
           };

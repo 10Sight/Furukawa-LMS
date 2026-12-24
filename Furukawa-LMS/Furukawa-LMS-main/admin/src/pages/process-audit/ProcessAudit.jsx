@@ -235,6 +235,20 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   const [auditorPlanPendingRevision, setAuditorPlanPendingRevision] = useState(null);
   const [auditorPlanDynamicRevisionsByUnit, setAuditorPlanDynamicRevisionsByUnit] = useState({});
   const auditorPlanBaselineValuesRef = useRef(null);
+  const auditorPlanAutoSaveTimerRef = useRef(null);
+  const auditorPlanPendingSaveRef = useRef(null);
+  const flushAuditorPlanAutoSave = () => {
+    if (auditorPlanAutoSaveTimerRef.current) {
+      clearTimeout(auditorPlanAutoSaveTimerRef.current);
+      auditorPlanAutoSaveTimerRef.current = null;
+    }
+    const pending = auditorPlanPendingSaveRef.current;
+    if (pending) {
+      auditorPlanPendingSaveRef.current = null;
+      processAuditApi.upsertAuditorPlanEntry(pending.docId, pending.payload)
+        .catch((err) => console.warn('Auditor Plan auto-save error:', err));
+    }
+  };
   const [unsavedBackModalOpen, setUnsavedBackModalOpen] = useState(false);
   const currentAuditUser = getCurrentAuditUser();
   const [userLoginDepartment, setUserLoginDepartment] = useState(currentAuditUser.department || '');
@@ -851,6 +865,33 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     }
     setDocValues((current) => {
       const next = { ...current, [address]: value };
+      if (
+        targetDoc.formKey === 'Auditer Plan' &&
+        !targetDoc.isRevisionSnapshot &&
+        !targetDoc.isOldProcedure
+      ) {
+        const docId = String(targetDoc.id);
+        setLiveDocumentsByKey((cur) => ({
+          ...cur,
+          [docId]: { ...(cur[docId] || {}), sheetValues: next },
+        }));
+        auditorPlanPendingSaveRef.current = {
+          docId,
+          payload: {
+            unit: targetDoc.unit || selectedUnit || 'Bawal',
+            scope: targetDoc.planLayout || 'yearly',
+            title: targetDoc.title || 'PROCESS AUDIT PLAN',
+            code: targetDoc.code || '',
+            sheetValues: next,
+          },
+        };
+        if (auditorPlanAutoSaveTimerRef.current) {
+          clearTimeout(auditorPlanAutoSaveTimerRef.current);
+        }
+        auditorPlanAutoSaveTimerRef.current = setTimeout(() => {
+          flushAuditorPlanAutoSave();
+        }, 500);
+      }
       return next;
     });
   };
@@ -2572,9 +2613,11 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                   (activeDoc.formKey === 'Auditer List' && auditorEditMode === 'user' && hasAuditorUnsavedChanges) ||
                   (activeDoc.formKey === 'Auditer Plan' && auditorPlanEditMode === 'create-plan' && hasAuditorPlanUnsavedChanges);
                 if (shouldConfirmUnsaved) {
+                  flushAuditorPlanAutoSave();
                   setUnsavedBackModalOpen(true);
                   return;
                 }
+                flushAuditorPlanAutoSave();
                 setActiveDoc(null);
               }}
               className="flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 hover:text-slate-900 transition active:scale-95 cursor-pointer shadow-xs"
@@ -3253,8 +3296,8 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                     if (activeDoc.formKey === 'Auditer List' && auditorBaselineValuesRef.current) {
                       setDocValues({ ...auditorBaselineValuesRef.current });
                       auditorDraftExtraRowsRef.current = auditorBaselineExtraRowsRef.current || null;
-                    } else if (activeDoc.formKey === 'Auditer Plan' && auditorPlanBaselineValuesRef.current) {
-                      setDocValues({ ...auditorPlanBaselineValuesRef.current });
+                    } else if (activeDoc.formKey === 'Auditer Plan') {
+                      flushAuditorPlanAutoSave();
                     }
                     setAuditorEditMode(null);
                     setAuditorPlanEditMode(null);
@@ -3263,7 +3306,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                   }}
                   className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 transition cursor-pointer"
                 >
-                  Discard Changes and Go Back
+                  {activeDoc.formKey === 'Auditer Plan' ? 'Save Draft & Go Back' : 'Discard Changes and Go Back'}
                 </button>
                 <button
                   type="button"

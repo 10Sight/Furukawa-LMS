@@ -65,7 +65,18 @@ export default function AutoCrimpingView({
   });
   const [sseConnected, setSseConnected] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const statusSinceRef = useRef(new Map());
+  const statusSinceRef = useRef(() => {
+    try {
+      const raw = localStorage.getItem('mmi_status_since_map');
+      const parsed = raw ? JSON.parse(raw) : {};
+      return new Map(Object.entries(parsed).map(([k, v]) => [Number(k), v]));
+    } catch {
+      return new Map();
+    }
+  });
+  if (typeof statusSinceRef.current === 'function') {
+    statusSinceRef.current = statusSinceRef.current();
+  }
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -191,19 +202,35 @@ export default function AutoCrimpingView({
         const targetB = Number(db?.targetB ?? defaultTargets.B);
         const targetC = Number(db?.targetC ?? defaultTargets.C);
 
-        // Track when this machine entered its current status (prefers server status_changed_at, falls back to client transition time)
+        // Track when this machine entered its current status (prefers server status_changed_at, falls back to persisted client transition time)
         const serverChangedMs = live?.status_changed_at ? Date.parse(live.status_changed_at) : NaN;
         let statusSinceMs;
+        let changed = false;
         if (Number.isFinite(serverChangedMs)) {
           statusSinceMs = serverChangedMs;
-          statusSinceRef.current.set(num, { statusKey, sinceMs: serverChangedMs });
+          const prev = statusSinceRef.current.get(num);
+          if (!prev || prev.statusKey !== statusKey || prev.sinceMs !== serverChangedMs) {
+            statusSinceRef.current.set(num, { statusKey, sinceMs: serverChangedMs });
+            changed = true;
+          }
         } else {
           const prev = statusSinceRef.current.get(num);
           if (!prev || prev.statusKey !== statusKey) {
             statusSinceMs = Date.now();
             statusSinceRef.current.set(num, { statusKey, sinceMs: statusSinceMs });
+            changed = true;
           } else {
             statusSinceMs = prev.sinceMs;
+          }
+        }
+        if (changed) {
+          try {
+            localStorage.setItem(
+              'mmi_status_since_map',
+              JSON.stringify(Object.fromEntries(statusSinceRef.current.entries()))
+            );
+          } catch {
+            // ignore storage errors
           }
         }
 

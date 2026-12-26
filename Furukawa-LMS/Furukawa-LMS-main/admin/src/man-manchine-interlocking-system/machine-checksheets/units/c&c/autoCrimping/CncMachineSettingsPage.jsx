@@ -180,7 +180,7 @@ export default function CncMachineSettingsPage() {
     setError('');
     setSavedNotice('');
     try {
-      await saveMachineSettings({
+      const saveRes = await saveMachineSettings({
         effectiveFrom: effectiveDate,
         globalShiftConfig: {
           workingHoursA: Number.parseFloat(globalShiftConfig.workingHoursA) || 7.67,
@@ -205,7 +205,25 @@ export default function CncMachineSettingsPage() {
           };
         }),
       });
-      setRows((prev) => prev.map((r) => ({ ...r, dirty: false })));
+      const savedByNum = new Map();
+      for (const item of saveRes?.settings || []) {
+        const num = extractMachineNumber(item?.machineId);
+        if (num !== null) savedByNum.set(num, item);
+      }
+      setRows((prev) =>
+        prev.map((r) => {
+          const saved = savedByNum.get(r.num);
+          if (!saved) return { ...r, dirty: false };
+          const fb = saved.targetJph ?? r.targetJphA;
+          return {
+            ...r,
+            targetJphA: saved.targetJphA ?? fb,
+            targetJphB: saved.targetJphB ?? fb,
+            targetJphC: saved.targetJphC ?? fb,
+            dirty: false,
+          };
+        })
+      );
       setSavedNotice(
         `Saved global shift working hours, 8-hour breakup, and ${visibleRows.length} machine Target JPH settings effective from ${effectiveDate} (carries forward until edited again).`
       );

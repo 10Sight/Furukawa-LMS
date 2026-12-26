@@ -26,6 +26,7 @@ class MachineStatusRegistry {
         this._subscribers = new Set();
         this._offlineTimeoutMs = offlineTimeoutMs;
         this._watchdogTimer = null;
+        this._bootTimeMs = Date.now();
     }
 
     setHydrationPromise(promise) {
@@ -404,6 +405,8 @@ class MachineStatusRegistry {
                         production_count_prod_day: prodDayTotal,
                         prod_date: prodDate,
                         seconds_since_update: null,
+                        status_changed_at: new Date(this._bootTimeMs).toISOString(),
+                        status_duration_sec: Math.max(0, Math.floor((nowMs - this._bootTimeMs) / 1000)),
                     };
                 }
 

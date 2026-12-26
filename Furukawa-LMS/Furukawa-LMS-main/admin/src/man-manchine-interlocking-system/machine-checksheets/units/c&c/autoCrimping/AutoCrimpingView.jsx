@@ -50,6 +50,11 @@ export default function AutoCrimpingView({
   const navigate = useNavigate();
   const [liveRecords, setLiveRecords] = useState([]);
   const [dbDailyMachines, setDbDailyMachines] = useState([]);
+  const [defaultTargets, setDefaultTargets] = useState({
+    A: Math.round(1350 * 7.67),
+    B: Math.round(1350 * 7.67),
+    C: Math.round(1350 * 6.5),
+  });
   const [sseConnected, setSseConnected] = useState(false);
 
   useEffect(() => {
@@ -58,8 +63,12 @@ export default function AutoCrimpingView({
     const loadDaily = () => {
       fetchCncDailyProduction(getCurrentProductionDate())
         .then((res) => {
-          if (active && Array.isArray(res?.machines)) {
+          if (!active) return;
+          if (Array.isArray(res?.machines)) {
             setDbDailyMachines(res.machines);
+          }
+          if (res?.defaultTargets) {
+            setDefaultTargets(res.defaultTargets);
           }
         })
         .catch(() => {});
@@ -161,6 +170,10 @@ export default function AutoCrimpingView({
           output = shiftA + shiftB + shiftC;
         }
 
+        const targetA = Number(db?.targetA ?? defaultTargets.A);
+        const targetB = Number(db?.targetB ?? defaultTargets.B);
+        const targetC = Number(db?.targetC ?? defaultTargets.C);
+
         return {
           num,
           name: `C&C ${String(num).padStart(2, '0')}`,
@@ -171,10 +184,13 @@ export default function AutoCrimpingView({
           shiftA,
           shiftB,
           shiftC,
+          targetA,
+          targetB,
+          targetC,
           stateName,
         };
       });
-  }, [liveStatusMap, dbStatusMap]);
+  }, [liveStatusMap, dbStatusMap, defaultTargets]);
 
   const runningCount = machines.filter((m) => m.statusKey === 'RUNNING').length;
   const stopCount = machines.filter((m) => m.statusKey === 'IDLE').length;
@@ -239,6 +255,9 @@ export default function AutoCrimpingView({
             shiftA,
             shiftB,
             shiftC,
+            targetA,
+            targetB,
+            targetC,
             statusKey,
             stateName,
           } = machine;
@@ -283,18 +302,27 @@ export default function AutoCrimpingView({
                   <span className="text-sm font-bold text-slate-600"> pcs</span>
                 </div>
                 {isConnectedModel && (
-                  <div className="flex flex-col gap-0.5 text-[11px] font-semibold text-slate-600 bg-white/75 border border-slate-200/80 rounded-lg px-2.5 py-1 min-w-[82px]">
+                  <div className="flex flex-col gap-0.5 text-[11px] font-semibold text-slate-600 bg-white/75 border border-slate-200/80 rounded-lg px-2.5 py-1 min-w-[112px]">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-blue-700 font-bold">A</span>
-                      <span className="font-bold text-slate-800">{shiftA.toLocaleString()}</span>
+                      <span className="font-bold text-slate-800 whitespace-nowrap">
+                        {shiftA.toLocaleString()}
+                        <span className="text-slate-400 font-semibold"> / {targetA.toLocaleString()}</span>
+                      </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-emerald-700 font-bold">B</span>
-                      <span className="font-bold text-slate-800">{shiftB.toLocaleString()}</span>
+                      <span className="font-bold text-slate-800 whitespace-nowrap">
+                        {shiftB.toLocaleString()}
+                        <span className="text-slate-400 font-semibold"> / {targetB.toLocaleString()}</span>
+                      </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-amber-700 font-bold">C</span>
-                      <span className="font-bold text-slate-800">{shiftC.toLocaleString()}</span>
+                      <span className="font-bold text-slate-800 whitespace-nowrap">
+                        {shiftC.toLocaleString()}
+                        <span className="text-slate-400 font-semibold"> / {targetC.toLocaleString()}</span>
+                      </span>
                     </div>
                   </div>
                 )}

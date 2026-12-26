@@ -380,10 +380,56 @@ export default function CncDailyProductionGraph({
       byMachineShift.set(`${num}|${sid}`, row);
     }
 
-    // Also compute total hourly target across active machines for single-shift hourly view
-    const activeMachineCount = chartData.length || allowedNums.size;
-    const avgHourlyTargetPerMachine = 1350;
-    const totalHourlyTarget = activeMachineCount * avgHourlyTargetPerMachine;
+    const dbByNum = new Map();
+    for (const row of dbMachines) {
+      const num = extractMachineNumber(row?.machineId);
+      if (num !== null) dbByNum.set(num, row);
+    }
+
+    const getMachineShiftHourlyTarget = (num, sid) => {
+      const db = dbByNum.get(num);
+      if (sid === 'A') {
+        if (Number(db?.targetJphA) > 0) return Math.round(Number(db.targetJphA));
+        const hrs = Number(globalShiftConfig?.workingHoursA) || 7.67;
+        return Math.round(Number(db?.targetA || defaultTargets.A) / hrs);
+      }
+      if (sid === 'B') {
+        if (Number(db?.targetJphB) > 0) return Math.round(Number(db.targetJphB));
+        const hrs = Number(globalShiftConfig?.workingHoursB) || 7.67;
+        return Math.round(Number(db?.targetB || defaultTargets.B) / hrs);
+      }
+      if (Number(db?.targetJphC) > 0) return Math.round(Number(db.targetJphC));
+      const hrs = Number(globalShiftConfig?.workingHoursC) || 6.5;
+      return Math.round(Number(db?.targetC || defaultTargets.C) / hrs);
+    };
+
+    const getShiftHourlyTargetSum = (sid) => {
+      const activeNums = [];
+      for (const num of allowedNums) {
+        const db = dbByNum.get(num);
+        const shiftProd =
+          sid === 'A'
+            ? Number(db?.shiftA || 0)
+            : sid === 'B'
+              ? Number(db?.shiftB || 0)
+              : Number(db?.shiftC || 0);
+        const hRow = byMachineShift.get(`${num}|${sid}`);
+        const hourlySum = hRow
+          ? HOUR_KEYS.reduce((acc, hk) => acc + Number(hRow[hk] || 0), 0)
+          : 0;
+        if (shiftProd > 0 || hourlySum > 0) {
+          activeNums.push(num);
+        }
+      }
+      const targetNums = activeNums.length > 0 ? activeNums : Array.from(allowedNums);
+      return targetNums.reduce((sum, num) => sum + getMachineShiftHourlyTarget(num, sid), 0);
+    };
+
+    const totalHourlyTargetByShift = {
+      A: getShiftHourlyTargetSum('A'),
+      B: getShiftHourlyTargetSum('B'),
+      C: getShiftHourlyTargetSum('C'),
+    };
 
     const shiftSlotsMap = {
       A: globalShiftConfig?.shiftBreakup?.A || DEFAULT_SHIFT_BREAKUP.A,
@@ -410,9 +456,9 @@ export default function CncDailyProductionGraph({
         shiftA: sumA,
         shiftB: sumB,
         shiftC: sumC,
-        targetA: hasSlotA ? totalHourlyTarget : 0,
-        targetB: hasSlotB ? totalHourlyTarget : 0,
-        targetC: hasSlotC ? totalHourlyTarget : 0,
+        targetA: hasSlotA ? totalHourlyTargetByShift.A : 0,
+        targetB: hasSlotB ? totalHourlyTargetByShift.B : 0,
+        targetC: hasSlotC ? totalHourlyTargetByShift.C : 0,
       };
     });
 
@@ -434,7 +480,7 @@ export default function CncDailyProductionGraph({
         subLabel: slot ? `(${slot})` : '',
         slotTime: slot,
         activeValue: val,
-        activeTarget: slot ? totalHourlyTarget : 0,
+        activeTarget: slot ? totalHourlyTargetByShift[activeShiftId] : 0,
       };
     });
 
@@ -443,7 +489,7 @@ export default function CncDailyProductionGraph({
       hourlyAllShiftsData: allData,
       hourlyByMachineIndex: byMachineShift,
     };
-  }, [hourlyApiRows, globalShiftConfig, onlyG448, hourlySectionShift, chartData.length]);
+  }, [hourlyApiRows, dbMachines, defaultTargets, globalShiftConfig, onlyG448, hourlySectionShift]);
 
   // Machine-wise breakdown for the clicked Hour Bar in Hourly Section
   const hourDrilldownMachines = useMemo(() => {
@@ -454,7 +500,12 @@ export default function CncDailyProductionGraph({
       const num = extractMachineNumber(row?.machineId);
       if (num !== null) dbByNum.set(num, row);
     }
-    const shiftWorkingHrs = shiftId === 'C' ? 6.5 : 7.67;
+    const shiftWorkingHrs =
+      shiftId === 'A'
+        ? Number(globalShiftConfig?.workingHoursA) || 7.67
+        : shiftId === 'B'
+          ? Number(globalShiftConfig?.workingHoursB) || 7.67
+          : Number(globalShiftConfig?.workingHoursC) || 6.5;
     const sourceMachines = onlyG448
       ? CONNECTED_CNC_MACHINES.filter((m) => m.model === 'G_448')
       : CONNECTED_CNC_MACHINES;
@@ -464,13 +515,19 @@ export default function CncDailyProductionGraph({
         const row = hourlyByMachineIndex.get(`${m.num}|${shiftId}`);
         const val = Number(row?.[hourKey] || 0);
         const db = dbByNum.get(m.num);
+        const directJph =
+          shiftId === 'A'
+            ? Number(db?.targetJphA || 0)
+            : shiftId === 'B'
+              ? Number(db?.targetJphB || 0)
+              : Number(db?.targetJphC || 0);
         const shiftTarget =
           shiftId === 'A'
             ? Number(db?.targetA || defaultTargets.A)
             : shiftId === 'B'
               ? Number(db?.targetB || defaultTargets.B)
               : Number(db?.targetC || defaultTargets.C);
-        const hourlyTarget = Math.round(shiftTarget / shiftWorkingHrs);
+        const hourlyTarget = directJph > 0 ? Math.round(directJph) : Math.round(shiftTarget / shiftWorkingHrs);
         return {
           ...m,
           activeValue: val,
@@ -478,7 +535,7 @@ export default function CncDailyProductionGraph({
         };
       })
       .filter((m) => m.activeValue > 0);
-  }, [selectedHourDrilldown, onlyG448, hourlyByMachineIndex, dbMachines, defaultTargets]);
+  }, [selectedHourDrilldown, onlyG448, hourlyByMachineIndex, dbMachines, defaultTargets, globalShiftConfig]);
 
   // 4. CFA Graph Data (uses top filters only: G448, Shifts, Date)
   const cfmChartData = useMemo(() => {

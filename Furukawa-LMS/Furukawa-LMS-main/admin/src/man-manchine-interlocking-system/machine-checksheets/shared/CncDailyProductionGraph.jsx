@@ -388,19 +388,20 @@ export default function CncDailyProductionGraph({
 
     const getMachineShiftHourlyTarget = (num, sid) => {
       const db = dbByNum.get(num);
+      const hasVal = (v) => v !== null && v !== undefined && Number.isFinite(Number(v));
       if (sid === 'A') {
-        if (Number(db?.targetJphA) > 0) return Math.round(Number(db.targetJphA));
+        if (hasVal(db?.targetJphA)) return Math.round(Number(db.targetJphA));
         const hrs = Number(globalShiftConfig?.workingHoursA) || 7.67;
-        return Math.round(Number(db?.targetA || defaultTargets.A) / hrs);
+        return Math.round(Number(db?.targetA ?? defaultTargets.A) / hrs);
       }
       if (sid === 'B') {
-        if (Number(db?.targetJphB) > 0) return Math.round(Number(db.targetJphB));
+        if (hasVal(db?.targetJphB)) return Math.round(Number(db.targetJphB));
         const hrs = Number(globalShiftConfig?.workingHoursB) || 7.67;
-        return Math.round(Number(db?.targetB || defaultTargets.B) / hrs);
+        return Math.round(Number(db?.targetB ?? defaultTargets.B) / hrs);
       }
-      if (Number(db?.targetJphC) > 0) return Math.round(Number(db.targetJphC));
+      if (hasVal(db?.targetJphC)) return Math.round(Number(db.targetJphC));
       const hrs = Number(globalShiftConfig?.workingHoursC) || 6.5;
-      return Math.round(Number(db?.targetC || defaultTargets.C) / hrs);
+      return Math.round(Number(db?.targetC ?? defaultTargets.C) / hrs);
     };
 
     const getShiftHourlyTargetSum = (sid) => {
@@ -517,17 +518,18 @@ export default function CncDailyProductionGraph({
         const db = dbByNum.get(m.num);
         const directJph =
           shiftId === 'A'
-            ? Number(db?.targetJphA || 0)
+            ? db?.targetJphA
             : shiftId === 'B'
-              ? Number(db?.targetJphB || 0)
-              : Number(db?.targetJphC || 0);
+              ? db?.targetJphB
+              : db?.targetJphC;
         const shiftTarget =
           shiftId === 'A'
-            ? Number(db?.targetA || defaultTargets.A)
+            ? Number(db?.targetA ?? defaultTargets.A)
             : shiftId === 'B'
-              ? Number(db?.targetB || defaultTargets.B)
-              : Number(db?.targetC || defaultTargets.C);
-        const hourlyTarget = directJph > 0 ? Math.round(directJph) : Math.round(shiftTarget / shiftWorkingHrs);
+              ? Number(db?.targetB ?? defaultTargets.B)
+              : Number(db?.targetC ?? defaultTargets.C);
+        const hasDirectJph = directJph !== null && directJph !== undefined && Number.isFinite(Number(directJph));
+        const hourlyTarget = hasDirectJph ? Math.round(Number(directJph)) : Math.round(shiftTarget / shiftWorkingHrs);
         return {
           ...m,
           activeValue: val,

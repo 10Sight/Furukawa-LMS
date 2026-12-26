@@ -168,15 +168,20 @@ class MachineSettings {
             ),
             this.getEffectiveGlobalShiftConfig(prodDate),
         ]);
+        const parseJph = (val, fallback) => {
+            if (val === null || val === undefined || val === "") return fallback;
+            const n = Number(val);
+            return Number.isFinite(n) && n >= 0 ? n : fallback;
+        };
         const row = rows?.[0];
-        const baseJph = Number(row?.targetJph) > 0 ? Number(row.targetJph) : DEFAULT_MACHINE_SETTINGS.targetJph;
+        const baseJph = parseJph(row?.targetJph, DEFAULT_MACHINE_SETTINGS.targetJph);
         return {
             machineId,
             effectiveFrom: row?.effectiveFrom || globalCfg.effectiveFrom || null,
             targetJph: baseJph,
-            targetJphA: Number(row?.targetJphA) > 0 ? Number(row.targetJphA) : baseJph,
-            targetJphB: Number(row?.targetJphB) > 0 ? Number(row.targetJphB) : baseJph,
-            targetJphC: Number(row?.targetJphC) > 0 ? Number(row.targetJphC) : baseJph,
+            targetJphA: parseJph(row?.targetJphA, baseJph),
+            targetJphB: parseJph(row?.targetJphB, baseJph),
+            targetJphC: parseJph(row?.targetJphC, baseJph),
             workingHoursA: globalCfg.workingHoursA,
             workingHoursB: globalCfg.workingHoursB,
             workingHoursC: globalCfg.workingHoursC,
@@ -213,18 +218,23 @@ class MachineSettings {
         const globalWhB = Number(globalRow?.workingHoursB) > 0 ? Number(globalRow.workingHoursB) : DEFAULT_MACHINE_SETTINGS.workingHoursB;
         const globalWhC = Number(globalRow?.workingHoursC) > 0 ? Number(globalRow.workingHoursC) : DEFAULT_MACHINE_SETTINGS.workingHoursC;
 
+        const parseJph = (val, fallback) => {
+            if (val === null || val === undefined || val === "") return fallback;
+            const n = Number(val);
+            return Number.isFinite(n) && n >= 0 ? n : fallback;
+        };
         const map = new Map();
         for (const row of rows || []) {
             if (row.machineId === GLOBAL_SHIFT_MACHINE_ID) continue;
             const machineId = normalizeMachineId(row.machineId);
-            const baseJph = Number(row.targetJph) > 0 ? Number(row.targetJph) : DEFAULT_MACHINE_SETTINGS.targetJph;
+            const baseJph = parseJph(row.targetJph, DEFAULT_MACHINE_SETTINGS.targetJph);
             map.set(machineId, {
                 machineId,
                 effectiveFrom: row.effectiveFrom || null,
                 targetJph: baseJph,
-                targetJphA: Number(row.targetJphA) > 0 ? Number(row.targetJphA) : baseJph,
-                targetJphB: Number(row.targetJphB) > 0 ? Number(row.targetJphB) : baseJph,
-                targetJphC: Number(row.targetJphC) > 0 ? Number(row.targetJphC) : baseJph,
+                targetJphA: parseJph(row.targetJphA, baseJph),
+                targetJphB: parseJph(row.targetJphB, baseJph),
+                targetJphC: parseJph(row.targetJphC, baseJph),
                 workingHoursA: globalWhA,
                 workingHoursB: globalWhB,
                 workingHoursC: globalWhC,
@@ -246,11 +256,16 @@ class MachineSettings {
         workingHoursC,
     }) {
         const machineId = normalizeMachineId(rawMachineId);
-        const fallbackJph = Number(targetJph) > 0 ? Number(targetJph) : DEFAULT_MACHINE_SETTINGS.targetJph;
-        const safeJphA = Number(targetJphA) > 0 ? Number(targetJphA) : fallbackJph;
-        const safeJphB = Number(targetJphB) > 0 ? Number(targetJphB) : fallbackJph;
-        const safeJphC = Number(targetJphC) > 0 ? Number(targetJphC) : fallbackJph;
-        const safeJph = Number(targetJph) > 0 ? Number(targetJph) : safeJphA;
+        const parseJph = (val, fallback) => {
+            if (val === null || val === undefined || val === "") return fallback;
+            const n = Number(val);
+            return Number.isFinite(n) && n >= 0 ? n : fallback;
+        };
+        const fallbackJph = parseJph(targetJph, DEFAULT_MACHINE_SETTINGS.targetJph);
+        const safeJphA = parseJph(targetJphA, fallbackJph);
+        const safeJphB = parseJph(targetJphB, fallbackJph);
+        const safeJphC = parseJph(targetJphC, fallbackJph);
+        const safeJph = parseJph(targetJph, safeJphA);
         const safeA = Number(workingHoursA) > 0 ? Number(workingHoursA) : DEFAULT_MACHINE_SETTINGS.workingHoursA;
         const safeB = Number(workingHoursB) > 0 ? Number(workingHoursB) : DEFAULT_MACHINE_SETTINGS.workingHoursB;
         const safeC = Number(workingHoursC) > 0 ? Number(workingHoursC) : DEFAULT_MACHINE_SETTINGS.workingHoursC;

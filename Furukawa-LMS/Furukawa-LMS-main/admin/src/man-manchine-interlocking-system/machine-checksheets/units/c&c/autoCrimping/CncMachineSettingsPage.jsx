@@ -189,9 +189,13 @@ export default function CncMachineSettingsPage() {
           shiftBreakup: globalShiftConfig.shiftBreakup,
         },
         items: visibleRows.map((row) => {
-          const jphA = Number.parseFloat(row.targetJphA) || DEFAULT_TARGET_JPH;
-          const jphB = Number.parseFloat(row.targetJphB) || DEFAULT_TARGET_JPH;
-          const jphC = Number.parseFloat(row.targetJphC) || DEFAULT_TARGET_JPH;
+          const parseNonNeg = (val, fallback) => {
+            const n = Number.parseFloat(val);
+            return Number.isFinite(n) && n >= 0 ? n : fallback;
+          };
+          const jphA = parseNonNeg(row.targetJphA, DEFAULT_TARGET_JPH);
+          const jphB = parseNonNeg(row.targetJphB, DEFAULT_TARGET_JPH);
+          const jphC = parseNonNeg(row.targetJphC, DEFAULT_TARGET_JPH);
           return {
             machineId: row.machineId,
             targetJph: jphA,

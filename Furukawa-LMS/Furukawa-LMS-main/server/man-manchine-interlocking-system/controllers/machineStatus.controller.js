@@ -147,10 +147,10 @@ export const getCncDailyProduction = async (req, res) => {
         const ensureEntry = (machineId) => {
             if (!byMachine.has(machineId)) {
                 const eff = settingsMap.get(machineId);
-                const fallbackJph = eff?.targetJph || defaultTargetJph;
-                const jphA = eff?.targetJphA || fallbackJph;
-                const jphB = eff?.targetJphB || fallbackJph;
-                const jphC = eff?.targetJphC || fallbackJph;
+                const fallbackJph = eff?.targetJph ?? defaultTargetJph;
+                const jphA = eff?.targetJphA ?? fallbackJph;
+                const jphB = eff?.targetJphB ?? fallbackJph;
+                const jphC = eff?.targetJphC ?? fallbackJph;
                 const tA = Math.round(jphA * (eff?.workingHoursA || DEFAULT_MACHINE_SETTINGS.workingHoursA));
                 const tB = Math.round(jphB * (eff?.workingHoursB || DEFAULT_MACHINE_SETTINGS.workingHoursB));
                 const tC = Math.round(jphC * (eff?.workingHoursC || DEFAULT_MACHINE_SETTINGS.workingHoursC));

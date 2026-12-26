@@ -77,7 +77,7 @@ import {
     mergesAfterPaste, shapesForPaste, growBoundsToMerges, mergesWithin, MAX_PASTE_CELLS, DENSE_WALK_CELLS, MAX_STYLED_PASTE_CELLS,
     buildMediaClipboardPayload, cloneMediaSnapshot, mediaWithin, removeMediaByIds, pasteRangeMedia, placeStandaloneMedia, MEDIA_PASTE_NUDGE,
 } from "../../../utils/spreadsheets/clipboardInterop.js";
-import { normalizeAngle, snapAngle, pointerAngle, toLocalDelta, resizeRotatedBox, rotatedBounds } from "../../../utils/spreadsheets/mediaGeometry.js";
+import { normalizeAngle, snapAngle, pointerAngle, toLocalDelta, resizeRotatedBox, rotatedBounds, lockAspect, withViewSizes } from "../../../utils/spreadsheets/mediaGeometry.js";
 import { GRID_Z, mediaPane, mediaPaneZ, mediaPaneStyle, mediaDropPoint, unprojectViewportPoint } from "../../../utils/spreadsheets/mediaFreezePanes.js";
 import { cn } from "@/utils/classNames.js";
 import FullScreenFrame from "./FullScreenFrame.jsx";
@@ -979,7 +979,7 @@ const shapeDataUrl = (item, width = SHAPE_DEFAULT_SIZE, height = SHAPE_DEFAULT_S
 // dragged, resized or turned it is lifted over everything and unclipped, so it
 // can cross the freeze line; where it is dropped is worked out from what the
 // user saw, so a drop on a frozen pane lands there and not a scroll's width away.
-const DraggableMedia = ({ item, colOffsets, rowOffsets, columnCount, rowCount, onUpdate, onDelete, readOnly, zoom, isSelected, isCut = false, onSelect, isEditingText, onEditText, onOpenFormat, freezeRows = 0, freezeCols = 0, gridRef }) => {
+const DraggableMedia = ({ item, colOffsets, rowOffsets, columnCount, rowCount, onUpdate, onDelete, readOnly, zoom, isSelected, isCut = false, onSelect, isEditingText, onEditText, onOpenFormat, freezeRows = 0, freezeCols = 0, gridRef, canResize = !readOnly, onResize = onUpdate, onResetSize = null }) => {
     const [textDraft, setTextDraft] = useState(null); // the text being typed; null until the first keystroke of an edit
     const textInset = shapeTextInset(item);
     const draftText = textDraft ?? item.text ?? "";
@@ -1062,15 +1062,18 @@ const DraggableMedia = ({ item, colOffsets, rowOffsets, columnCount, rowCount, o
     }, [readOnly, baseLeft, baseTop, anchorAt, onUpdate, zoom, onSelect, gridRef, pane, freezeRows, freezeCols, colOffsets, rowOffsets]);
 
     const startResize = useCallback((e) => {
-        if (readOnly) return;
+        if (!canResize || e.button !== 0) return;
         e.preventDefault();
         e.stopPropagation();
+        onSelect?.();
         const startX = e.clientX, startY = e.clientY;
         // How far the handle has been pulled along the picture's own width and
-        // height — which, once it is rotated, aren't the screen's.
+        // height — which, once it is rotated, aren't the screen's. Shift keeps the
+        // picture's proportions.
         const deltaAt = (ev) => {
             const local = toLocalDelta((ev.clientX - startX) / zoom, (ev.clientY - startY) / zoom, savedRotation);
-            return { dw: local.dx, dh: local.dy };
+            const delta = { dw: local.dx, dh: local.dy };
+            return ev.shiftKey ? lockAspect(baseWidth, baseHeight, delta, MEDIA_MIN_SIZE) : delta;
         };
         const onMove = (ev) => setResizeDelta(deltaAt(ev));
         const onUp = (ev) => {
@@ -1080,13 +1083,13 @@ const DraggableMedia = ({ item, colOffsets, rowOffsets, columnCount, rowCount, o
             setResizeDelta(null);
             if (dw === 0 && dh === 0) return;
             const newWidth = Math.max(MEDIA_MIN_SIZE, baseWidth + dw), newHeight = Math.max(MEDIA_MIN_SIZE, baseHeight + dh);
-            if (!savedRotation) { onUpdate({ width: newWidth, height: newHeight }); return; }
+            if (!savedRotation) { onResize({ width: newWidth, height: newHeight }); return; }
             const box = resizeRotatedBox({ left: baseLeft, top: baseTop, width: baseWidth, height: baseHeight }, newWidth, newHeight, savedRotation);
-            onUpdate({ width: newWidth, height: newHeight, ...anchorAt(box.left, box.top) });
+            onResize({ width: newWidth, height: newHeight, ...anchorAt(box.left, box.top) });
         };
         window.addEventListener("mousemove", onMove);
         window.addEventListener("mouseup", onUp);
-    }, [readOnly, baseLeft, baseTop, baseWidth, baseHeight, savedRotation, anchorAt, onUpdate, zoom]);
+    }, [canResize, baseLeft, baseTop, baseWidth, baseHeight, savedRotation, anchorAt, onResize, onSelect, zoom]);
 
     // Rotation follows the pointer around the centre of the box. What counts is
     // how far the pointer has turned since the handle was grabbed, so the picture
@@ -1326,11 +1329,12 @@ const DraggableMedia = ({ item, colOffsets, rowOffsets, columnCount, rowCount, o
                     </div>
                 )}
 
-                {!readOnly && !isCropping && (
+                {canResize && !isCropping && (
                     <div
                         onMouseDown={startResize}
-                        className="absolute right-0 bottom-0 w-3 h-3 bg-indigo-600 cursor-nwse-resize opacity-0 group-hover:opacity-100 z-20"
-                        title="Drag to resize"
+                        onDoubleClick={onResetSize ? (e) => { e.stopPropagation(); onResetSize(); } : undefined}
+                        className={cn("absolute right-0 bottom-0 w-3 h-3 bg-indigo-600 cursor-nwse-resize group-hover:opacity-100 z-20", isSelected ? "opacity-100" : "opacity-0")}
+                        title={`Drag to resize · hold Shift to keep proportions${readOnly ? " · only you see this, it isn't saved" : ""}${onResetSize ? " · double-click to reset" : ""}`}
                     />
                 )}
             </div>
@@ -1354,6 +1358,19 @@ const DraggableMedia = ({ item, colOffsets, rowOffsets, columnCount, rowCount, o
                 <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-slate-900/80 text-white text-[11px] leading-4 tabular-nums pointer-events-none z-30">
                     {rotateDraft}°
                 </div>
+            )}
+
+            {/* View mode: back to the size saved on the sheet. */}
+            {onResetSize && !resizeDelta && (
+                <button
+                    type="button"
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={onResetSize}
+                    className={cn("absolute top-0.5 right-0.5 h-5 px-1 flex items-center gap-0.5 rounded bg-white/90 text-[11px] leading-none whitespace-nowrap text-slate-600 hover:text-indigo-600 hover:bg-white group-hover:opacity-100 focus-visible:opacity-100 pointer-events-auto cursor-pointer z-20", isSelected ? "opacity-100" : "opacity-0")}
+                    title="Back to the saved size"
+                >
+                    <IconArrowBackUp className="w-3.5 h-3.5" /> Reset size
+                </button>
             )}
 
             {!readOnly && !isCropping && (
@@ -2228,6 +2245,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
             setSelection({ start: "A1", end: "A1" });
             setEditingCell(null);
             setClipboard(null);
+            setViewMediaSizes({});
             setFormatPainterStyle(null);
             setSheets({ [DEFAULT_SHEET_NAME]: emptySheet() });
             setActiveSheetName(DEFAULT_SHEET_NAME);
@@ -2355,6 +2373,13 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
     const freezeCols = Math.max(0, Math.min(activeSheet.freeze?.cols || 0, activeSheet.columnCount || 0));
     const tables = activeSheet.tables || EMPTY_LIST;
     const media = activeSheet.media || EMPTY_LIST;
+    // View mode: sizes this viewer has given pictures to see them better, by sheet
+    // name and item id. Only for drawing them: everything else (saving, copying,
+    // exporting) reads `media`, so these never leave the screen.
+    const [viewMediaSizes, setViewMediaSizes] = useState({});
+    const viewSizes = readOnly ? viewMediaSizes[activeSheetName] : undefined;
+    const shownMedia = useMemo(() => withViewSizes(media, viewSizes), [media, viewSizes]);
+    useEffect(() => { if (!readOnly) setViewMediaSizes({}); }, [readOnly]);
     const hiddenRows = activeSheet.hiddenRows || EMPTY_LIST; // manually hidden (Ctrl+9), unlike filter-hidden rows
     const hiddenCols = activeSheet.hiddenCols || EMPTY_LIST;
     const pivotConfig = activeSheet.pivotConfig || null;
@@ -3270,6 +3295,12 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
             sheet.media[idx] = { ...sheet.media[idx], ...patch };
         });
     }, [activeSheetName, updateSheets]);
+
+    // View mode's resize (see viewMediaSizes); no patch puts the saved size back.
+    const setViewMediaSize = (id, patch) => setViewMediaSizes((prev) => {
+        const { [id]: _old, ...rest } = prev[activeSheetName] || {};
+        return { ...prev, [activeSheetName]: patch ? { ...rest, [id]: patch } : rest };
+    });
 
     const handleDeleteMedia = useCallback((id) => {
         updateSheets((next) => {
@@ -8087,7 +8118,7 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                         </div>
                     );
                 })}
-                {media.map((item) => (
+                {shownMedia.map((item) => (
                     <DraggableMedia
                         key={item.id}
                         item={item}
@@ -8107,10 +8138,14 @@ const ExcelClone = forwardRef(function ExcelClone({ sectionId, meetingId, readOn
                             // Route Delete/Backspace through handleKeyDown, which
                             // requires the grid container to hold focus — clicking a
                             // media item (a non-focusable div) wouldn't move focus there
-                            // on its own.
-                            gridContainerRef.current?.focus();
+                            // on its own. What was clicked is in view already, so
+                            // nothing may scroll under a drag that starts here.
+                            gridContainerRef.current?.focus({ preventScroll: true });
                         }}
                         onUpdate={(patch) => handleUpdateMedia(item.id, patch)}
+                        canResize={!readOnly || item.type === "image"}
+                        onResize={(patch) => (readOnly ? setViewMediaSize : handleUpdateMedia)(item.id, patch)}
+                        onResetSize={viewSizes?.[item.id] ? () => setViewMediaSize(item.id, null) : null}
                         onDelete={() => handleDeleteMedia(item.id)}
                         isEditingText={editingShapeId === item.id}
                         onOpenFormat={() => { setSelectedMediaId(item.id); setShapeTabOpen(true); setIsToolbarExpanded(true); }}

@@ -20,7 +20,7 @@ import {
     IconRefresh,
     IconSchool,
 } from "@tabler/icons-react";
-import Highcharts from 'highcharts';
+import Highcharts from '@/utils/highcharts.js';
 import HighchartsReact from 'highcharts-react-official';
 import useTranslate from "@/hooks/useTranslate.js";
 import { useIsTablet, useIsMobile } from "@/hooks/useIsTablet.js";

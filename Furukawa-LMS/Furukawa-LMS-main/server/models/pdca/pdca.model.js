@@ -898,7 +898,14 @@ class PDCAModel {
                     lineArea: (r.lineArea || (Array.isArray(r.lineAreas) && r.lineAreas.some(l => l?.lineArea))) ? '1' : '',
                     department: r.department ? '1' : '',
                     staffName: (r.staffName || (Array.isArray(r.staffEmployees) && r.staffEmployees.some(e => e?.name || e?.fullName))) ? '1' : '',
-                    staffEmployee: r.staffEmployee ? '1' : '',
+                    staffEmployee: r.staffEmployee || '',
+                    respUnits: r.respUnits,
+                    respUnit: r.respUnit,
+                    respDeptsByUnit: r.respDeptsByUnit,
+                    responsiblePersonDept: r.responsiblePersonDept,
+                    staffEmployees: Array.isArray(r.staffEmployees)
+                        ? r.staffEmployees.map((e) => ({ unit: e?.unit || '', department: e?.department || '' }))
+                        : [],
                     imageBefore: (r.imageBefore || (Array.isArray(r.imagesBefore) && r.imagesBefore.length > 0)) ? '1' : '',
                     imageAfter: (r.imageAfter || (Array.isArray(r.imagesAfter) && r.imagesAfter.length > 0)) ? '1' : '',
                 }))

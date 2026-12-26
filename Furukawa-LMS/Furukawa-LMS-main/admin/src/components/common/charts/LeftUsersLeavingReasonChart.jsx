@@ -11,7 +11,7 @@ import { Label } from "@/components/forms/primitives/label.jsx";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/common/ui/popover.jsx";
 import { Checkbox } from "@/components/forms/primitives/checkbox.jsx";
 import { IconUserX, IconCalendar, IconRefresh, IconChevronDown, IconTrendingDown } from "@tabler/icons-react";
-import Highcharts from 'highcharts';
+import Highcharts from '@/utils/highcharts.js';
 import HighchartsReact from 'highcharts-react-official';
 import useTranslate from "@/hooks/useTranslate.js";
 import { useIsTablet, useIsMobile } from "@/hooks/useIsTablet.js";

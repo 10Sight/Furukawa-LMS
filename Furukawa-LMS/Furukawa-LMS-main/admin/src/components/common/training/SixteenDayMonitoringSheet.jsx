@@ -1,8 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSelector } from 'react-redux';
 import useCountdown from "@/hooks/useCountdown.js";
 import useRevisionInfo from "@/hooks/useRevisionInfo.js";
+import useMonitoringSheetPrint from "@/hooks/useMonitoringSheetPrint.js";
+import { buildSixteenDayPrintCopy } from "@/utils/monitoringSheetPrint.js";
+import "./monitoringSheetPrint.css";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/common/ui/card.jsx";
 import { Button } from "@/components/common/ui/button.jsx";
 import { Input } from "@/components/forms/primitives/input.jsx";
@@ -198,6 +201,9 @@ const SixteenDayMonitoringSheet = ({
 
     // Shutter: for LEFT associates, blur day columns that have no date. Off = show all columns.
     const [isShutterActive, setIsShutterActive] = useState(true);
+
+    const sheetRef = useRef(null);
+    useMonitoringSheetPrint(sheetRef, buildSixteenDayPrintCopy);
 
     const [zoom, setZoom] = useState(readStoredZoom);
     const handleZoomChange = (value) => {
@@ -1434,13 +1440,15 @@ const SixteenDayMonitoringSheet = ({
                 <CardContent className="p-0">
                     {/* --sheet-zoom lets zoomed descendants undo the scaling on page-level lengths (sticky top) */}
                     <div
-                        className="min-w-max p-4 text-sm text-black bg-white shadow-sm border border-black/10 rounded-lg print:![zoom:1]"
+                        ref={sheetRef}
+                        data-print-caption={`${headerInfo.employeeName || ""} (${headerInfo.employeeCode || "-"}) · 16-Day Performance Monitoring`}
+                        className="min-w-max p-4 text-sm text-black bg-white shadow-sm border border-black/10 rounded-lg"
                         style={{ zoom, '--sheet-zoom': zoom }}
                     >
 
-                        <div className="border-t border-x border-black">
+                        <div data-print-part="header" className="border-t border-x border-black">
                             <div className="flex justify-between items-start border-b border-black">
-                                <div className="flex-1 text-center font-bold text-lg p-2 uppercase">
+                                <div data-print-title className="flex-1 text-center font-bold text-lg p-2 uppercase">
                                     Associate Performance Monitoring Check Sheet <br />
                                     <span className="text-sm font-normal">(WORKING IN {typeof headerInfo.dept === 'string' ? headerInfo.dept : (headerInfo.dept?.name || headerInfo.dept?._id || "DEPARTMENT")})</span>
                                 </div>
@@ -1520,7 +1528,7 @@ const SixteenDayMonitoringSheet = ({
                                                 <Popover>
                                                     <PopoverTrigger asChild>
                                                         <div className="px-1 cursor-pointer hover:bg-blue-50/50 underline decoration-dotted decoration-blue-300">
-                                                            {headerInfo.handoverDate || "Select Date"}
+                                                            {headerInfo.handoverDate || <span data-print-hide>Select Date</span>}
                                                         </div>
                                                     </PopoverTrigger>
                                                     <PopoverContent className="w-auto p-0 z-[9999]" align="start">
@@ -1602,7 +1610,7 @@ const SixteenDayMonitoringSheet = ({
                             </div>
                         </div>
 
-                        <div className="border border-black mt-0">
+                        <div data-print-part="grid" className="border border-black mt-0">
                             <table className="w-full border-collapse text-[14px]">
                                 {/* Frozen for vertical scroll beneath the full-screen header (--sheet-sticky-top, a
                                     page-level px value, divided by the sheet zoom so it isn't scaled with the sheet).
@@ -1643,7 +1651,7 @@ const SixteenDayMonitoringSheet = ({
                                                         <PopoverTrigger asChild>
                                                             <div className="flex flex-col items-center justify-center cursor-pointer hover:bg-gray-100 h-full w-full py-1">
                                                                 <span>Day-{dayIdx}</span>
-                                                                <span className={`text-[16px] ${val ? 'text-blue-700 underline decoration-dotted' : 'text-gray-400 font-normal italic'}`}>
+                                                                <span data-print-hide={val ? undefined : true} className={`text-[16px] ${val ? 'text-blue-700 underline decoration-dotted' : 'text-gray-400 font-normal italic'}`}>
                                                                     ({val || "Click to set date"})
                                                                 </span>
                                                             </div>
@@ -1688,7 +1696,7 @@ const SixteenDayMonitoringSheet = ({
                                                         <PopoverTrigger asChild>
                                                             <div className="flex flex-col items-center justify-center cursor-pointer hover:bg-gray-100 h-full w-full py-1">
                                                                 <span>Day-{dayIdx}</span>
-                                                                <span className={`text-[10px] ${val ? 'text-blue-700 underline decoration-dotted' : 'text-gray-400 font-normal italic'}`}>
+                                                                <span data-print-hide={val ? undefined : true} className={`text-[10px] ${val ? 'text-blue-700 underline decoration-dotted' : 'text-gray-400 font-normal italic'}`}>
                                                                     ({val || "Set Date"})
                                                                 </span>
                                                             </div>
@@ -1982,12 +1990,12 @@ const SixteenDayMonitoringSheet = ({
                         </div>
 
                         {/* w-fit so the note is narrower than the sheet and can actually stick while scrolling sideways */}
-                        <div className="sticky left-[15px] w-fit mt-6 font-bold text-[14px] text-black uppercase tracking-tight">
+                        <div data-print-part="note" className="sticky left-[15px] w-fit mt-6 font-bold text-[14px] text-black uppercase tracking-tight">
                             Fulfill above 1~5 parameters based on working days if person absent then fill next date into column days
                         </div>
 
                         <div className="mt-4 space-y-6">
-                            <div className="border border-black">
+                            <div data-print-part="attendance" className="border border-black">
                                 <table className="w-full border-collapse text-[14px]">
                                     <tbody>
                                         <tr className="border-b border-black h-12">
@@ -2020,7 +2028,7 @@ const SixteenDayMonitoringSheet = ({
                                                             <PopoverTrigger asChild>
                                                                 <div className="relative flex items-center justify-center min-w-[50px] h-12 cursor-pointer hover:bg-slate-50 transition-colors">
                                                                     <span className="invisible whitespace-pre px-1 text-[12px] font-bold">{val || "00-MMM-00"}</span>
-                                                                    <div className={`absolute inset-0 flex items-center justify-center text-[12px] font-bold ${!val ? 'text-slate-300 italic font-medium' : 'text-blue-900 underline decoration-dotted'}`}>
+                                                                    <div data-print-hide={val ? undefined : true} className={`absolute inset-0 flex items-center justify-center text-[12px] font-bold ${!val ? 'text-slate-300 italic font-medium' : 'text-blue-900 underline decoration-dotted'}`}>
                                                                         {val || "DD-MMM-YY"}
                                                                     </div>
                                                                 </div>
@@ -2090,12 +2098,12 @@ const SixteenDayMonitoringSheet = ({
                                 </table>
                             </div>
 
-                            <div className="italic text-[11px] mt-2 mb-2 font-medium text-gray-600">
+                            <div data-print-part="summary-note" className="italic text-[11px] mt-2 mb-2 font-medium text-gray-600">
                                 * Count all days of person include absenteeism during 16days of monitoring in attendance parameter 6
                             </div>
 
                             {/* Summary and Legends Grid */}
-                            <div className="grid grid-cols-12 gap-2 mt-4">
+                            <div data-print-part="summary" className="grid grid-cols-12 gap-2 mt-4">
                                 {/* Score Ranges Table */}
                                 <div className="col-span-12 lg:col-span-6 border border-black overflow-hidden">
                                     <table className="w-full border-collapse text-[12px]">
@@ -2208,7 +2216,7 @@ const SixteenDayMonitoringSheet = ({
                                 </div>
 
                                 {/* Signature and Comments blocks */}
-                                <div className="col-span-12 lg:col-span-3 space-y-2">
+                                <div data-print-signatures className="col-span-12 lg:col-span-3 space-y-2">
                                     <div className="border border-black p-3 h-max bg-white">
                                         <div className="flex justify-between font-extrabold text-[12px] h-full items-end gap-4 px-3 pb-2">
                                             <div className="text-center w-1/3 flex flex-col justify-between py-2 gap-2">
@@ -2299,7 +2307,7 @@ const SixteenDayMonitoringSheet = ({
                                                         </div>
                                                     )}
                                                     {canVerify && !isLocked && !isCellLocked('verifiedBy', 'header') && !isCheckedByValid && !isAdmin && !headerInfo.verifiedBy && (
-                                                        <span className="text-[9px] font-semibold italic text-amber-600 normal-case">Awaiting Checked By</span>
+                                                        <span data-print-hide className="text-[9px] font-semibold italic text-amber-600 normal-case">Awaiting Checked By</span>
                                                     )}
                                                 </div>
                                                 <input
@@ -2350,7 +2358,7 @@ const SixteenDayMonitoringSheet = ({
                                                         </div>
                                                     )}
                                                     {canApprove && !isLocked && !isCellLocked('approvedBy', 'header') && !isVerifiedByValid && !isAdmin && !headerInfo.approvedBy && (
-                                                        <span className="text-[9px] font-semibold italic text-amber-600 normal-case">Awaiting Verified By</span>
+                                                        <span data-print-hide className="text-[9px] font-semibold italic text-amber-600 normal-case">Awaiting Verified By</span>
                                                     )}
                                                 </div>
                                                 <input
@@ -2416,7 +2424,7 @@ const SixteenDayMonitoringSheet = ({
                                                         </div>
                                                     )}
                                                     {canVerifyEduCell && !isLocked && !isCellLocked('verifiedByEduCell', 'header') && !isApprovedByValid && !isAdmin && !headerInfo.verifiedByEduCell && (
-                                                        <span className="text-[8px] font-semibold italic text-amber-600 normal-case">Awaiting Approved By</span>
+                                                        <span data-print-hide className="text-[8px] font-semibold italic text-amber-600 normal-case">Awaiting Approved By</span>
                                                     )}
                                                 </div>
                                                 <input
@@ -2432,7 +2440,7 @@ const SixteenDayMonitoringSheet = ({
                                 </div>
                             </div>
 
-                            <div className="mt-4 text-[12px] italic space-y-1">
+                            <div data-print-part="footnotes" className="mt-4 text-[12px] italic space-y-1">
                                 <p>** Average criteria is minimum passing marks for associates.</p>
                                 <p>*** In case fail employee sheet verify the data by education cell.</p>
                             </div>

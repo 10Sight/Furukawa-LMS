@@ -51,6 +51,7 @@ export const translations = {
     "nav.instructors": "Trainers",
     "nav.courses": "Courses",
     "nav.departments": "Departments",
+    "nav.units": "Units",
     "nav.students": "Operators",
     "nav.trainees": "Operators",
     "nav.quizMonitoring": "Test Monitoring",
@@ -201,6 +202,8 @@ export const translations = {
     // Home Page
     "home.dashboardTitle": "Admin Dashboard",
     "home.dashboardSubtitle": "Real-time analytics & insights",
+    "home.tabs.dojo": "Dojo",
+    "home.tabs.floor": "Floor",
     "home.totalOperators": "Total Operators",
     "home.registeredOperators": "All registered operators",
     "home.totalSections": "Total Sections",
@@ -1020,6 +1023,7 @@ export const translations = {
     "nav.instructors": "प्रशिक्षक",
     "nav.courses": "कोर्स",
     "nav.departments": "विभाग",
+    "nav.units": "यूनिट",
     "nav.students": "छात्र",
     "nav.trainees": "प्रशिक्षु",
     "nav.quizMonitoring": "क्विज़ मॉनिटरिंग",
@@ -1143,6 +1147,8 @@ export const translations = {
     "landing.copyright": "© 2024 फुरुकावा मिंडा इलेक्ट्रिक प्राइवेट लिमिटेड। सर्वाधिकार सुरक्षित।",
 
     // Home Page
+    "home.tabs.dojo": "डोजो",
+    "home.tabs.floor": "फ्लोर",
     "home.totalOperators": "कुल ऑपरेटर",
     "home.registeredOperators": "सभी पंजीकृत ऑपरेटर",
     "home.totalSections": "कुल सेक्शन",
@@ -1938,6 +1944,7 @@ export const translations = {
     "nav.instructors": "講師",
     "nav.courses": "コース",
     "nav.departments": "部門",
+    "nav.units": "ユニット",
     "nav.students": "受講者",
     "nav.trainees": "研修生",
     "nav.quizMonitoring": "クイズ監視",
@@ -2060,6 +2067,8 @@ export const translations = {
     "landing.copyright": "© 2024 Furukawa Minda Electric Pvt Ltd. All rights reserved.",
 
     // Home Page
+    "home.tabs.dojo": "道場",
+    "home.tabs.floor": "フロア",
     "home.totalOperators": "総オペレーター数",
     "home.registeredOperators": "全登録オペレーター",
     "home.totalSections": "総セクション数",
@@ -2836,6 +2845,7 @@ export const translations = {
     "nav.instructors": "讲师",
     "nav.courses": "课程",
     "nav.departments": "部门",
+    "nav.units": "单位",
     "nav.students": "学员",
     "nav.trainees": "实习生",
     "nav.quizMonitoring": "测验监控",
@@ -2958,6 +2968,8 @@ export const translations = {
     "landing.copyright": "© 2024 Furukawa Minda Electric Pvt Ltd. 保留所有权利。",
 
     // Home Page
+    "home.tabs.dojo": "道场",
+    "home.tabs.floor": "车间",
     "home.totalOperators": "总操作工数",
     "home.registeredOperators": "所有已注册的操作工",
     "home.totalSections": "总工段数",
@@ -3734,6 +3746,7 @@ export const translations = {
     "nav.instructors": "Преподаватели",
     "nav.courses": "Курсы",
     "nav.departments": "Отделы",
+    "nav.units": "Подразделения",
     "nav.students": "Студенты",
     "nav.trainees": "Стажер",
     "nav.quizMonitoring": "Мониторинг викторин",
@@ -3856,6 +3869,8 @@ export const translations = {
     "landing.copyright": "© 2024 Furukawa Minda Electric Pvt Ltd. Все права защищены.",
 
     // Home Page
+    "home.tabs.dojo": "Додзё",
+    "home.tabs.floor": "Цех",
     "home.totalOperators": "Всего операторов",
     "home.registeredOperators": "Все зарегистрированные операторы",
     "home.totalSections": "Всего секций",

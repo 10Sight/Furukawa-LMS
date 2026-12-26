@@ -46,6 +46,7 @@ const HR_VIEWS = [
     {
         key: "hr-meeting",
         configKey: "hrMeetingShutter",
+        permission: "hr_meeting:read",
         lockedTab: "manpower",
         // Opens over the whole window, with a larger sheet, for reading out in the meeting.
         fullScreen: true,
@@ -55,6 +56,7 @@ const HR_VIEWS = [
     {
         key: "handover",
         configKey: "handoverShutter",
+        permission: "hr_meeting:read",
         lockedTab: "handover",
         fullScreen: true,
         label: "Daily Handover Report",
@@ -62,6 +64,20 @@ const HR_VIEWS = [
     }
 ];
 const HR_VIEW_KEYS = new Set(HR_VIEWS.map((v) => v.key));
+
+// Consolidated PDCA for the whole department, so it also sits beside the section tabs.
+// Open to anyone who can open this page once the department's switch is on.
+const AllPdcaTabPanel = React.lazy(() => import("@/pages/meetings/components/AllPdcaTabPanel.jsx"));
+const ALL_PDCA_VIEW = {
+    key: "all-pdca",
+    configKey: "allPdcaShutter",
+    label: "All PDCA",
+    description: "Consolidated PDCA tracking and action items for this department."
+};
+
+// Every tab that can sit beside the section tabs, in display order.
+const EXTRA_VIEWS = [...HR_VIEWS, ALL_PDCA_VIEW];
+const EXTRA_VIEW_KEYS = new Set(EXTRA_VIEWS.map((v) => v.key));
 
 const HrViewLoading = ({ label }) => (
     <div className="flex items-center justify-center py-20 text-slate-500 text-sm">
@@ -769,6 +785,7 @@ function AdminConfigPanel({ departmentId, sections, allSectionsLoading }) {
     const [lpaShutter, setLpaShutter] = useState(false);
     const [hrMeetingShutter, setHrMeetingShutter] = useState(false);
     const [handoverShutter, setHandoverShutter] = useState(false);
+    const [allPdcaShutter, setAllPdcaShutter] = useState(false);
     const [selectedSections, setSelectedSections] = useState([]);
     const [popoverOpen, setPopoverOpen] = useState(false);
 
@@ -778,6 +795,7 @@ function AdminConfigPanel({ departmentId, sections, allSectionsLoading }) {
             setLpaShutter(!!configData.data.lpaShutter);
             setHrMeetingShutter(!!configData.data.hrMeetingShutter);
             setHandoverShutter(!!configData.data.handoverShutter);
+            setAllPdcaShutter(!!configData.data.allPdcaShutter);
             setSelectedSections(configData.data.sections || []);
         }
     }, [configData]);
@@ -790,7 +808,8 @@ function AdminConfigPanel({ departmentId, sections, allSectionsLoading }) {
                 sections: selectedSections,
                 lpaShutter,
                 hrMeetingShutter,
-                handoverShutter
+                handoverShutter,
+                allPdcaShutter
             }).unwrap();
             toast.success("Management Information System settings saved successfully!");
         } catch (err) {
@@ -892,6 +911,22 @@ function AdminConfigPanel({ departmentId, sections, allSectionsLoading }) {
                     />
                 </div>
 
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 bg-white rounded-xl border border-slate-100">
+                    <div className="space-y-0.5">
+                        <Label htmlFor={`all-pdca-shutter-${departmentId}`} className="text-sm font-semibold text-slate-900 cursor-pointer">
+                            Enable All PDCA Tab
+                        </Label>
+                        <p className="text-xs text-slate-500 max-w-md">
+                            When enabled, an All PDCA tab is shown next to this department's section tabs.
+                        </p>
+                    </div>
+                    <Switch
+                        id={`all-pdca-shutter-${departmentId}`}
+                        checked={allPdcaShutter}
+                        onCheckedChange={setAllPdcaShutter}
+                    />
+                </div>
+
                 <div className="space-y-1.5">
                     <Label className="text-xs font-semibold uppercase tracking-wider text-slate-500">Allowed Sections</Label>
                     <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
@@ -956,7 +991,7 @@ function AdminConfigPanel({ departmentId, sections, allSectionsLoading }) {
     );
 }
 
-function SectionTabsView({ departmentId, sections, allSectionsLoading, isPreview = false }) {
+function SectionTabsView({ departmentId, departmentName, sections, allSectionsLoading, isPreview = false }) {
     const [searchParams, setSearchParams] = useSearchParams();
     const { data: configData, isLoading: configLoading } = useGetDailyMeetingConfigQuery(departmentId);
 
@@ -964,16 +999,17 @@ function SectionTabsView({ departmentId, sections, allSectionsLoading, isPreview
     const isLpaEnabled = !!configData?.data?.lpaShutter;
     const selectedSectionsList = configData?.data?.sections || [];
 
-    // HR report tabs need both the department's switch and the permission the report's data
-    // is served under; the server re-checks hr_meeting:read on every request.
+    // Tabs beside the sections need the department's switch and, where the tab names one, the
+    // permission its data is served under; the server re-checks that on every request.
     const authUser = useSelector((state) => state.auth.user);
-    const canReadHrMeeting = hasPermission(authUser, "hr_meeting:read");
-    const hrViews = useMemo(
-        () => (canReadHrMeeting ? HR_VIEWS.filter((v) => !!configData?.data?.[v.configKey]) : []),
-        [configData, canReadHrMeeting]
+    const extraViews = useMemo(
+        () => EXTRA_VIEWS.filter((v) => !!configData?.data?.[v.configKey] && (!v.permission || hasPermission(authUser, v.permission))),
+        [configData, authUser]
     );
+    const hrViews = extraViews.filter((v) => HR_VIEW_KEYS.has(v.key));
+    const isAllPdcaEnabled = extraViews.includes(ALL_PDCA_VIEW);
     const requestedView = searchParams.get("view") || "";
-    const activeView = hrViews.some((v) => v.key === requestedView) ? requestedView : "";
+    const activeView = extraViews.some((v) => v.key === requestedView) ? requestedView : "";
 
     const visibleSections = useMemo(() => {
         if (allSectionsLoading) return [];
@@ -1002,6 +1038,16 @@ function SectionTabsView({ departmentId, sections, allSectionsLoading, isPreview
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [visibleSections, activeSectionId]);
 
+    // With no section shown, the first extra tab is the only content to open.
+    const activeTab = activeView || (visibleSections.length > 0 ? activeSectionId : extraViews[0]?.key || "");
+
+    // All PDCA is loaded on first open, then kept mounted (hidden) so switching tabs doesn't
+    // lose its state. Changing department unmounts this whole view, which resets it.
+    const [allPdcaMounted, setAllPdcaMounted] = useState(false);
+    useEffect(() => {
+        if (activeTab === ALL_PDCA_VIEW.key) setAllPdcaMounted(true);
+    }, [activeTab]);
+
     if (configLoading || allSectionsLoading) {
         return (
             <div className="flex items-center justify-center py-10">
@@ -1010,7 +1056,7 @@ function SectionTabsView({ departmentId, sections, allSectionsLoading, isPreview
         );
     }
 
-    if (visibleSections.length === 0 && hrViews.length === 0) {
+    if (visibleSections.length === 0 && extraViews.length === 0) {
         return (
             <div className="flex flex-col items-center justify-center py-12 bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">
                 <div className="p-4 bg-white rounded-full shadow-sm mb-3">
@@ -1051,11 +1097,10 @@ function SectionTabsView({ departmentId, sections, allSectionsLoading, isPreview
                 </div>
             )}
             <Tabs
-                // With no section shown, the first HR report tab is the only content to open.
-                value={activeView || (visibleSections.length > 0 ? activeSectionId : hrViews[0]?.key || "")}
+                value={activeTab}
                 onValueChange={(val) => {
                     const next = new URLSearchParams(searchParams);
-                    if (HR_VIEW_KEYS.has(val)) {
+                    if (EXTRA_VIEW_KEYS.has(val)) {
                         next.set("view", val);
                     } else {
                         next.set("section", val);
@@ -1082,15 +1127,18 @@ function SectionTabsView({ departmentId, sections, allSectionsLoading, isPreview
                             </TabsTrigger>
                         );
                     })}
-                    {hrViews.length > 0 && visibleSections.length > 0 && (
+                    {extraViews.length > 0 && visibleSections.length > 0 && (
                         <span aria-hidden="true" className="self-stretch w-px my-1 mx-1 bg-slate-300" />
                     )}
-                    {hrViews.map((v) => (
+                    {extraViews.map((v) => (
                         <TabsTrigger
                             key={v.key}
                             value={v.key}
                             title={v.description}
-                            className="text-xs font-semibold px-3 py-1.5 rounded-md text-slate-600 cursor-pointer transition-all data-[state=active]:bg-white data-[state=active]:text-green-700 data-[state=active]:shadow-sm"
+                            className={cn(
+                                "text-xs font-semibold px-3 py-1.5 rounded-md text-slate-600 cursor-pointer transition-all data-[state=active]:bg-white data-[state=active]:shadow-sm",
+                                HR_VIEW_KEYS.has(v.key) ? "data-[state=active]:text-green-700" : "data-[state=active]:text-indigo-700"
+                            )}
                         >
                             {v.label}
                         </TabsTrigger>
@@ -1122,6 +1170,19 @@ function SectionTabsView({ departmentId, sections, allSectionsLoading, isPreview
                         )}
                     </TabsContent>
                 ))}
+                {isAllPdcaEnabled && (
+                    <TabsContent
+                        value={ALL_PDCA_VIEW.key}
+                        forceMount={allPdcaMounted || undefined}
+                        className="data-[state=inactive]:hidden"
+                    >
+                        <ExcelErrorBoundary title="All PDCA could not be displayed">
+                            <React.Suspense fallback={<HrViewLoading label={ALL_PDCA_VIEW.label} />}>
+                                <AllPdcaTabPanel departmentId={departmentId} departmentName={departmentName} isPreview={isPreview} />
+                            </React.Suspense>
+                        </ExcelErrorBoundary>
+                    </TabsContent>
+                )}
                 {visibleSections.map((sec) => (
                     <TabsContent key={sec.id || sec._id} value={String(sec.id || sec._id)}>
                         <Card className="border-slate-200/70 shadow-sm hover:shadow-md transition-shadow">
@@ -1323,6 +1384,7 @@ export default function DailyMeeting() {
                                             )}
                                             <SectionTabsView
                                                 departmentId={deptId}
+                                                departmentName={d.name}
                                                 sections={sections}
                                                 allSectionsLoading={sectionsLoading && activeDeptId === deptId}
                                                 isPreview={true}
@@ -1331,6 +1393,7 @@ export default function DailyMeeting() {
                                     ) : (
                                         <SectionTabsView
                                             departmentId={deptId}
+                                            departmentName={d.name}
                                             sections={sections}
                                             allSectionsLoading={sectionsLoading && activeDeptId === deptId}
                                             isPreview={false}

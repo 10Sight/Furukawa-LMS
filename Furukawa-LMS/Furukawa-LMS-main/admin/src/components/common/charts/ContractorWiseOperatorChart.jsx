@@ -7,7 +7,7 @@ import { Button } from "@/components/common/ui/button.jsx";
 import { Input } from "@/components/forms/primitives/input.jsx";
 import { Label } from "@/components/forms/primitives/label.jsx";
 import { IconBuilding, IconCalendar, IconRefresh } from "@tabler/icons-react";
-import Highcharts from 'highcharts';
+import Highcharts from '@/utils/highcharts.js';
 import HighchartsReact from 'highcharts-react-official';
 import useTranslate from "@/hooks/useTranslate.js";
 import { useIsTablet, useIsMobile } from "@/hooks/useIsTablet.js";

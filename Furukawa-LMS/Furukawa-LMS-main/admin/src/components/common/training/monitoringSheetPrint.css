@@ -1,0 +1,422 @@
+/* A4 print copies of the 16-Day, 3-Day and 10 Cycle monitoring sheets, built by utils/monitoringSheetPrint.js.
+   The !important rules override the app-wide print rules in styles/global.css. */
+.monitoring-print {
+  display: none;
+}
+
+@page monitoring-sheet {
+  size: A4 landscape;
+  margin: 5mm 6mm;
+}
+
+@media print {
+  body:has(> .monitoring-print) > *:not(.monitoring-print) {
+    display: none !important;
+  }
+
+  .monitoring-print {
+    display: block;
+    page: monitoring-sheet;
+    color: #000;
+    background: #fff;
+    font-size: 9px;
+    line-height: 1.15;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Other pages' print styles hide everything with `body * { visibility: hidden }` */
+  .monitoring-print,
+  .monitoring-print * {
+    visibility: visible !important;
+  }
+
+  /* Keeps the outer table borders inside the printable area */
+  .monitoring-print-page {
+    padding: 0 2px;
+  }
+
+  .monitoring-print-page + .monitoring-print-page {
+    break-before: page;
+  }
+
+  .monitoring-print-caption {
+    display: flex;
+    justify-content: space-between;
+    padding-bottom: 3px;
+    font-weight: 700;
+  }
+
+  /* Undo the screen layout: frozen columns, their border overlays, and fixed cell sizes */
+  .monitoring-print * {
+    position: static !important;
+    min-width: 0 !important;
+    box-shadow: none !important;
+    opacity: 1 !important;
+  }
+
+  .monitoring-print *::before,
+  .monitoring-print *::after {
+    content: none !important;
+  }
+
+  .monitoring-print table {
+    table-layout: fixed;
+    border-collapse: collapse;
+  }
+
+  .monitoring-print thead {
+    display: table-header-group;
+  }
+
+  .monitoring-print tbody {
+    break-inside: avoid;
+  }
+
+  .monitoring-print tr {
+    height: auto !important;
+    min-height: 0 !important;
+  }
+
+  .monitoring-print th,
+  .monitoring-print td {
+    width: auto !important;
+    max-width: none !important;
+    height: 12px !important;
+    border: 1px solid #000 !important;
+    font-size: 9px !important;
+    line-height: 1.1 !important;
+    letter-spacing: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .monitoring-print td *,
+  .monitoring-print th * {
+    font-size: inherit !important;
+    line-height: inherit !important;
+    text-decoration: none !important;
+  }
+
+  .monitoring-print td > div {
+    height: auto !important;
+    min-height: 0 !important;
+  }
+
+  .monitoring-print [data-print-value] {
+    width: auto !important;
+    height: auto !important;
+    padding: 0 !important;
+    overflow: visible;
+  }
+
+  .monitoring-print td > [data-print-value] {
+    display: block;
+    background: transparent;
+  }
+
+  .monitoring-print td:has(> .bg-yellow-300) {
+    background: #fde047;
+  }
+
+  .monitoring-print [data-print-part="grid"] {
+    margin: 0;
+    border: none;
+  }
+
+  /* Lets "100%" stay on one line in the narrow reading columns */
+  .monitoring-print [data-print-part="grid"] td:has(> div > [data-print-value]) {
+    padding: 1px 0 !important;
+    font-size: 8.5px !important;
+    letter-spacing: -0.2px;
+  }
+
+  .monitoring-print [data-print-part="grid"] th {
+    padding: 1px !important;
+  }
+
+  .monitoring-print [data-print-part="grid"] th > div {
+    height: auto !important;
+    padding: 0 !important;
+  }
+
+  .monitoring-print [data-print-part="header"] {
+    font-size: 9px;
+    border-bottom: none;
+  }
+
+  .monitoring-print [data-print-part="header"] * {
+    font-size: 9px !important;
+    line-height: 1.15 !important;
+  }
+
+  .monitoring-print [data-print-part="header"] [data-print-title] {
+    font-size: 12px !important;
+  }
+
+  .monitoring-print [data-print-part="header"] .h-10 {
+    height: 15px;
+  }
+
+  .monitoring-print [data-print-part="header"] .p-1 {
+    padding: 1px 4px;
+  }
+
+  .monitoring-print [data-print-part="header"] .p-2 {
+    padding: 3px;
+  }
+
+  /* Last page: attendance, score summary, legends, signatures and comments */
+  .monitoring-print [data-print-part="note"],
+  .monitoring-print [data-print-part="summary-note"],
+  .monitoring-print [data-print-part="footnotes"] {
+    margin: 6px 0;
+    font-size: 9px;
+  }
+
+  .monitoring-print [data-print-part="attendance"] {
+    border: none;
+  }
+
+  .monitoring-print [data-print-part="attendance"] td {
+    height: 22px !important;
+    font-size: 8.5px !important;
+    white-space: nowrap;
+  }
+
+  .monitoring-print [data-print-part="attendance"] td:nth-child(-n + 3) {
+    white-space: normal;
+  }
+
+  .monitoring-print [data-print-part="summary"] {
+    display: grid;
+    grid-template-columns: 3fr 2fr;
+    gap: 10px;
+    margin: 0;
+  }
+
+  .monitoring-print [data-print-part="summary"] > * {
+    grid-column: auto;
+    border: none;
+    margin: 0;
+  }
+
+  .monitoring-print [data-print-part="summary"] th,
+  .monitoring-print [data-print-part="summary"] td {
+    height: 21px !important;
+    padding: 2px 4px !important;
+    font-size: 10px !important;
+  }
+
+  .monitoring-print [data-print-part="summary"] table:has(td.w-12) {
+    table-layout: auto;
+  }
+
+  .monitoring-print [data-print-part="summary"] td:has(> .bg-yellow-400) {
+    background: #facc15;
+  }
+
+  .monitoring-print [data-print-part="summary"] td.w-12 {
+    width: 40px !important;
+  }
+
+  .monitoring-print [data-print-part="summary"] > [data-print-signatures] {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    break-inside: avoid;
+  }
+
+  .monitoring-print [data-print-signatures] > * {
+    height: auto;
+    margin: 0;
+  }
+
+  .monitoring-print [data-print-signatures] [data-print-value] {
+    display: block;
+    min-height: 16px;
+    font-size: 10px;
+    overflow-wrap: anywhere;
+  }
+
+  .monitoring-print [data-print-signatures] .resize-none {
+    padding: 6px !important;
+    white-space: pre-wrap;
+  }
+
+  /* 3-Day sheet */
+  .monitoring-print [data-print-part="title"] {
+    padding-bottom: 3px;
+    text-align: center;
+  }
+
+  .monitoring-print [data-print-part="title"] * {
+    margin: 0;
+    font-size: 9px;
+    line-height: 1.15;
+  }
+
+  .monitoring-print [data-print-part="title"] > :first-child {
+    font-size: 12px;
+  }
+
+  .monitoring-print [data-print-part="header"]:not(:has([data-print-title])) {
+    margin: 0;
+  }
+
+  /* Evaluation boxes: ruled lists inside one tall cell */
+  .monitoring-print [data-print-part="grid"] td .p-2 {
+    padding: 3px 4px;
+  }
+
+  .monitoring-print [data-print-part="attendance-rows"] td {
+    height: 24px !important;
+    padding: 2px 4px !important;
+    font-size: 10px !important;
+  }
+
+  .monitoring-print [data-print-part="attendance-rows"] td > div {
+    gap: 12px;
+  }
+
+  .monitoring-print [data-print-part="attendance-rows"] td > div > div {
+    flex: 1;
+    width: auto;
+  }
+
+  .monitoring-print [data-print-part="attendance-rows"] table {
+    table-layout: auto;
+  }
+
+  .monitoring-print [data-print-part="attendance-rows"] table td {
+    height: 18px !important;
+  }
+
+  .monitoring-print [data-print-part="attendance-rows"] td.w-8 {
+    width: 32px !important;
+  }
+
+  .monitoring-print [data-print-part="score-summary"] {
+    margin-top: 14px;
+    font-size: 10px;
+  }
+
+  .monitoring-print [data-print-part="score-summary"] > :first-child {
+    padding: 0;
+    gap: 12px;
+  }
+
+  .monitoring-print [data-print-part="score-summary"] > :first-child > * {
+    flex: 1 1 auto;
+    margin: 0;
+    border-left: 1px solid #000;
+  }
+
+  .monitoring-print [data-print-part="score-summary"] th,
+  .monitoring-print [data-print-part="score-summary"] td {
+    height: 24px !important;
+    padding: 2px 4px !important;
+    font-size: 10px !important;
+  }
+
+  .monitoring-print [data-print-part="score-summary"] :not(td) > [data-print-value] {
+    display: block;
+    min-height: 16px;
+    font-size: 10px;
+    overflow-wrap: anywhere;
+  }
+
+  /* Equal columns, so an empty sign-off still prints a line to sign on */
+  .monitoring-print [data-print-signoffs] {
+    gap: 12px;
+  }
+
+  .monitoring-print [data-print-signoffs] > * {
+    flex: 1;
+    justify-content: space-between;
+    padding-top: 0;
+  }
+
+  .monitoring-print [data-print-signoffs] > * > div {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-end;
+    margin-top: 0;
+  }
+
+  /* 10 Cycle sheet: one long table, so pages break between rows */
+  .monitoring-print .monitoring-print-log tbody {
+    break-inside: auto;
+  }
+
+  .monitoring-print .monitoring-print-log th {
+    padding: 2px 1px !important;
+  }
+
+  .monitoring-print .monitoring-print-log th.monitoring-print-log-caption {
+    padding: 0 0 3px !important;
+    border-width: 0 0 1px !important;
+    background: #fff;
+    text-align: left;
+  }
+
+  .monitoring-print .monitoring-print-log td {
+    padding: 2px 1px !important;
+  }
+
+  .monitoring-print [data-print-part="log-header"],
+  .monitoring-print [data-print-part="log-title"] {
+    margin: 0 0 6px;
+  }
+
+  .monitoring-print [data-print-part="log-header"] * {
+    font-size: 9px;
+  }
+
+  .monitoring-print [data-print-part="log-header"] [data-print-value] {
+    height: auto;
+    padding: 0;
+  }
+
+  /* Title rows: heading on the left, company and department on the right */
+  .monitoring-print :is([data-print-part="log-header"] > :first-child, [data-print-part="log-title"]) {
+    gap: 16px;
+    margin-top: 0;
+    font-size: 9px;
+    white-space: nowrap;
+  }
+
+  .monitoring-print :is([data-print-part="log-header"], [data-print-part="log-title"]) h1 {
+    flex: 1;
+    font-size: 13px;
+    text-align: left;
+  }
+
+  .monitoring-print :is([data-print-part="log-header"] > :first-child, [data-print-part="log-title"]) > :not(h1) {
+    flex: none;
+  }
+
+  .monitoring-print [data-print-part="log-legend"] {
+    grid-template-columns: 1fr 1.6fr 1.2fr 1.3fr;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 0;
+    border: none;
+    break-inside: avoid;
+  }
+
+  .monitoring-print [data-print-part="log-legend"] > * {
+    padding: 4px 6px;
+  }
+
+  .monitoring-print [data-print-part="log-approval"] {
+    break-inside: avoid;
+  }
+
+  .monitoring-print [data-print-part="log-approval"] > :first-child {
+    margin-top: 8px;
+    padding-top: 6px;
+  }
+}

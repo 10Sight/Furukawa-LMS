@@ -11,6 +11,7 @@ echo.
 set "LAN_IP=192.168.90.19"
 set "FRONTEND_PORT=5174"
 set "BACKEND_PORT=3000"
+set "VIDEO_WORKER_PORT=5000"
 set "APP_URL=http://%LAN_IP%:%FRONTEND_PORT%"
 
 :: 1. Detect project directory
@@ -54,16 +55,9 @@ if %ERRORLEVEL% NEQ 0 (
     set "PM2_CMD=pm2"
 )
 
-:: 3. Check if PM2 apps are already running or need starting
-echo [INFO] Checking PM2 status...
-call %PM2_CMD% describe lms-backend >nul 2>&1
-if %ERRORLEVEL% EQU 0 (
-    echo [INFO] LMS apps are already registered in PM2. Restarting processes...
-    call %PM2_CMD% restart ecosystem.config.js --update-env
-) else (
-    echo [INFO] Launching LMS apps via PM2 ecosystem.config.js...
-    call %PM2_CMD% start ecosystem.config.js
-)
+:: 3. Start or restart all PM2 apps (including any newly added apps)
+echo [INFO] Starting/restarting LMS apps via PM2 ecosystem.config.js...
+call %PM2_CMD% startOrRestart ecosystem.config.js --update-env
 
 :: Save current PM2 state
 call %PM2_CMD% save >nul 2>&1
@@ -77,6 +71,7 @@ echo   LMS Started Successfully!
 echo   - LAN Access (Network):  %APP_URL%
 echo   - Local Access:          http://localhost:%FRONTEND_PORT%
 echo   - Backend API:           http://%LAN_IP%:%BACKEND_PORT%
+echo   - Video Worker:          http://%LAN_IP%:%VIDEO_WORKER_PORT%
 echo ========================================================
 echo.
 

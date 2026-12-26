@@ -27,7 +27,7 @@ export const adminHomeApi = createApi({
                 method: "GET",
                 params: { startDate, endDate, departmentId, isDojo, quizId, groupBy }
             }),
-            keepUnusedDataFor: 0,
+            keepUnusedDataFor: 60,
         }),
         getAdminHomeUserStatusStats: builder.query({
             query: ({ startDate = "", endDate = "", departmentId = "" } = {}) => ({
@@ -43,7 +43,7 @@ export const adminHomeApi = createApi({
                 method: "GET",
                 params: { startDate, endDate, groupBy, departmentId }
             }),
-            keepUnusedDataFor: 0,
+            keepUnusedDataFor: 60,
         }),
         getDojoHandoverComparison: builder.query({
             query: ({ startDate = "", endDate = "", groupBy = "monthly", departmentId = "" } = {}) => ({
@@ -51,7 +51,7 @@ export const adminHomeApi = createApi({
                 method: "GET",
                 params: { startDate, endDate, groupBy, departmentId }
             }),
-            keepUnusedDataFor: 0,
+            keepUnusedDataFor: 60,
         }),
         getSixteenDayMonitoringStatus: builder.query({
             query: ({ startDate = "", endDate = "", groupBy = "monthly", departmentId = "" } = {}) => ({
@@ -119,7 +119,7 @@ export const adminHomeApi = createApi({
                 method: "GET",
                 params: { startDate, endDate }
             }),
-            keepUnusedDataFor: 0,
+            keepUnusedDataFor: 60,
         }),
         getSkillUpgradationPlanStatus: builder.query({
             query: ({ startDate = "", endDate = "", groupBy = "monthly", departmentId = "" } = {}) => ({

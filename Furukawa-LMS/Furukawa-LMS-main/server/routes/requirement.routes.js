@@ -10,6 +10,7 @@ import {
     createRequirement,
     getRequirements,
     getRequirementFilters,
+    exportRequirements,
     getRequirementById,
     getRequirementLogs,
     updateRequirement,
@@ -92,6 +93,15 @@ router.get(
     verifyJWT,
     authorizeRoles("isAdmin", "SUPERADMIN", "CUSTOM"),
     getRequirementFilters
+);
+
+// Export Requirements Excel (current data or blank upload template)
+// IMPORTANT: Keep this before "/:id" route.
+router.get(
+    "/export",
+    verifyJWT,
+    authorizeRoles("isAdmin", "SUPERADMIN", "CUSTOM"),
+    exportRequirements
 );
 
 // Get Logs

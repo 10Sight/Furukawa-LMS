@@ -239,10 +239,10 @@ export const departmentApi = createApi({
         }),
 
         saveDailyMeetingConfig: builder.mutation({
-            query: ({ departmentId, shutter, sections, lpaShutter, hrMeetingShutter, handoverShutter }) => ({
+            query: ({ departmentId, shutter, sections, lpaShutter, hrMeetingShutter, handoverShutter, allPdcaShutter }) => ({
                 url: `/api/daily-meeting-configs/save`,
                 method: "POST",
-                data: { departmentId, shutter, sections, lpaShutter, hrMeetingShutter, handoverShutter }
+                data: { departmentId, shutter, sections, lpaShutter, hrMeetingShutter, handoverShutter, allPdcaShutter }
             }),
             invalidatesTags: (result, error, { departmentId }) => [
                 { type: 'Department', id: `daily-meeting-config-${departmentId}` },

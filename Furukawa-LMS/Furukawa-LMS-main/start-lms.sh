@@ -7,6 +7,7 @@ cd "$SCRIPT_DIR"
 LAN_IP="192.168.90.19"
 FRONTEND_PORT="5174"
 BACKEND_PORT="3000"
+VIDEO_WORKER_PORT="5000"
 APP_URL="http://${LAN_IP}:${FRONTEND_PORT}"
 
 echo "========================================================"
@@ -25,14 +26,9 @@ fi
 echo "[INFO] Working directory: $SCRIPT_DIR"
 echo "[INFO] LAN IP:            $LAN_IP"
 
-# Start or restart PM2
-if $PM2_CMD describe lms-backend > /dev/null 2>&1; then
-    echo "[INFO] Apps already registered. Restarting via ecosystem.config.js..."
-    $PM2_CMD restart ecosystem.config.js --update-env
-else
-    echo "[INFO] Starting apps via ecosystem.config.js..."
-    $PM2_CMD start ecosystem.config.js
-fi
+# Start or restart all PM2 apps (including any newly added apps)
+echo "[INFO] Starting/restarting apps via ecosystem.config.js..."
+$PM2_CMD startOrRestart ecosystem.config.js --update-env
 
 $PM2_CMD save
 echo ""
@@ -43,7 +39,8 @@ echo "========================================================"
 echo "  LMS Started Successfully!"
 echo "  - LAN Access:  $APP_URL"
 echo "  - Local:       http://localhost:${FRONTEND_PORT}"
-echo "  - Backend API: http://${LAN_IP}:${BACKEND_PORT}"
+echo "  - Backend API:  http://${LAN_IP}:${BACKEND_PORT}"
+echo "  - Video Worker: http://${LAN_IP}:${VIDEO_WORKER_PORT}"
 echo "========================================================"
 echo ""
 

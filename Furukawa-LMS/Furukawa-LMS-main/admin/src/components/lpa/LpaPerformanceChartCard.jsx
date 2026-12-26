@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import Highcharts from 'highcharts';
+import Highcharts from '@/utils/highcharts.js';
 import HighchartsReact from 'highcharts-react-official';
 import { BarChart3, ChevronDown, FileSpreadsheet, Layers, RotateCcw } from 'lucide-react';
 

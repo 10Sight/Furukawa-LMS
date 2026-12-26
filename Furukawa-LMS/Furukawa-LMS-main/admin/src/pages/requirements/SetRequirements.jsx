@@ -36,6 +36,8 @@ import {
   XCircle,
   AlertCircle,
   ShieldCheck,
+  Download,
+  ChevronDown,
 } from "lucide-react";
 import { toast } from "sonner";
 import axiosInstance from "@/services/requests/axiosInstance.js";
@@ -274,6 +276,8 @@ export default function SetRequirements() {
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState(null);
   const [uploading, setUploading] = useState(false);
+  const [downloadingMode, setDownloadingMode] = useState(null);
+  const [templateYear, setTemplateYear] = useState(new Date().getFullYear());
   const [approvalMinutes, setApprovalMinutes] = useState(24);
   const [approvalUnit, setApprovalUnit] = useState('hours');
   const [approvalTimeLoading, setApprovalTimeLoading] = useState(false);
@@ -577,27 +581,32 @@ export default function SetRequirements() {
     return groupedRows.sort((a, b) => a.key.localeCompare(b.key));
   };
 
+  // Used by both the table and the Excel export, so they always match.
+  const getFilterParams = () => ({
+    section:
+      filterState.section && filterState.section !== "all"
+        ? filterState.section
+        : undefined,
+    sub_section:
+      filterState.sub_section && filterState.sub_section !== "all"
+        ? filterState.sub_section
+        : undefined,
+    search: filterState.search || "",
+    startDate: filterState.dateRange?.from
+      ? filterState.dateRange.from.toISOString().split("T")[0]
+      : undefined,
+    endDate: filterState.dateRange?.to
+      ? filterState.dateRange.to.toISOString().split("T")[0]
+      : undefined,
+  });
+
   const fetchAllRequirements = async () => {
     setLoading(true);
     try {
       const baseParams = {
         page: 1,
         limit: 500,
-        section:
-          filterState.section && filterState.section !== "all"
-            ? filterState.section
-            : undefined,
-        sub_section:
-          filterState.sub_section && filterState.sub_section !== "all"
-            ? filterState.sub_section
-            : undefined,
-        search: filterState.search || "",
-        startDate: filterState.dateRange?.from
-          ? filterState.dateRange.from.toISOString().split("T")[0]
-          : undefined,
-        endDate: filterState.dateRange?.to
-          ? filterState.dateRange.to.toISOString().split("T")[0]
-          : undefined,
+        ...getFilterParams(),
       };
 
       const first = await axiosInstance.get("/api/requirements", { params: baseParams });
@@ -714,6 +723,42 @@ export default function SetRequirements() {
     if (e.target.files?.[0]) setSelectedFile(e.target.files[0]);
   };
 
+  const handleDownloadExcel = async (mode) => {
+    setDownloadingMode(mode);
+    try {
+      const res = await axiosInstance.get("/api/requirements/export", {
+        params: { ...getFilterParams(), mode, year: mode === "template" ? templateYear : undefined },
+        responseType: "blob",
+      });
+
+      const url = window.URL.createObjectURL(res.data);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download =
+        mode === "template"
+          ? `MPS_Requirements_Template_${templateYear}.xlsx`
+          : `MPS_Requirements_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+
+      toast.success(mode === "template" ? "Upload template downloaded." : "Requirements downloaded.");
+    } catch (e) {
+      console.error(e);
+      // With responseType "blob" the server's JSON error also arrives as a blob.
+      let message = "Failed to download Excel file.";
+      try {
+        message = JSON.parse(await e.response.data.text()).message || message;
+      } catch {
+        // Not a JSON error body: keep the default message.
+      }
+      toast.error(message);
+    } finally {
+      setDownloadingMode(null);
+    }
+  };
+
   const handleUpload = async () => {
     if (!selectedFile) return toast.error("Please select a file");
     if (!canUpload) return toast.error("You don't have privilege to upload.");
@@ -788,11 +833,30 @@ export default function SetRequirements() {
       const formData = new FormData();
       formData.append("file", selectedFile);
 
-      await axiosInstance.post("/api/requirements/upload", formData, {
+      const uploadRes = await axiosInstance.post("/api/requirements/upload", formData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
 
-      toast.success("Requirements uploaded successfully. View Requirement mail sent to section head and CC notification sent where configured.");
+      const summary = uploadRes?.data?.data || {};
+      const kept = [
+        summary.unchangedCount > 0 && `${summary.unchangedCount} unchanged`,
+        summary.blankRowCount > 0 && `${summary.blankRowCount} blank`,
+      ].filter(Boolean).join(" and ");
+      const keptNote = kept ? ` Left as they were: ${kept} row(s).` : "";
+
+      if (summary.insertedRows > 0) {
+        toast.success(`Requirements uploaded successfully. View Requirement mail sent to section head and CC notification sent where configured.${keptNote}`);
+      } else {
+        toast.info(`No changes found, so nothing was updated.${keptNote}`);
+      }
+
+      const skippedCodes = summary.skippedSectionCodes || [];
+      if (skippedCodes.length > 0) {
+        toast.warning(
+          `Not saved, because these Section Codes are not in the system: ${skippedCodes.slice(0, 10).join(", ")}${skippedCodes.length > 10 ? ` and ${skippedCodes.length - 10} more` : ""}`,
+          { duration: 15000 }
+        );
+      }
       setIsUploadOpen(false);
       setSelectedFile(null);
       await fetchAllRequirements();
@@ -1212,7 +1276,65 @@ export default function SetRequirements() {
   </div>
 )}
 
-{canUpload && (
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                variant="outline"
+                className="bg-white text-slate-700 border-slate-200 hover:bg-slate-50 shadow-sm"
+                disabled={downloadingMode !== null}
+              >
+                {downloadingMode ? (
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4 mr-2" />
+                )}
+                Download Excel
+                <ChevronDown className="w-4 h-4 ml-2" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-80 p-4 space-y-4 bg-white" align="end">
+              <div className="space-y-2">
+                <p className="text-xs text-slate-500">
+                  Sections matching the current filters, always with all 12 months.
+                </p>
+                <Button
+                  className="w-full"
+                  variant="outline"
+                  disabled={downloadingMode !== null}
+                  onClick={() => handleDownloadExcel("data")}
+                >
+                  Export Filtered Data
+                </Button>
+              </div>
+
+              {canUpload && (
+                <div className="space-y-2 border-t border-slate-100 pt-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <Label htmlFor="template-year">Template year</Label>
+                    <Input
+                      id="template-year"
+                      type="number"
+                      min="2000"
+                      max="2100"
+                      className="w-28 h-9"
+                      value={templateYear}
+                      onChange={(e) => setTemplateYear(e.target.value)}
+                    />
+                  </div>
+                  <Button
+                    className="w-full"
+                    variant="outline"
+                    disabled={downloadingMode !== null || !templateYear}
+                    onClick={() => handleDownloadExcel("template")}
+                  >
+                    Download Blank Template
+                  </Button>
+                </div>
+              )}
+            </PopoverContent>
+          </Popover>
+
+          {canUpload && (
             <Button
               onClick={() => setIsUploadOpen(true)}
               className="bg-blue-600 hover:bg-blue-700 text-white shadow-sm"
@@ -1629,6 +1751,20 @@ export default function SetRequirements() {
                 </div>
               )}
             </div>
+          </div>
+
+          <div className="px-6 pb-4 text-xs text-slate-500 space-y-1">
+            <p>
+              Rows with no monthly values are skipped. If a row has any value, its empty cells are saved as 0.
+            </p>
+            <Button
+              variant="link"
+              className="h-auto p-0 text-xs text-blue-600"
+              disabled={downloadingMode !== null || !templateYear}
+              onClick={() => handleDownloadExcel("template")}
+            >
+              Download blank template ({templateYear})
+            </Button>
           </div>
 
           <DialogFooter className="p-6 pt-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between">

@@ -9,7 +9,7 @@ import { fetchPdcaSections } from '@components/pdca/CascadingLineAreaSelect.jsx'
 import { VERIFIED_SECTION_MASTER } from '@pages/pdca/data/pdcaSections';
 import { VERIFIED_EMPLOYEE_MASTER } from '@pages/pdca/data/pdcaEmployees';
 import pdcaApi from '@/services/api/pdcaApi';
-import './assemblySheet.css';
+import '../lpacss/assemblySheet.css';
 
 export function AuditorSearchDropdown({ value, onChange, employeeMaster = [], disabled, placeholder = 'Search auditor...' }) {
   const [isOpen, setIsOpen] = useState(false);

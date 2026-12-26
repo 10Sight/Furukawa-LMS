@@ -26,6 +26,7 @@ export const getDailyMeetingConfig = async (req, res) => {
                 lpaShutter: config ? !!config.lpaShutter : false,
                 hrMeetingShutter: config ? !!config.hrMeetingShutter : false,
                 handoverShutter: config ? !!config.handoverShutter : false,
+                allPdcaShutter: config ? !!config.allPdcaShutter : false,
                 sections: config ? parseSections(config.sections) : []
             }
         });
@@ -54,12 +55,12 @@ export const getHrTabDepartments = async (req, res) => {
 
 export const saveDailyMeetingConfig = async (req, res) => {
     try {
-        const { departmentId, shutter, sections, lpaShutter, hrMeetingShutter, handoverShutter } = req.body;
+        const { departmentId, shutter, sections, lpaShutter, hrMeetingShutter, handoverShutter, allPdcaShutter } = req.body;
         if (!departmentId) {
             return res.status(400).json({ success: false, message: "Department ID is required" });
         }
         const sectionsList = Array.isArray(sections) ? sections : [];
-        const config = await DailyMeetingConfig.upsert(departmentId, !!shutter, sectionsList, !!lpaShutter, !!hrMeetingShutter, !!handoverShutter);
+        const config = await DailyMeetingConfig.upsert(departmentId, !!shutter, sectionsList, !!lpaShutter, !!hrMeetingShutter, !!handoverShutter, !!allPdcaShutter);
 
         return res.status(200).json({
             success: true,
@@ -70,6 +71,7 @@ export const saveDailyMeetingConfig = async (req, res) => {
                 lpaShutter: !!config.lpaShutter,
                 hrMeetingShutter: !!config.hrMeetingShutter,
                 handoverShutter: !!config.handoverShutter,
+                allPdcaShutter: !!config.allPdcaShutter,
                 sections: parseSections(config.sections)
             }
         });

@@ -16,7 +16,7 @@ import { useGetDepartmentQuizStatsQuery } from "@/services/api/AnalyticsApi.js";
 import { useGetAllDepartmentsQuery } from "@/services/api/DepartmentApi.js";
 import { useGetSectionsByDepartmentQuery } from "@/services/api/SectionApi.js";
 import { IconChartBar, IconRefresh, IconCalendar } from "@tabler/icons-react";
-import Highcharts from 'highcharts';
+import Highcharts from '@/utils/highcharts.js';
 import HighchartsReact from 'highcharts-react-official';
 import useTranslate from "@/hooks/useTranslate.js";
 import { useIsTablet, useIsMobile } from "@/hooks/useIsTablet.js";

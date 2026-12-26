@@ -235,6 +235,20 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
   const [auditorPlanPendingRevision, setAuditorPlanPendingRevision] = useState(null);
   const [auditorPlanDynamicRevisionsByUnit, setAuditorPlanDynamicRevisionsByUnit] = useState({});
   const auditorPlanBaselineValuesRef = useRef(null);
+  const auditorPlanAutoSaveTimerRef = useRef(null);
+  const auditorPlanPendingSaveRef = useRef(null);
+  const flushAuditorPlanAutoSave = () => {
+    if (auditorPlanAutoSaveTimerRef.current) {
+      clearTimeout(auditorPlanAutoSaveTimerRef.current);
+      auditorPlanAutoSaveTimerRef.current = null;
+    }
+    const pending = auditorPlanPendingSaveRef.current;
+    if (pending) {
+      auditorPlanPendingSaveRef.current = null;
+      processAuditApi.upsertAuditorPlanEntry(pending.docId, pending.payload)
+        .catch((err) => console.warn('Auditor Plan auto-save error:', err));
+    }
+  };
   const [unsavedBackModalOpen, setUnsavedBackModalOpen] = useState(false);
   const currentAuditUser = getCurrentAuditUser();
   const [userLoginDepartment, setUserLoginDepartment] = useState(currentAuditUser.department || '');
@@ -851,6 +865,33 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     }
     setDocValues((current) => {
       const next = { ...current, [address]: value };
+      if (
+        targetDoc.formKey === 'Auditer Plan' &&
+        !targetDoc.isRevisionSnapshot &&
+        !targetDoc.isOldProcedure
+      ) {
+        const docId = String(targetDoc.id);
+        setLiveDocumentsByKey((cur) => ({
+          ...cur,
+          [docId]: { ...(cur[docId] || {}), sheetValues: next },
+        }));
+        auditorPlanPendingSaveRef.current = {
+          docId,
+          payload: {
+            unit: targetDoc.unit || selectedUnit || 'Bawal',
+            scope: targetDoc.planLayout || 'yearly',
+            title: targetDoc.title || 'PROCESS AUDIT PLAN',
+            code: targetDoc.code || '',
+            sheetValues: next,
+          },
+        };
+        if (auditorPlanAutoSaveTimerRef.current) {
+          clearTimeout(auditorPlanAutoSaveTimerRef.current);
+        }
+        auditorPlanAutoSaveTimerRef.current = setTimeout(() => {
+          flushAuditorPlanAutoSave();
+        }, 500);
+      }
       return next;
     });
   };
@@ -1645,6 +1686,67 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     return revEntry;
   };
 
+  const forwardApprovedCheckSheetNcsToWeekly = async (rev) => {
+    const snap = rev?.snapshotValues || {};
+    const checkPoints = Array.isArray(snap.checkPoints)
+      ? snap.checkPoints
+      : (Array.isArray(snap.checkpoints) ? snap.checkpoints : []);
+    const ncTargets = checkPoints.filter(
+      (cp) =>
+        ['Major', 'Minor', 'Improvement'].includes(cp?.ncrStatus) &&
+        String(cp?.checkPoint || '').trim().length > 0
+    );
+    if (ncTargets.length === 0) return 0;
+
+    const unit = rev?.unit || selectedUnit || 'Bawal';
+    const sheetUid = `nc_weekly_forwarded_${unit}`;
+    const sheetTitle = 'Process Audit Check Sheet - Forwarded NCs';
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+    const existingSheets = await processAuditApi.getNcSheets({ unit }).catch(() => []);
+    const foundSheet = Array.isArray(existingSheets)
+      ? existingSheets.find(
+          (s) => (s.sheet_uid || s.id) === sheetUid || s.title === sheetTitle
+        )
+      : null;
+
+    let targetSheetUid = foundSheet ? (foundSheet.sheet_uid || foundSheet.id) : sheetUid;
+    if (!foundSheet) {
+      await processAuditApi.createNcSheet({
+        sheetUid,
+        unit,
+        year: now.getFullYear(),
+        monthIdx: now.getMonth(),
+        title: sheetTitle,
+        sheetDate: todayStr,
+      });
+    }
+
+    const existingRows = await processAuditApi.getNcRows({ sheetUid: targetSheetUid, unit }).catch(() => []);
+    const existingRowIds = new Set(Array.isArray(existingRows) ? existingRows.map((r) => String(r.id)) : []);
+    const sourceCheckSheetId = String(rev?.docId || 'default_check_sheet');
+
+    let addedCount = 0;
+    for (const cp of ncTargets) {
+      const checkPointText = String(cp.checkPoint || '').trim();
+      const rowUid = `nc_fwd_${unit}_${sourceCheckSheetId}_${String(cp.id)}`;
+      if (existingRowIds.has(rowUid)) continue;
+      await processAuditApi.createNcRow({
+        sheetUid: targetSheetUid,
+        unit,
+        row: {
+          id: rowUid,
+          auditDate: todayStr,
+          observations: checkPointText,
+        },
+      });
+      existingRowIds.add(rowUid);
+      addedCount += 1;
+    }
+    return addedCount;
+  };
+
   const handleApproveCheckSheetRevision = async (rev) => {
     if (!currentAuditUser.isAdmin || !rev) return false;
     const revKey = rev.id || rev.dbId;
@@ -1653,6 +1755,12 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     const actionDateTime = new Date().toLocaleString('en-GB');
     try {
       await processAuditApi.approveRevision(revKey);
+      let forwardedNcCount = 0;
+      try {
+        forwardedNcCount = await forwardApprovedCheckSheetNcsToWeekly(rev);
+      } catch (fwdErr) {
+        console.warn('NC-List forwarding warning on Check Sheet approval:', fwdErr);
+      }
       // Archive previous live check sheet & replace live check sheet in local state
       const existingLive = customAuditSummarySheets.find((s) => s.id === rev.docId);
       if (existingLive) {
@@ -1714,7 +1822,11 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
         )
       );
       setCheckSheetRevisionStatusTab('approved');
-      showToast?.(`✓ Check Sheet Revision Approved by ${approverName} — Live sheet updated & previous moved to Old Procedures`);
+      showToast?.(
+        forwardedNcCount > 0
+          ? `✓ Check Sheet Revision Approved by ${approverName} — ${forwardedNcCount} NC observation(s) forwarded to NC-List → Weekly`
+          : `✓ Check Sheet Revision Approved by ${approverName} — Live sheet updated & previous moved to Old Procedures`
+      );
       return true;
     } catch (err) {
       if (err?.status === 404) {
@@ -1826,15 +1938,34 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     } catch { }
 
     const revs = loadAuditorPlanRevisions();
+    const matchedRev = revs.find(
+      (r) =>
+        r.id === doc.id ||
+        (r.scope === 'yearly' && (r.docSnapshot?.id === targetDocId || r.sourceKey === `yearly:${unitKey}:${targetDocId}`))
+    );
     const updatedRevs = revs.map((r) => {
       const isMatch =
         r.id === doc.id ||
         (r.scope === 'yearly' && (r.docSnapshot?.id === targetDocId || r.sourceKey === `yearly:${unitKey}:${targetDocId}`));
       return isMatch
-        ? { ...r, status: nextStatus, reviewedBy: reviewer, reviewedAt: actionDateTime, rejectionReason: reason }
+        ? {
+            ...r,
+            status: nextStatus,
+            reviewedBy: reviewer,
+            reviewedAt: actionDateTime,
+            rejectionReason: reason,
+            valuesSnapshot: nextValues,
+          }
         : r;
     });
     saveAuditorPlanRevisions(updatedRevs);
+
+    const revApiKey = matchedRev?.dbId || matchedRev?.id || doc.id;
+    if (nextStatus === 'Approved') {
+      processAuditApi.approveRevision(revApiKey, { snapshotValues: nextValues }).catch(() => {});
+    } else if (nextStatus === 'Rejected') {
+      processAuditApi.rejectRevision(revApiKey, reason, { snapshotValues: nextValues }).catch(() => {});
+    }
 
     setActiveDoc(null);
     setActiveTab('auditer-plan');
@@ -2375,19 +2506,29 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
     }
 
     const actorName = getLoggedInActorLabel();
+    const layout = activeDoc.planLayout || 'yearly';
+    const scope = layout === 'weekly' ? 'today' : 'yearly';
+    const snapshotCopy = { ...docValues };
     const revEntry = {
       id: `ap_rev_${Date.now()}`,
       unit,
       docId: activeDoc.id,
+      scope,
       title: activeDoc.title || 'Auditor Plan',
       code: activeDoc.code || 'FRM-WH-QA-137',
-      planLayout: activeDoc.planLayout || 'yearly',
+      planLayout: layout,
       periodLabel: activeDoc.periodLabel || '',
       submittedBy: actorName,
       submittedAt: new Date().toLocaleString('en-GB'),
       status: 'Pending',
       pendingRevisionRecord: auditorPlanEditMode === 'edit-sheet' && auditorPlanPendingRevision ? { ...auditorPlanPendingRevision } : null,
-      valuesSnapshot: { ...docValues },
+      valuesSnapshot: snapshotCopy,
+      docSnapshot: {
+        ...activeDoc,
+        planLayout: layout,
+        periodLabel: activeDoc.periodLabel || '',
+        valuesSnapshot: snapshotCopy,
+      },
     };
     pushAuditorPlanRevision(revEntry);
     auditorPlanBaselineValuesRef.current = { ...docValues };
@@ -2572,9 +2713,11 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                   (activeDoc.formKey === 'Auditer List' && auditorEditMode === 'user' && hasAuditorUnsavedChanges) ||
                   (activeDoc.formKey === 'Auditer Plan' && auditorPlanEditMode === 'create-plan' && hasAuditorPlanUnsavedChanges);
                 if (shouldConfirmUnsaved) {
+                  flushAuditorPlanAutoSave();
                   setUnsavedBackModalOpen(true);
                   return;
                 }
+                flushAuditorPlanAutoSave();
                 setActiveDoc(null);
               }}
               className="flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 hover:text-slate-900 transition active:scale-95 cursor-pointer shadow-xs"
@@ -3253,8 +3396,8 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                     if (activeDoc.formKey === 'Auditer List' && auditorBaselineValuesRef.current) {
                       setDocValues({ ...auditorBaselineValuesRef.current });
                       auditorDraftExtraRowsRef.current = auditorBaselineExtraRowsRef.current || null;
-                    } else if (activeDoc.formKey === 'Auditer Plan' && auditorPlanBaselineValuesRef.current) {
-                      setDocValues({ ...auditorPlanBaselineValuesRef.current });
+                    } else if (activeDoc.formKey === 'Auditer Plan') {
+                      flushAuditorPlanAutoSave();
                     }
                     setAuditorEditMode(null);
                     setAuditorPlanEditMode(null);
@@ -3263,7 +3406,7 @@ export default function ProcessAudit({ showToast, onFormOpenChange }) {
                   }}
                   className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 transition cursor-pointer"
                 >
-                  Discard Changes and Go Back
+                  {activeDoc.formKey === 'Auditer Plan' ? 'Save Draft & Go Back' : 'Discard Changes and Go Back'}
                 </button>
                 <button
                   type="button"

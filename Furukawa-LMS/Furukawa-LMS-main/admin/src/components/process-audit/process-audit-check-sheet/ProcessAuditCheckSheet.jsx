@@ -1000,70 +1000,6 @@ export default function ProcessAuditCheckSheet({
     }));
   };
 
-  const forwardingSheetPromiseRef = useRef(null);
-
-  const forwardCheckPointToNcList = useCallback(async (cp) => {
-    const checkPointText = String(cp?.checkPoint || '').trim();
-    if (!cp || !checkPointText) return;
-    const unit = selectedUnit || doc?.unit || 'Bawal';
-    const sheetUid = `nc_weekly_forwarded_${unit}`;
-    const sourceCheckSheetId = String(doc?.id || 'default_check_sheet');
-    const sourceCheckPointId = String(cp.id);
-    const rowUid = `nc_fwd_${unit}_${sourceCheckSheetId}_${sourceCheckPointId}`;
-    const now = new Date();
-    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-
-    try {
-      const ensureSheet = async () => {
-        const existingSheets = await processAuditApi.getNcSheets({ unit }).catch(() => []);
-        const foundSheet = Array.isArray(existingSheets)
-          ? existingSheets.find(
-              (s) =>
-                (s.sheet_uid || s.id) === sheetUid ||
-                s.title === 'Process Audit Check Sheet - Forwarded NCs'
-            )
-          : null;
-        if (foundSheet) return foundSheet.sheet_uid || foundSheet.id;
-
-        await processAuditApi.createNcSheet({
-          sheetUid,
-          unit,
-          year: now.getFullYear(),
-          monthIdx: now.getMonth(),
-          title: 'Process Audit Check Sheet - Forwarded NCs',
-          sheetDate: todayStr,
-        });
-        return sheetUid;
-      };
-
-      if (!forwardingSheetPromiseRef.current) {
-        forwardingSheetPromiseRef.current = ensureSheet().finally(() => {
-          forwardingSheetPromiseRef.current = null;
-        });
-      }
-      const targetSheetUid = await forwardingSheetPromiseRef.current;
-
-      const existingRows = await processAuditApi.getNcRows({ sheetUid: targetSheetUid, unit }).catch(() => []);
-      const alreadyForwarded = Array.isArray(existingRows) && existingRows.some((r) => String(r.id) === rowUid);
-
-      if (alreadyForwarded) return;
-
-      await processAuditApi.createNcRow({
-        sheetUid: targetSheetUid,
-        unit,
-        row: {
-          id: rowUid,
-          auditDate: todayStr,
-          observations: checkPointText,
-        },
-      });
-
-      showToast?.('✓ Observation forwarded to NC-List → Weekly');
-    } catch (err) {
-      console.warn('NC-List forwarding warning:', err);
-    }
-  }, [selectedUnit, doc?.unit, doc?.id, showToast]);
-
   const setNcrStatus = (id, status) => {
     const targetCp = data.checkPoints.find((cp) => cp.id === id);
     const nextStatus = targetCp && targetCp.ncrStatus === status ? '' : status;
@@ -1073,9 +1009,6 @@ export default function ProcessAuditCheckSheet({
         cp.id === id ? { ...cp, ncrStatus: nextStatus } : cp
       ),
     }));
-    if (targetCp && ['Major', 'Minor', 'Improvement'].includes(nextStatus)) {
-      forwardCheckPointToNcList(targetCp);
-    }
   };
 
   const handleAddCheckPoint = () => {
@@ -1953,12 +1886,13 @@ export default function ProcessAuditCheckSheet({
       />
 
       {cpViewerDoc && (
-        <div className="fixed inset-0 z-[330] flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-3 sm:p-5 print:hidden">
-          <div className="relative flex h-[92vh] w-[96vw] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl border border-slate-300 [&>main]:static [&>main]:h-full [&>main]:w-full">
+        <div className="fixed inset-0 z-[330] flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-2 sm:p-4 print:hidden">
+          <div className="relative flex h-[94vh] w-[98vw] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl border border-slate-300 [&>main]:static [&>main]:h-full [&>main]:w-full [&>main]:min-h-0">
             <ControlPlanSheet
               key={cpViewerDoc.id}
               doc={cpViewerDoc}
-              readOnly={true}
+              auditLinkMode={true}
+              showToast={showToast}
               onBack={() => setCpViewerDoc(null)}
             />
           </div>

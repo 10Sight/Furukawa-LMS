@@ -12,6 +12,7 @@ class DailyMeetingConfig {
                         departmentId INT NOT NULL UNIQUE,
                         shutter BIT DEFAULT 0,
                         lpaShutter BIT DEFAULT 0,
+                        allPdcaShutter BIT DEFAULT 0,
                         sections NVARCHAR(MAX) DEFAULT '[]',
                         createdAt DATETIME DEFAULT GETDATE(),
                         updatedAt DATETIME DEFAULT GETDATE(),
@@ -22,6 +23,7 @@ class DailyMeetingConfig {
             await migrationHelper.ensureColumnExists('daily_meeting_configs', 'lpaShutter', 'BIT DEFAULT 0');
             await migrationHelper.ensureColumnExists('daily_meeting_configs', 'hrMeetingShutter', 'BIT DEFAULT 0');
             await migrationHelper.ensureColumnExists('daily_meeting_configs', 'handoverShutter', 'BIT DEFAULT 0');
+            await migrationHelper.ensureColumnExists('daily_meeting_configs', 'allPdcaShutter', 'BIT DEFAULT 0');
             logger.info("Checked/Created daily_meeting_configs table in MSSQL");
         } catch (error) {
             logger.error("Failed to initialize daily_meeting_configs table", error);
@@ -45,24 +47,25 @@ class DailyMeetingConfig {
         return rows;
     }
 
-    static async upsert(departmentId, shutter, sections, lpaShutter = false, hrMeetingShutter = false, handoverShutter = false) {
+    static async upsert(departmentId, shutter, sections, lpaShutter = false, hrMeetingShutter = false, handoverShutter = false, allPdcaShutter = false) {
         const sectionsJson = JSON.stringify(sections);
         const shutterVal = shutter ? 1 : 0;
         const lpaShutterVal = lpaShutter ? 1 : 0;
         const hrMeetingShutterVal = hrMeetingShutter ? 1 : 0;
         const handoverShutterVal = handoverShutter ? 1 : 0;
+        const allPdcaShutterVal = allPdcaShutter ? 1 : 0;
         const existing = await DailyMeetingConfig.findByDepartmentId(departmentId);
 
         if (existing) {
             await executeQuery(
-                "UPDATE daily_meeting_configs SET shutter = ?, lpaShutter = ?, hrMeetingShutter = ?, handoverShutter = ?, sections = ?, updatedAt = GETDATE() WHERE departmentId = ?",
-                [shutterVal, lpaShutterVal, hrMeetingShutterVal, handoverShutterVal, sectionsJson, departmentId]
+                "UPDATE daily_meeting_configs SET shutter = ?, lpaShutter = ?, hrMeetingShutter = ?, handoverShutter = ?, allPdcaShutter = ?, sections = ?, updatedAt = GETDATE() WHERE departmentId = ?",
+                [shutterVal, lpaShutterVal, hrMeetingShutterVal, handoverShutterVal, allPdcaShutterVal, sectionsJson, departmentId]
             );
         } else {
             await executeQuery(
-                `INSERT INTO daily_meeting_configs (departmentId, shutter, lpaShutter, hrMeetingShutter, handoverShutter, sections, createdAt, updatedAt)
-                 VALUES (?, ?, ?, ?, ?, ?, GETDATE(), GETDATE())`,
-                [departmentId, shutterVal, lpaShutterVal, hrMeetingShutterVal, handoverShutterVal, sectionsJson]
+                `INSERT INTO daily_meeting_configs (departmentId, shutter, lpaShutter, hrMeetingShutter, handoverShutter, allPdcaShutter, sections, createdAt, updatedAt)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, GETDATE(), GETDATE())`,
+                [departmentId, shutterVal, lpaShutterVal, hrMeetingShutterVal, handoverShutterVal, allPdcaShutterVal, sectionsJson]
             );
         }
 

@@ -111,14 +111,15 @@ export function pushAuditorPlanRevision(revEntry) {
   const prev = loadAuditorPlanRevisions();
   const next = [revEntry, ...prev];
   saveAuditorPlanRevisions(next);
+  const resolvedValues = revEntry.valuesSnapshot || revEntry.docSnapshot?.valuesSnapshot || {};
   processAuditApi.submitRevision({
     revUid: revEntry.id,
     pageType: 'auditor_plan',
     unit: revEntry.unit || 'Bawal',
-    sourceDocKey: revEntry.docSnapshot?.id || revEntry.code || 'auditor_plan',
+    sourceDocKey: revEntry.docId || revEntry.docSnapshot?.id || revEntry.code || 'auditor_plan',
     title: revEntry.title || 'Auditor Plan Revision',
     code: revEntry.code || '',
-    snapshotValues: revEntry.docSnapshot?.valuesSnapshot || {},
+    snapshotValues: resolvedValues,
     snapshotMeta: revEntry,
   }).catch(() => {});
   return next;
@@ -1787,6 +1788,55 @@ export default function AuditorPlan({
     setIndex(nextIdx);
     setYearlyStatuses(nextYearly);
     syncLiveToRevisions(nextIdx, nextYearly);
+
+    let active = true;
+    processAuditApi.getRevisions({ pageType: 'auditor_plan', unit: unit || 'Bawal' })
+      .then((dbRevs) => {
+        if (!active || !Array.isArray(dbRevs) || dbRevs.length === 0) return;
+        const mapped = dbRevs.map((r) => {
+          const meta = r.snapshot_meta || {};
+          const snapVals =
+            r.snapshot_values && Object.keys(r.snapshot_values).length > 0
+              ? r.snapshot_values
+              : (meta.valuesSnapshot || meta.docSnapshot?.valuesSnapshot || {});
+          return {
+            ...meta,
+            id: r.rev_uid || meta.id || String(r.id),
+            dbId: r.id,
+            unit: r.unit || meta.unit || unit || 'Bawal',
+            docId: r.source_doc_key || meta.docId,
+            title: r.title || meta.title || 'Auditor Plan',
+            code: r.code || meta.code || '',
+            scope: meta.scope || (meta.planLayout === 'weekly' ? 'today' : 'yearly'),
+            status: r.status || meta.status || 'Pending',
+            submittedBy: r.submitted_by || meta.submittedBy || '',
+            submittedAt: r.submitted_at ? new Date(r.submitted_at).toLocaleString('en-GB') : (meta.submittedAt || ''),
+            reviewedBy: r.reviewed_by || meta.reviewedBy || '',
+            reviewedAt: r.reviewed_at ? new Date(r.reviewed_at).toLocaleString('en-GB') : (meta.reviewedAt || ''),
+            rejectionReason: r.rejection_reason || meta.rejectionReason || '',
+            valuesSnapshot: snapVals,
+          };
+        });
+        const current = loadAuditorPlanRevisions();
+        const byId = new Map(current.map((item) => [String(item.id), item]));
+        mapped.forEach((m) => {
+          const existing = byId.get(String(m.id));
+          if (existing) {
+            const mergedVals =
+              m.valuesSnapshot && Object.keys(m.valuesSnapshot).length > 0
+                ? m.valuesSnapshot
+                : (existing.valuesSnapshot || {});
+            byId.set(String(m.id), { ...existing, ...m, valuesSnapshot: mergedVals });
+          } else {
+            byId.set(String(m.id), m);
+          }
+        });
+        const mergedList = Array.from(byId.values());
+        saveAuditorPlanRevisions(mergedList);
+        setRevisions(mergedList);
+      })
+      .catch(() => {});
+    return () => { active = false; };
   }, [unit, documents.length]);
 
   useEffect(() => {
@@ -1961,37 +2011,55 @@ export default function AuditorPlan({
   };
 
   const handleOpenRevisionItem = (rev) => {
-    if (rev.scope === 'yearly' && rev.docSnapshot && onOpenDoc) {
+    const basePlanDoc = documents.find((d) => d.formKey === 'Auditer Plan');
+    const resolvedSnapshot =
+      rev.valuesSnapshot && Object.keys(rev.valuesSnapshot).length > 0
+        ? rev.valuesSnapshot
+        : (rev.docSnapshot?.valuesSnapshot && Object.keys(rev.docSnapshot.valuesSnapshot).length > 0
+          ? rev.docSnapshot.valuesSnapshot
+          : null);
+
+    if (rev.scope === 'yearly' && (rev.docSnapshot || resolvedSnapshot) && onOpenDoc) {
+      const targetDoc = rev.docSnapshot || basePlanDoc || {
+        id: rev.docId || rev.id,
+        title: rev.title || 'Auditor Plan',
+        code: rev.code || 'FRM-WH-QA-137',
+        unit: rev.unit || unit || 'Bawal',
+        formKey: 'Auditer Plan',
+        folderId: 'auditer-plan',
+      };
       onOpenDoc({
-        ...rev.docSnapshot,
+        ...targetDoc,
         id: rev.id,
-        docSnapshotId: rev.docSnapshot.id,
+        docSnapshotId: targetDoc.id || rev.docId,
+        planLayout: rev.planLayout || targetDoc.planLayout || 'yearly',
+        periodLabel: rev.periodLabel || targetDoc.periodLabel || '',
+        valuesSnapshot: resolvedSnapshot || undefined,
         isRevisionSnapshot: true,
         revisionStatus: rev.status,
       });
       return;
     }
 
-    const basePlanDoc = documents.find((d) => d.formKey === 'Auditer Plan');
     if (basePlanDoc && onOpenDoc && (rev.scope === 'monthly' || rev.scope === 'today')) {
       const unitKey = unit || 'All';
-      let sourceDocId = '';
-      let periodLabel = '';
+      let sourceDocId = rev.docId || '';
+      let periodLabel = rev.periodLabel || '';
       let title = rev.title || basePlanDoc.title;
 
       if (rev.scope === 'monthly') {
         const y = rev.year ?? new Date().getFullYear();
         const mIdx = rev.monthIdx ?? 0;
-        sourceDocId = `doc_auditer_plan_monthly_${unitKey}_${y}_${mIdx}`;
-        periodLabel = `${MONTHS[mIdx]?.slice(0, 3) || 'Mon'}-${String(y).slice(-2)}`;
+        sourceDocId = sourceDocId || `doc_auditer_plan_monthly_${unitKey}_${y}_${mIdx}`;
+        periodLabel = periodLabel || `${MONTHS[mIdx]?.slice(0, 3) || 'Mon'}-${String(y).slice(-2)}`;
         title = `PROCESS AUDIT PLAN - ${rev.title || `${MONTHS[mIdx]} ${y}`}`;
       } else {
         const dateCode = rev.code || getTodayDateStr();
-        sourceDocId = `doc_auditer_plan_weekly_${unitKey}_${dateCode}`;
+        sourceDocId = sourceDocId || `doc_auditer_plan_weekly_${unitKey}_${dateCode}`;
         const parsedDate = new Date(dateCode);
         const mIdx = Number.isNaN(parsedDate.getTime()) ? new Date().getMonth() : parsedDate.getMonth();
         const y = Number.isNaN(parsedDate.getTime()) ? new Date().getFullYear() : parsedDate.getFullYear();
-        periodLabel = `${MONTHS[mIdx]?.slice(0, 3) || 'Mon'}-${String(y).slice(-2)}`;
+        periodLabel = periodLabel || `${MONTHS[mIdx]?.slice(0, 3) || 'Mon'}-${String(y).slice(-2)}`;
         title = rev.title || `WEEKLY PROCESS AUDIT PLAN (${dateCode})`;
       }
 
@@ -2000,8 +2068,9 @@ export default function AuditorPlan({
         id: rev.id,
         docSnapshotId: sourceDocId,
         title,
-        planLayout: 'weekly',
+        planLayout: rev.planLayout || 'weekly',
         periodLabel,
+        valuesSnapshot: resolvedSnapshot || undefined,
         isRevisionSnapshot: true,
         revisionStatus: rev.status,
       });

@@ -1,10 +1,13 @@
 import CardActions from './CardActions';
 import { getFolderTheme } from './folderTheme';
-import { unitKey } from './machineLabStore';
+import { unitKey } from './machineLabUtils';
 
-/** `folderName` is only passed where machines from several folders are listed together. */
-export default function MachineCard({ machine, unitLabel, folderName, onOpen, onEdit, onDelete }) {
-    const { Icon, badge } = getFolderTheme(machine.folderId);
+/**
+ * `folderName` is only passed where machines from several folders are listed together.
+ * Without `canManage` the machine can only be opened.
+ */
+export default function MachineCard({ machine, unitLabel, folderName, canManage, onOpen, onEdit, onDelete }) {
+    const { Icon, badge } = getFolderTheme(machine.folderKey);
 
     return (
         <div className="relative rounded-2xl border border-slate-200 bg-white hover:border-blue-300 hover:shadow-sm transition-all p-4 flex flex-col justify-between gap-3">
@@ -38,7 +41,7 @@ export default function MachineCard({ machine, unitLabel, folderName, onOpen, on
                     </h4>
                     {folderName && <p className="text-xs text-slate-500 mt-0.5 truncate">in {folderName}</p>}
                 </div>
-                <CardActions name={machine.name} onEdit={onEdit} onDelete={onDelete} />
+                {canManage && <CardActions name={machine.name} onEdit={onEdit} onDelete={onDelete} />}
             </div>
         </div>
     );

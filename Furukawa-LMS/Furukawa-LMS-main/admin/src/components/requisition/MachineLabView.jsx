@@ -1,22 +1,22 @@
 import { useMemo, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { FolderPlus, LayoutGrid, Plus, Search } from 'lucide-react';
 import PillTabs from './PillTabs';
 import CardActions from './machine-lab/CardActions';
 import FolderFormModal from './machine-lab/FolderFormModal';
+import LoadStatus from './machine-lab/LoadStatus';
 import MachineCard from './machine-lab/MachineCard';
-import MachineDetailModal from './machine-lab/MachineDetailModal';
 import MachineFormModal from './machine-lab/MachineFormModal';
 import { getFolderTheme } from './machine-lab/folderTheme';
 import {
     ALL_UNITS,
     indexMachines,
-    loadMachineLab,
-    removeFolder,
-    removeMachine,
-    saveFolder,
-    saveMachine,
+    saveOrAlert,
     unitKey,
-} from './machine-lab/machineLabStore';
+} from './machine-lab/machineLabUtils';
+import { useMachineLab, useSaveMachineLab } from './machine-lab/useMachineLab';
+import useSlotUser from './machine-lab/useSlotUser';
+import { useDeleteLabMachineMutation, useDeleteMachineFolderMutation } from '../../services/api/MachineLabApi';
 
 const ALL_TAB = 'all';
 const MACHINE_GRID = 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3';
@@ -24,17 +24,44 @@ const MACHINE_GRID = 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-col
 /**
  * QA Lab — Machine Lab. One sub tab for all machines, then one per folder.
  * New machines are saved under `machineUnit`, the unit of the logged-in user.
- * Data is kept in this browser only (see machineLabStore.js).
+ * The open folder and search are kept in the page address, so coming back from a machine's page restores them.
+ * Adding, editing and deleting need the "Manage Machines" permission.
  */
 export default function MachineLabView({ units, selectedUnit, machineUnit, showToast }) {
-    const [data, setData] = useState(loadMachineLab);
-    const [activeTabId, setActiveTabId] = useState(ALL_TAB);
-    const [searchQuery, setSearchQuery] = useState('');
-    const [detailId, setDetailId] = useState(null);
+    const { folders, machines, isLoading, error, retry } = useMachineLab();
+    const { saveMachine, saveFolder } = useSaveMachineLab();
+    const [deleteMachine] = useDeleteLabMachineMutation();
+    const [deleteFolder] = useDeleteMachineFolderMutation();
+    const { canManage } = useSlotUser();
+    const navigate = useNavigate();
+    const location = useLocation();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const activeTabId = searchParams.get('folder') || ALL_TAB;
+    const [searchQuery, setSearchQuery] = useState(searchParams.get('search') || '');
     const [machineForm, setMachineForm] = useState(null); // { machine } when open
     const [folderForm, setFolderForm] = useState(null); // { folder } when open
 
-    const { folders, machines } = data;
+    const setAddressParam = (key, value) => {
+        setSearchParams(
+            (prev) => {
+                if (value) prev.set(key, value);
+                else prev.delete(key);
+                return prev;
+            },
+            { replace: true }
+        );
+    };
+    const setActiveTabId = (id) => setAddressParam('folder', id === ALL_TAB ? '' : id);
+    const changeSearch = (text) => {
+        setSearchQuery(text);
+        setAddressParam('search', text);
+    };
+
+    const openMachine = (machine) => {
+        const basePath = location.pathname.replace(/\/+$/, '');
+        navigate(`${basePath}/machine/${encodeURIComponent(machine.id)}`, { state: { fromMachineLab: true } });
+    };
+
     const unitFilter = selectedUnit || ALL_UNITS;
     const query = searchQuery.trim();
 
@@ -46,14 +73,13 @@ export default function MachineLabView({ units, selectedUnit, machineUnit, showT
 
     const activeFolder = folderById.get(activeTabId) || null;
     const visibleMachines = activeFolder ? matches.byFolder.get(activeFolder.id) || [] : matches.all;
-    const detailMachine = machines.find((m) => m.id === detailId) || null;
 
     const tabs = [
         { id: ALL_TAB, label: 'All', Icon: LayoutGrid, count: matches.all.length },
         ...folders.map((f) => ({
             id: f.id,
             label: f.name,
-            Icon: getFolderTheme(f.id).Icon,
+            Icon: getFolderTheme(f.key).Icon,
             count: matches.byFolder.get(f.id)?.length || 0,
         })),
     ];
@@ -62,51 +88,33 @@ export default function MachineLabView({ units, selectedUnit, machineUnit, showT
     const folderName = (id) => folderById.get(id)?.name || '';
     const place = `${activeFolder ? ` in ${activeFolder.name}` : ''}${unitFilter === ALL_UNITS ? '' : ` for ${unitFilter}`}`;
 
-    /** Runs a store change; tells the user when the browser could not save it. */
-    const runSave = (action) => {
-        try {
-            return action();
-        } catch (err) {
-            console.warn('[MachineLab] Save failed:', err);
-            // An alert, because a toast would be hidden behind the open dialog
-            window.alert('Could not save. Browser storage is full or blocked.');
-            return null;
-        }
-    };
-
-    const handleSaveMachine = (values) => {
+    const handleSaveMachine = async (values) => {
         const editing = machineForm.machine;
-        const next = runSave(() => saveMachine(values, editing?.id));
-        if (!next) return;
-        setData(next);
+        const saved = await saveMachine(values, editing?.id);
+        if (!saved) return;
         setMachineForm(null);
-        const target = next.folders.find((f) => f.id === values.folderId)?.name;
+        const target = saved.folderName;
         if (!editing) showToast?.(`Added "${values.name}" to ${target}.`);
         else if (editing.folderId !== values.folderId) showToast?.(`Moved "${values.name}" to ${target}.`);
         else showToast?.(`Updated "${values.name}".`);
     };
 
-    const handleDeleteMachine = (machine) => {
+    const handleDeleteMachine = async (machine) => {
         if (!window.confirm(`Delete "${machine.name}" from Machine Lab?`)) return;
-        const next = runSave(() => removeMachine(machine.id));
-        if (!next) return;
-        setData(next);
-        setDetailId(null);
+        if (!(await saveOrAlert(deleteMachine(machine.id)))) return;
         showToast?.(`Deleted "${machine.name}".`);
     };
 
     /** Returns the saved folder's id, or null when saving failed. */
-    const persistFolder = (values, id) => {
-        const result = runSave(() => saveFolder(values, id));
-        if (!result) return null;
-        setData(result.data);
+    const persistFolder = async (values, id) => {
+        const saved = await saveFolder(values, id);
+        if (!saved) return null;
         showToast?.(id ? `Updated folder "${values.name}".` : `Created folder "${values.name}".`);
-        return result.folderId;
+        return saved.id;
     };
 
-    const handleDeleteFolder = (folder) => {
-        // Checked across all units, on the latest saved data
-        const count = loadMachineLab().machines.filter((m) => m.folderId === folder.id).length;
+    const handleDeleteFolder = async (folder) => {
+        const count = machines.filter((m) => m.folderId === folder.id).length;
         if (count > 0) {
             showToast?.(
                 `"${folder.name}" still has ${count} ${count === 1 ? 'machine' : 'machines'} across all units. Move or delete them first.`
@@ -114,9 +122,7 @@ export default function MachineLabView({ units, selectedUnit, machineUnit, showT
             return;
         }
         if (!window.confirm(`Delete folder "${folder.name}"?`)) return;
-        const next = runSave(() => removeFolder(folder.id));
-        if (!next) return;
-        setData(next);
+        if (!(await saveOrAlert(deleteFolder(folder.id)))) return;
         setActiveTabId(ALL_TAB);
         showToast?.(`Deleted folder "${folder.name}".`);
     };
@@ -127,11 +133,14 @@ export default function MachineLabView({ units, selectedUnit, machineUnit, showT
             machine={machine}
             unitLabel={unitLabel(machine.unit)}
             folderName={activeFolder ? '' : folderName(machine.folderId)}
-            onOpen={() => setDetailId(machine.id)}
+            canManage={canManage}
+            onOpen={() => openMachine(machine)}
             onEdit={() => setMachineForm({ machine })}
             onDelete={() => handleDeleteMachine(machine)}
         />
     );
+
+    if (isLoading || error) return <LoadStatus error={error} onRetry={retry} />;
 
     return (
         <div className="flex flex-col gap-3">
@@ -144,7 +153,7 @@ export default function MachineLabView({ units, selectedUnit, machineUnit, showT
                     ariaLabel="Machine Lab Folders"
                     onSelect={(tab) => setActiveTabId(tab.id)}
                 />
-                {activeFolder && !activeFolder.isDefault && (
+                {canManage && activeFolder && !activeFolder.isDefault && (
                     <CardActions
                         name={`folder ${activeFolder.name}`}
                         onEdit={() => setFolderForm({ folder: activeFolder })}
@@ -161,7 +170,7 @@ export default function MachineLabView({ units, selectedUnit, machineUnit, showT
                         <input
                             type="text"
                             value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
+                            onChange={(e) => changeSearch(e.target.value)}
                             aria-label="Search Machine Lab"
                             placeholder={activeFolder ? `Search in ${activeFolder.name}...` : 'Search machine name or code...'}
                             className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-xs sm:text-sm text-slate-800 transition-all placeholder:text-slate-400"
@@ -169,7 +178,7 @@ export default function MachineLabView({ units, selectedUnit, machineUnit, showT
                         {searchQuery && (
                             <button
                                 type="button"
-                                onClick={() => setSearchQuery('')}
+                                onClick={() => changeSearch('')}
                                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs px-1 cursor-pointer"
                                 title="Clear search"
                             >
@@ -177,23 +186,27 @@ export default function MachineLabView({ units, selectedUnit, machineUnit, showT
                             </button>
                         )}
                     </div>
-                    <button
-                        type="button"
-                        onClick={() => setFolderForm({ folder: null })}
-                        className="flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap"
-                    >
-                        <FolderPlus className="w-4 h-4 flex-shrink-0" />
-                        <span>New Folder</span>
-                    </button>
-                    <button
-                        type="button"
-                        id="machine-lab-add-btn"
-                        onClick={() => setMachineForm({ machine: null })}
-                        className="flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold transition-all shadow-sm shadow-blue-500/25 cursor-pointer whitespace-nowrap"
-                    >
-                        <Plus className="w-4 h-4 stroke-[2.5] flex-shrink-0" />
-                        <span>Add Machine</span>
-                    </button>
+                    {canManage && (
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => setFolderForm({ folder: null })}
+                                className="flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap"
+                            >
+                                <FolderPlus className="w-4 h-4 flex-shrink-0" />
+                                <span>New Folder</span>
+                            </button>
+                            <button
+                                type="button"
+                                id="machine-lab-add-btn"
+                                onClick={() => setMachineForm({ machine: null })}
+                                className="flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold transition-all shadow-sm shadow-blue-500/25 cursor-pointer whitespace-nowrap"
+                            >
+                                <Plus className="w-4 h-4 stroke-[2.5] flex-shrink-0" />
+                                <span>Add Machine</span>
+                            </button>
+                        </>
+                    )}
                 </div>
             </div>
 
@@ -202,7 +215,7 @@ export default function MachineLabView({ units, selectedUnit, machineUnit, showT
             ) : (
                 <div className="border border-slate-200/80 rounded-2xl bg-slate-50/50 py-14 px-6 text-center text-sm text-slate-500">
                     <p>{query ? `No machines${place} match "${query}".` : `No machines${place} yet.`}</p>
-                    {!query && (
+                    {!query && canManage && (
                         <button
                             type="button"
                             onClick={() => setMachineForm({ machine: null })}
@@ -213,20 +226,6 @@ export default function MachineLabView({ units, selectedUnit, machineUnit, showT
                         </button>
                     )}
                 </div>
-            )}
-
-            {detailMachine && (
-                <MachineDetailModal
-                    machine={detailMachine}
-                    folderName={folderName(detailMachine.folderId)}
-                    unitLabel={unitLabel(detailMachine.unit)}
-                    onEdit={() => {
-                        setDetailId(null);
-                        setMachineForm({ machine: detailMachine });
-                    }}
-                    onDelete={() => handleDeleteMachine(detailMachine)}
-                    onClose={() => setDetailId(null)}
-                />
             )}
 
             {machineForm && (
@@ -247,8 +246,8 @@ export default function MachineLabView({ units, selectedUnit, machineUnit, showT
                 <FolderFormModal
                     folder={folderForm.folder}
                     folders={folders}
-                    onSubmit={(values) => {
-                        const savedId = persistFolder(values, folderForm.folder?.id);
+                    onSubmit={async (values) => {
+                        const savedId = await persistFolder(values, folderForm.folder?.id);
                         if (!savedId) return;
                         setFolderForm(null);
                         setActiveTabId(savedId);

@@ -49,6 +49,7 @@ import { dailyHrMeetingApi } from "../../services/api/DailyHrMeetingApi.js";
 import { itAccessControlApi } from "../../services/api/ITAccessControlApi.js";
 import { suggestionChecksheetApi } from "../../services/api/SuggestionChecksheetApi.js";
 import { unitApi } from "../../services/api/UnitApi.js";
+import { machineLabApi } from "../../services/api/MachineLabApi.js";
 
 
 // A spreadsheet's cell map can be a chunked one (utils/spreadsheets/chunkedCells.js),
@@ -121,6 +122,7 @@ const store = configureStore({
         [itAccessControlApi.reducerPath]: itAccessControlApi.reducer,
         [suggestionChecksheetApi.reducerPath]: suggestionChecksheetApi.reducer,
         [unitApi.reducerPath]: unitApi.reducer,
+        [machineLabApi.reducerPath]: machineLabApi.reducer,
     },
     middleware: (getDefaultMiddleware) =>
         getDefaultMiddleware({
@@ -167,6 +169,7 @@ const store = configureStore({
             itAccessControlApi.middleware,
             suggestionChecksheetApi.middleware,
             unitApi.middleware,
+            machineLabApi.middleware,
         ),
 });
 

@@ -6,15 +6,19 @@ import {
     createEventTest,
     updateEventTest,
     deleteEventTest,
+    addEventTestRowMachine,
 } from '../../controllers/requisition/eventTestController.js';
 
 const router = express.Router();
+
+router.use(verifyJWT);
 
 router.get('/', getEventTests);
 router.get('/:id', getEventTestById);
 router.post('/', createEventTest);
 router.put('/:id', updateEventTest);
-router.delete('/:id', verifyJWT, deleteEventTest);
+router.patch('/:id/rows/:sNo/machine', addEventTestRowMachine);
+router.delete('/:id', deleteEventTest);
 
 export default router;
 

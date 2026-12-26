@@ -4,12 +4,7 @@ import { useRef, useState, useLayoutEffect, useEffect, useCallback } from 'react
  * SignatureCell:
  * A specialized cell component for signature/footer fields (Deptt, Request By, Approved By).
  * 
- * Features:
- * 1. Typing Alignment: Text appears centered horizontally and vertically while actively typing/focused.
- * 2. Post-Enter Alignment: Pressing Enter submits/saves the input, smoothly shifting the text
- *    to the bottom-right corner of the cell.
- * 3. Blur: Clicking outside also commits and aligns the text to the bottom-right corner.
- * 4. Multi-line support: Shift + Enter allows multi-line text if needed, while plain Enter commits.
+ * Text is centered in the cell. Enter commits (leaves the cell), Shift + Enter adds a line.
  */
 export default function SignatureCell({
     value = '',
@@ -69,7 +64,6 @@ export default function SignatureCell({
             e.stopPropagation();
 
             if (!e.shiftKey) {
-                // Enter submits/saves the input: prevent newline, shift alignment to bottom-right, and blur
                 e.preventDefault();
                 setIsTyping(false);
                 textareaRef.current?.blur();
@@ -98,11 +92,7 @@ export default function SignatureCell({
         <div
             onClick={() => textareaRef.current?.focus()}
             style={{ minHeight: `${minHeight}px` }}
-            className={`w-full flex flex-col px-2 py-1 cursor-text box-border transition-all duration-150 ${
-                isTyping
-                    ? 'justify-center items-center'
-                    : 'justify-end items-end'
-            }`}
+            className={`w-full flex flex-col px-2 py-1 cursor-text box-border justify-center items-center`}
         >
             <textarea
                 ref={textareaRef}
@@ -117,7 +107,7 @@ export default function SignatureCell({
                 onChange={handleChange}
                 onKeyDown={handleKeyDown}
                 style={{
-                    textAlign: isTyping ? 'center' : 'right',
+                    textAlign: 'center',
                     resize: 'none',
                     overflow: 'hidden',
                     whiteSpace: 'pre-wrap',

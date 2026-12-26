@@ -6,15 +6,19 @@ import {
     createGeneralTest,
     updateGeneralTest,
     deleteGeneralTest,
+    addGeneralTestRowMachine,
 } from '../../controllers/requisition/generalTestController.js';
 
 const router = express.Router();
+
+router.use(verifyJWT);
 
 router.get('/', getGeneralTests);
 router.get('/:id', getGeneralTestById);
 router.post('/', createGeneralTest);
 router.put('/:id', updateGeneralTest);
-router.delete('/:id', verifyJWT, deleteGeneralTest);
+router.patch('/:id/rows/:sNo/machine', addGeneralTestRowMachine);
+router.delete('/:id', deleteGeneralTest);
 
 export default router;
 

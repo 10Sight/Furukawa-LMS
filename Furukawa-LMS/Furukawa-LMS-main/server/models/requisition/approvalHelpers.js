@@ -128,9 +128,9 @@ export function resolvePersistedApproval({ payload = {}, formData = {}, existing
 }
 
 /**
- * Checks whether the authenticated user has Admin or Requisition Approver authority.
+ * True for Admins and SuperAdmins, and for users whose role has the given permission.
  */
-export function hasRequisitionAdminAuthority(user) {
+export function hasPermission(user, permission) {
     if (!user || typeof user !== 'object') return false;
     if (
         user.isAdmin === true ||
@@ -156,7 +156,14 @@ export function hasRequisitionAdminAuthority(user) {
             perms = [];
         }
     }
-    return Array.isArray(perms) && perms.includes('requisition:approve');
+    return Array.isArray(perms) && perms.includes(permission);
+}
+
+/**
+ * Checks whether the authenticated user has Admin or Requisition Approver authority.
+ */
+export function hasRequisitionAdminAuthority(user) {
+    return hasPermission(user, 'requisition:approve');
 }
 
 /**

@@ -1,9 +1,11 @@
 import React from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import DatePickerInput from './DatePickerInput';
 import TimePickerInput from './TimePickerInput';
 import AutoResizeCell from './AutoResizeCell';
+import MachineSearchCell from './MachineSearchCell';
 import SignatureCell from './SignatureCell';
+import SignOffCell from './SignOffCell';
 import ApprovedByCell from './ApprovedByCell';
 import AcceptUnacceptedCell from './AcceptUnacceptedCell';
 import ChecksheetStatusCell from './ChecksheetStatusCell';
@@ -12,13 +14,12 @@ import { RECEIVED_BY_OPTIONS, RECEIVED_BY_NAME_OPTIONS } from '../../utils/requi
 export default function GeneralTestTable({
     sheetType = 'Sheet 1',
     unit = 'Bawal',
+    requisition,
     formData = {},
     rows = [],
     onFormChange,
     onRowChange,
-    onAddRow,
     onDeleteRow,
-    searchQuery = '',
     hasCompanyHeader = false,
     approverName = 'Authorized User',
     canApprove = false,
@@ -46,81 +47,11 @@ export default function GeneralTestTable({
         ]));
     }, [receiverNames, formData.receivedByName]);
 
-    // S.No. table displays active rows, defaulting to 5 rows
-    const displayRows = React.useMemo(() => {
-        if (Array.isArray(rows) && rows.length > 0) {
-            const isRowEmpty = (r) => {
-                if (!r) return true;
-                const { sNo, ...rest } = r;
-                return Object.values(rest).every((v) => !v || String(v).trim() === '');
-            };
-
-            const isAllBlank = rows.every(isRowEmpty);
-            if (isAllBlank) {
-                return Array.from({ length: 5 }, (_, idx) => ({
-                    sNo: `${idx + 1}`,
-                    characteristics: '',
-                    specified: '',
-                    actual: '',
-                    status: '',
-                    machineName: '',
-                    remarks: '',
-                }));
-            }
-
-            // If rows have more than 5 rows, trim trailing empty rows (minimum 5 rows)
-            if (rows.length > 5) {
-                let lastFilledIdx = -1;
-                for (let i = rows.length - 1; i >= 0; i--) {
-                    if (!isRowEmpty(rows[i])) {
-                        lastFilledIdx = i;
-                        break;
-                    }
-                }
-                const targetCount = Math.max(5, lastFilledIdx + 1);
-                if (targetCount < rows.length) {
-                    return rows.slice(0, targetCount).map((r, idx) => ({ ...r, sNo: `${idx + 1}` }));
-                }
-            }
-            return rows;
-        }
-        return Array.from({ length: 5 }, (_, idx) => ({
-            sNo: `${idx + 1}`,
-            characteristics: '',
-            specified: '',
-            actual: '',
-            status: '',
-            machineName: '',
-            remarks: '',
-        }));
-    }, [rows]);
-
-    const handleAdd = (idx) => {
-        if (readOnly) return;
-        if (onAddRow) {
-            onAddRow(idx);
-        }
-    };
-
     const handleDelete = (idx) => {
         if (readOnly) return;
         if (onDeleteRow) {
             onDeleteRow(idx);
         }
-    };
-
-    const isRowMatch = (row) => {
-        if (!searchQuery) return false;
-        const q = searchQuery.toLowerCase();
-        return (
-            (row.sNo && row.sNo.toLowerCase().includes(q)) ||
-            (row.characteristics && row.characteristics.toLowerCase().includes(q)) ||
-            (row.specified && row.specified.toLowerCase().includes(q)) ||
-            (row.actual && row.actual.toLowerCase().includes(q)) ||
-            (row.status && row.status.toLowerCase().includes(q)) ||
-            (row.machineName && row.machineName.toLowerCase().includes(q)) ||
-            (row.remarks && row.remarks.toLowerCase().includes(q))
-        );
     };
 
     const handleCellClick = (e) => {
@@ -146,21 +77,20 @@ export default function GeneralTestTable({
         >
             {/* 8 Columns: S.No, Characteristics, Specified, Actual, Status, Machine Name, Remarks, Actions */}
             <colgroup>
-                <col style={{ width: '5%' }} />
-                <col style={{ width: '24%' }} />
+                <col style={{ width: '6%' }} />
+                <col style={{ width: '21%' }} />
                 <col style={{ width: '16%' }} />
-                <col style={{ width: '16%' }} />
-                <col style={{ width: '10%' }} />
+                <col style={{ width: '15%' }} />
                 <col style={{ width: '12%' }} />
-                <col style={{ width: '11.5%' }} />
-                <col style={{ width: '5.5%' }} />
+                <col style={{ width: '13%' }} />
+                <col style={{ width: '17%' }} />
             </colgroup>
 
             <tbody>
                 {/* TOP HEADER ROW: FURUKAWA MINDA ELECTRIC PVT. LTD. */}
                 <tr style={{ height: '26px' }}>
                     <td
-                        colSpan={8}
+                        colSpan={7}
                         className="border-b border-black px-3 py-1 text-right align-middle font-bold text-[14px] sm:text-[15px] uppercase tracking-wide text-black bg-white"
                     >
                         FURUKAWA MINDA ELECTRIC PVT. LTD.
@@ -179,7 +109,7 @@ export default function GeneralTestTable({
                     </td>
                     {/* Date Field */}
                     <td
-                        colSpan={2}
+                        colSpan={1}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                         style={{ height: '22px' }}
                     >
@@ -198,7 +128,7 @@ export default function GeneralTestTable({
                 <tr style={{ height: '24px' }}>
                     {/* Time Field */}
                     <td
-                        colSpan={2}
+                        colSpan={1}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                         style={{ height: '22px' }}
                     >
@@ -235,7 +165,7 @@ export default function GeneralTestTable({
                         </div>
                     </td>
                     <td
-                        colSpan={3}
+                        colSpan={2}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -273,7 +203,7 @@ export default function GeneralTestTable({
                         </div>
                     </td>
                     <td
-                        colSpan={3}
+                        colSpan={2}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -294,7 +224,7 @@ export default function GeneralTestTable({
                 {/* ROW 5: Product Type : */}
                 <tr style={{ height: '28px' }}>
                     <td
-                        colSpan={8}
+                        colSpan={7}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -332,7 +262,7 @@ export default function GeneralTestTable({
                         </div>
                     </td>
                     <td
-                        colSpan={3}
+                        colSpan={2}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -370,10 +300,10 @@ export default function GeneralTestTable({
                         </div>
                     </td>
                     <td
-                        colSpan={4}
+                        colSpan={3}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
-                        <div className="flex items-center h-full px-1.5 gap-1.5">
+                        <div className="flex items-center px-1.5 gap-1.5">
                             <span className="font-normal text-black whitespace-nowrap select-none">
                                 Received By :
                             </span>
@@ -382,7 +312,7 @@ export default function GeneralTestTable({
                                 value={formData.receivedBy || ''}
                                 onChange={(e) => safeFormChange('receivedBy', e.target.value)}
                                 aria-label="Received By Role"
-                                className="flex-1 min-w-0 h-[22px] bg-transparent border border-slate-300/80 rounded px-1 text-black font-normal text-[12.5px] focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed print:hidden"
+                                className="flex-1 min-w-0 h-8 my-0.5 bg-white border border-slate-400 rounded-md px-2 text-black font-normal text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed print:hidden"
                             >
                                 <option value="">Select Role</option>
                                 {receivedByList.map((role) => (
@@ -396,7 +326,7 @@ export default function GeneralTestTable({
                                 value={formData.receivedByName || ''}
                                 onChange={(e) => safeFormChange('receivedByName', e.target.value)}
                                 aria-label="Received By Name"
-                                className="flex-1 min-w-0 h-[22px] bg-transparent border border-slate-300/80 rounded px-1 text-black font-normal text-[12.5px] focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed print:hidden"
+                                className="flex-1 min-w-0 h-8 my-0.5 bg-white border border-slate-400 rounded-md px-2 text-black font-normal text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed print:hidden"
                             >
                                 <option value="">Select Name</option>
                                 {receivedByNameList.map((name) => (
@@ -409,13 +339,21 @@ export default function GeneralTestTable({
                                 {[formData.receivedBy, formData.receivedByName].filter(Boolean).join(' - ')}
                             </span>
                         </div>
+                        <SignOffCell
+                            title="Received By"
+                            value={formData.receivedByDecision || ''}
+                            userName={approverName}
+                            readOnly={readOnly}
+                            inline
+                            onChange={(text) => safeFormChange('receivedByDecision', text)}
+                        />
                     </td>
                 </tr>
 
                 {/* ROW 8: Purpose:- */}
                 <tr style={{ height: '28px' }}>
                     <td
-                        colSpan={8}
+                        colSpan={7}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -453,177 +391,138 @@ export default function GeneralTestTable({
                     <td className="border-b border-r border-black p-1 text-center align-middle font-normal select-none">
                         Machine Name
                     </td>
-                    <td className="border-b border-r border-black p-1 text-center align-middle font-normal select-none">
-                        Remarks
-                    </td>
                     <td className="border-b border-black p-1 text-center align-middle font-normal select-none">
-                        Actions
+                        Remarks
                     </td>
                 </tr>
 
                 {/* S.No. Data Rows */}
-                {displayRows.length === 0 ? (
-                    <tr>
+                {rows.map((row, idx) => (
+                    <tr
+                        key={idx}
+                        className="hover:bg-blue-50/20"
+                    >
+                        {/* S. No. */}
                         <td
-                            colSpan={8}
-                            className="border-b border-black py-5 text-center text-slate-500 bg-slate-50/40"
+                            onClick={handleCellClick}
+                            className="border-b border-r border-black px-1 py-2 align-middle text-center cursor-text"
+                            style={{ verticalAlign: 'middle' }}
                         >
-                            <div className="flex flex-col items-center justify-center gap-1.5 py-1">
-                                <span className="text-xs text-slate-500 font-medium">No rows in table.</span>
-                                {!readOnly && (
-                                    <button
-                                        type="button"
-                                        onClick={() => handleAdd(0)}
-                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md transition-colors cursor-pointer shadow-2xs"
-                                    >
-                                        <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                                        <span>Add Row</span>
-                                    </button>
-                                )}
-                            </div>
+                            <AutoResizeCell
+                                value={row.sNo || `${idx + 1}`}
+                                placeholder={`${idx + 1}`}
+                                disabled={readOnly}
+                                onChange={(e) => !readOnly && onRowChange(idx, 'sNo', e.target.value)}
+                                textAlign="center"
+                                className="text-[14.5px] font-medium"
+                                style={{ fontSize: '14.5px', fontWeight: 500 }}
+                                ariaLabel={`Row ${idx + 1} serial number`}
+                            />
+                            {!readOnly && (
+                                <button
+                                    type="button"
+                                    onClick={() => handleDelete(idx)}
+                                    disabled={rows.length === 1}
+                                    title={rows.length === 1 ? 'The sheet needs at least one row' : 'Delete row'}
+                                    aria-label={`Delete row ${idx + 1}`}
+                                    className="mx-auto mt-0.5 w-7 h-7 rounded-md border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed print:hidden"
+                                >
+                                    <Trash2 className="w-4 h-4" />
+                                </button>
+                            )}
+                        </td>
+
+                        {/* Characteristics */}
+                        <td
+                            onClick={handleCellClick}
+                            className="border-b border-r border-black p-2 align-middle text-center cursor-text"
+                        >
+                            <AutoResizeCell
+                                value={row.characteristics || ''}
+                                placeholder="Enter characteristics"
+                                disabled={readOnly}
+                                onChange={(e) => !readOnly && onRowChange(idx, 'characteristics', e.target.value)}
+                                textAlign="center"
+                                ariaLabel={`Row ${idx + 1} characteristics`}
+                            />
+                        </td>
+
+                        {/* Specified */}
+                        <td
+                            onClick={handleCellClick}
+                            className="border-b border-r border-black p-2 align-middle text-center cursor-text"
+                        >
+                            <AutoResizeCell
+                                value={row.specified || ''}
+                                placeholder="Enter specified value"
+                                disabled={readOnly}
+                                onChange={(e) => !readOnly && onRowChange(idx, 'specified', e.target.value)}
+                                textAlign="center"
+                                ariaLabel={`Row ${idx + 1} specified`}
+                            />
+                        </td>
+
+                        {/* Actual */}
+                        <td
+                            onClick={handleCellClick}
+                            className="border-b border-r border-black p-2 align-middle text-center cursor-text"
+                        >
+                            <AutoResizeCell
+                                value={row.actual || ''}
+                                placeholder="Enter actual value"
+                                disabled={readOnly}
+                                onChange={(e) => !readOnly && onRowChange(idx, 'actual', e.target.value)}
+                                textAlign="center"
+                                ariaLabel={`Row ${idx + 1} actual`}
+                            />
+                        </td>
+
+                        {/* Status */}
+                        <td className="border-b border-r border-black p-2 align-middle text-center">
+                            <ChecksheetStatusCell
+                                row={row}
+                                rowIndex={idx}
+                                readOnly={readOnly}
+                                onRowChange={onRowChange}
+                            />
+                        </td>
+
+                        {/* Machine Name */}
+                        <td
+                            onClick={handleCellClick}
+                            className="border-b border-r border-black p-2 align-middle text-center cursor-text"
+                        >
+                            <MachineSearchCell
+                                value={row.machineName || ''}
+                                unit={unit}
+                                requisition={requisition}
+                                rowNumber={idx + 1}
+                                disabled={readOnly}
+                                onChange={(text) => !readOnly && onRowChange(idx, 'machineName', text)}
+                                ariaLabel={`Row ${idx + 1} machine name`}
+                            />
+                        </td>
+
+                        {/* Remarks */}
+                        <td
+                            onClick={handleCellClick}
+                            className="border-b border-black p-2 align-middle text-center cursor-text"
+                        >
+                            <AutoResizeCell
+                                value={row.remarks || ''}
+                                placeholder="Enter remarks"
+                                disabled={readOnly}
+                                onChange={(e) => !readOnly && onRowChange(idx, 'remarks', e.target.value)}
+                                textAlign="center"
+                                ariaLabel={`Row ${idx + 1} remarks`}
+                            />
                         </td>
                     </tr>
-                ) : (
-                    displayRows.map((row, idx) => {
-                        const matched = isRowMatch(row);
-                        return (
-                            <tr
-                                key={idx}
-                                className={matched ? 'bg-amber-100/70 transition-colors' : 'hover:bg-blue-50/20'}
-                            >
-                                {/* S. No. */}
-                                <td
-                                    onClick={handleCellClick}
-                                    className="border-b border-r border-black p-0 align-middle text-center cursor-text"
-                                    style={{ verticalAlign: 'middle' }}
-                                >
-                                    <AutoResizeCell
-                                        value={row.sNo || `${idx + 1}`}
-                                        placeholder={`${idx + 1}`}
-                                        disabled={readOnly}
-                                        onChange={(e) => !readOnly && onRowChange(idx, 'sNo', e.target.value)}
-                                        textAlign="center"
-                                        className="text-[14.5px] font-medium"
-                                        style={{ fontSize: '14.5px', fontWeight: 500 }}
-                                        ariaLabel={`Row ${idx + 1} serial number`}
-                                    />
-                                </td>
-
-                                {/* Characteristics */}
-                                <td
-                                    onClick={handleCellClick}
-                                    className="border-b border-r border-black p-0 align-top cursor-text"
-                                >
-                                    <AutoResizeCell
-                                        value={row.characteristics || ''}
-                                        disabled={readOnly}
-                                        onChange={(e) => !readOnly && onRowChange(idx, 'characteristics', e.target.value)}
-                                        textAlign="left"
-                                        ariaLabel={`Row ${idx + 1} characteristics`}
-                                    />
-                                </td>
-
-                                {/* Specified */}
-                                <td
-                                    onClick={handleCellClick}
-                                    className="border-b border-r border-black p-0 align-top cursor-text"
-                                >
-                                    <AutoResizeCell
-                                        value={row.specified || ''}
-                                        disabled={readOnly}
-                                        onChange={(e) => !readOnly && onRowChange(idx, 'specified', e.target.value)}
-                                        textAlign="left"
-                                        ariaLabel={`Row ${idx + 1} specified`}
-                                    />
-                                </td>
-
-                                {/* Actual */}
-                                <td
-                                    onClick={handleCellClick}
-                                    className="border-b border-r border-black p-0 align-top cursor-text"
-                                >
-                                    <AutoResizeCell
-                                        value={row.actual || ''}
-                                        disabled={readOnly}
-                                        onChange={(e) => !readOnly && onRowChange(idx, 'actual', e.target.value)}
-                                        textAlign="left"
-                                        ariaLabel={`Row ${idx + 1} actual`}
-                                    />
-                                </td>
-
-                                {/* Status */}
-                                <td className="border-b border-r border-black p-1 align-middle text-center">
-                                    <ChecksheetStatusCell
-                                        row={row}
-                                        rowIndex={idx}
-                                        readOnly={readOnly}
-                                        onRowChange={onRowChange}
-                                    />
-                                </td>
-
-                                {/* Machine Name */}
-                                <td
-                                    onClick={handleCellClick}
-                                    className="border-b border-r border-black p-0 align-top cursor-text"
-                                >
-                                    <AutoResizeCell
-                                        value={row.machineName || ''}
-                                        disabled={readOnly}
-                                        onChange={(e) => !readOnly && onRowChange(idx, 'machineName', e.target.value)}
-                                        textAlign="left"
-                                        ariaLabel={`Row ${idx + 1} machine name`}
-                                    />
-                                </td>
-
-                                {/* Remarks */}
-                                <td
-                                    onClick={handleCellClick}
-                                    className="border-b border-r border-black p-0 align-top cursor-text"
-                                >
-                                    <AutoResizeCell
-                                        value={row.remarks || ''}
-                                        disabled={readOnly}
-                                        onChange={(e) => !readOnly && onRowChange(idx, 'remarks', e.target.value)}
-                                        textAlign="left"
-                                        ariaLabel={`Row ${idx + 1} remarks`}
-                                    />
-                                </td>
-
-                                {/* Actions Column */}
-                                <td className="border-b border-black p-1 align-top text-center bg-white">
-                                    {readOnly ? (
-                                        <span className="text-[10px] text-slate-400 font-medium select-none">Locked</span>
-                                    ) : (
-                                        <div className="flex flex-col items-center justify-center gap-1 py-1">
-                                            <button
-                                                type="button"
-                                                onClick={() => handleAdd(idx)}
-                                                className="w-6 h-6 rounded border border-slate-300 bg-white hover:bg-blue-50 hover:border-blue-400 text-slate-500 hover:text-blue-600 flex items-center justify-center transition-colors cursor-pointer shadow-2xs group focus:outline-none"
-                                                title="Insert row below"
-                                                aria-label={`Insert row below row ${idx + 1}`}
-                                            >
-                                                <Plus className="w-3.5 h-3.5 stroke-[2] text-slate-500 group-hover:text-blue-600 transition-colors" />
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => handleDelete(idx)}
-                                                className="w-6 h-6 rounded border border-slate-300 bg-white hover:bg-rose-50 hover:border-rose-400 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer shadow-2xs group focus:outline-none"
-                                                title="Delete row"
-                                                aria-label={`Delete row ${idx + 1}`}
-                                            >
-                                                <Trash2 className="w-3.5 h-3.5 stroke-[1.8] text-slate-500 group-hover:text-rose-600 transition-colors" />
-                                            </button>
-                                        </div>
-                                    )}
-                                </td>
-                            </tr>
-                        );
-                    })
-                )}
+                ))}
 
                 {/* FOOTER SECTION: 4 Distinct Columns (Deptt:, REQUEST BY:, APPROVED BY:, ACCEPTATION:) */}
                 <tr className="p-0 border-0">
-                    <td colSpan={8} className="p-0 border-0" style={{ padding: 0 }}>
+                    <td colSpan={7} className="p-0 border-0" style={{ padding: 0 }}>
                         <table
                             className="w-full border-collapse border-0 table-fixed text-[13.5px] leading-tight select-text text-black m-0"
                             style={{
@@ -658,7 +557,7 @@ export default function GeneralTestTable({
                                 <tr style={{ height: '48px' }}>
                                     <td
                                         onClick={handleCellClick}
-                                        className="border-b border-r border-black p-0 align-bottom cursor-text"
+                                        className="border-b border-r border-black p-0 align-middle cursor-text"
                                     >
                                         <SignatureCell
                                             value={formData.deptt || ''}
@@ -670,7 +569,7 @@ export default function GeneralTestTable({
                                     </td>
                                     <td
                                         onClick={handleCellClick}
-                                        className="border-b border-r border-black p-0 align-bottom cursor-text"
+                                        className="border-b border-r border-black p-0 align-middle cursor-text"
                                     >
                                         <SignatureCell
                                             value={formData.requestBy || ''}

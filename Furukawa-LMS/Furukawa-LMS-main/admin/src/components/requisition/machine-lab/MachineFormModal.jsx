@@ -3,12 +3,12 @@ import { Building2, FolderPlus } from 'lucide-react';
 import FolderFormModal from './FolderFormModal';
 import QALabModal, { ModalFormActions, fieldInputClass, fieldLabelClass } from '../QALabModal';
 import { getFolderTheme } from './folderTheme';
-import { normalizeCode, suggestMachineCode, unitKey } from './machineLabStore';
+import { normalizeCode, suggestMachineCode, unitKey } from './machineLabUtils';
 
 /**
  * Add a machine, or edit / move one when `machine` is given.
  * `unit` is set by the caller (the user's own unit), so it is shown but cannot be chosen here.
- * `onCreateFolder` saves a folder and returns its id (null if it could not be saved).
+ * `onCreateFolder` saves a folder and resolves to its id (null if it could not be saved).
  */
 export default function MachineFormModal({
     machine,
@@ -26,6 +26,7 @@ export default function MachineFormModal({
     // null = follow the code suggested for the chosen folder
     const [customCode, setCustomCode] = useState(machine ? machine.code : null);
     const [error, setError] = useState('');
+    const [busy, setBusy] = useState(false);
     const [folderModalOpen, setFolderModalOpen] = useState(false);
 
     const folder = folders.find((f) => f.id === folderId);
@@ -41,7 +42,7 @@ export default function MachineFormModal({
         )
         : null;
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
         if (!folder) {
             setError('Please select a folder.');
@@ -51,11 +52,14 @@ export default function MachineFormModal({
             setError('Please enter a machine name.');
             return;
         }
-        onSubmit({ folderId, name: name.trim(), code: code.trim() || suggestedCode, unit });
+        if (duplicate) return; // already shown under the code
+        setBusy(true);
+        await onSubmit({ folderId, name: name.trim(), code: code.trim() || suggestedCode, unit });
+        setBusy(false);
     };
 
-    const handleCreateFolder = (values) => {
-        const createdId = onCreateFolder(values);
+    const handleCreateFolder = async (values) => {
+        const createdId = await onCreateFolder(values);
         if (!createdId) return;
         setFolderId(createdId);
         setError('');
@@ -107,7 +111,7 @@ export default function MachineFormModal({
                                 setName(e.target.value);
                                 setError('');
                             }}
-                            placeholder={getFolderTheme(folderId).example}
+                            placeholder={getFolderTheme(folder?.key).example}
                             className={fieldInputClass}
                         />
                     </div>
@@ -133,13 +137,13 @@ export default function MachineFormModal({
                     </p>
 
                     {duplicate && (
-                        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-                            {`"${duplicate.name}" already uses code ${duplicate.code} in this unit. You can still save.`}
+                        <p role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                            {`"${duplicate.name}" already uses code ${duplicate.code} in this unit. Please enter another code.`}
                         </p>
                     )}
                     {error && <p className="text-xs text-red-600">{error}</p>}
 
-                    <ModalFormActions submitLabel={machine ? 'Save Changes' : 'Add Machine'} onCancel={onClose} />
+                    <ModalFormActions submitLabel={machine ? 'Save Changes' : 'Add Machine'} busy={busy} onCancel={onClose} />
                 </form>
             </QALabModal>
 

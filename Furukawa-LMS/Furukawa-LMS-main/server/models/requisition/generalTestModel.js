@@ -11,6 +11,7 @@ import {
     resolvePersistedApproval,
     resolveCompletionStatus,
 } from './approvalHelpers.js';
+import { addMachineToRow } from './sheetCellHelpers.js';
 
 export const GeneralTestModel = {
     /**
@@ -276,6 +277,7 @@ export const GeneralTestModel = {
                 nosOfSample: r.nos_of_sample || '',
                 requestedName: r.requested_name || '',
                 receivedBy: r.received_by || 'Rakesh Sharma',
+                receivedByDecision: r.received_by_decision || '',
                 purpose: r.purpose || '',
                 deptt: r.dept || r.department || '',
                 requestBy: r.request_by || '',
@@ -336,6 +338,7 @@ export const GeneralTestModel = {
         const nosOfSample = formData.nosOfSample || payload.nosOfSample || payload.nos_of_sample || '';
         const requestedName = formData.requestedName || payload.requestedName || payload.requested_name || '';
         const receivedBy = formData.receivedBy || payload.receivedBy || payload.received_by || 'Rakesh Sharma';
+        const receivedByDecision = formData.receivedByDecision || '';
         const purpose = formData.purpose || payload.purpose || '';
         const dept = formData.deptt || payload.dept || department;
         const requestBy = formData.requestBy || payload.requestBy || payload.request_by || '';
@@ -351,7 +354,7 @@ export const GeneralTestModel = {
                 id, plant_id, requisition_name, description, department, section, status,
                 created_by, created_by_id, avatar_text, avatar_bg,
                 slip_date, slip_time, project_name, submission_frequency, part_name, part_no,
-                product_type, lot_no, nos_of_sample, requested_name, received_by, purpose,
+                product_type, lot_no, nos_of_sample, requested_name, received_by, received_by_decision, purpose,
                 dept, request_by, approved_by, rev_doc_no, rev_no, rev_date, rows_data,
                 created_at, updated_at
             )
@@ -359,7 +362,7 @@ export const GeneralTestModel = {
                 @id, @plantId, @requisitionName, @description, @department, @section, @status,
                 @createdBy, @createdById, @avatarText, @avatarBg,
                 @slipDate, @slipTime, @projectName, @submissionFrequency, @partName, @partNo,
-                @productType, @lotNo, @nosOfSample, @requestedName, @receivedBy, @purpose,
+                @productType, @lotNo, @nosOfSample, @requestedName, @receivedBy, @receivedByDecision, @purpose,
                 @dept, @requestBy, @approvedBy, @revDocNo, @revNo, @revDate, @rowsJson,
                 GETDATE(), GETDATE()
             );
@@ -391,6 +394,7 @@ export const GeneralTestModel = {
             nosOfSample,
             requestedName,
             receivedBy,
+            receivedByDecision,
             purpose,
             dept,
             requestBy,
@@ -454,6 +458,7 @@ export const GeneralTestModel = {
         const nosOfSample = formData.nosOfSample !== undefined ? formData.nosOfSample : existing.formData.nosOfSample;
         const requestedName = formData.requestedName !== undefined ? formData.requestedName : existing.formData.requestedName;
         const receivedBy = formData.receivedBy !== undefined ? formData.receivedBy : existing.formData.receivedBy;
+        const receivedByDecision = formData.receivedByDecision ?? existing.formData.receivedByDecision;
         const purpose = formData.purpose !== undefined ? formData.purpose : existing.formData.purpose;
         const dept = formData.deptt !== undefined ? formData.deptt : (payload.dept || payload.department || existing.formData.deptt);
         const requestBy = formData.requestBy !== undefined ? formData.requestBy : existing.formData.requestBy;
@@ -477,6 +482,7 @@ export const GeneralTestModel = {
                 nos_of_sample = @nosOfSample,
                 requested_name = @requestedName,
                 received_by = @receivedBy,
+                received_by_decision = @receivedByDecision,
                 purpose = @purpose,
                 dept = @dept,
                 request_by = @requestBy,
@@ -507,6 +513,7 @@ export const GeneralTestModel = {
             nosOfSample,
             requestedName,
             receivedBy,
+            receivedByDecision,
             purpose,
             dept,
             requestBy,
@@ -536,6 +543,16 @@ export const GeneralTestModel = {
         }
 
         return await this.getById(id);
+    },
+
+    /**
+     * Adds a machine to one row (see addMachineToRow). Null when the requisition does not exist.
+     */
+    async addRowMachine(id, sNo, machineName) {
+        const existing = await this.getById(id);
+        if (!existing) return null;
+        if (existing.completionStatus === 'Complete') return { blockedComplete: true };
+        return addMachineToRow('general', id, sNo, machineName, (recordId) => this.getById(recordId));
     },
 
     /**

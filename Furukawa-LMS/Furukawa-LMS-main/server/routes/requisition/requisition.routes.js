@@ -10,6 +10,7 @@ import { executeQuery } from '../../db/mssqlHelper.js';
 import plantRoutes from './plantRoutes.js';
 import generalTestRoutes from './generalTestRoutes.js';
 import eventTestRoutes from './eventTestRoutes.js';
+import machineLabRoutes from './machineLabRoutes.js';
 import sendMail from '../../utils/mail.util.js';
 import { listLocalAdminEmails, readLocalUsersStore } from '../../db/localUserStore.js';
 import { readSystemSettingsStore } from '../../db/systemSettingsStore.js';
@@ -716,6 +717,7 @@ router.delete('/supplier-test-reports/:id', async (req, res) => {
 });
 
 router.use('/plants', plantRoutes);
+router.use('/machine-lab', machineLabRoutes);
 router.use('/general-tests', generalTestRoutes);
 router.use('/general-test-requisitions', generalTestRoutes);
 router.use('/requisitions/general', generalTestRoutes);

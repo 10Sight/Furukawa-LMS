@@ -355,6 +355,10 @@ const SYSTEM_PERMISSIONS = {
 
   // MMI Portal
   MMI_MACHINE_SETTINGS: "mmi:machine_settings",
+
+  // QA-LAB Machine Lab
+  MACHINE_LAB_MANAGE: "machine_lab:manage",
+  MACHINE_LAB_COMPLETE: "machine_lab:complete",
 };
 
 // Define default role permissions
@@ -939,6 +943,10 @@ export const getRolesAndPermissions = asyncHandler(async (req, res) => {
         { id: SYSTEM_PERMISSIONS.REQUISITION_READ, name: "View Requisitions", description: "Access General Test & Event Test Requisition checksheets in CMS Portal" },
         { id: SYSTEM_PERMISSIONS.REQUISITION_CREATE, name: "Create, Submit & Email Requisitions", description: "Add new requisitions, save, submit, and email checksheets to Admin" },
         { id: SYSTEM_PERMISSIONS.REQUISITION_APPROVE, name: "Approve / Reject Requisitions (Admin Authority)", description: "Access Approved, Pending, and Rejected pages and Approve or Reject requisition checksheets" }
+      ],
+      "QA-LAB Machine Lab": [
+        { id: SYSTEM_PERMISSIONS.MACHINE_LAB_MANAGE, name: "Manage Machines & Folders", description: "Add, edit, move and delete Machine Lab machines and folders, and cancel anyone's machine bookings" },
+        { id: SYSTEM_PERMISSIONS.MACHINE_LAB_COMPLETE, name: "Complete Machine Bookings", description: "Mark machine bookings as completed, or put them back to pending" }
       ],
       "Cost Saving Project": [
         { id: SYSTEM_PERMISSIONS.COST_SAVING_READ, name: "View Cost Saving Project", description: "View Cost Saving targets, yearly plans, and edit own department rows" },

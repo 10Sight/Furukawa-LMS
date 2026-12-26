@@ -1,7 +1,7 @@
 import { formatDisplayDate, toISODate } from '../../utils/requisition/dateUtils';
 import DateRangePicker from '../../components/requisition/DateRangePicker';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import requisitionApi from '../../utils/requisition/requisitionApi';
 import {
@@ -11,6 +11,7 @@ import {
     getRequisitionApprovalInfo,
     hasRequisitionAdminAuthority,
     getRequisitionCompletionStatus,
+    getRequisitionTableDetails,
 } from '../../utils/requisition/topicStore';
 import TestingMethodView from '../../components/requisition/TestingMethodView';
 import SupplierTestReportView from '../../components/requisition/SupplierTestReportView';
@@ -74,25 +75,45 @@ export default function DashboardPage() {
     const location = useLocation();
     const requisitionBasePath = location.pathname.startsWith('/portal') ? '/portal/requisition' : '/cms/requisition';
 
+    // The open page and chosen unit are kept in the address, so they survive opening a machine and coming back
+    const [searchParams, setSearchParams] = useSearchParams();
+    const unitParam = searchParams.get('unit');
+
     // 1. Unit dropdown, filled from the units table (SuperAdmin: all active units, others: their own)
-    const [selectedUnit, setSelectedUnit] = useState('Bawal');
+    const [selectedUnit, setSelectedUnit] = useState(unitParam || 'Bawal');
     const [loading, setLoading] = useState(false);
     const { data: unitOptionsRes } = useGetUnitOptionsQuery();
+    const setAddressParam = (key, value) => {
+        setSearchParams(
+            (prev) => {
+                prev.set(key, value);
+                return prev;
+            },
+            { replace: true }
+        );
+    };
     const unitNames = useMemo(() => {
         const names = (unitOptionsRes?.data || []).map((u) => u.name).filter(Boolean);
         return names.length > 0 ? names : FALLBACK_UNITS;
     }, [unitOptionsRes]);
 
-    // Start on the default unit, or the user's own when that is the only one they have
+    // Start on the unit in the address, else the default unit, or the user's own when that is the only one they have
     useEffect(() => {
         const options = unitOptionsRes?.data || [];
-        const initial = options.find((u) => u.isDefault) || options[0];
-        if (initial) setSelectedUnit(initial.name);
-    }, [unitOptionsRes]);
+        const isOffered = options.some((u) => u.name === unitParam) || (unitParam === 'All Units' && options.length > 1);
+        const initial = isOffered ? unitParam : (options.find((u) => u.isDefault) || options[0])?.name;
+        if (initial) setSelectedUnit(initial);
+    }, [unitOptionsRes, unitParam]);
+
+    const changeUnit = (unit) => {
+        setSelectedUnit(unit);
+        setAddressParam('unit', unit);
+    };
 
     // 3. Top QA-LAB Page Switcher ('requisition' | 'testing-method' | 'supplier-report' | 'machine-lab')
     // Requisition dashboard is always open by default and clicking Requisition keeps it open
-    const [activeTopPage, setActiveTopPage] = useState('requisition');
+    const pageParam = searchParams.get('tab');
+    const activeTopPage = QA_LAB_PAGES.some((page) => page.id === pageParam) ? pageParam : 'requisition';
     const [requisitionWorkspaceOpen, setRequisitionWorkspaceOpen] = useState(true);
 
     // Requisition Type Tabs: 'General Test Requisition' placed first on far left, 'Event Test Requisition' directly to its right
@@ -192,9 +213,9 @@ export default function DashboardPage() {
     useEffect(() => {
         if (location.state && !clearedRouterStateRef.current) {
             clearedRouterStateRef.current = true;
-            navigate(location.pathname, { replace: true, state: null });
+            navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
         }
-    }, [location.pathname, location.state, navigate]);
+    }, [location.pathname, location.search, location.state, navigate]);
 
     // 4. Search query
     const [searchQuery, setSearchQuery] = useState('');
@@ -295,9 +316,12 @@ export default function DashboardPage() {
 
     // 6. Toast notification
     const [toastMessage, setToastMessage] = useState('');
+    const toastTimerRef = useRef(null);
     const showToast = (msg) => {
+        // The timer of an earlier message would hide this one too soon
+        clearTimeout(toastTimerRef.current);
         setToastMessage(msg);
-        setTimeout(() => setToastMessage(''), 3500);
+        toastTimerRef.current = setTimeout(() => setToastMessage(''), 3500);
     };
 
     // Authenticated logged-in user details & role-based approval authority
@@ -752,7 +776,7 @@ export default function DashboardPage() {
                         {/* 1. TOP CONTROL BAR: Select Plant Dropdown FIRST, followed by Requisition, Testing Method, Supplier Inspection Report & Machine Lab */}
                         <div className="flex flex-wrap items-center gap-2.5 pb-3 border-b border-slate-100">
                             {/* First: Unit dropdown, shared by all QA-LAB pages */}
-                            <UnitSelect units={unitNames} value={selectedUnit} onChange={setSelectedUnit} />
+                            <UnitSelect units={unitNames} value={selectedUnit} onChange={changeUnit} />
 
                             {/* After Select Plant: Requisition, Testing Method, Supplier Inspection Report & Machine Lab */}
                             <PillTabs
@@ -760,7 +784,7 @@ export default function DashboardPage() {
                                 activeId={effectiveActiveTopPage}
                                 ariaLabel="QA-LAB Pages"
                                 onSelect={(page) => {
-                                    setActiveTopPage(page.id);
+                                    setAddressParam('tab', page.id);
                                     if (page.id === 'requisition') {
                                         setRequisitionWorkspaceOpen(true);
                                         fetchTopics();
@@ -772,7 +796,7 @@ export default function DashboardPage() {
                         {effectiveActiveTopPage === 'testing-method' ? (
                             <TestingMethodView
                                 selectedUnit={selectedUnit}
-                                onSelectUnit={setSelectedUnit}
+                                onSelectUnit={changeUnit}
                                 departmentsList={departmentsList}
                                 currentUserName={currentUserName}
                                 currentUserId={currentUserId}
@@ -781,7 +805,7 @@ export default function DashboardPage() {
                         ) : effectiveActiveTopPage === 'supplier-report' ? (
                             <SupplierTestReportView
                                 selectedUnit={selectedUnit}
-                                onSelectUnit={setSelectedUnit}
+                                onSelectUnit={changeUnit}
                                 currentUserName={currentUserName}
                                 currentUserId={currentUserId}
                                 showToast={showToast}
@@ -1023,15 +1047,17 @@ export default function DashboardPage() {
                                     <div className="border border-slate-200/90 rounded-2xl overflow-hidden bg-white mt-1 shadow-2xs">
 
                                         <div className="overflow-x-auto touch-pan-x">
-                                            <table className="w-full text-left border-collapse lg:table-fixed">
+                                            <table className="w-full min-w-[1080px] text-left border-collapse table-fixed">
                                                 <thead>
                                                     <tr className="border-b border-slate-200/80 bg-slate-50/50 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                                                        <th className="py-3 px-2 text-center w-[52px]">S.NO</th>
-                                                        <th className="py-3 px-3 w-[18%]">REQUISITION NAME</th>
-                                                        <th className="py-3 px-3 w-[16%]">DESCRIPTION</th>
-                                                        <th className="py-3 px-3 w-[17%]">STATUS</th>
-                                                        <th className="py-3 px-3 w-[17%]">REVIEW BY</th>
-                                                        <th className="py-3 px-2.5 w-[11%]">
+                                                        <th className="py-3 px-2 text-center w-[56px]">SR NO</th>
+                                                        <th className="py-3 px-3 w-[17%]">REQUISITION NAME</th>
+                                                        <th className="py-3 px-3 w-[14%]">DESCRIPTION</th>
+                                                        <th className="py-3 px-3 w-[10%]">DEPARTMENT</th>
+                                                        <th className="py-3 px-3 w-[10%]">SECTION</th>
+                                                        <th className="py-3 px-3 w-[11%]">REVIEWED BY</th>
+                                                        <th className="py-3 px-3 w-[13%]">APPROVED BY</th>
+                                                        <th className="py-3 px-2.5 w-[105px]">
                                                             <button
                                                                 type="button"
                                                                 onClick={() => setDateRangePickerOpen(true)}
@@ -1056,14 +1082,14 @@ export default function DashboardPage() {
                                                                 )}
                                                             </button>
                                                         </th>
-                                                        <th className="py-3 px-3 w-[14%]">CREATED BY</th>
-                                                        <th className="py-3 px-2 text-center w-[108px]">ACTIONS</th>
+                                                        <th className="py-3 px-3 w-[13%]">CREATED BY</th>
+                                                        <th className="py-3 px-2 text-center w-[84px]">ACTION</th>
                                                     </tr>
                                                 </thead>
                                                 <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
                                                     {loading && filteredTopics.length === 0 ? (
                                                         <tr>
-                                                            <td colSpan={8} className="py-12 text-center text-slate-400">
+                                                            <td colSpan={10} className="py-12 text-center text-slate-400">
                                                                 <div className="flex items-center justify-center gap-2">
                                                                     <Loader2 className="w-5 h-5 text-blue-600 animate-spin" />
                                                                     <span>Loading {activeTab} records...</span>
@@ -1072,7 +1098,7 @@ export default function DashboardPage() {
                                                         </tr>
                                                     ) : filteredTopics.length === 0 ? (
                                                         <tr>
-                                                            <td colSpan={8} className="py-12 text-center text-slate-400">
+                                                            <td colSpan={10} className="py-12 text-center text-slate-400">
                                                                 {effectiveShowStatusPages
                                                                     ? `No ${activeStatusLabel} ${activeTab} items found for ${selectedUnit || 'all units'}.`
                                                                     : effectiveShowRequestPages
@@ -1085,12 +1111,7 @@ export default function DashboardPage() {
                                                             const approvalInfo = getRequisitionApprovalInfo(item);
                                                             const completionStage = getRequisitionCompletionStatus(item);
                                                             const isCompletedItem = completionStage === 'Complete';
-                                                            const statusBadgeClass =
-                                                                approvalInfo.tabStatus === 'Approved'
-                                                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200/70'
-                                                                    : approvalInfo.tabStatus === 'Reject'
-                                                                        ? 'bg-rose-50 text-rose-700 border-rose-200/70'
-                                                                        : 'bg-amber-50 text-amber-700 border-amber-200/70';
+                                                            const { department, section, reviewedBy } = getRequisitionTableDetails(item);
                                                             return (
                                                                 <tr
                                                                     key={item.id}
@@ -1141,63 +1162,39 @@ export default function DashboardPage() {
                                                                         {item.description || '-'}
                                                                     </td>
 
-                                                                    {/* STATUS (includes Reason when Rejected) */}
-                                                                    <td className="py-2.5 px-3 align-top break-words">
-                                                                        <div className="flex flex-col gap-1">
-                                                                            <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border w-fit ${statusBadgeClass}`}>
-                                                                                {approvalInfo.approvalStatus}
-                                                                            </span>
-                                                                            {approvalInfo.tabStatus === 'Reject' && approvalInfo.rejectionReason && (
-                                                                                <span className="text-[11px] text-rose-600 break-words leading-snug">
-                                                                                    Reason: {approvalInfo.rejectionReason}
-                                                                                </span>
-                                                                            )}
-                                                                            {item.emailedAt && (
-                                                                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-sky-50 text-sky-700 border border-sky-200/60 w-fit">
-                                                                                    Emailed
-                                                                                </span>
-                                                                            )}
-                                                                        </div>
-                                                                    </td>
+                                                                    {/* DEPARTMENT, SECTION & REVIEWED BY */}
+                                                                    {[['department', department], ['section', section], ['reviewed', reviewedBy]].map(([key, value]) => (
+                                                                        <td key={key} className="py-2.5 px-3 text-slate-700 align-top break-words text-xs">
+                                                                            {value || '-'}
+                                                                        </td>
+                                                                    ))}
 
-                                                                    {/* REVIEW BY */}
-                                                                    <td className="py-2.5 px-3 align-top break-words">
-                                                                        {approvalInfo.tabStatus === 'Approved' ? (
-                                                                            <div className="flex flex-col gap-0.5">
-                                                                                <span className="text-xs font-semibold text-emerald-700 break-words">
-                                                                                    {approvalInfo.approvalName || 'Approved'}
+                                                                    {/* APPROVED BY (also shows rejection and pending, as there is no status column) */}
+                                                                    <td className="py-2.5 px-3 align-top break-words text-xs">
+                                                                        <div className="flex flex-col gap-0.5">
+                                                                            {approvalInfo.tabStatus === 'Approved' ? (
+                                                                                <span className="font-semibold text-emerald-700">{approvalInfo.approvalName || 'Approved'}</span>
+                                                                            ) : approvalInfo.tabStatus === 'Reject' ? (
+                                                                                <span className="font-semibold text-rose-700">
+                                                                                    Rejected{approvalInfo.approvalName ? ` by ${approvalInfo.approvalName}` : ''}
                                                                                 </span>
-                                                                                {approvalInfo.approvalDate && (
-                                                                                    <span className="text-[11px] text-slate-500">
-                                                                                        {approvalInfo.approvalDate}
-                                                                                    </span>
-                                                                                )}
-                                                                            </div>
-                                                                        ) : approvalInfo.tabStatus === 'Reject' ? (
-                                                                            <div className="flex flex-col gap-0.5">
-                                                                                <span className="text-xs font-semibold text-rose-700 break-words">
-                                                                                    {approvalInfo.approvalName || 'Rejected'}
-                                                                                </span>
-                                                                                {approvalInfo.approvalDate && (
-                                                                                    <span className="text-[11px] text-slate-500">
-                                                                                        {approvalInfo.approvalDate}
-                                                                                    </span>
-                                                                                )}
-                                                                            </div>
-                                                                        ) : item.submittedToAdmin && item.submittedBy ? (
-                                                                            <div className="flex flex-col gap-0.5">
-                                                                                <span className="text-xs font-medium text-amber-800 break-words">
+                                                                            ) : (
+                                                                                <span className="font-semibold text-amber-700">Pending</span>
+                                                                            )}
+                                                                            {approvalInfo.tabStatus !== 'Pending' && approvalInfo.approvalDate && (
+                                                                                <span className="text-[11px] text-slate-500">{approvalInfo.approvalDate}</span>
+                                                                            )}
+                                                                            {approvalInfo.tabStatus === 'Reject' && approvalInfo.rejectionReason && (
+                                                                                <span className="text-[11px] text-rose-600">Reason: {approvalInfo.rejectionReason}</span>
+                                                                            )}
+                                                                            {approvalInfo.tabStatus === 'Pending' && item.submittedToAdmin && item.submittedBy && (
+                                                                                <span className="text-[11px] text-slate-500">
                                                                                     Submitted by {item.submittedBy}
+                                                                                    {item.submittedAt ? `, ${formatDisplayDate(item.submittedAt)}` : ''}
                                                                                 </span>
-                                                                                {item.submittedAt && (
-                                                                                    <span className="text-[11px] text-slate-500">
-                                                                                        {formatDisplayDate(item.submittedAt)}
-                                                                                    </span>
-                                                                                )}
-                                                                            </div>
-                                                                        ) : (
-                                                                            <span className="text-xs text-slate-400">Pending Review</span>
-                                                                        )}
+                                                                            )}
+                                                                            {item.emailedAt && <span className="text-[11px] text-sky-700">Emailed</span>}
+                                                                        </div>
                                                                     </td>
 
                                                                     {/* DATE */}

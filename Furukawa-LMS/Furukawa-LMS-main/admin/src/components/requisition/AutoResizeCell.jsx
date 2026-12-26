@@ -22,6 +22,7 @@ export default function AutoResizeCell({
     minHeight = 28,
     ariaLabel,
     disabled = false,
+    inputProps,
 }) {
     const textareaRef = useRef(null);
 
@@ -95,11 +96,12 @@ export default function AutoResizeCell({
 
     return (
         <textarea
+            {...inputProps}
             ref={textareaRef}
             rows={1}
             value={value}
             disabled={disabled}
-            placeholder={placeholder}
+            placeholder={disabled ? '' : placeholder}
             aria-label={ariaLabel}
             spellCheck={false}
             onChange={handleChange}
@@ -115,7 +117,7 @@ export default function AutoResizeCell({
                 fieldSizing: 'content',
                 ...style,
             }}
-            className={`w-full bg-transparent border-0 outline-none leading-snug text-black font-normal text-[13.5px] py-1 px-1.5 block box-border focus:bg-blue-50/40 transition-colors ${className}`}
+            className={`w-full bg-transparent border-0 outline-none leading-snug text-black font-normal text-[13.5px] py-1 px-1.5 block box-border focus:bg-blue-50/40 transition-colors placeholder:text-slate-500 print:placeholder:text-transparent ${className}`}
         />
     );
 }

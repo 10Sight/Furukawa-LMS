@@ -1,18 +1,19 @@
 import { useState } from 'react';
 import QALabModal, { ModalFormActions, fieldInputClass, fieldLabelClass } from '../QALabModal';
-import { normalizeCode, suggestCodePrefix } from './machineLabStore';
+import { normalizeCode, suggestCodePrefix } from './machineLabUtils';
 
-/** Create a folder, or edit one when `folder` is given. */
+/** Create a folder, or edit one when `folder` is given. `onSubmit` may return a promise. */
 export default function FolderFormModal({ folder, folders, onSubmit, onClose }) {
     const [name, setName] = useState(folder?.name || '');
     // null = follow the prefix suggested from the folder name
     const [customPrefix, setCustomPrefix] = useState(folder?.codePrefix ?? null);
     const [description, setDescription] = useState(folder?.description || '');
     const [error, setError] = useState('');
+    const [busy, setBusy] = useState(false);
 
     const prefix = customPrefix ?? suggestCodePrefix(name);
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
         const trimmed = name.trim();
         if (!trimmed) {
@@ -26,11 +27,13 @@ export default function FolderFormModal({ folder, folders, onSubmit, onClose }) 
             setError(`A folder named "${trimmed}" already exists.`);
             return;
         }
-        onSubmit({
+        setBusy(true);
+        await onSubmit({
             name: trimmed,
             codePrefix: normalizeCode(prefix) || suggestCodePrefix(trimmed) || 'MC',
             description: description.trim(),
         });
+        setBusy(false);
     };
 
     return (
@@ -82,7 +85,7 @@ export default function FolderFormModal({ folder, folders, onSubmit, onClose }) 
                         className={fieldInputClass}
                     />
                 </div>
-                <ModalFormActions submitLabel={folder ? 'Save Changes' : 'Create Folder'} onCancel={onClose} />
+                <ModalFormActions submitLabel={folder ? 'Save Changes' : 'Create Folder'} busy={busy} onCancel={onClose} />
             </form>
         </QALabModal>
     );

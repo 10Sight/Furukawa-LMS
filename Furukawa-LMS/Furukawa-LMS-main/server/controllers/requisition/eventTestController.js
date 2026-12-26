@@ -6,6 +6,7 @@
 
 import { EventTestModel } from '../../models/requisition/eventTestModel.js';
 import { hasRequisitionAdminAuthority } from '../../models/requisition/approvalHelpers.js';
+import { createRowMachineHandler } from './rowMachineHandler.js';
 import { poolPromise } from '../../db/connectDB.js';
 import {
     listLocalRequisitions,
@@ -142,7 +143,7 @@ export const deleteEventTest = async (req, res) => {
                 message: 'Only admins can delete a checksheet.',
             });
         }
-        const deletedBy = req.body.deleted_by || req.query.deleted_by || 'System';
+        const deletedBy = req.body?.deleted_by || req.query.deleted_by || 'System';
         const success = !(await poolPromise)
             ? deleteLocalRequisition('event', req.params.id)
             : await EventTestModel.delete(req.params.id, deletedBy);
@@ -172,3 +173,5 @@ export const deleteEventTest = async (req, res) => {
     }
 };
 
+/** PATCH /event-tests/:id/rows/:sNo/machine { machineName }: keeps a booked machine without submitting the sheet. */
+export const addEventTestRowMachine = createRowMachineHandler('event', EventTestModel);

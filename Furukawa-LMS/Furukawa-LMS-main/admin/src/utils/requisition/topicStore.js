@@ -1,3 +1,5 @@
+import { getSignOffLabel } from './signOff';
+
 export const createEmptyFormData = () => ({
     date: '',
     time: '',
@@ -11,6 +13,7 @@ export const createEmptyFormData = () => ({
     requestedName: '',
     receivedBy: '',
     receivedByName: '',
+    receivedByDecision: '',
     purpose: '',
     deptt: '',
     requestBy: '',
@@ -24,7 +27,10 @@ export const createEmptyFormData = () => ({
     acceptanceDate: '',
 });
 
-export const createEmptyRows = (count = 5) =>
+/** Blank rows shown when a checksheet is opened; more are added with the Add Row button. */
+const DEFAULT_ROW_COUNT = 2;
+
+export const createEmptyRows = (count = DEFAULT_ROW_COUNT) =>
     Array.from({ length: count }, (_, idx) => ({
         sNo: `${idx + 1}`,
         characteristics: '',
@@ -72,6 +78,7 @@ export const createEmptyEventTestFormData = () => ({
     requestedName: '',
     receivedBy: '',
     receivedByName: '',
+    receivedByDecision: '',
     purposeForTesting: '',
     deptt: '',
     requestBy: '',
@@ -101,7 +108,7 @@ export const RECEIVED_BY_NAME_OPTIONS = [
     'Joy Dastidar',
 ];
 
-export const createEmptyEventTestRows = (count = 5) =>
+export const createEmptyEventTestRows = (count = DEFAULT_ROW_COUNT) =>
     Array.from({ length: count }, (_, idx) => ({
         sNo: `${idx + 1}`,
         requiredTest: '',
@@ -121,20 +128,20 @@ export const createEmptySheet3Rows = createEmptyEventTestRows;
 export const createBlankTopicSheets = () => {
     const generalSheet = {
         formData: createEmptyFormData(),
-        rows: createEmptyRows(5),
+        rows: createEmptyRows(),
     };
     const eventSheet = {
         formData: createEmptyEventTestFormData(),
-        rows: createEmptyEventTestRows(5),
+        rows: createEmptyEventTestRows(),
     };
     return {
         'General Test': {
             formData: createEmptyFormData(),
-            rows: createEmptyRows(5),
+            rows: createEmptyRows(),
         },
         'Event Test': {
             formData: createEmptyEventTestFormData(),
-            rows: createEmptyEventTestRows(5),
+            rows: createEmptyEventTestRows(),
         },
         'Sheet 1': generalSheet,
         'Sheet 2': generalSheet,
@@ -171,52 +178,15 @@ const MOCK_IDS = new Set([
     '6f5e4d3c-2b1a-0f9e-8d7c-6b5a4f3e2d1c',
 ]);
 
+/**
+ * Rows of a checksheet when it is opened: blank rows at the end are dropped, down to the default count.
+ * Not for use while editing, because it would drop a row the user has just added.
+ */
 export function normalizeSheetRows(rows, isEventTest = false) {
-    if (!Array.isArray(rows) || rows.length === 0) {
-        return isEventTest ? createEmptyEventTestRows(5) : createEmptyRows(5);
-    }
-
-    const isRowEmpty = (r) => {
-        if (!r) return true;
-        const { sNo: _sNo, ...rest } = r;
-        return Object.values(rest).every((v) => !v || String(v).trim() === '');
-    };
-
-    const isAllBlank = rows.every(isRowEmpty);
-
-    // If all rows are blank, clamp to default 5 rows
-    if (isAllBlank) {
-        return isEventTest ? createEmptyEventTestRows(5) : createEmptyRows(5);
-    }
-
-    // If rows have content, find the last row containing any user input
-    let lastFilledIdx = -1;
-    for (let i = rows.length - 1; i >= 0; i--) {
-        if (!isRowEmpty(rows[i])) {
-            lastFilledIdx = i;
-            break;
-        }
-    }
-
-    // Default to at least 5 rows (trimming trailing blank rows if user hasn't typed in them)
-    const targetCount = Math.max(5, lastFilledIdx + 1);
-    const clamped = rows.slice(0, targetCount);
-
-    while (clamped.length < 5) {
-        const nextIdx = clamped.length;
-        clamped.push(
-            isEventTest
-                ? { sNo: `${nextIdx + 1}`, requiredTest: '', standardName: '', actual: '', status: '', machineName: '', remarks: '' }
-                : { sNo: `${nextIdx + 1}`, characteristics: '', specified: '', actual: '', status: '', machineName: '', remarks: '' }
-        );
-    }
-
-    // Always re-index sNo sequentially to match current array positions
-    return clamped.map((r, idx) => ({
-        machineName: '',
-        ...r,
-        sNo: `${idx + 1}`,
-    }));
+    const saved = Array.isArray(rows) ? rows : [];
+    const count = Math.max(DEFAULT_ROW_COUNT, saved.findLastIndex(isRowFilled) + 1);
+    const blankRows = isEventTest ? createEmptyEventTestRows(count) : createEmptyRows(count);
+    return blankRows.map((blank, idx) => ({ ...blank, ...saved[idx], sNo: blank.sNo }));
 }
 
 const STORAGE_KEY = 'pdca_requisition_topics_v2';
@@ -430,14 +400,17 @@ const ACTIVE_ROW_TEXT_FIELDS = [
     'remarks',
 ];
 
+/** True when the user has entered something in the row or started it. */
+export function isRowFilled(row) {
+    if (!row || typeof row !== 'object') return false;
+    const status = String(row.status || '').trim().toLowerCase();
+    if (status === 'in-progress' || status === 'done') return true;
+    return ACTIVE_ROW_TEXT_FIELDS.some((field) => String(row[field] || '').trim() !== '');
+}
+
 export function areAllActiveRowsDone(rows = []) {
-    if (!Array.isArray(rows) || rows.length === 0) return false;
-    const activeRows = rows.filter((row) => {
-        if (!row || typeof row !== 'object') return false;
-        const normStatus = String(row.status || '').trim().toLowerCase();
-        if (normStatus === 'in-progress' || normStatus === 'done') return true;
-        return ACTIVE_ROW_TEXT_FIELDS.some((field) => String(row[field] || '').trim() !== '');
-    });
+    if (!Array.isArray(rows)) return false;
+    const activeRows = rows.filter(isRowFilled);
     if (activeRows.length === 0) return false;
     return activeRows.every((row) => String(row.status || '').trim().toLowerCase() === 'done');
 }
@@ -477,11 +450,8 @@ export function getRequisitionCompletionStatus(item) {
     return 'Ongoing';
 }
 
-/**
- * Checks whether the current logged-in user has Admin or Role-Based authority
- * to approve/reject requisition checksheets and view Approved/Pending/Rejected pages.
- */
-export function hasRequisitionAdminAuthority(user) {
+/** True for admins and superadmins, and for users whose role has the permission. */
+export function hasPermission(user, permission) {
     if (!user) return false;
     if (
         user.isAdmin === true ||
@@ -500,19 +470,27 @@ export function hasRequisitionAdminAuthority(user) {
     }
 
     const perms = user.customRole?.permissions;
-    if (Array.isArray(perms) && perms.includes('requisition:approve')) {
+    if (Array.isArray(perms) && perms.includes(permission)) {
         return true;
     }
     if (typeof perms === 'string') {
         try {
             const parsed = JSON.parse(perms);
-            if (Array.isArray(parsed) && parsed.includes('requisition:approve')) return true;
+            if (Array.isArray(parsed) && parsed.includes(permission)) return true;
         } catch {
             // Ignore malformed permissions JSON
         }
     }
 
     return false;
+}
+
+/**
+ * Checks whether the current logged-in user has Admin or Role-Based authority
+ * to approve/reject requisition checksheets and view Approved/Pending/Rejected pages.
+ */
+export function hasRequisitionAdminAuthority(user) {
+    return hasPermission(user, 'requisition:approve');
 }
 
 /**
@@ -528,4 +506,23 @@ export function resolveEventRowStatus(row = {}) {
         (key) => String(row?.[key] || '').trim() !== ''
     );
     return hasProgress ? 'In-Progress' : 'Not Started';
+}
+
+const firstFilled = (values) => String(values.find((v) => String(v || '').trim()) || '').trim();
+
+/**
+ * Department, section and reviewer of a requisition for the QA-LAB table. API rows keep them on the
+ * record, locally saved ones may only have them on a sheet. The reviewer is the "Checked By" sign-off
+ * of the Event Test checksheet; the General Test checksheet has no such sign-off.
+ */
+export function getRequisitionTableDetails(item) {
+    const forms = [
+        item.formData,
+        ...['General Test', 'Event Test', 'Sheet 1', 'Sheet 3'].map((key) => item.sheets?.[key]?.formData),
+    ].filter(Boolean);
+    return {
+        department: firstFilled([item.department, item.dept, ...forms.map((f) => f.deptt)]),
+        section: firstFilled([item.section]),
+        reviewedBy: getSignOffLabel(firstFilled([item.checkedBy, item.checked_by, ...forms.map((f) => f.checkedBy)])),
+    };
 }

@@ -14,7 +14,7 @@ function formatCurrentDate() {
 
 /**
  * Shared footer cell for APPROVED BY in both General Test & Event Test checksheets.
- * Shows Approved and Reject buttons on the left side and renders approval details
+ * Shows Approved and Reject buttons and, centered below them, renders approval details
  * (Name, Date, Status, and mandatory Rejection Reason when rejected).
  */
 export default function ApprovedByCell({
@@ -86,12 +86,12 @@ export default function ApprovedByCell({
 
     return (
         <div
-            className="w-full flex items-center justify-between gap-2 px-1.5 py-1"
+            className="w-full flex flex-col items-center justify-center gap-1.5 px-1.5 py-1.5"
             style={{ minHeight: `${minHeight}px` }}
         >
-            {/* Left side: Approved & Reject action buttons (only shown for Admin / role-based approvers when not read-only) */}
+            {/* Approved & Reject action buttons (only shown for Admin / role-based approvers when not read-only) */}
             {effectiveCanApprove && (
-                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-1 flex-shrink-0 no-print">
+                <div className="flex flex-wrap items-center justify-center gap-1.5 no-print">
                     <button
                         type="button"
                         onClick={handleApprove}
@@ -119,8 +119,8 @@ export default function ApprovedByCell({
                 </div>
             )}
 
-            {/* Right side: Approval / Rejection Summary */}
-            <div className={`flex-1 min-w-0 flex flex-col ${effectiveCanApprove ? 'items-end text-right' : 'items-center text-center'} justify-center text-[11px] leading-tight`}>
+            {/* Approval / Rejection Summary */}
+            <div className="max-w-full min-w-0 flex flex-col items-center text-center text-[11px] leading-tight">
                 {approvalStatus === 'Approved' ? (
                     <>
                         <span className="inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px] uppercase tracking-wide">

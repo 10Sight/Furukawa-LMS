@@ -1,11 +1,13 @@
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
+const SIZES = { md: 'max-w-md', lg: 'max-w-2xl', xl: 'max-w-5xl' };
+
 /**
  * Shared dialog frame for the QA-LAB forms. Rendered on the page body so the backdrop covers
  * the whole screen; inside the CMS layout it would be confined to the content area.
  */
-export default function QALabModal({ title, subtitle, onClose, children }) {
+export default function QALabModal({ title, subtitle, size = 'md', onClose, children }) {
     return createPortal(
         <div
             className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4"
@@ -17,7 +19,7 @@ export default function QALabModal({ title, subtitle, onClose, children }) {
                 role="dialog"
                 aria-modal="true"
                 aria-label={title}
-                className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90vh] overflow-y-auto"
+                className={`bg-white rounded-2xl shadow-xl border border-slate-200 w-full ${SIZES[size]} max-h-[90vh] overflow-y-auto`}
             >
                 <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
                     <div className="min-w-0">

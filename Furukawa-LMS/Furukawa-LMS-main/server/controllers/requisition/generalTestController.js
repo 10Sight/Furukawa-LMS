@@ -7,6 +7,7 @@
 
 import { GeneralTestModel } from '../../models/requisition/generalTestModel.js';
 import { hasRequisitionAdminAuthority } from '../../models/requisition/approvalHelpers.js';
+import { createRowMachineHandler } from './rowMachineHandler.js';
 import { poolPromise } from '../../db/connectDB.js';
 import {
     listLocalRequisitions,
@@ -232,3 +233,6 @@ export const deleteGeneralTest = async (req, res) => {
         });
     }
 };
+
+/** PATCH /general-tests/:id/rows/:sNo/machine { machineName }: keeps a booked machine without submitting the sheet. */
+export const addGeneralTestRowMachine = createRowMachineHandler('general', GeneralTestModel);

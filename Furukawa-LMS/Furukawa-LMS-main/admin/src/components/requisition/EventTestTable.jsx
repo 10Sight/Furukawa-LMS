@@ -1,41 +1,50 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { Plus, Trash2, Paperclip, ChevronDown, X, AlertTriangle, Loader2 } from 'lucide-react';
 import DatePickerInput from './DatePickerInput';
 import TimePickerInput from './TimePickerInput';
 import AutoResizeCell from './AutoResizeCell';
+import MachineSearchCell from './MachineSearchCell';
 import SignatureCell from './SignatureCell';
+import SignOffCell from './SignOffCell';
 import ApprovedByCell from './ApprovedByCell';
 import AcceptUnacceptedCell from './AcceptUnacceptedCell';
 import QALabUploadModal from './QALabUploadModal';
 import QALabFilePreviewModal from './QALabFilePreviewModal';
+import LibraryPickerModal from './LibraryPickerModal';
+import AttachedFiles from './AttachedFiles';
 import ChecksheetStatusCell from './ChecksheetStatusCell';
 import requisitionApi from '../../utils/requisition/requisitionApi';
-import { getMediaUrl } from '../../utils/mediaUtils';
+import { addFiles, getAttachedFiles, getFileLabel, toPreviewItem } from '../../utils/requisition/attachmentUtils';
 import {
     RECEIVED_BY_OPTIONS,
     RECEIVED_BY_NAME_OPTIONS,
 } from '../../utils/requisition/topicStore';
 
+// The two cells that can take files, and the QA-LAB tab each one picks from
+const ATTACHMENT_SOURCES = {
+    testingMethod: { tabName: 'Testing Method', loadFiles: () => requisitionApi.getTestingMethods() },
+    supplierInspectionReport: { tabName: 'Supplier Inspection Report', loadFiles: () => requisitionApi.getSupplierTestReports() },
+};
+
 export default function EventTestTable({
     unit = 'Bawal',
+    requisition,
     formData = {},
     rows = [],
     onFormChange,
     onRowChange,
-    onAddRow,
     onDeleteRow,
-    searchQuery = '',
     approverName = 'Authorized User',
     canApprove = false,
     canAccept,
     readOnly = false,
     receiverNames = [],
-    testingMethodFiles = [],
-    supplierReportFiles = [],
     showToast,
 }) {
     const resolvedCanAccept = canAccept !== undefined ? canAccept : !canApprove;
     const [attachmentModalField, setAttachmentModalField] = React.useState(null);
+    const [pickerField, setPickerField] = React.useState(null);
     const [descriptionModalField, setDescriptionModalField] = React.useState(null);
     const [descriptionDraft, setDescriptionDraft] = React.useState('');
     const [previewAttachment, setPreviewAttachment] = React.useState(null);
@@ -80,82 +89,11 @@ export default function EventTestTable({
         ]));
     }, [receiverNames, formData.receivedByName]);
 
-    // S.No. table displays active rows, defaulting to 5 rows
-    const displayRows = React.useMemo(() => {
-        if (Array.isArray(rows) && rows.length > 0) {
-            const isRowEmpty = (r) => {
-                if (!r) return true;
-                const { sNo, ...rest } = r;
-                return Object.values(rest).every((v) => !v || String(v).trim() === '');
-            };
-
-            const isAllBlank = rows.every(isRowEmpty);
-            if (isAllBlank) {
-                return Array.from({ length: 5 }, (_, idx) => ({
-                    sNo: `${idx + 1}`,
-                    requiredTest: '',
-                    standardName: '',
-                    actual: '',
-                    status: '',
-                    machineName: '',
-                    remarks: '',
-                }));
-            }
-
-            // If rows have more than 5 rows, trim trailing empty rows (minimum 5 rows)
-            if (rows.length > 5) {
-                let lastFilledIdx = -1;
-                for (let i = rows.length - 1; i >= 0; i--) {
-                    if (!isRowEmpty(rows[i])) {
-                        lastFilledIdx = i;
-                        break;
-                    }
-                }
-                const targetCount = Math.max(5, lastFilledIdx + 1);
-                if (targetCount < rows.length) {
-                    return rows.slice(0, targetCount).map((r, idx) => ({ ...r, sNo: `${idx + 1}` }));
-                }
-            }
-
-            return rows;
-        }
-        return Array.from({ length: 5 }, (_, idx) => ({
-            sNo: `${idx + 1}`,
-            requiredTest: '',
-            standardName: '',
-            actual: '',
-            status: '',
-            machineName: '',
-            remarks: '',
-        }));
-    }, [rows]);
-
-    const handleAdd = (idx) => {
-        if (readOnly) return;
-        if (onAddRow) {
-            onAddRow(idx);
-        }
-    };
-
     const handleDelete = (idx) => {
         if (readOnly) return;
         if (onDeleteRow) {
             onDeleteRow(idx);
         }
-    };
-
-    const isRowMatch = (row) => {
-        if (!searchQuery) return false;
-        const q = searchQuery.toLowerCase();
-        return (
-            (row.sNo && row.sNo.toLowerCase().includes(q)) ||
-            (row.requiredTest && row.requiredTest.toLowerCase().includes(q)) ||
-            (row.standardName && row.standardName.toLowerCase().includes(q)) ||
-            (row.actual && row.actual.toLowerCase().includes(q)) ||
-            (row.status && row.status.toLowerCase().includes(q)) ||
-            (row.machineName && row.machineName.toLowerCase().includes(q)) ||
-            (row.remarks && row.remarks.toLowerCase().includes(q))
-        );
     };
 
     const handleCheckboxToggle = (field) => {
@@ -175,26 +113,7 @@ export default function EventTestTable({
         if (!readOnly && onFormChange) onFormChange(field, val);
     };
 
-    const handleOpenAttachmentPreview = (attachment) => {
-        if (!attachment?.fileUrl) return;
-        const resolvedUrl = getMediaUrl(attachment.fileUrl);
-        const rawFmt = String(attachment.format || '').trim().toUpperCase();
-        const fname = String(attachment.fileName || attachment.name || '').toLowerCase();
-        let fmt = rawFmt;
-        if (!fmt || fmt === 'FILE') {
-            if (/\.pdf$/.test(fname)) fmt = 'PDF';
-            else if (/\.(jpe?g|png|webp|svg)$/.test(fname)) fmt = 'IMAGE';
-            else if (/\.(xlsx?|csv)$/.test(fname)) fmt = 'EXCEL';
-            else if (/\.(pptx?)$/.test(fname)) fmt = 'PPT';
-            else fmt = 'FILE';
-        }
-        setPreviewAttachment({
-            ...attachment,
-            fmt,
-            resolvedUrl,
-            displayName: attachment.name || attachment.fileName || 'Attachment',
-        });
-    };
+    const handleOpenAttachmentPreview = (file) => setPreviewAttachment(toPreviewItem(file));
 
     const getAttachmentMetaKeys = (field) => ({
         attachField: field === 'testingMethod' ? 'testingMethodAttachment' : 'supplierInspectionReportAttachment',
@@ -232,6 +151,7 @@ export default function EventTestTable({
         setOpenSubMenuField(null);
         if (subVal === 'N/A') {
             safeFormChange({
+                [field]: 'YES',
                 [subField]: 'N/A',
                 [attachField]: {
                     name: 'N/A',
@@ -241,10 +161,11 @@ export default function EventTestTable({
                 },
             });
         } else if (subVal === 'OTHER') {
-            safeFormChange(subField, 'OTHER');
+            safeFormChange({ [field]: 'YES', [subField]: 'OTHER' });
             openDescriptionOnlyModal(field);
+        } else if (subVal === 'LIBRARY') {
+            setPickerField(field);
         } else if (subVal === 'ATTACH') {
-            safeFormChange(subField, 'ATTACH');
             setAttachmentModalField(field);
         } else {
             safeFormChange({
@@ -254,9 +175,57 @@ export default function EventTestTable({
         }
     };
 
+    const attachFiles = (field, files) => {
+        const { attachField, subField } = getAttachmentMetaKeys(field);
+        safeFormChange({
+            [field]: 'YES',
+            [subField]: 'ATTACH',
+            [attachField]: addFiles(getAttachedFiles(formData[attachField]), files),
+        });
+    };
+
+    const attachFromLibrary = (records) => {
+        const attachedAt = new Date().toISOString();
+        attachFiles(pickerField, records.map((record) => ({
+            libraryId: record.id,
+            source: 'library',
+            name: getFileLabel(record),
+            format: record.format,
+            fileUrl: record.fileUrl,
+            fileName: record.fileName || record.name || '',
+            fileSize: record.fileSize || 0,
+            mimeType: record.mimeType || '',
+            uploadingDate: record.uploadingDate || '',
+            attachedBy: approverName,
+            attachedAt,
+        })));
+        showToast?.(records.length === 1 ? `Attached "${getFileLabel(records[0])}"` : `Attached ${records.length} files`);
+        setPickerField(null);
+    };
+
+    /** Takes one file (or the N/A / Other note) out of its cell. */
+    const detach = ({ attachField, subField, attachment }) => {
+        const remaining = getAttachedFiles(formData[attachField]).filter((file) => file.fileUrl !== attachment.fileUrl);
+        safeFormChange({
+            [attachField]: remaining.length > 0 ? remaining : null,
+            [subField]: remaining.length > 0 ? 'ATTACH' : '',
+        });
+    };
+
+    const handleRemoveFile = (field, file) => {
+        const target = { field, ...getAttachmentMetaKeys(field), attachment: file };
+        if (file.source === 'library') {
+            // The file belongs to the QA-LAB tab, so only the link is removed
+            detach(target);
+            showToast?.(`Removed "${getFileLabel(file)}" from this form.`);
+        } else {
+            setDeleteConfirmTarget(target);
+        }
+    };
+
     const handleConfirmPermanentDelete = async () => {
         if (!deleteConfirmTarget || deletingAttachment) return;
-        const { attachField, subField, attachment } = deleteConfirmTarget;
+        const { attachment } = deleteConfirmTarget;
         setDeletingAttachment(true);
         try {
             if (
@@ -270,29 +239,13 @@ export default function EventTestTable({
                     console.warn('[EventTestTable] Disk file delete failed:', err);
                 }
             }
-            safeFormChange({
-                [attachField]: null,
-                [subField]: '',
-            });
+            detach(deleteConfirmTarget);
             showToast?.('Attachment permanently deleted.');
             setDeleteConfirmTarget(null);
         } finally {
             setDeletingAttachment(false);
         }
     };
-
-    const activeAttachmentFieldName = attachmentModalField === 'testingMethod'
-        ? 'testingMethodAttachment'
-        : 'supplierInspectionReportAttachment';
-    const activeAttachmentSubFieldName = attachmentModalField === 'testingMethod'
-        ? 'testingMethodSubOption'
-        : 'supplierInspectionReportSubOption';
-    const activeAttachmentSectionTitle = attachmentModalField === 'testingMethod'
-        ? 'Testing Method'
-        : 'Supplier Inspection Report';
-    const activeExistingFiles = attachmentModalField === 'testingMethod'
-        ? testingMethodFiles
-        : supplierReportFiles;
 
     const renderYesNoDropdown = (field, ariaLabel) => {
         const value = formData[field] || '';
@@ -303,7 +256,7 @@ export default function EventTestTable({
                     value={value}
                     onChange={(e) => safeFormChange(field, e.target.value)}
                     aria-label={ariaLabel}
-                    className="h-[22px] bg-white border border-slate-300 rounded px-1.5 text-black font-semibold text-[12px] focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed print:hidden"
+                    className="h-8 min-w-[92px] my-0.5 bg-white border border-slate-400 rounded-md px-2 text-black font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed print:hidden"
                 >
                     <option value="">Select</option>
                     <option value="YES">YES</option>
@@ -321,7 +274,9 @@ export default function EventTestTable({
         const { subField } = getAttachmentMetaKeys(field);
         const subValue = formData[subField] || '';
         const attachment = formData[attachField];
-        const hasFile = Boolean(attachment?.fileUrl);
+        const files = getAttachedFiles(attachment);
+        const hasFile = files.length > 0;
+        const { tabName } = ATTACHMENT_SOURCES[field];
         const hasDescriptionOnly = Boolean(!hasFile && attachment?.description);
 
         return (
@@ -331,16 +286,26 @@ export default function EventTestTable({
                     value={value}
                     onChange={(e) => handleAttachmentDropdownChange(field, e.target.value)}
                     aria-label={ariaLabel}
-                    className="h-[22px] bg-white border border-slate-300 rounded px-1.5 text-black font-semibold text-[12px] focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed print:hidden"
+                    className="h-8 min-w-[92px] my-0.5 bg-white border border-slate-400 rounded-md px-2 text-black font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed print:hidden"
                 >
                     <option value="">Select</option>
                     <option value="YES">YES</option>
                     <option value="NO">NO</option>
                 </select>
 
-                {value === 'YES' && (
+                {/* Offered before YES is chosen too: attaching something sets the cell to YES */}
+                {(value === 'YES' || (!value && !readOnly)) && (
                     <div className="flex items-center gap-1 flex-wrap print:hidden">
-                        {!hasFile && !hasDescriptionOnly && (
+                        {hasFile && (
+                            <AttachedFiles
+                                files={files}
+                                readOnly={readOnly}
+                                onPreview={handleOpenAttachmentPreview}
+                                onRemove={(file) => handleRemoveFile(field, file)}
+                            />
+                        )}
+
+                        {!hasDescriptionOnly && !(hasFile && readOnly) && (
                             <div className="relative" data-attachment-submenu="true">
                                 <button
                                     type="button"
@@ -348,79 +313,43 @@ export default function EventTestTable({
                                     onClick={() =>
                                         setOpenSubMenuField((prev) => (prev === field ? null : field))
                                     }
-                                    aria-label={`${ariaLabel} menu`}
+                                    aria-label={hasFile ? `Add more ${ariaLabel} files` : `${ariaLabel} menu`}
                                     aria-expanded={openSubMenuField === field}
-                                    title="Attach File, N/A, or Other"
-                                    className="h-[22px] bg-white border border-slate-300 rounded px-1.5 text-slate-700 font-medium text-[11.5px] focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed inline-flex items-center gap-1 hover:bg-slate-50"
+                                    title={hasFile ? 'Add more files' : 'Attach File, N/A, or Other'}
+                                    className={`h-8 rounded-md border font-semibold text-sm whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 inline-flex items-center justify-center gap-1.5 ${
+                                        hasFile
+                                            ? 'w-8 bg-white border-blue-300 text-blue-700 hover:bg-blue-50'
+                                            : 'px-3 bg-[#2563EB] border-blue-600 text-white hover:bg-blue-700'
+                                    }`}
                                 >
-                                    {subValue === 'ATTACH' ? (
-                                        <span>Attach File</span>
-                                    ) : subValue === 'OTHER' ? (
-                                        <span>Other</span>
-                                    ) : subValue === 'N/A' ? (
-                                        <span>N/A</span>
-                                    ) : null}
-                                    <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
+                                    {hasFile ? (
+                                        <Plus className="w-4 h-4" />
+                                    ) : (
+                                        <>
+                                            <Paperclip className="w-4 h-4" />
+                                            <span>{subValue === 'OTHER' ? 'Other' : 'Attach file'}</span>
+                                            <ChevronDown className="w-4 h-4" />
+                                        </>
+                                    )}
                                 </button>
 
                                 {openSubMenuField === field && !readOnly && (
-                                    <div className="absolute left-0 top-full mt-1 z-40 w-32 bg-white rounded-lg border border-slate-200 shadow-lg py-1 text-[11.5px] font-medium">
-                                        <button
-                                            type="button"
-                                            onClick={() => handleAttachmentSubOptionChange(field, 'ATTACH')}
-                                            className="w-full text-left px-3 py-1.5 text-slate-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer block"
-                                        >
-                                            Attach File
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => handleAttachmentSubOptionChange(field, 'N/A')}
-                                            className="w-full text-left px-3 py-1.5 text-slate-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer block"
-                                        >
-                                            N/A
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => handleAttachmentSubOptionChange(field, 'OTHER')}
-                                            className="w-full text-left px-3 py-1.5 text-slate-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer block"
-                                        >
-                                            Other
-                                        </button>
+                                    <div className="absolute right-0 top-full mt-1 z-40 w-max min-w-[220px] bg-white rounded-lg border border-slate-300 shadow-xl py-1.5 text-sm font-medium">
+                                        {[
+                                            ['LIBRARY', `Choose from ${tabName}`],
+                                            ['ATTACH', 'Upload from computer'],
+                                            ...(hasFile ? [] : [['N/A', 'N/A'], ['OTHER', 'Other']]),
+                                        ].map(([option, label]) => (
+                                            <button
+                                                key={option}
+                                                type="button"
+                                                onClick={() => handleAttachmentSubOptionChange(field, option)}
+                                                className="w-full text-left px-4 py-2.5 text-slate-800 hover:bg-blue-50 hover:text-blue-700 cursor-pointer block whitespace-nowrap"
+                                            >
+                                                {label}
+                                            </button>
+                                        ))}
                                     </div>
-                                )}
-                            </div>
-                        )}
-
-                        {hasFile && (
-                            <div className="flex items-center gap-1">
-                                <button
-                                    type="button"
-                                    onClick={() => handleOpenAttachmentPreview(attachment)}
-                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-[11px] font-semibold max-w-[140px] truncate cursor-pointer"
-                                    title={attachment.description ? `${attachment.name || attachment.fileName} — ${attachment.description}` : `Open ${attachment.name || 'attachment'}`}
-                                >
-                                    <Paperclip className="w-3 h-3 flex-shrink-0" />
-                                    <span className="truncate">
-                                        {attachment.name || attachment.fileName || 'Attachment'}
-                                    </span>
-                                </button>
-                                {!readOnly && (
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            setDeleteConfirmTarget({
-                                                field,
-                                                attachField,
-                                                subField,
-                                                attachment,
-                                            })
-                                        }
-                                        className="w-5 h-5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer transition-colors"
-                                        title="Delete attached file"
-                                        aria-label={`Remove ${ariaLabel} attachment`}
-                                    >
-                                        <X className="w-3 h-3 stroke-[2.4]" />
-                                    </button>
                                 )}
                             </div>
                         )}
@@ -435,7 +364,7 @@ export default function EventTestTable({
                                             openDescriptionOnlyModal(field);
                                         }
                                     }}
-                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-[11px] font-medium max-w-[160px] truncate cursor-pointer disabled:cursor-default"
+                                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-md bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-sm font-medium max-w-[180px] truncate cursor-pointer disabled:cursor-default"
                                     title={attachment.description}
                                 >
                                     <span className="truncate">
@@ -457,7 +386,7 @@ export default function EventTestTable({
                                                 attachment,
                                             })
                                         }
-                                        className="w-5 h-5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer transition-colors"
+                                        className="w-7 h-7 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer transition-colors"
                                         title="Delete description/attachment"
                                         aria-label={`Remove ${ariaLabel} attachment`}
                                     >
@@ -470,7 +399,7 @@ export default function EventTestTable({
                 )}
 
                 <span className="hidden print:inline text-[13px] font-medium text-black">
-                    {value}
+                    {hasFile ? `${value} (${files.map(getFileLabel).join(', ')})` : value}
                 </span>
             </div>
         );
@@ -491,21 +420,20 @@ export default function EventTestTable({
                 Right half (50%): Status (12%) + Machine Name (14%) + Remarks (18%) + Actions (6%)
             */}
             <colgroup>
-                <col style={{ width: '5%' }} />
+                <col style={{ width: '6%' }} />
                 <col style={{ width: '14%' }} />
-                <col style={{ width: '16%' }} />
+                <col style={{ width: '15%' }} />
                 <col style={{ width: '15%' }} />
                 <col style={{ width: '12%' }} />
-                <col style={{ width: '14%' }} />
-                <col style={{ width: '18%' }} />
-                <col style={{ width: '6%' }} />
+                <col style={{ width: '17%' }} />
+                <col style={{ width: '21%' }} />
             </colgroup>
 
             <tbody>
                 {/* TOP HEADER ROW: FURUKAWA MINDA ELECTRIC PVT. LTD. */}
                 <tr style={{ height: '28px' }}>
                     <td
-                        colSpan={8}
+                        colSpan={7}
                         className="border-b border-black px-3 py-1 text-right align-middle font-bold text-[14px] sm:text-[15px] uppercase tracking-wide text-black bg-white"
                     >
                         FURUKAWA MINDA ELECTRIC PVT. LTD.
@@ -514,7 +442,7 @@ export default function EventTestTable({
 
                 {/* HEADER SECTION (Row 1: Main Title + 2-Row Date/Time, Row 2: 4 Option Boxes with ☐) */}
                 <tr className="p-0 border-0">
-                    <td colSpan={8} className="p-0 border-0" style={{ padding: 0 }}>
+                    <td colSpan={7} className="p-0 border-0" style={{ padding: 0 }}>
                         <table
                             className="w-full border-collapse border-0 table-fixed text-[13.5px] leading-tight select-text text-black m-0"
                             style={{
@@ -682,7 +610,7 @@ export default function EventTestTable({
                         </div>
                     </td>
                     <td
-                        colSpan={4}
+                        colSpan={3}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                         style={{ width: '50%' }}
                     >
@@ -721,7 +649,7 @@ export default function EventTestTable({
                         </div>
                     </td>
                     <td
-                        colSpan={4}
+                        colSpan={3}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -759,7 +687,7 @@ export default function EventTestTable({
                         </div>
                     </td>
                     <td
-                        colSpan={4}
+                        colSpan={3}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -797,7 +725,7 @@ export default function EventTestTable({
                     </td>
 
                     <td
-                        colSpan={4}
+                        colSpan={3}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -833,7 +761,7 @@ export default function EventTestTable({
                         </div>
                     </td>
                     <td
-                        colSpan={4}
+                        colSpan={3}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -871,7 +799,7 @@ export default function EventTestTable({
                         </div>
                     </td>
                     <td
-                        colSpan={4}
+                        colSpan={3}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -903,7 +831,7 @@ export default function EventTestTable({
                         </div>
                     </td>
                     <td
-                        colSpan={4}
+                        colSpan={3}
                         className="border-b border-black px-1.5 py-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center justify-between h-full select-none">
@@ -929,7 +857,7 @@ export default function EventTestTable({
                         </div>
                     </td>
                     <td
-                        colSpan={4}
+                        colSpan={3}
                         className="border-b border-black px-1.5 py-0.5 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center justify-between gap-1.5 h-full select-none flex-wrap">
@@ -954,7 +882,7 @@ export default function EventTestTable({
                             {renderYesNoDropdown('mtcReceived', 'MTC received')}
                         </div>
                     </td>
-                    <td colSpan={4} className="border-b border-black p-0"></td>
+                    <td colSpan={3} className="border-b border-black p-0"></td>
                 </tr>
 
                 {/* ROW 12: Part applicability matrix Received: YES / NO | Testing standard Received YES / NO */}
@@ -971,7 +899,7 @@ export default function EventTestTable({
                         </div>
                     </td>
                     <td
-                        colSpan={4}
+                        colSpan={3}
                         className="border-b border-black px-1.5 py-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center justify-between h-full select-none">
@@ -997,7 +925,7 @@ export default function EventTestTable({
                         </div>
                     </td>
                     <td
-                        colSpan={4}
+                        colSpan={3}
                         className="border-b border-black px-1.5 py-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center justify-between h-full select-none">
@@ -1023,7 +951,7 @@ export default function EventTestTable({
                         </div>
                     </td>
                     <td
-                        colSpan={4}
+                        colSpan={3}
                         className="border-b border-black px-1.5 py-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center justify-between h-full select-none">
@@ -1055,10 +983,10 @@ export default function EventTestTable({
                         </div>
                     </td>
                     <td
-                        colSpan={4}
+                        colSpan={3}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
-                        <div className="flex items-center h-full px-1.5 gap-1.5">
+                        <div className="flex items-center px-1.5 gap-1.5">
                             <span className="font-normal text-black whitespace-nowrap select-none">
                                 Received By :
                             </span>
@@ -1067,7 +995,7 @@ export default function EventTestTable({
                                 value={formData.receivedBy || ''}
                                 onChange={(e) => safeFormChange('receivedBy', e.target.value)}
                                 aria-label="Received By Role"
-                                className="flex-1 min-w-0 h-[22px] bg-transparent border border-slate-300/80 rounded px-1 text-black font-normal text-[12.5px] focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer disabled:cursor-default print:hidden"
+                                className="flex-1 min-w-0 h-8 my-0.5 bg-white border border-slate-400 rounded-md px-2 text-black font-normal text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer disabled:cursor-default print:hidden"
                             >
                                 <option value="">Select Role</option>
                                 {receivedByList.map((role) => (
@@ -1081,7 +1009,7 @@ export default function EventTestTable({
                                 value={formData.receivedByName || ''}
                                 onChange={(e) => safeFormChange('receivedByName', e.target.value)}
                                 aria-label="Received By Name"
-                                className="flex-1 min-w-0 h-[22px] bg-transparent border border-slate-300/80 rounded px-1 text-black font-normal text-[12.5px] focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer disabled:cursor-default print:hidden"
+                                className="flex-1 min-w-0 h-8 my-0.5 bg-white border border-slate-400 rounded-md px-2 text-black font-normal text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer disabled:cursor-default print:hidden"
                             >
                                 <option value="">Select Name</option>
                                 {receivedByNameList.map((name) => (
@@ -1094,13 +1022,21 @@ export default function EventTestTable({
                                 {[formData.receivedBy, formData.receivedByName].filter(Boolean).join(' - ')}
                             </span>
                         </div>
+                        <SignOffCell
+                            title="Received By"
+                            value={formData.receivedByDecision || ''}
+                            userName={approverName}
+                            readOnly={readOnly}
+                            inline
+                            onChange={(text) => safeFormChange('receivedByDecision', text)}
+                        />
                     </td>
                 </tr>
 
                 {/* ROW 16: Purpose for testing:- (full width) */}
                 <tr style={{ height: '28px' }}>
                     <td
-                        colSpan={8}
+                        colSpan={7}
                         className="border-b border-black p-0 align-middle text-[13.5px]"
                     >
                         <div className="flex items-center h-full px-1.5">
@@ -1118,7 +1054,7 @@ export default function EventTestTable({
                     </td>
                 </tr>
 
-                {/* TABLE HEADER ROW: S. No. | Required test | Standard Name/Drawing/MISP/ISP | Actual | Status | Machine Name | Remarks | Actions */}
+                {/* TABLE HEADER ROW: S. No. | Required test | Standard Name/Drawing/MISP/ISP | Actual | Status | Machine Name | Remarks */}
                 <tr style={{ height: '32px' }} className="font-medium text-[13px] text-center bg-slate-50/40">
                     <td className="border-b border-r border-black p-1 text-center align-middle font-normal select-none">
                         S. No.
@@ -1138,177 +1074,138 @@ export default function EventTestTable({
                     <td className="border-b border-r border-black p-1 text-center align-middle font-normal select-none">
                         Machine Name
                     </td>
-                    <td className="border-b border-r border-black p-1 text-center align-middle font-normal select-none">
-                        Remarks
-                    </td>
                     <td className="border-b border-black p-1 text-center align-middle font-normal select-none">
-                        Actions
+                        Remarks
                     </td>
                 </tr>
 
                 {/* S.No. Data Rows */}
-                {displayRows.length === 0 ? (
-                    <tr>
+                {rows.map((row, idx) => (
+                    <tr
+                        key={idx}
+                        className="hover:bg-blue-50/20"
+                    >
+                        {/* S. No. */}
                         <td
-                            colSpan={8}
-                            className="border-b border-black py-5 text-center text-slate-500 bg-slate-50/40"
+                            onClick={handleCellClick}
+                            className="border-b border-r border-black px-1 py-2 align-middle text-center cursor-text"
+                            style={{ verticalAlign: 'middle' }}
                         >
-                            <div className="flex flex-col items-center justify-center gap-1.5 py-1">
-                                <span className="text-xs text-slate-500 font-medium">No rows in table.</span>
-                                {!readOnly && (
-                                    <button
-                                        type="button"
-                                        onClick={() => handleAdd(0)}
-                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md transition-colors cursor-pointer shadow-2xs"
-                                    >
-                                        <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                                        <span>Add Row</span>
-                                    </button>
-                                )}
-                            </div>
+                            <AutoResizeCell
+                                value={row.sNo || `${idx + 1}`}
+                                placeholder={`${idx + 1}`}
+                                disabled={readOnly}
+                                onChange={(e) => !readOnly && onRowChange(idx, 'sNo', e.target.value)}
+                                textAlign="center"
+                                className="text-[14.5px] font-medium"
+                                style={{ fontSize: '14.5px', fontWeight: 500 }}
+                                ariaLabel={`Row ${idx + 1} serial number`}
+                            />
+                            {!readOnly && (
+                                <button
+                                    type="button"
+                                    onClick={() => handleDelete(idx)}
+                                    disabled={rows.length === 1}
+                                    title={rows.length === 1 ? 'The sheet needs at least one row' : 'Delete row'}
+                                    aria-label={`Delete row ${idx + 1}`}
+                                    className="mx-auto mt-0.5 w-7 h-7 rounded-md border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed print:hidden"
+                                >
+                                    <Trash2 className="w-4 h-4" />
+                                </button>
+                            )}
+                        </td>
+
+                        {/* Required test */}
+                        <td
+                            onClick={handleCellClick}
+                            className="border-b border-r border-black p-2 align-middle text-center cursor-text"
+                        >
+                            <AutoResizeCell
+                                value={row.requiredTest || ''}
+                                placeholder="Enter required test"
+                                disabled={readOnly}
+                                onChange={(e) => !readOnly && onRowChange(idx, 'requiredTest', e.target.value)}
+                                textAlign="center"
+                                ariaLabel={`Row ${idx + 1} required test`}
+                            />
+                        </td>
+
+                        {/* Standard Name/Drawing/MISP/ISP */}
+                        <td
+                            onClick={handleCellClick}
+                            className="border-b border-r border-black p-2 align-middle text-center cursor-text"
+                        >
+                            <AutoResizeCell
+                                value={row.standardName || ''}
+                                placeholder="Enter standard / drawing"
+                                disabled={readOnly}
+                                onChange={(e) => !readOnly && onRowChange(idx, 'standardName', e.target.value)}
+                                textAlign="center"
+                                ariaLabel={`Row ${idx + 1} standard name`}
+                            />
+                        </td>
+
+                        {/* Actual */}
+                        <td
+                            onClick={handleCellClick}
+                            className="border-b border-r border-black p-2 align-middle text-center cursor-text"
+                        >
+                            <AutoResizeCell
+                                value={row.actual || ''}
+                                placeholder="Enter actual value"
+                                disabled={readOnly}
+                                onChange={(e) => !readOnly && onRowChange(idx, 'actual', e.target.value)}
+                                textAlign="center"
+                                ariaLabel={`Row ${idx + 1} actual`}
+                            />
+                        </td>
+
+                        {/* Status */}
+                        <td className="border-b border-r border-black p-2 align-middle text-center">
+                            <ChecksheetStatusCell
+                                row={row}
+                                rowIndex={idx}
+                                readOnly={readOnly}
+                                onRowChange={onRowChange}
+                            />
+                        </td>
+
+                        {/* Machine Name */}
+                        <td
+                            onClick={handleCellClick}
+                            className="border-b border-r border-black p-2 align-middle text-center cursor-text"
+                        >
+                            <MachineSearchCell
+                                value={row.machineName || ''}
+                                unit={unit}
+                                requisition={requisition}
+                                rowNumber={idx + 1}
+                                disabled={readOnly}
+                                onChange={(text) => !readOnly && onRowChange(idx, 'machineName', text)}
+                                ariaLabel={`Row ${idx + 1} machine name`}
+                            />
+                        </td>
+
+                        {/* Remarks */}
+                        <td
+                            onClick={handleCellClick}
+                            className="border-b border-black p-2 align-middle text-center cursor-text"
+                        >
+                            <AutoResizeCell
+                                value={row.remarks || ''}
+                                placeholder="Enter remarks"
+                                disabled={readOnly}
+                                onChange={(e) => !readOnly && onRowChange(idx, 'remarks', e.target.value)}
+                                textAlign="center"
+                                ariaLabel={`Row ${idx + 1} remarks`}
+                            />
                         </td>
                     </tr>
-                ) : (
-                    displayRows.map((row, idx) => {
-                        const matched = isRowMatch(row);
-                        return (
-                            <tr
-                                key={idx}
-                                className={matched ? 'bg-amber-100/70 transition-colors' : 'hover:bg-blue-50/20'}
-                            >
-                                {/* S. No. */}
-                                <td
-                                    onClick={handleCellClick}
-                                    className="border-b border-r border-black p-0 align-middle text-center cursor-text"
-                                    style={{ verticalAlign: 'middle' }}
-                                >
-                                    <AutoResizeCell
-                                        value={row.sNo || `${idx + 1}`}
-                                        placeholder={`${idx + 1}`}
-                                        disabled={readOnly}
-                                        onChange={(e) => !readOnly && onRowChange(idx, 'sNo', e.target.value)}
-                                        textAlign="center"
-                                        className="text-[14.5px] font-medium"
-                                        style={{ fontSize: '14.5px', fontWeight: 500 }}
-                                        ariaLabel={`Row ${idx + 1} serial number`}
-                                    />
-                                </td>
-
-                                {/* Required test */}
-                                <td
-                                    onClick={handleCellClick}
-                                    className="border-b border-r border-black p-0 align-top cursor-text"
-                                >
-                                    <AutoResizeCell
-                                        value={row.requiredTest || ''}
-                                        disabled={readOnly}
-                                        onChange={(e) => !readOnly && onRowChange(idx, 'requiredTest', e.target.value)}
-                                        textAlign="left"
-                                        ariaLabel={`Row ${idx + 1} required test`}
-                                    />
-                                </td>
-
-                                {/* Standard Name/Drawing/MISP/ISP */}
-                                <td
-                                    onClick={handleCellClick}
-                                    className="border-b border-r border-black p-0 align-top cursor-text"
-                                >
-                                    <AutoResizeCell
-                                        value={row.standardName || ''}
-                                        disabled={readOnly}
-                                        onChange={(e) => !readOnly && onRowChange(idx, 'standardName', e.target.value)}
-                                        textAlign="left"
-                                        ariaLabel={`Row ${idx + 1} standard name`}
-                                    />
-                                </td>
-
-                                {/* Actual */}
-                                <td
-                                    onClick={handleCellClick}
-                                    className="border-b border-r border-black p-0 align-top cursor-text"
-                                >
-                                    <AutoResizeCell
-                                        value={row.actual || ''}
-                                        disabled={readOnly}
-                                        onChange={(e) => !readOnly && onRowChange(idx, 'actual', e.target.value)}
-                                        textAlign="left"
-                                        ariaLabel={`Row ${idx + 1} actual`}
-                                    />
-                                </td>
-
-                                {/* Status */}
-                                <td className="border-b border-r border-black p-1 align-middle text-center">
-                                    <ChecksheetStatusCell
-                                        row={row}
-                                        rowIndex={idx}
-                                        readOnly={readOnly}
-                                        onRowChange={onRowChange}
-                                    />
-                                </td>
-
-                                {/* Machine Name */}
-                                <td
-                                    onClick={handleCellClick}
-                                    className="border-b border-r border-black p-0 align-top cursor-text"
-                                >
-                                    <AutoResizeCell
-                                        value={row.machineName || ''}
-                                        disabled={readOnly}
-                                        onChange={(e) => !readOnly && onRowChange(idx, 'machineName', e.target.value)}
-                                        textAlign="left"
-                                        ariaLabel={`Row ${idx + 1} machine name`}
-                                    />
-                                </td>
-
-                                {/* Remarks */}
-                                <td
-                                    onClick={handleCellClick}
-                                    className="border-b border-r border-black p-0 align-top cursor-text"
-                                >
-                                    <AutoResizeCell
-                                        value={row.remarks || ''}
-                                        disabled={readOnly}
-                                        onChange={(e) => !readOnly && onRowChange(idx, 'remarks', e.target.value)}
-                                        textAlign="left"
-                                        ariaLabel={`Row ${idx + 1} remarks`}
-                                    />
-                                </td>
-
-                                {/* Actions Column */}
-                                <td className="border-b border-black p-1 align-top text-center bg-white">
-                                    {readOnly ? (
-                                        <span className="text-[10px] text-slate-400 font-medium select-none">Locked</span>
-                                    ) : (
-                                        <div className="flex flex-col items-center justify-center gap-1 py-1">
-                                            <button
-                                                type="button"
-                                                onClick={() => handleAdd(idx)}
-                                                className="w-6 h-6 rounded-md border border-slate-300 bg-white hover:bg-blue-50 hover:border-blue-400 text-slate-500 hover:text-blue-600 flex items-center justify-center transition-colors cursor-pointer shadow-2xs group focus:outline-none"
-                                                title="Insert row below"
-                                                aria-label={`Insert row below row ${idx + 1}`}
-                                            >
-                                                <Plus className="w-3.5 h-3.5 stroke-[2] text-slate-500 group-hover:text-blue-600 transition-colors" />
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => handleDelete(idx)}
-                                                className="w-6 h-6 rounded-md border border-slate-300 bg-white hover:bg-rose-50 hover:border-rose-400 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer shadow-2xs group focus:outline-none"
-                                                title="Delete row"
-                                                aria-label={`Delete row ${idx + 1}`}
-                                            >
-                                                <Trash2 className="w-3.5 h-3.5 stroke-[1.8] text-slate-500 group-hover:text-rose-600 transition-colors" />
-                                            </button>
-                                        </div>
-                                    )}
-                                </td>
-                            </tr>
-                        );
-                    })
-                )}
+                ))}
 
                 {/* FOOTER SECTION: 6 Distinct Columns (Deptt:, REQUEST BY:, CHECKED BY:, VERIFIED BY:, APPROVED BY:, ACCEPTATION:) */}
                 <tr className="p-0 border-0">
-                    <td colSpan={8} className="p-0 border-0" style={{ padding: 0 }}>
+                    <td colSpan={7} className="p-0 border-0" style={{ padding: 0 }}>
                         <table
                             className="w-full border-collapse border-0 table-fixed text-[13.5px] leading-tight select-text text-black m-0"
                             style={{
@@ -1317,12 +1214,12 @@ export default function EventTestTable({
                             }}
                         >
                             <colgroup>
-                                <col style={{ width: '10%' }} />
-                                <col style={{ width: '14%' }} />
-                                <col style={{ width: '15%' }} />
-                                <col style={{ width: '16%' }} />
+                                <col style={{ width: '9%' }} />
+                                <col style={{ width: '12%' }} />
+                                <col style={{ width: '18%' }} />
+                                <col style={{ width: '18%' }} />
                                 <col style={{ width: '24%' }} />
-                                <col style={{ width: '21%' }} />
+                                <col style={{ width: '19%' }} />
                             </colgroup>
                             <tbody>
                                 {/* 1. HEADER LABEL ROW */}
@@ -1352,7 +1249,7 @@ export default function EventTestTable({
                                     {/* Deptt */}
                                     <td
                                         onClick={handleCellClick}
-                                        className="border-b border-r border-black p-0 align-bottom cursor-text"
+                                        className="border-b border-r border-black p-0 align-middle cursor-text"
                                     >
                                         <SignatureCell
                                             value={formData.deptt || ''}
@@ -1366,7 +1263,7 @@ export default function EventTestTable({
                                     {/* REQUEST BY */}
                                     <td
                                         onClick={handleCellClick}
-                                        className="border-b border-r border-black p-0 align-bottom cursor-text"
+                                        className="border-b border-r border-black p-0 align-middle cursor-text"
                                     >
                                         <SignatureCell
                                             value={formData.requestBy || ''}
@@ -1378,30 +1275,24 @@ export default function EventTestTable({
                                     </td>
 
                                     {/* CHECKED BY */}
-                                    <td
-                                        onClick={handleCellClick}
-                                        className="border-b border-r border-black p-0 align-bottom cursor-text"
-                                    >
-                                        <SignatureCell
+                                    <td className="border-b border-r border-black p-0 align-middle">
+                                        <SignOffCell
+                                            title="Checked By"
                                             value={formData.checkedBy || ''}
-                                            disabled={readOnly}
-                                            onChange={(e) => safeFormChange('checkedBy', e.target.value)}
-                                            minHeight={65}
-                                            ariaLabel="Checked by"
+                                            userName={approverName}
+                                            readOnly={readOnly}
+                                            onChange={(text) => safeFormChange('checkedBy', text)}
                                         />
                                     </td>
 
                                     {/* VERIFIED BY */}
-                                    <td
-                                        onClick={handleCellClick}
-                                        className="border-b border-r border-black p-0 align-bottom cursor-text"
-                                    >
-                                        <SignatureCell
+                                    <td className="border-b border-r border-black p-0 align-middle">
+                                        <SignOffCell
+                                            title="Verified By"
                                             value={formData.verifiedBy && formData.verifiedBy !== 'Pankaj Kamra' ? formData.verifiedBy : ''}
-                                            disabled={readOnly}
-                                            onChange={(e) => safeFormChange('verifiedBy', e.target.value)}
-                                            minHeight={65}
-                                            ariaLabel="Verified by"
+                                            userName={approverName}
+                                            readOnly={readOnly}
+                                            onChange={(text) => safeFormChange('verifiedBy', text)}
                                         />
                                     </td>
 
@@ -1533,28 +1424,28 @@ export default function EventTestTable({
             </div>
         )}
 
-        {/* Attachment Upload / Existing Picker Modal (opened when Attach File is clicked) */}
+        {/* Upload from computer */}
         <QALabUploadModal
             isOpen={Boolean(attachmentModalField)}
             onClose={() => setAttachmentModalField(null)}
-            sectionTitle={activeAttachmentSectionTitle}
-            existingFiles={activeExistingFiles}
+            sectionTitle={ATTACHMENT_SOURCES[attachmentModalField]?.tabName}
             enableDescription={false}
-            onSelectExisting={(selectedMeta) => {
-                safeFormChange({
-                    [activeAttachmentSubFieldName]: 'ATTACH',
-                    [activeAttachmentFieldName]: selectedMeta,
-                });
-                showToast?.(`Attached "${selectedMeta.name || selectedMeta.fileName}"`);
-            }}
-            onUploaded={(uploadedMeta) => {
-                safeFormChange({
-                    [activeAttachmentSubFieldName]: 'ATTACH',
-                    [activeAttachmentFieldName]: uploadedMeta,
-                });
-            }}
+            onUploaded={(uploadedMeta) => attachFiles(attachmentModalField, [uploadedMeta])}
             showToast={showToast}
         />
+
+        {/* Choose from the matching QA-LAB tab */}
+        {pickerField && (
+            <LibraryPickerModal
+                tabName={ATTACHMENT_SOURCES[pickerField].tabName}
+                unit={unit}
+                loadFiles={ATTACHMENT_SOURCES[pickerField].loadFiles}
+                attachedFiles={getAttachedFiles(formData[getAttachmentMetaKeys(pickerField).attachField])}
+                onPreview={handleOpenAttachmentPreview}
+                onAttach={attachFromLibrary}
+                onClose={() => setPickerField(null)}
+            />
+        )}
 
         {/* Permanent Delete Attachment Confirmation Modal (Yes / No) */}
         {deleteConfirmTarget && (
@@ -1612,11 +1503,13 @@ export default function EventTestTable({
             </div>
         )}
 
-        {/* Full Display Attachment Preview Modal */}
-        <QALabFilePreviewModal
-            item={previewAttachment}
-            onClose={() => setPreviewAttachment(null)}
-        />
+        {/* Preview, on the page body and above the picker so files can be checked before attaching */}
+        {previewAttachment && createPortal(
+            <div className="relative z-[10000]">
+                <QALabFilePreviewModal item={previewAttachment} onClose={() => setPreviewAttachment(null)} />
+            </div>,
+            document.body
+        )}
         </>
     );
 }

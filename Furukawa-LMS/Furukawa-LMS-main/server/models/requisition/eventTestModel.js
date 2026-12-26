@@ -10,6 +10,7 @@ import {
     resolvePersistedApproval,
     resolveCompletionStatus,
 } from './approvalHelpers.js';
+import { addMachineToRow, decodeFileCell, encodeFileCell } from './sheetCellHelpers.js';
 
 export const EventTestModel = {
     /**
@@ -210,16 +211,17 @@ export const EventTestModel = {
             fmeUniquePart: record.fme_unique_part || '',
             fasUniquePart: record.fas_unique_part || '',
             customerDirectedPart: record.customer_directed_part || '',
-            supplierInspectionReport: record.supplier_inspection_report || '',
+            supplierInspectionReport: decodeFileCell(record.supplier_inspection_report, record.supplier_inspection_report_files),
             mtcReceived: record.mtc_received || '',
             partApplicabilityMatrixReceived: record.part_applicability_matrix_received || '',
             testingStandardReceived: record.testing_standard_received || '',
-            testingMethod: record.testing_method || '',
+            testingMethod: decodeFileCell(record.testing_method, record.testing_method_files),
             jigFixtureRequirement: record.jig_fixture_requirement || '',
             ppapDocApplicable: record.ppap_doc_applicable || '',
             ppapDocReceived: record.ppap_doc_received || '',
             requestedName: record.requested_name || '',
             receivedBy: record.received_by || 'Rakesh Sharma',
+            receivedByDecision: record.received_by_decision || '',
             purposeForTesting: record.purpose_for_testing || '',
             deptt: record.dept || record.department || '',
             requestBy: record.request_by || '',
@@ -268,6 +270,8 @@ export const EventTestModel = {
         const formData = data.formData || {};
         const rows = Array.isArray(data.rows) ? data.rows : [];
         const rowsJson = JSON.stringify(rows);
+        const supplierReport = encodeFileCell(formData.supplierInspectionReport || data.supplier_inspection_report || data.supplierInspectionReport);
+        const testingMethod = encodeFileCell(formData.testingMethod || data.testing_method || data.testingMethod);
         const { approvedBy: resolvedCreateApprovedBy, status: resolvedCreateStatus } = resolvePersistedApproval({ payload: data, formData });
 
         // Resolve plant_id
@@ -297,6 +301,7 @@ export const EventTestModel = {
                 testing_method, jig_fixture_requirement, ppap_doc_applicable, ppap_doc_received,
                 requested_name, received_by, purpose_for_testing, dept, request_by, checked_by,
                 verified_by, approved_by, rev_doc_no, rev_no, rev_date, rows_data,
+                received_by_decision, supplier_inspection_report_files, testing_method_files,
                 created_at, updated_at
             )
             VALUES (
@@ -311,6 +316,7 @@ export const EventTestModel = {
                 @testing_method, @jig_fixture_requirement, @ppap_doc_applicable, @ppap_doc_received,
                 @requested_name, @received_by, @purpose_for_testing, @dept, @request_by, @checked_by,
                 @verified_by, @approved_by, @rev_doc_no, @rev_no, @rev_date, @rows_data,
+                @received_by_decision, @supplier_inspection_report_files, @testing_method_files,
                 GETDATE(), GETDATE()
             );
 
@@ -351,16 +357,19 @@ export const EventTestModel = {
             fme_unique_part: formData.fmeUniquePart || data.fme_unique_part || data.fmeUniquePart || '',
             fas_unique_part: formData.fasUniquePart || data.fas_unique_part || data.fasUniquePart || '',
             customer_directed_part: formData.customerDirectedPart || data.customer_directed_part || data.customerDirectedPart || '',
-            supplier_inspection_report: formData.supplierInspectionReport || data.supplier_inspection_report || data.supplierInspectionReport || '',
+            supplier_inspection_report: supplierReport.text,
+            supplier_inspection_report_files: supplierReport.files,
             mtc_received: formData.mtcReceived || data.mtc_received || data.mtcReceived || '',
             part_applicability_matrix_received: formData.partApplicabilityMatrixReceived || data.part_applicability_matrix_received || data.partApplicabilityMatrixReceived || '',
             testing_standard_received: formData.testingStandardReceived || data.testing_standard_received || data.testingStandardReceived || '',
-            testing_method: formData.testingMethod || data.testing_method || data.testingMethod || '',
+            testing_method: testingMethod.text,
+            testing_method_files: testingMethod.files,
             jig_fixture_requirement: formData.jigFixtureRequirement || data.jig_fixture_requirement || data.jigFixtureRequirement || '',
             ppap_doc_applicable: formData.ppapDocApplicable || data.ppap_doc_applicable || data.ppapDocApplicable || '',
             ppap_doc_received: formData.ppapDocReceived || data.ppap_doc_received || data.ppapDocReceived || '',
             requested_name: formData.requestedName || data.requested_name || data.requestedName || '',
             received_by: formData.receivedBy || data.received_by || data.receivedBy || 'Rakesh Sharma',
+            received_by_decision: formData.receivedByDecision || '',
             purpose_for_testing: formData.purposeForTesting || data.purpose_for_testing || data.purposeForTesting || '',
             dept: formData.deptt || data.dept || data.deptt || data.department || 'Quality Assurance (QA)',
             request_by: formData.requestBy || data.request_by || data.requestBy || '',
@@ -408,6 +417,10 @@ export const EventTestModel = {
         const formData = data.formData || {};
         const rows = Array.isArray(data.rows) ? data.rows : existing.rows || [];
         const rowsJson = JSON.stringify(rows);
+        const supplierReport = encodeFileCell(
+            formData.supplierInspectionReport ?? data.supplier_inspection_report ?? existing.formData.supplierInspectionReport
+        );
+        const testingMethod = encodeFileCell(formData.testingMethod ?? data.testing_method ?? existing.formData.testingMethod);
         const { approvedBy: resolvedUpdateApprovedBy, status: resolvedUpdateStatus } = resolvePersistedApproval({ payload: data, formData, existing });
 
         const sqlText = `
@@ -440,15 +453,18 @@ export const EventTestModel = {
                 fas_unique_part = @fas_unique_part,
                 customer_directed_part = @customer_directed_part,
                 supplier_inspection_report = @supplier_inspection_report,
+                supplier_inspection_report_files = @supplier_inspection_report_files,
                 mtc_received = @mtc_received,
                 part_applicability_matrix_received = @part_applicability_matrix_received,
                 testing_standard_received = @testing_standard_received,
                 testing_method = @testing_method,
+                testing_method_files = @testing_method_files,
                 jig_fixture_requirement = @jig_fixture_requirement,
                 ppap_doc_applicable = @ppap_doc_applicable,
                 ppap_doc_received = @ppap_doc_received,
                 requested_name = @requested_name,
                 received_by = @received_by,
+                received_by_decision = @received_by_decision,
                 purpose_for_testing = @purpose_for_testing,
                 dept = @dept,
                 request_by = @request_by,
@@ -491,16 +507,19 @@ export const EventTestModel = {
             fme_unique_part: formData.fmeUniquePart !== undefined ? formData.fmeUniquePart : (data.fme_unique_part !== undefined ? data.fme_unique_part : existing.fme_unique_part),
             fas_unique_part: formData.fasUniquePart !== undefined ? formData.fasUniquePart : (data.fas_unique_part !== undefined ? data.fas_unique_part : existing.fas_unique_part),
             customer_directed_part: formData.customerDirectedPart !== undefined ? formData.customerDirectedPart : (data.customer_directed_part !== undefined ? data.customer_directed_part : existing.customer_directed_part),
-            supplier_inspection_report: formData.supplierInspectionReport !== undefined ? formData.supplierInspectionReport : (data.supplier_inspection_report !== undefined ? data.supplier_inspection_report : existing.supplier_inspection_report),
+            supplier_inspection_report: supplierReport.text,
+            supplier_inspection_report_files: supplierReport.files,
             mtc_received: formData.mtcReceived !== undefined ? formData.mtcReceived : (data.mtc_received !== undefined ? data.mtc_received : existing.mtc_received),
             part_applicability_matrix_received: formData.partApplicabilityMatrixReceived !== undefined ? formData.partApplicabilityMatrixReceived : (data.part_applicability_matrix_received !== undefined ? data.part_applicability_matrix_received : existing.part_applicability_matrix_received),
             testing_standard_received: formData.testingStandardReceived !== undefined ? formData.testingStandardReceived : (data.testing_standard_received !== undefined ? data.testing_standard_received : existing.testing_standard_received),
-            testing_method: formData.testingMethod !== undefined ? formData.testingMethod : (data.testing_method !== undefined ? data.testing_method : existing.testing_method),
+            testing_method: testingMethod.text,
+            testing_method_files: testingMethod.files,
             jig_fixture_requirement: formData.jigFixtureRequirement !== undefined ? formData.jigFixtureRequirement : (data.jig_fixture_requirement !== undefined ? data.jig_fixture_requirement : existing.jig_fixture_requirement),
             ppap_doc_applicable: formData.ppapDocApplicable !== undefined ? formData.ppapDocApplicable : (data.ppap_doc_applicable !== undefined ? data.ppap_doc_applicable : existing.ppap_doc_applicable),
             ppap_doc_received: formData.ppapDocReceived !== undefined ? formData.ppapDocReceived : (data.ppap_doc_received !== undefined ? data.ppap_doc_received : existing.ppap_doc_received),
             requested_name: formData.requestedName !== undefined ? formData.requestedName : (data.requested_name !== undefined ? data.requested_name : existing.requested_name),
             received_by: formData.receivedBy !== undefined ? formData.receivedBy : (data.received_by !== undefined ? data.received_by : existing.received_by),
+            received_by_decision: formData.receivedByDecision ?? existing.received_by_decision ?? '',
             purpose_for_testing: formData.purposeForTesting !== undefined ? formData.purposeForTesting : (data.purpose_for_testing !== undefined ? data.purpose_for_testing : existing.purpose_for_testing),
             dept: formData.deptt !== undefined ? formData.deptt : (data.dept !== undefined ? data.dept : (data.deptt !== undefined ? data.deptt : (data.department !== undefined ? data.department : existing.dept))),
             request_by: formData.requestBy !== undefined ? formData.requestBy : (data.request_by !== undefined ? data.request_by : existing.request_by),
@@ -532,6 +551,16 @@ export const EventTestModel = {
         }
 
         return await this.getById(id);
+    },
+
+    /**
+     * Adds a machine to one row (see addMachineToRow). Null when the requisition does not exist.
+     */
+    async addRowMachine(id, sNo, machineName) {
+        const existing = await this.getById(id);
+        if (!existing) return null;
+        if (existing.completionStatus === 'Complete') return { blockedComplete: true };
+        return addMachineToRow('event', id, sNo, machineName, (recordId) => this.getById(recordId));
     },
 
     /**

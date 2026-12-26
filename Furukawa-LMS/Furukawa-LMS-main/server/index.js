@@ -679,6 +679,8 @@ const startServer = async () => {
                 await import("./models/dailyManpowerManualEntry.model.js").then(m => m.default.init()).catch(err => logger.error("Daily HR Meeting manual entry table init error:", err));
                 await import("./models/dailyHrMeetingDaily.model.js").then(m => m.default.init()).catch(err => logger.error("Daily HR Meeting daily table init error:", err));
                 await import("./models/processAudit/processAudit.model.js").then(m => m.default.init()).catch(err => logger.error("Process Audit table init error:", err));
+                await import("./models/requisition/requisitionTables.js").then(m => m.initRequisitionTables()).catch(err => logger.error("Requisition table init error:", err));
+                await import("./models/requisition/machineLabTables.js").then(m => m.initMachineLabTables()).catch(err => logger.error("QA-LAB Machine Lab table init error:", err));
 
                 // Unit links last: needs departments, contractors and the CMS tables to exist.
                 await ensureUnitLinks().catch(err => logger.error("Unit links migration error:", err));

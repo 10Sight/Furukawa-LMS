@@ -15,6 +15,7 @@ import {
     normalizeSheetRows,
     hasRequisitionAdminAuthority,
     getRequisitionCompletionStatus,
+    isRowFilled,
     areAllActiveRowsDone,
 } from '../../utils/requisition/topicStore';
 import { usePrivileges } from '../../hooks/usePrivileges.jsx';
@@ -23,10 +24,8 @@ import {
     CheckCircle2,
     X,
     Printer,
-    Undo2,
-    Redo2,
+    Plus,
     Loader2,
-    Search,
     Send,
     Mail,
     Lock
@@ -57,9 +56,6 @@ export default function RequisitionSheetPage({ defaultTab }) {
         setZoom(100);
     };
 
-    // 2. Search query for table rows
-    const [searchQuery, setSearchQuery] = useState('');
-
     // 3. Toast notification state
     const [toastMessage, setToastMessage] = useState('');
     const showToast = (msg) => {
@@ -77,8 +73,6 @@ export default function RequisitionSheetPage({ defaultTab }) {
     const [topics, setTopics] = useState(loadStoredTopics());
     const [loading, setLoading] = useState(false);
     const [receiverNames, setReceiverNames] = useState([]);
-    const [testingMethodFiles, setTestingMethodFiles] = useState([]);
-    const [supplierReportFiles, setSupplierReportFiles] = useState([]);
     const [submitting, setSubmitting] = useState(false);
     const [emailModalOpen, setEmailModalOpen] = useState(false);
     const [emailTo, setEmailTo] = useState('');
@@ -114,6 +108,8 @@ export default function RequisitionSheetPage({ defaultTab }) {
             ? 'General Test Requisition'
             : 'Event Test Requisition');
 
+    // What machine time slots are booked for
+    const sheetRequisition = { id, name: currentTopic.topic || requisitionType, type: requisitionType };
     const isEvent = requisitionType === 'Event Test Requisition';
     const isGeneral = requisitionType === 'General Test Requisition';
     const completionStatus = getRequisitionCompletionStatus(currentTopic);
@@ -138,29 +134,14 @@ export default function RequisitionSheetPage({ defaultTab }) {
 
     const isEventActive = activeTab === 'Event Test' || activeTab === 'Sheet 3';
 
-    // Load portal receiver names + uploaded QA-LAB Testing Method & Supplier Inspection Report files
+    // Load portal receiver names
     useEffect(() => {
         let isMounted = true;
-        async function loadDropdownAndAttachmentOptions() {
-            const [namesRes, tmRes, srRes] = await Promise.allSettled([
-                requisitionApi.getReceiverNames(),
-                requisitionApi.getTestingMethods(),
-                requisitionApi.getSupplierTestReports(),
-            ]);
-            if (!isMounted) return;
-            if (namesRes.status === 'fulfilled' && Array.isArray(namesRes.value)) {
-                setReceiverNames(namesRes.value);
-            }
-            if (tmRes.status === 'fulfilled') {
-                const tmList = Array.isArray(tmRes.value) ? tmRes.value : (tmRes.value?.data || []);
-                if (Array.isArray(tmList)) setTestingMethodFiles(tmList);
-            }
-            if (srRes.status === 'fulfilled') {
-                const srList = Array.isArray(srRes.value) ? srRes.value : (srRes.value?.data || []);
-                if (Array.isArray(srList)) setSupplierReportFiles(srList);
-            }
-        }
-        loadDropdownAndAttachmentOptions();
+        requisitionApi.getReceiverNames()
+            .then((names) => {
+                if (isMounted && Array.isArray(names)) setReceiverNames(names);
+            })
+            .catch((err) => console.warn('[RequisitionSheetPage] Failed to load receiver names:', err));
         return () => { isMounted = false; };
     }, []);
 
@@ -274,31 +255,28 @@ export default function RequisitionSheetPage({ defaultTab }) {
         sheetsData[activeTab] ||
         (isEventActive ? (sheetsData['Event Test'] || sheetsData['Sheet 3']) : (sheetsData['General Test'] || sheetsData['Sheet 1'])) ||
         (isEventActive
-            ? { formData: createEmptyEventTestFormData(), rows: createEmptyEventTestRows(5) }
-            : { formData: createEmptyFormData(), rows: createEmptyRows(5) });
+            ? { formData: createEmptyEventTestFormData(), rows: createEmptyEventTestRows() }
+            : { formData: createEmptyFormData(), rows: createEmptyRows() });
 
-    const currentSheet = {
-        ...rawSheet,
-        rows: normalizeSheetRows(rawSheet.rows, isEventActive),
-    };
+    // Rows were normalized when the sheet was loaded; doing it again here would drop newly added blank rows
+    const getSheetRows = (sheet) => (sheet?.rows?.length ? sheet.rows : normalizeSheetRows([], isEventActive));
+    const currentSheet = { ...rawSheet, rows: getSheetRows(rawSheet) };
 
     // -------------------------------------------------------------------------
-    // UNDO & REDO STATE MACHINE
+    // UNDO & REDO (keyboard: Ctrl+Z / Ctrl+Y)
     // -------------------------------------------------------------------------
     const historyRef = useRef([]);
     const historyIndexRef = useRef(0);
     const pendingSnapshotRef = useRef(null);
     const debounceTimerRef = useRef(null);
-    const [canUndo, setCanUndo] = useState(false);
-    const [canRedo, setCanRedo] = useState(false);
 
     // Initialize/reset history stack whenever topic or active sheet changes
     useEffect(() => {
         const initialRaw = currentTopic.sheets?.[activeTab] ||
             (isEventActive ? (currentTopic.sheets?.['Event Test'] || currentTopic.sheets?.['Sheet 3']) : (currentTopic.sheets?.['General Test'] || currentTopic.sheets?.['Sheet 1'])) ||
             (isEventActive
-                ? { formData: createEmptyEventTestFormData(), rows: createEmptyEventTestRows(5) }
-                : { formData: createEmptyFormData(), rows: createEmptyRows(5) });
+                ? { formData: createEmptyEventTestFormData(), rows: createEmptyEventTestRows() }
+                : { formData: createEmptyFormData(), rows: createEmptyRows() });
 
         const initialSnapshot = {
             formData: JSON.parse(JSON.stringify(initialRaw.formData || {})),
@@ -312,8 +290,6 @@ export default function RequisitionSheetPage({ defaultTab }) {
             clearTimeout(debounceTimerRef.current);
             debounceTimerRef.current = null;
         }
-        setCanUndo(false);
-        setCanRedo(false);
     }, [id, activeTab]);
 
     // Record changes to the history stack (immediate for row add/delete, debounced for cell typing)
@@ -331,8 +307,6 @@ export default function RequisitionSheetPage({ defaultTab }) {
             historyRef.current = newHistory;
             historyIndexRef.current = newHistory.length - 1;
             pendingSnapshotRef.current = null;
-            setCanUndo(historyIndexRef.current > 0);
-            setCanRedo(false);
         } else {
             if (debounceTimerRef.current) {
                 clearTimeout(debounceTimerRef.current);
@@ -344,12 +318,8 @@ export default function RequisitionSheetPage({ defaultTab }) {
                 historyRef.current = newHistory;
                 historyIndexRef.current = newHistory.length - 1;
                 pendingSnapshotRef.current = null;
-                setCanUndo(historyIndexRef.current > 0);
-                setCanRedo(false);
                 debounceTimerRef.current = null;
             }, 300);
-            // Even before debounce resolves, user can undo the pending action
-            setCanUndo(true);
         }
     };
 
@@ -402,8 +372,6 @@ export default function RequisitionSheetPage({ defaultTab }) {
             historyIndexRef.current = nextIdx;
             const targetSnapshot = historyRef.current[nextIdx];
             applySheetSnapshot(targetSnapshot);
-            setCanUndo(nextIdx > 0);
-            setCanRedo(nextIdx < historyRef.current.length - 1);
             showToast('Undo');
         }
     };
@@ -420,8 +388,6 @@ export default function RequisitionSheetPage({ defaultTab }) {
             historyIndexRef.current = nextIdx;
             const targetSnapshot = historyRef.current[nextIdx];
             applySheetSnapshot(targetSnapshot);
-            setCanUndo(nextIdx > 0);
-            setCanRedo(nextIdx < historyRef.current.length - 1);
             showToast('Redo');
         }
     };
@@ -478,7 +444,7 @@ export default function RequisitionSheetPage({ defaultTab }) {
                     ...(isEventActive ? createEmptyEventTestFormData() : createEmptyFormData()),
                     ...(currentSheetObj.formData || {}),
                 };
-                const baseRows = normalizeSheetRows(currentSheetObj.rows || [], isEventActive);
+                const baseRows = getSheetRows(currentSheetObj);
                 const result = mutator({ formData: baseFormData, rows: baseRows, createRow });
                 const nextFormData = result.formData ?? baseFormData;
                 const nextRows = result.rows ?? baseRows;
@@ -527,8 +493,7 @@ export default function RequisitionSheetPage({ defaultTab }) {
     const handleRowChange = (index, field, value) => {
         if (isCompletedReadOnly) return;
         const isEventActive = activeTab === 'Event Test';
-        const currentRows = normalizeSheetRows(currentSheet?.rows || [], isEventActive);
-        const candidateRows = [...currentRows];
+        const candidateRows = [...currentSheet.rows];
         while (candidateRows.length <= index) {
             candidateRows.push(
                 isEventActive
@@ -597,23 +562,24 @@ export default function RequisitionSheetPage({ defaultTab }) {
         }
     };
 
-    // Handler to insert a new blank row immediately below the specified row index
-    const handleAddRow = (index) => {
+    // Adds a blank row at the end and moves to it
+    const handleAddRow = () => {
         if (isCompletedReadOnly) return;
-        updateActiveTopicSheet(({ rows, createRow }) => {
-            const nextRows = [...rows];
-            const targetIdx = nextRows.length === 0 ? 0 : (typeof index === 'number' && index >= 0 ? index + 1 : nextRows.length);
-            nextRows.splice(targetIdx, 0, createRow(targetIdx));
-            return {
-                rows: nextRows.map((r, idx) => ({ ...r, sNo: `${idx + 1}` })),
-            };
-        }, true);
-        showToast(typeof index === 'number' && index >= 0 ? `Inserted a new row below row ${index + 1}` : 'Added row');
+        const rowNumber = currentSheet.rows.length + 1;
+        updateActiveTopicSheet(({ rows, createRow }) => ({ rows: [...rows, createRow(rows.length)] }), true);
+        showToast(`Added row ${rowNumber}`);
+        setTimeout(() => {
+            document
+                .querySelector(`[aria-label="Delete row ${rowNumber}"]`)
+                ?.closest('tr')
+                ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }, 50);
     };
 
     // Handler to delete a specific row by index
     const handleDeleteRow = (index) => {
-        if (isCompletedReadOnly) return;
+        if (isCompletedReadOnly || currentSheet.rows.length <= 1) return;
+        if (isRowFilled(currentSheet.rows[index]) && !window.confirm(`Row ${index + 1} has data. Delete it?`)) return;
         updateActiveTopicSheet(({ rows }) => {
             const nextRows = [...rows];
             nextRows.splice(index, 1);
@@ -880,9 +846,9 @@ export default function RequisitionSheetPage({ defaultTab }) {
                         </div>
                     )}
 
-                    {/* TOP BAR: Back, Submit, Email, Print, Undo, Redo and Controls */}
-                    <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b-2 border-slate-300 no-print">
-                        {/* Left: Back, Submit, Email, Print, Undo, Redo */}
+                    {/* TOP BAR: Back, Submit, Email, Print, Add Row and Zoom. The top padding keeps a gap when it sticks. */}
+                    <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 -mt-3 pt-4 pb-3 border-b-2 border-slate-300 no-print">
+                        {/* Left: Back, Submit, Email, Print, Add Row */}
                         <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                             <button
                                 type="button"
@@ -945,56 +911,20 @@ export default function RequisitionSheetPage({ defaultTab }) {
                             </button>
 
                             {!isCompletedReadOnly && (
-                                <>
-                                    {/* Undo Button */}
-                                    <button
-                                        type="button"
-                                        onClick={handleUndo}
-                                        disabled={!canUndo}
-                                        className={`px-3 sm:px-3.5 py-1.5 rounded-xl border transition-all text-xs sm:text-sm font-medium shadow-2xs flex items-center gap-1.5 ${canUndo
-                                            ? 'border-slate-200/90 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 cursor-pointer'
-                                            : 'border-slate-200/50 bg-slate-50 text-slate-300 cursor-not-allowed opacity-60'
-                                            }`}
-                                        title={canUndo ? 'Undo (Ctrl+Z)' : 'Nothing to undo'}
-                                        aria-label="Undo last change"
-                                    >
-                                        <Undo2 className={`w-4 h-4 flex-shrink-0 ${canUndo ? 'text-slate-600' : 'text-slate-300'}`} />
-                                        <span>Undo</span>
-                                    </button>
-
-                                    {/* Redo Button */}
-                                    <button
-                                        type="button"
-                                        onClick={handleRedo}
-                                        disabled={!canRedo}
-                                        className={`px-3 sm:px-3.5 py-1.5 rounded-xl border transition-all text-xs sm:text-sm font-medium shadow-2xs flex items-center gap-1.5 ${canRedo
-                                            ? 'border-slate-200/90 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 cursor-pointer'
-                                            : 'border-slate-200/50 bg-slate-50 text-slate-300 cursor-not-allowed opacity-60'
-                                            }`}
-                                        title={canRedo ? 'Redo (Ctrl+Y)' : 'Nothing to redo'}
-                                        aria-label="Redo last change"
-                                    >
-                                        <Redo2 className={`w-4 h-4 flex-shrink-0 ${canRedo ? 'text-slate-600' : 'text-slate-300'}`} />
-                                        <span>Redo</span>
-                                    </button>
-                                </>
+                                <button
+                                    type="button"
+                                    onClick={handleAddRow}
+                                    className="px-3 sm:px-3.5 py-1.5 rounded-xl border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-700 transition-all text-xs sm:text-sm font-semibold shadow-2xs flex items-center gap-1.5 cursor-pointer"
+                                    title="Add a row at the end of the table"
+                                >
+                                    <Plus className="w-4 h-4 flex-shrink-0" />
+                                    <span>Add Row</span>
+                                </button>
                             )}
                         </div>
 
-                        {/* Right: Search activities + Zoom Controls */}
+                        {/* Right: Zoom Controls */}
                         <div className="flex items-center gap-2 sm:gap-2.5 w-full lg:w-auto justify-end flex-wrap">
-                            {/* Search activities input */}
-                            <div className="relative flex items-center">
-                                <Search className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
-                                <input
-                                    type="text"
-                                    value={searchQuery}
-                                    onChange={(e) => setSearchQuery(e.target.value)}
-                                    placeholder="Search activities..."
-                                    className="pl-9 pr-3.5 py-1.5 rounded-xl border border-slate-200/90 bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 w-40 sm:w-52 text-slate-700 placeholder:text-slate-400 shadow-2xs"
-                                />
-                            </div>
-
                             {/* Zoom Controls Pill */}
                             <div className="flex items-center rounded-xl border border-slate-200/90 bg-white overflow-hidden shadow-2xs divide-x divide-slate-200/80 text-xs sm:text-sm flex-shrink-0">
                                 <button
@@ -1056,33 +986,29 @@ export default function RequisitionSheetPage({ defaultTab }) {
                                 {isEventActive ? (
                                     <EventTestTable
                                         unit={currentTopic.unit}
+                                        requisition={sheetRequisition}
                                         formData={currentSheet.formData}
                                         rows={currentSheet.rows}
                                         onFormChange={handleFormChange}
                                         onRowChange={handleRowChange}
-                                        onAddRow={handleAddRow}
                                         onDeleteRow={handleDeleteRow}
-                                        searchQuery={searchQuery}
                                         approverName={sessionUserName}
                                         canApprove={canApproveRequisition}
                                         canAccept={!canApproveRequisition}
                                         readOnly={isCompletedReadOnly}
                                         receiverNames={receiverNames}
-                                        testingMethodFiles={testingMethodFiles}
-                                        supplierReportFiles={supplierReportFiles}
                                         showToast={showToast}
                                     />
                                 ) : (
                                     <GeneralTestTable
                                         sheetType="General Test"
                                         unit={currentTopic.unit}
+                                        requisition={sheetRequisition}
                                         formData={currentSheet.formData}
                                         rows={currentSheet.rows}
                                         onFormChange={handleFormChange}
                                         onRowChange={handleRowChange}
-                                        onAddRow={handleAddRow}
                                         onDeleteRow={handleDeleteRow}
-                                        searchQuery={searchQuery}
                                         hasCompanyHeader={false}
                                         approverName={sessionUserName}
                                         canApprove={canApproveRequisition}

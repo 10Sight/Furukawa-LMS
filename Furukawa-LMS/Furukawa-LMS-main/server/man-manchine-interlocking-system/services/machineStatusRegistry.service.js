@@ -407,6 +407,8 @@ class MachineStatusRegistry {
                         seconds_since_update: null,
                         status_changed_at: new Date(this._bootTimeMs).toISOString(),
                         status_duration_sec: Math.max(0, Math.floor((nowMs - this._bootTimeMs) / 1000)),
+                        server_uptime_sec: Math.max(0, Math.floor((nowMs - this._bootTimeMs) / 1000)),
+                        server_now_ms: nowMs,
                     };
                 }
 
@@ -423,6 +425,8 @@ class MachineStatusRegistry {
                     status,
                     status_changed_at: new Date(statusChangedAtMs).toISOString(),
                     status_duration_sec: Math.max(0, Math.floor((nowMs - statusChangedAtMs) / 1000)),
+                    server_uptime_sec: Math.max(0, Math.floor((nowMs - this._bootTimeMs) / 1000)),
+                    server_now_ms: nowMs,
                     pcs_per_hr: status === "POWER_OFF" ? 0 : clean.pcs_per_hr,
                     production_count_today: isSameProdDay ? clean.production_count_today : 0,
                     runtime_seconds_today: isSameProdDay ? clean.runtime_seconds_today : 0,

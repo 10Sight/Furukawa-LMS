@@ -65,18 +65,7 @@ export default function AutoCrimpingView({
   });
   const [sseConnected, setSseConnected] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const statusSinceRef = useRef(() => {
-    try {
-      const raw = localStorage.getItem('mmi_status_since_map');
-      const parsed = raw ? JSON.parse(raw) : {};
-      return new Map(Object.entries(parsed).map(([k, v]) => [Number(k), v]));
-    } catch {
-      return new Map();
-    }
-  });
-  if (typeof statusSinceRef.current === 'function') {
-    statusSinceRef.current = statusSinceRef.current();
-  }
+  const [snapshotReceivedMs, setSnapshotReceivedMs] = useState(() => Date.now());
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -107,6 +96,7 @@ export default function AutoCrimpingView({
       .then((records) => {
         if (active && Array.isArray(records)) {
           setLiveRecords(records);
+          setSnapshotReceivedMs(Date.now());
         }
       })
       .catch(() => {});
@@ -116,7 +106,10 @@ export default function AutoCrimpingView({
         if (active) setSseConnected(true);
       },
       onData: (records) => {
-        if (active) setLiveRecords(records);
+        if (active) {
+          setLiveRecords(records);
+          setSnapshotReceivedMs(Date.now());
+        }
       },
       onError: () => {
         if (active) setSseConnected(false);
@@ -124,6 +117,7 @@ export default function AutoCrimpingView({
           .then((records) => {
             if (active && Array.isArray(records)) {
               setLiveRecords(records);
+              setSnapshotReceivedMs(Date.now());
             }
           })
           .catch(() => {});
@@ -136,6 +130,7 @@ export default function AutoCrimpingView({
         .then((records) => {
           if (active && Array.isArray(records)) {
             setLiveRecords(records);
+            setSnapshotReceivedMs(Date.now());
           }
         })
         .catch(() => {});
@@ -162,6 +157,15 @@ export default function AutoCrimpingView({
     }
     return map;
   }, [dbDailyMachines]);
+
+  const serverUptimeSec = useMemo(() => {
+    for (const rec of liveRecords) {
+      if (Number.isFinite(Number(rec?.server_uptime_sec))) {
+        return Number(rec.server_uptime_sec);
+      }
+    }
+    return 0;
+  }, [liveRecords]);
 
   const machines = useMemo(() => {
     return Array.from({ length: 32 }, (_, i) => i + 1)
@@ -202,37 +206,10 @@ export default function AutoCrimpingView({
         const targetB = Number(db?.targetB ?? defaultTargets.B);
         const targetC = Number(db?.targetC ?? defaultTargets.C);
 
-        // Track when this machine entered its current status (prefers server status_changed_at, falls back to persisted client transition time)
-        const serverChangedMs = live?.status_changed_at ? Date.parse(live.status_changed_at) : NaN;
-        let statusSinceMs;
-        let changed = false;
-        if (Number.isFinite(serverChangedMs)) {
-          statusSinceMs = serverChangedMs;
-          const prev = statusSinceRef.current.get(num);
-          if (!prev || prev.statusKey !== statusKey || prev.sinceMs !== serverChangedMs) {
-            statusSinceRef.current.set(num, { statusKey, sinceMs: serverChangedMs });
-            changed = true;
-          }
-        } else {
-          const prev = statusSinceRef.current.get(num);
-          if (!prev || prev.statusKey !== statusKey) {
-            statusSinceMs = Date.now();
-            statusSinceRef.current.set(num, { statusKey, sinceMs: statusSinceMs });
-            changed = true;
-          } else {
-            statusSinceMs = prev.sinceMs;
-          }
-        }
-        if (changed) {
-          try {
-            localStorage.setItem(
-              'mmi_status_since_map',
-              JSON.stringify(Object.fromEntries(statusSinceRef.current.entries()))
-            );
-          } catch {
-            // ignore storage errors
-          }
-        }
+        // Use backend-computed duration so all users see the exact same synced timer
+        const baseDurationSec = Number.isFinite(Number(live?.status_duration_sec))
+          ? Math.max(0, Number(live.status_duration_sec))
+          : serverUptimeSec;
 
         return {
           num,
@@ -240,7 +217,7 @@ export default function AutoCrimpingView({
           model,
           isConnectedModel,
           statusKey,
-          statusSinceMs,
+          baseDurationSec,
           output,
           shiftA,
           shiftB,
@@ -251,7 +228,7 @@ export default function AutoCrimpingView({
           stateName,
         };
       });
-  }, [liveStatusMap, dbStatusMap, defaultTargets]);
+  }, [liveStatusMap, dbStatusMap, defaultTargets, serverUptimeSec]);
 
   const runningCount = machines.filter((m) => m.statusKey === 'RUNNING').length;
   const stopCount = machines.filter((m) => m.statusKey === 'IDLE').length;
@@ -320,14 +297,14 @@ export default function AutoCrimpingView({
             targetB,
             targetC,
             statusKey,
-            statusSinceMs,
+            baseDurationSec,
             stateName,
           } = machine;
           const theme = CARD_THEMES[statusKey];
-          const showDowntimeTimer = statusKey === 'IDLE' || statusKey === 'POWER_OFF';
-          const downtimeSec = showDowntimeTimer
-            ? Math.max(0, Math.floor((nowMs - (statusSinceMs || nowMs)) / 1000))
-            : 0;
+          const showDowntimeTimer =
+            isConnectedModel && (statusKey === 'IDLE' || statusKey === 'POWER_OFF');
+          const elapsedSinceSnapshotSec = Math.max(0, Math.floor((nowMs - snapshotReceivedMs) / 1000));
+          const downtimeSec = showDowntimeTimer ? baseDurationSec + elapsedSinceSnapshotSec : 0;
 
           return (
             <div

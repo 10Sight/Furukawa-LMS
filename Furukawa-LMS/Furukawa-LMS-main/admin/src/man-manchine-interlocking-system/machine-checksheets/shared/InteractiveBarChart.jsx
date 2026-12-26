@@ -20,11 +20,7 @@ function computeNiceMax(rawMax) {
 
 function formatAxisTick(val, integerOnly = false) {
   if (val === 0) return '0';
-  if (val >= 1000) {
-    const k = val / 1000;
-    return Number.isInteger(k) ? `${k}k` : `${k.toFixed(1)}k`;
-  }
-  return integerOnly ? String(Math.round(val)) : String(val);
+  return integerOnly ? Math.round(val).toLocaleString() : Number(val).toLocaleString();
 }
 
 /**
@@ -82,11 +78,11 @@ export function NativeBarChart({
       >
         {/* Y-Axis */}
         <div
-          className="w-12 shrink-0 flex flex-col justify-between items-end pr-2 text-xs font-semibold text-slate-500"
+          className="w-16 shrink-0 flex flex-col justify-between items-end pr-2 text-xs font-semibold text-slate-500"
           style={{ height: `${plotHeight}px`, marginTop: '24px' }}
         >
           {ticks.map((t, i) => (
-            <span key={i} className="leading-none -translate-y-1/2">
+            <span key={i} className="leading-none -translate-y-1/2 whitespace-nowrap">
               {formatAxisTick(t, integerYAxis)}
             </span>
           ))}
@@ -267,11 +263,11 @@ export function NativeGroupedBarChart({
       >
         {/* Y-Axis */}
         <div
-          className="w-12 shrink-0 flex flex-col justify-between items-end pr-2 text-xs font-semibold text-slate-500"
+          className="w-16 shrink-0 flex flex-col justify-between items-end pr-2 text-xs font-semibold text-slate-500"
           style={{ height: `${plotHeight}px`, marginTop: '24px' }}
         >
           {ticks.map((t, i) => (
-            <span key={i} className="leading-none -translate-y-1/2">
+            <span key={i} className="leading-none -translate-y-1/2 whitespace-nowrap">
               {formatAxisTick(t, true)}
             </span>
           ))}

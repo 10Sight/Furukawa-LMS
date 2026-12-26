@@ -1,12 +1,15 @@
-import { useState } from 'react';
-import { ArrowLeft, FolderPlus, Plus, Search } from 'lucide-react';
-import FolderCard from './machine-lab/FolderCard';
+import { useMemo, useState } from 'react';
+import { FolderPlus, LayoutGrid, Plus, Search } from 'lucide-react';
+import PillTabs from './PillTabs';
+import CardActions from './machine-lab/CardActions';
 import FolderFormModal from './machine-lab/FolderFormModal';
 import MachineCard from './machine-lab/MachineCard';
 import MachineDetailModal from './machine-lab/MachineDetailModal';
 import MachineFormModal from './machine-lab/MachineFormModal';
+import { getFolderTheme } from './machine-lab/folderTheme';
 import {
     ALL_UNITS,
+    indexMachines,
     loadMachineLab,
     removeFolder,
     removeMachine,
@@ -15,15 +18,17 @@ import {
     unitKey,
 } from './machine-lab/machineLabStore';
 
+const ALL_TAB = 'all';
 const MACHINE_GRID = 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3';
 
 /**
- * QA Lab — Machine Lab. Shows machine folders first; opening a folder lists its machines.
+ * QA Lab — Machine Lab. One sub tab for all machines, then one per folder.
+ * New machines are saved under `machineUnit`, the unit of the logged-in user.
  * Data is kept in this browser only (see machineLabStore.js).
  */
-export default function MachineLabView({ units, selectedUnit, showToast }) {
+export default function MachineLabView({ units, selectedUnit, machineUnit, showToast }) {
     const [data, setData] = useState(loadMachineLab);
-    const [activeFolderId, setActiveFolderId] = useState(null);
+    const [activeTabId, setActiveTabId] = useState(ALL_TAB);
     const [searchQuery, setSearchQuery] = useState('');
     const [detailId, setDetailId] = useState(null);
     const [machineForm, setMachineForm] = useState(null); // { machine } when open
@@ -31,29 +36,31 @@ export default function MachineLabView({ units, selectedUnit, showToast }) {
 
     const { folders, machines } = data;
     const unitFilter = selectedUnit || ALL_UNITS;
-    const isAllUnits = unitFilter === ALL_UNITS;
-    const activeFolder = folders.find((f) => f.id === activeFolderId) || null;
+    const query = searchQuery.trim();
+
+    const folderById = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders]);
+    const matches = useMemo(
+        () => indexMachines(machines, { unit: unitFilter, search: searchQuery }),
+        [machines, unitFilter, searchQuery]
+    );
+
+    const activeFolder = folderById.get(activeTabId) || null;
+    const visibleMachines = activeFolder ? matches.byFolder.get(activeFolder.id) || [] : matches.all;
     const detailMachine = machines.find((m) => m.id === detailId) || null;
-    const query = searchQuery.trim().toLowerCase();
+
+    const tabs = [
+        { id: ALL_TAB, label: 'All', Icon: LayoutGrid, count: matches.all.length },
+        ...folders.map((f) => ({
+            id: f.id,
+            label: f.name,
+            Icon: getFolderTheme(f.id).Icon,
+            count: matches.byFolder.get(f.id)?.length || 0,
+        })),
+    ];
 
     const unitLabel = (unit) => units.find((u) => unitKey(u) === unitKey(unit)) || unit;
-    const folderName = (id) => folders.find((f) => f.id === id)?.name || '';
-    const matchesQuery = (m) =>
-        m.name.toLowerCase().includes(query) || String(m.code || '').toLowerCase().includes(query);
-
-    const unitMachines = isAllUnits
-        ? machines
-        : machines.filter((m) => unitKey(m.unit) === unitKey(unitFilter));
-    const matchedMachines = query ? unitMachines.filter(matchesQuery) : unitMachines;
-    const machinesIn = (list, folderId) => list.filter((m) => m.folderId === folderId);
-
-    const visibleFolders = query
-        ? folders.filter(
-            (f) => f.name.toLowerCase().includes(query) || machinesIn(matchedMachines, f.id).length > 0
-        )
-        : folders;
-    const folderMachines = activeFolder ? machinesIn(matchedMachines, activeFolder.id) : [];
-    const unitSuffix = isAllUnits ? '' : ` for ${unitFilter}`;
+    const folderName = (id) => folderById.get(id)?.name || '';
+    const place = `${activeFolder ? ` in ${activeFolder.name}` : ''}${unitFilter === ALL_UNITS ? '' : ` for ${unitFilter}`}`;
 
     /** Runs a store change; tells the user when the browser could not save it. */
     const runSave = (action) => {
@@ -61,14 +68,10 @@ export default function MachineLabView({ units, selectedUnit, showToast }) {
             return action();
         } catch (err) {
             console.warn('[MachineLab] Save failed:', err);
-            showToast?.('Could not save. Browser storage is full or blocked.');
+            // An alert, because a toast would be hidden behind the open dialog
+            window.alert('Could not save. Browser storage is full or blocked.');
             return null;
         }
-    };
-
-    const openFolder = (id) => {
-        setActiveFolderId(id);
-        setSearchQuery('');
     };
 
     const handleSaveMachine = (values) => {
@@ -103,7 +106,7 @@ export default function MachineLabView({ units, selectedUnit, showToast }) {
 
     const handleDeleteFolder = (folder) => {
         // Checked across all units, on the latest saved data
-        const count = machinesIn(loadMachineLab().machines, folder.id).length;
+        const count = loadMachineLab().machines.filter((m) => m.folderId === folder.id).length;
         if (count > 0) {
             showToast?.(
                 `"${folder.name}" still has ${count} ${count === 1 ? 'machine' : 'machines'} across all units. Move or delete them first.`
@@ -114,15 +117,16 @@ export default function MachineLabView({ units, selectedUnit, showToast }) {
         const next = runSave(() => removeFolder(folder.id));
         if (!next) return;
         setData(next);
+        setActiveTabId(ALL_TAB);
         showToast?.(`Deleted folder "${folder.name}".`);
     };
 
-    const renderMachine = (machine, showFolder) => (
+    const renderMachine = (machine) => (
         <MachineCard
             key={machine.id}
             machine={machine}
             unitLabel={unitLabel(machine.unit)}
-            folderName={showFolder ? folderName(machine.folderId) : ''}
+            folderName={activeFolder ? '' : folderName(machine.folderId)}
             onOpen={() => setDetailId(machine.id)}
             onEdit={() => setMachineForm({ machine })}
             onDelete={() => handleDeleteMachine(machine)}
@@ -131,6 +135,24 @@ export default function MachineLabView({ units, selectedUnit, showToast }) {
 
     return (
         <div className="flex flex-col gap-3">
+            {/* Sub tabs: All, then every folder. Custom folders can be edited or deleted while open */}
+            <div className="flex items-center gap-2 min-w-0">
+                <PillTabs
+                    size="sm"
+                    tabs={tabs}
+                    activeId={activeFolder?.id || ALL_TAB}
+                    ariaLabel="Machine Lab Folders"
+                    onSelect={(tab) => setActiveTabId(tab.id)}
+                />
+                {activeFolder && !activeFolder.isDefault && (
+                    <CardActions
+                        name={`folder ${activeFolder.name}`}
+                        onEdit={() => setFolderForm({ folder: activeFolder })}
+                        onDelete={() => handleDeleteFolder(activeFolder)}
+                    />
+                )}
+            </div>
+
             {/* Search and add actions */}
             <div className="flex pt-1 pb-2.5 border-b border-slate-100">
                 <div className="flex flex-wrap items-center gap-2 w-full">
@@ -141,7 +163,7 @@ export default function MachineLabView({ units, selectedUnit, showToast }) {
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             aria-label="Search Machine Lab"
-                            placeholder={activeFolder ? `Search in ${activeFolder.name}...` : 'Search folders, machine name or code...'}
+                            placeholder={activeFolder ? `Search in ${activeFolder.name}...` : 'Search machine name or code...'}
                             className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-xs sm:text-sm text-slate-800 transition-all placeholder:text-slate-400"
                         />
                         {searchQuery && (
@@ -155,16 +177,14 @@ export default function MachineLabView({ units, selectedUnit, showToast }) {
                             </button>
                         )}
                     </div>
-                    {!activeFolder && (
-                        <button
-                            type="button"
-                            onClick={() => setFolderForm({ folder: null })}
-                            className="flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap"
-                        >
-                            <FolderPlus className="w-4 h-4 flex-shrink-0" />
-                            <span>New Folder</span>
-                        </button>
-                    )}
+                    <button
+                        type="button"
+                        onClick={() => setFolderForm({ folder: null })}
+                        className="flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap"
+                    >
+                        <FolderPlus className="w-4 h-4 flex-shrink-0" />
+                        <span>New Folder</span>
+                    </button>
                     <button
                         type="button"
                         id="machine-lab-add-btn"
@@ -177,100 +197,22 @@ export default function MachineLabView({ units, selectedUnit, showToast }) {
                 </div>
             </div>
 
-            {activeFolder ? (
-                <>
-                    {/* Back button and folder switcher */}
-                    <div className="flex flex-wrap items-center gap-2">
+            {visibleMachines.length > 0 ? (
+                <div className={MACHINE_GRID}>{visibleMachines.map(renderMachine)}</div>
+            ) : (
+                <div className="border border-slate-200/80 rounded-2xl bg-slate-50/50 py-14 px-6 text-center text-sm text-slate-500">
+                    <p>{query ? `No machines${place} match "${query}".` : `No machines${place} yet.`}</p>
+                    {!query && (
                         <button
                             type="button"
-                            onClick={() => openFolder(null)}
-                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                            onClick={() => setMachineForm({ machine: null })}
+                            className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 text-xs font-semibold cursor-pointer"
                         >
-                            <ArrowLeft className="w-3.5 h-3.5" />
-                            All Folders
+                            <Plus className="w-4 h-4" />
+                            {activeFolder ? `Add to ${activeFolder.name}` : 'Add Machine'}
                         </button>
-                        {folders.map((f) => {
-                            const isActive = f.id === activeFolder.id;
-                            return (
-                                <button
-                                    key={f.id}
-                                    type="button"
-                                    onClick={() => openFolder(f.id)}
-                                    aria-current={isActive ? 'true' : undefined}
-                                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
-                                        isActive
-                                            ? 'bg-[#2563EB] border-blue-600 text-white'
-                                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                                    }`}
-                                >
-                                    {f.name} ({machinesIn(unitMachines, f.id).length})
-                                </button>
-                            );
-                        })}
-                    </div>
-
-                    {folderMachines.length > 0 ? (
-                        <div className={MACHINE_GRID}>{folderMachines.map((m) => renderMachine(m, false))}</div>
-                    ) : (
-                        <div className="border border-slate-200/80 rounded-2xl bg-slate-50/50 py-14 px-6 text-center text-sm text-slate-500">
-                            <p>
-                                {query
-                                    ? `No machines in ${activeFolder.name} match "${searchQuery.trim()}"${unitSuffix}.`
-                                    : `No machines in ${activeFolder.name}${unitSuffix} yet.`}
-                            </p>
-                            {!query && (
-                                <button
-                                    type="button"
-                                    onClick={() => setMachineForm({ machine: null })}
-                                    className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 text-xs font-semibold cursor-pointer"
-                                >
-                                    <Plus className="w-4 h-4" />
-                                    Add to {activeFolder.name}
-                                </button>
-                            )}
-                        </div>
                     )}
-                </>
-            ) : (
-                <>
-                    {visibleFolders.length > 0 ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                            {visibleFolders.map((folder) => {
-                                const inFolder = machinesIn(unitMachines, folder.id);
-                                const unitCounts = isAllUnits
-                                    ? units
-                                        .map((u) => [u, inFolder.filter((m) => unitKey(m.unit) === unitKey(u)).length])
-                                        .filter(([, count]) => count > 0)
-                                    : [];
-                                return (
-                                    <FolderCard
-                                        key={folder.id}
-                                        folder={folder}
-                                        machines={inFolder}
-                                        unitCounts={unitCounts}
-                                        matchCount={query ? machinesIn(matchedMachines, folder.id).length : 0}
-                                        onOpen={() => openFolder(folder.id)}
-                                        onEdit={() => setFolderForm({ folder })}
-                                        onDelete={() => handleDeleteFolder(folder)}
-                                    />
-                                );
-                            })}
-                        </div>
-                    ) : (
-                        <div className="border border-slate-200/80 rounded-2xl bg-slate-50/50 py-14 px-6 text-center text-sm text-slate-500">
-                            {`No folders or machines match "${searchQuery.trim()}"${unitSuffix}.`}
-                        </div>
-                    )}
-
-                    {query && matchedMachines.length > 0 && (
-                        <>
-                            <h3 className="text-sm font-bold text-slate-800 pt-2">
-                                Matching Machines ({matchedMachines.length})
-                            </h3>
-                            <div className={MACHINE_GRID}>{matchedMachines.map((m) => renderMachine(m, true))}</div>
-                        </>
-                    )}
-                </>
+                </div>
             )}
 
             {detailMachine && (
@@ -292,9 +234,9 @@ export default function MachineLabView({ units, selectedUnit, showToast }) {
                     machine={machineForm.machine}
                     machines={machines}
                     folders={folders}
-                    units={units}
+                    unit={machineForm.machine?.unit || machineUnit}
+                    unitLabel={unitLabel(machineForm.machine?.unit || machineUnit)}
                     defaultFolderId={activeFolder?.id}
-                    defaultUnit={isAllUnits ? units[0] : unitFilter}
                     onCreateFolder={persistFolder}
                     onSubmit={handleSaveMachine}
                     onClose={() => setMachineForm(null)}
@@ -306,7 +248,10 @@ export default function MachineLabView({ units, selectedUnit, showToast }) {
                     folder={folderForm.folder}
                     folders={folders}
                     onSubmit={(values) => {
-                        if (persistFolder(values, folderForm.folder?.id)) setFolderForm(null);
+                        const savedId = persistFolder(values, folderForm.folder?.id);
+                        if (!savedId) return;
+                        setFolderForm(null);
+                        setActiveTabId(savedId);
                     }}
                     onClose={() => setFolderForm(null)}
                 />

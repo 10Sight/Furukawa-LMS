@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import MachineLabModal, { ModalFormActions, fieldInputClass, fieldLabelClass } from './MachineLabModal';
+import QALabModal, { ModalFormActions, fieldInputClass, fieldLabelClass } from '../QALabModal';
 import { normalizeCode, suggestCodePrefix } from './machineLabStore';
 
 /** Create a folder, or edit one when `folder` is given. */
@@ -34,7 +34,7 @@ export default function FolderFormModal({ folder, folders, onSubmit, onClose }) 
     };
 
     return (
-        <MachineLabModal
+        <QALabModal
             title={folder ? 'Edit Folder' : 'New Folder'}
             subtitle="Folders group machines in QA Machine Lab"
             onClose={onClose}
@@ -84,6 +84,6 @@ export default function FolderFormModal({ folder, folders, onSubmit, onClose }) 
                 </div>
                 <ModalFormActions submitLabel={folder ? 'Save Changes' : 'Create Folder'} onCancel={onClose} />
             </form>
-        </MachineLabModal>
+        </QALabModal>
     );
 }

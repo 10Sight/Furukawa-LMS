@@ -3,8 +3,6 @@ import DateRangePicker from '../../components/requisition/DateRangePicker';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import Navbar from '../../components/requisition/Navbar';
-import Sidebar from '../../components/requisition/Sidebar';
 import requisitionApi from '../../utils/requisition/requisitionApi';
 import {
     loadStoredTopics,
@@ -19,17 +17,18 @@ import SupplierTestReportView from '../../components/requisition/SupplierTestRep
 import MachineLabView from '../../components/requisition/MachineLabView';
 import PillTabs from '../../components/requisition/PillTabs';
 import UnitSelect from '../../components/requisition/UnitSelect';
+import RequisitionFormModal from '../../components/requisition/RequisitionFormModal';
+import { getUserCode, getUserDepartmentAndSection, getUserDisplayName } from '../../utils/requisition/userProfile';
+import { isSuperAdminUser } from '@/constants/navigation/pageRegistry.js';
 import { useGetUnitOptionsQuery } from '@/services/api/UnitApi.js';
 import { usePrivileges } from '../../hooks/usePrivileges.jsx';
 import {
     Building2,
     Calendar,
-    ChevronDown,
     ClipboardList,
     Cpu,
     Plus,
     Search,
-    Check,
     CheckCircle2,
     Edit3,
     Trash2,
@@ -40,7 +39,7 @@ import {
     FlaskConical,
     FileCheck2,
     Lock,
-    Eye
+    Eye,
 } from 'lucide-react';
 
 // Used only while the units table cannot be read
@@ -52,80 +51,6 @@ const QA_LAB_PAGES = [
     { id: 'supplier-report', label: 'Supplier Inspection Report', Icon: FileCheck2, domId: 'nav-supplier-report-btn' },
     { id: 'machine-lab', label: 'Machine Lab', Icon: Cpu, domId: 'nav-machine-lab-btn' },
 ];
-
-/**
- * Custom select dropdown that always opens downward (lower side) with vertical & horizontal scrollbars.
- */
-function DownwardDropdown({ value, onChange, options = [], placeholder, disabled = false }) {
-    const [open, setOpen] = useState(false);
-    const containerRef = useRef(null);
-
-    useEffect(() => {
-        if (!open) return;
-        const handleOutside = (e) => {
-            if (containerRef.current && !containerRef.current.contains(e.target)) {
-                setOpen(false);
-            }
-        };
-        document.addEventListener('mousedown', handleOutside);
-        return () => document.removeEventListener('mousedown', handleOutside);
-    }, [open]);
-
-    useEffect(() => {
-        if (disabled) setOpen(false);
-    }, [disabled]);
-
-    const selected = options.find((opt) => opt.value === value);
-
-    return (
-        <div ref={containerRef} className="relative">
-            <button
-                type="button"
-                disabled={disabled}
-                onClick={() => !disabled && setOpen((prev) => !prev)}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white text-slate-800 disabled:bg-slate-50 disabled:text-slate-400 cursor-pointer disabled:cursor-not-allowed flex items-center justify-between gap-2 text-left"
-            >
-                <span className={`truncate ${selected ? 'text-slate-800' : 'text-slate-400'}`}>
-                    {selected ? selected.label : placeholder}
-                </span>
-                <ChevronDown
-                    className={`w-4 h-4 text-slate-400 flex-shrink-0 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
-                />
-            </button>
-
-            {open && !disabled && (
-                <div className="absolute top-full left-0 right-0 mt-1.5 z-50 bg-white rounded-xl border border-slate-200 shadow-lg max-h-48 overflow-y-auto overflow-x-auto py-1">
-                    {options.length === 0 ? (
-                        <div className="px-3.5 py-2 text-xs text-slate-400 whitespace-nowrap">
-                            {placeholder}
-                        </div>
-                    ) : (
-                        options.map((opt) => {
-                            const isSelected = opt.value === value;
-                            return (
-                                <button
-                                    key={opt.key || opt.value}
-                                    type="button"
-                                    onClick={() => {
-                                        onChange(opt.value);
-                                        setOpen(false);
-                                    }}
-                                    className={`w-max min-w-full text-left px-3.5 py-2 text-sm flex items-center justify-between gap-3 whitespace-nowrap transition-colors cursor-pointer ${isSelected
-                                        ? 'bg-blue-50/80 text-blue-700 font-semibold'
-                                        : 'text-slate-700 hover:bg-slate-50'
-                                        }`}
-                                >
-                                    <span>{opt.label}</span>
-                                    {isSelected && <Check className="w-4 h-4 text-blue-600 flex-shrink-0" />}
-                                </button>
-                            );
-                        })
-                    )}
-                </div>
-            )}
-        </div>
-    );
-}
 
 function isBrowserReload() {
     try {
@@ -144,16 +69,12 @@ function isBrowserReload() {
     return false;
 }
 
-export default function DashboardPage({ embeddedInCms = false }) {
+export default function DashboardPage() {
     const navigate = useNavigate();
     const location = useLocation();
     const requisitionBasePath = location.pathname.startsWith('/portal') ? '/portal/requisition' : '/cms/requisition';
 
-    // 1. Sidebar collapse state & mobile drawer state
-    const [collapsed, setCollapsed] = useState(false);
-    const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-
-    // 2. Unit dropdown, filled from the units table (SuperAdmin: all active units, others: their own)
+    // 1. Unit dropdown, filled from the units table (SuperAdmin: all active units, others: their own)
     const [selectedUnit, setSelectedUnit] = useState('Bawal');
     const [loading, setLoading] = useState(false);
     const { data: unitOptionsRes } = useGetUnitOptionsQuery();
@@ -381,6 +302,13 @@ export default function DashboardPage({ embeddedInCms = false }) {
 
     // Authenticated logged-in user details & role-based approval authority
     const authUser = useSelector((state) => state.auth?.user);
+    // New lab machines get the user's own unit. A SuperAdmin has none, so the unit being viewed
+    // is used, or the default unit while viewing All Units.
+    const ownUnit = isSuperAdminUser(authUser) ? '' : authUser?.unitName;
+    const machineUnit = ownUnit
+        || (selectedUnit && selectedUnit !== 'All Units' ? selectedUnit : '')
+        || unitOptionsRes?.data?.find((u) => u.isDefault)?.name
+        || unitNames[0];
     const { hasPrivilege } = usePrivileges();
     const canManageApprovals = useMemo(
         () => hasRequisitionAdminAuthority(authUser) || hasPrivilege('requisition:approve'),
@@ -393,18 +321,12 @@ export default function DashboardPage({ embeddedInCms = false }) {
     const effectiveShowRequestPages = showChecksheetSubPages && effectiveSubPage === 'Request';
     const isReadOnlyCompleteView = effectiveShowRequestPages && effectiveRequestStage === 'Complete';
     const currentUserName = useMemo(() => {
-        if (authUser && (authUser.name || authUser.username)) {
-            const emp = authUser.empCode || authUser.employeeId || authUser.empId || authUser.id || '';
-            const name = authUser.name || authUser.username;
-            return emp ? `${name} (${emp})` : name;
-        }
+        const sessionName = getUserDisplayName(authUser);
+        if (sessionName) return sessionName;
         try {
             const raw = sessionStorage.getItem('user') || localStorage.getItem('user') || localStorage.getItem('auth_user');
             if (raw) {
-                const u = JSON.parse(raw);
-                const emp = u.empCode || u.employeeId || u.empId || u.id || '';
-                const name = u.name || u.username || 'User';
-                return emp ? `${name} (${emp})` : name;
+                return getUserDisplayName(JSON.parse(raw)) || 'User';
             }
         } catch { }
         return 'Authorized User';
@@ -412,13 +334,12 @@ export default function DashboardPage({ embeddedInCms = false }) {
 
     const currentUserId = useMemo(() => {
         if (authUser) {
-            return authUser.empCode || authUser.employeeId || authUser.empId || authUser.id || 'USER';
+            return getUserCode(authUser) || 'USER';
         }
         try {
             const raw = sessionStorage.getItem('user') || localStorage.getItem('user') || localStorage.getItem('auth_user');
             if (raw) {
-                const u = JSON.parse(raw);
-                return u.empCode || u.employeeId || u.empId || u.id || 'USER';
+                return getUserCode(JSON.parse(raw)) || 'USER';
             }
         } catch { }
         return 'USER';
@@ -449,93 +370,22 @@ export default function DashboardPage({ embeddedInCms = false }) {
         loadMasterDepts();
     }, [loadMasterDepts]);
 
-    // 7. Add Requisition Modal state
+    // 7. Add / Edit Requisition dialogs. A new requisition gets its creator's department and section
     const [addModalOpen, setAddModalOpen] = useState(false);
-    const [newTopicName, setNewTopicName] = useState('');
-    const [newDescription, setNewDescription] = useState('');
-    const [newDepartment, setNewDepartment] = useState('');
-    const [newSection, setNewSection] = useState('');
+    const [editingItem, setEditingItem] = useState(null);
     const newCreatedBy = currentUserName;
     const newCreatedId = currentUserId;
-
-    // Helper to filter sections strictly by selected Department (matching ID or name)
-    const getSectionsForDepartment = useCallback((departmentValue) => {
-        if (!departmentValue || !departmentValue.trim()) return [];
-        const deptNorm = departmentValue.trim().toLowerCase();
-        const matched = departmentsList.find(
-            (d) =>
-                (d.name && d.name.trim().toLowerCase() === deptNorm) ||
-                (d.uniCode && d.uniCode.trim().toLowerCase() === deptNorm) ||
-                `${d.id}` === `${departmentValue}`
-        );
-        return sectionsList.filter((s) => {
-            if (matched && (`${s.departmentId}` === `${matched.id}` || `${s.department_id}` === `${matched.id}`)) {
-                return true;
-            }
-            const secDeptName = (s.departmentName || s.department || '').trim().toLowerCase();
-            return secDeptName && secDeptName === deptNorm;
-        });
-    }, [departmentsList, sectionsList]);
-
-    // Ensure sections are loaded from backend DB whenever a department is chosen in Add or Edit modal
-    const ensureSectionsLoadedForDepartment = useCallback(async (departmentValue) => {
-        if (!departmentValue || !departmentValue.trim()) return;
-        const deptNorm = departmentValue.trim().toLowerCase();
-        const matched = departmentsList.find(
-            (d) =>
-                (d.name && d.name.trim().toLowerCase() === deptNorm) ||
-                (d.uniCode && d.uniCode.trim().toLowerCase() === deptNorm) ||
-                `${d.id}` === `${departmentValue}`
-        );
-        if (!matched?.id) return;
-
-        const alreadyHas = sectionsList.some(
-            (s) => `${s.departmentId}` === `${matched.id}` || `${s.department_id}` === `${matched.id}`
-        );
-        if (alreadyHas) return;
-
-        try {
-            const deptSections = await requisitionApi.getSections(matched.id);
-            if (Array.isArray(deptSections) && deptSections.length > 0) {
-                setSectionsList((prev) => {
-                    const existingKeys = new Set(prev.map((s) => `${s.id || s.name}-${s.departmentId || ''}`));
-                    const additions = deptSections.filter(
-                        (s) => !existingKeys.has(`${s.id || s.name}-${s.departmentId || ''}`)
-                    );
-                    return additions.length > 0 ? [...prev, ...additions] : prev;
-                });
-            }
-        } catch {
-            // Keep existing list on network fallback
-        }
-    }, [departmentsList, sectionsList]);
-
-    // Filter sections dynamically based on selected Department for Add Modal
-    const filteredNewSections = useMemo(
-        () => getSectionsForDepartment(newDepartment),
-        [getSectionsForDepartment, newDepartment]
+    const creator = useMemo(
+        () => getUserDepartmentAndSection(authUser, departmentsList, sectionsList),
+        [authUser, departmentsList, sectionsList]
     );
 
-    // 7b. Edit Requisition Modal state
-    const [editModalOpen, setEditModalOpen] = useState(false);
-    const [editingItem, setEditingItem] = useState(null);
-    const [editTopicName, setEditTopicName] = useState('');
-    const [editDescription, setEditDescription] = useState('');
-    const [editDepartment, setEditDepartment] = useState('');
-    const [editSection, setEditSection] = useState('');
-
-    // Retry loading Departments/Sections when Create or Edit modal opens if lists are still empty
+    // Retry the master lists when the dialog opens if they could not be loaded before
     useEffect(() => {
-        if ((addModalOpen || editModalOpen) && (departmentsList.length === 0 || sectionsList.length === 0)) {
+        if (addModalOpen && (departmentsList.length === 0 || sectionsList.length === 0)) {
             loadMasterDepts();
         }
-    }, [addModalOpen, editModalOpen, departmentsList.length, sectionsList.length, loadMasterDepts]);
-
-    // Filter sections dynamically based on selected Department for Edit Modal
-    const filteredEditSections = useMemo(
-        () => getSectionsForDepartment(editDepartment),
-        [getSectionsForDepartment, editDepartment]
-    );
+    }, [addModalOpen, departmentsList.length, sectionsList.length, loadMasterDepts]);
 
     // 8. Date Range Selector / Filter state for Table Page
     const [startDateFilter, setStartDateFilter] = useState('');
@@ -629,21 +479,7 @@ export default function DashboardPage({ embeddedInCms = false }) {
     };
 
     // Handle adding a new Requisition item and opening its checksheet
-    const handleCreateTopic = async (e) => {
-        e.preventDefault();
-        if (!newTopicName.trim()) {
-            showToast('Please enter Requisition Details.');
-            return;
-        }
-        if (!newDepartment.trim()) {
-            showToast('Please select a Department.');
-            return;
-        }
-        if (!newSection.trim()) {
-            showToast('Please select a Section.');
-            return;
-        }
-
+    const handleCreateTopic = async ({ name, description }) => {
         const targetType = activeTab === 'Event Test Requisition'
             ? 'Event Test Requisition'
             : 'General Test Requisition';
@@ -662,7 +498,7 @@ export default function DashboardPage({ embeddedInCms = false }) {
             ...(blankSheets[sheetKey]?.formData || {}),
             date: isoDate,
             time: timeStr,
-            deptt: newDepartment.trim(),
+            deptt: creator.department,
             requestBy: newCreatedBy,
             requestedName: newCreatedBy,
             ...(isEventType ? { newDevelopment: true } : {}),
@@ -675,13 +511,13 @@ export default function DashboardPage({ embeddedInCms = false }) {
         };
 
         const payload = {
-            requisitionName: newTopicName.trim(),
-            requisition_name: newTopicName.trim(),
-            topic: newTopicName.trim(),
+            requisitionName: name,
+            requisition_name: name,
+            topic: name,
             requisitionType: targetType,
-            description: newDescription.trim() || newTopicName.trim(),
-            department: newDepartment.trim(),
-            section: newSection.trim(),
+            description,
+            department: creator.department,
+            section: creator.section,
             plant: unit,
             plantName: unit,
             plant_name: unit,
@@ -752,10 +588,6 @@ export default function DashboardPage({ embeddedInCms = false }) {
         setStatusByTab((prev) => ({ ...prev, [targetType]: 'Pending' }));
 
         setAddModalOpen(false);
-        setNewTopicName('');
-        setNewDescription('');
-        setNewDepartment('');
-        setNewSection('');
 
         navigate(`${requisitionBasePath}/topic/${createdRecord.id}`, {
             state: {
@@ -778,41 +610,15 @@ export default function DashboardPage({ embeddedInCms = false }) {
             return;
         }
         setEditingItem(item);
-        setEditTopicName(item.topic || item.requisitionName || item.requisition_name || '');
-        setEditDescription(item.description || '');
-        const dept = item.department ||
-            item.sheets?.['General Test']?.formData?.deptt ||
-            item.sheets?.['Event Test']?.formData?.deptt ||
-            item.sheets?.['Sheet 1']?.formData?.deptt ||
-            item.sheets?.['Sheet 3']?.formData?.deptt || '';
-        setEditDepartment(dept);
-        setEditSection(item.section || '');
-        setEditModalOpen(true);
     };
 
     // Save edited Requisition row
-    const handleSaveEdit = async (e) => {
-        e.preventDefault();
-        if (!editTopicName.trim()) {
-            showToast('Please enter Requisition Details.');
-            return;
-        }
-        if (!editDepartment.trim()) {
-            showToast('Please select a Department.');
-            return;
-        }
-        if (!editSection.trim()) {
-            showToast('Please select a Section.');
-            return;
-        }
-
+    const handleSaveEdit = async ({ name, description }) => {
         const payload = {
-            requisitionName: editTopicName.trim(),
-            requisition_name: editTopicName.trim(),
-            topic: editTopicName.trim(),
-            description: editDescription.trim() || editTopicName.trim(),
-            department: editDepartment.trim(),
-            section: editSection.trim(),
+            requisitionName: name,
+            requisition_name: name,
+            topic: name,
+            description,
         };
 
         try {
@@ -821,7 +627,7 @@ export default function DashboardPage({ embeddedInCms = false }) {
             } else {
                 await requisitionApi.updateEventTest(editingItem.id, payload);
             }
-            showToast(`Updated "${editTopicName.trim()}" successfully!`);
+            showToast(`Updated "${name}" successfully!`);
             fetchTopics();
         } catch (err) {
             console.error('Failed to update requisition via API:', err);
@@ -836,10 +642,9 @@ export default function DashboardPage({ embeddedInCms = false }) {
             });
             setTopics(updated);
             saveStoredTopics(updated);
-            showToast(`Updated "${editTopicName.trim()}" (saved locally)`);
+            showToast(`Updated "${name}" (saved locally)`);
         }
 
-        setEditModalOpen(false);
         setEditingItem(null);
     };
 
@@ -922,33 +727,9 @@ export default function DashboardPage({ embeddedInCms = false }) {
     };
 
     return (
-        <div className={`${embeddedInCms ? 'min-h-[calc(100vh-110px)]' : 'min-h-screen bg-[#F1F3F5]'} text-black`}>
-            {/* Sidebar (only in standalone mode) */}
-            {!embeddedInCms && (
-                <Sidebar
-                    collapsed={collapsed}
-                    setCollapsed={setCollapsed}
-                    mobileOpen={mobileSidebarOpen}
-                    setMobileOpen={setMobileSidebarOpen}
-                />
-            )}
-
+        <div className="min-h-[calc(100vh-110px)] text-black">
             {/* Main column */}
-            <div
-                className={`flex flex-col ${embeddedInCms ? '' : 'min-h-screen transition-all duration-300 ' + (collapsed ? 'md:ml-20' : 'md:ml-64')}`}
-            >
-                {/* Navbar (only in standalone mode) */}
-                {!embeddedInCms && (
-                    <Navbar
-                        collapsed={collapsed}
-                        onExport={() => window.print()}
-                        activeSheetTopic="REQUISITION"
-                        onBackToPDCA={() => { }}
-                        onBackToRequisition={() => { }}
-                        onToggleMobileSidebar={() => setMobileSidebarOpen((prev) => !prev)}
-                    />
-                )}
-
+            <div className="flex flex-col">
                 {/* Content Area with compact padding to minimize scrolling */}
                 <main className="flex-1 min-w-0 p-2 sm:p-4 bg-[#F8FAFC]">
                     {/* Toast Notification */}
@@ -1009,6 +790,7 @@ export default function DashboardPage({ embeddedInCms = false }) {
                             <MachineLabView
                                 units={unitNames}
                                 selectedUnit={selectedUnit}
+                                machineUnit={machineUnit}
                                 showToast={showToast}
                             />
                         ) : !requisitionWorkspaceOpen ? (
@@ -1179,13 +961,7 @@ export default function DashboardPage({ embeddedInCms = false }) {
                                         {!isReadOnlyCompleteView && (
                                             <button
                                                 type="button"
-                                                onClick={() => {
-                                                    setNewTopicName('');
-                                                    setNewDescription('');
-                                                    setNewDepartment('');
-                                                    setNewSection('');
-                                                    setAddModalOpen(true);
-                                                }}
+                                                onClick={() => setAddModalOpen(true)}
                                                 className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold transition-all shadow-sm shadow-blue-500/25 cursor-pointer"
                                                 title="Add New Requisition"
                                             >
@@ -1549,246 +1325,21 @@ export default function DashboardPage({ embeddedInCms = false }) {
                 </main>
             </div>
 
-            {/* Edit Requisition Modal */}
-            {editModalOpen && editingItem && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-150">
-                    <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg overflow-visible my-auto">
-                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-                            <div>
-                                <h3 className="text-base font-bold text-slate-900">
-                                    Edit Requisition
-                                </h3>
-                                <p className="text-xs text-slate-400 mt-0.5">
-                                    Update details for record: <span className="font-semibold text-slate-700">{editingItem.topic}</span>
-                                </p>
-                            </div>
-                            <button
-                                onClick={() => {
-                                    setEditModalOpen(false);
-                                    setEditingItem(null);
-                                }}
-                                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition-colors"
-                            >
-                                <X className="w-5 h-5" />
-                            </button>
-                        </div>
-                        <form onSubmit={handleSaveEdit} className="p-6 space-y-4">
-                            <div>
-                                <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-                                    Requisition Details *
-                                </label>
-                                <input
-                                    type="text"
-                                    required
-                                    value={editTopicName}
-                                    onChange={(e) => setEditTopicName(e.target.value)}
-                                    placeholder="Enter Requisition Details"
-                                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-                                />
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                                <div>
-                                    <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-                                        Department *
-                                    </label>
-                                    <DownwardDropdown
-                                        value={editDepartment}
-                                        onChange={(val) => {
-                                            setEditDepartment(val);
-                                            setEditSection('');
-                                            ensureSectionsLoadedForDepartment(val);
-                                        }}
-                                        placeholder="-- Select Department --"
-                                        options={[
-                                            ...(editDepartment && !departmentsList.some((d) => d.name === editDepartment)
-                                                ? [{ key: `legacy-dept-${editDepartment}`, value: editDepartment, label: editDepartment }]
-                                                : []),
-                                            ...departmentsList.map((dept) => ({
-                                                key: dept.id || dept._id || dept.name,
-                                                value: dept.name,
-                                                label: dept.uniCode ? `${dept.name} (${dept.uniCode})` : dept.name,
-                                            })),
-                                        ]}
-                                    />
-                                </div>
-
-                                <div>
-                                    <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-                                        Section *
-                                    </label>
-                                    <DownwardDropdown
-                                        value={editSection}
-                                        onChange={(val) => setEditSection(val)}
-                                        disabled={!editDepartment}
-                                        placeholder={
-                                            !editDepartment
-                                                ? '-- Select Department first --'
-                                                : filteredEditSections.length === 0
-                                                    ? '-- No sections available --'
-                                                    : '-- Select Section --'
-                                        }
-                                        options={[
-                                            ...(editSection && !filteredEditSections.some((s) => s.name === editSection)
-                                                ? [{ key: `legacy-sec-${editSection}`, value: editSection, label: editSection }]
-                                                : []),
-                                            ...filteredEditSections.map((sec) => ({
-                                                key: sec.id || sec._id || sec.name,
-                                                value: sec.name,
-                                                label: sec.name,
-                                            })),
-                                        ]}
-                                    />
-                                </div>
-                            </div>
-
-                            <div>
-                                <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-                                    Description
-                                </label>
-                                <textarea
-                                    value={editDescription}
-                                    onChange={(e) => setEditDescription(e.target.value)}
-                                    rows={3}
-                                    placeholder="Enter description or testing objectives..."
-                                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-                                />
-                            </div>
-
-                            <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setEditModalOpen(false);
-                                        setEditingItem(null);
-                                    }}
-                                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-sm font-medium transition-colors cursor-pointer"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors shadow-sm shadow-blue-500/25 cursor-pointer"
-                                >
-                                    Save Changes
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
+            {editingItem && (
+                <RequisitionFormModal
+                    item={editingItem}
+                    subtitle={editingItem.requisitionType || activeTab}
+                    onSubmit={handleSaveEdit}
+                    onClose={() => setEditingItem(null)}
+                />
             )}
 
-            {/* + Add Requisition Modal */}
             {addModalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-150">
-                    <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg overflow-visible my-auto">
-                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-                            <div>
-                                <h3 className="text-base font-bold text-slate-900">
-                                    Add New Requisition
-                                </h3>
-                                <p className="text-xs text-slate-500 mt-0.5">
-                                    {activeTab || 'General Test Requisition'}
-                                </p>
-                            </div>
-                            <button
-                                onClick={() => setAddModalOpen(false)}
-                                className="text-slate-400 hover:text-slate-600 p-1"
-                            >
-                                <X className="w-5 h-5" />
-                            </button>
-                        </div>
-                        <form onSubmit={handleCreateTopic} className="p-6 space-y-4">
-                            <div>
-                                <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-                                    Requisition Details *
-                                </label>
-                                <input
-                                    type="text"
-                                    required
-                                    value={newTopicName}
-                                    onChange={(e) => setNewTopicName(e.target.value)}
-                                    placeholder="Enter Requisition Details"
-                                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                                />
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                                <div>
-                                    <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-                                        Department *
-                                    </label>
-                                    <DownwardDropdown
-                                        value={newDepartment}
-                                        onChange={(val) => {
-                                            setNewDepartment(val);
-                                            setNewSection('');
-                                            ensureSectionsLoadedForDepartment(val);
-                                        }}
-                                        placeholder="-- Select Department --"
-                                        options={departmentsList.map((dept) => ({
-                                            key: dept.id || dept._id || dept.name,
-                                            value: dept.name,
-                                            label: dept.uniCode ? `${dept.name} (${dept.uniCode})` : dept.name,
-                                        }))}
-                                    />
-                                </div>
-
-                                <div>
-                                    <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-                                        Section *
-                                    </label>
-                                    <DownwardDropdown
-                                        value={newSection}
-                                        onChange={(val) => setNewSection(val)}
-                                        disabled={!newDepartment}
-                                        placeholder={
-                                            !newDepartment
-                                                ? '-- Select Department first --'
-                                                : filteredNewSections.length === 0
-                                                    ? '-- No sections available --'
-                                                    : '-- Select Section --'
-                                        }
-                                        options={filteredNewSections.map((sec) => ({
-                                            key: sec.id || sec._id || sec.name,
-                                            value: sec.name,
-                                            label: sec.name,
-                                        }))}
-                                    />
-                                </div>
-                            </div>
-
-                            <div>
-                                <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-                                    Description
-                                </label>
-                                <textarea
-                                    value={newDescription}
-                                    onChange={(e) => setNewDescription(e.target.value)}
-                                    rows={3}
-                                    placeholder="Enter description or testing objectives..."
-                                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                                />
-                            </div>
-
-                            <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
-                                <button
-                                    type="button"
-                                    onClick={() => setAddModalOpen(false)}
-                                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-sm font-medium transition-colors"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors shadow-sm shadow-blue-500/25 cursor-pointer"
-                                >
-                                    Create &amp; Open Checksheet
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
+                <RequisitionFormModal
+                    subtitle={activeTab || 'General Test Requisition'}
+                    onSubmit={handleCreateTopic}
+                    onClose={() => setAddModalOpen(false)}
+                />
             )}
 
             {/* Dual-Calendar Date Range Picker Modal */}

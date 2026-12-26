@@ -1,21 +1,22 @@
 import { useState } from 'react';
-import { FolderPlus } from 'lucide-react';
+import { Building2, FolderPlus } from 'lucide-react';
 import FolderFormModal from './FolderFormModal';
-import MachineLabModal, { ModalFormActions, fieldInputClass, fieldLabelClass } from './MachineLabModal';
+import QALabModal, { ModalFormActions, fieldInputClass, fieldLabelClass } from '../QALabModal';
 import { getFolderTheme } from './folderTheme';
 import { normalizeCode, suggestMachineCode, unitKey } from './machineLabStore';
 
 /**
  * Add a machine, or edit / move one when `machine` is given.
+ * `unit` is set by the caller (the user's own unit), so it is shown but cannot be chosen here.
  * `onCreateFolder` saves a folder and returns its id (null if it could not be saved).
  */
 export default function MachineFormModal({
     machine,
     machines,
     folders,
-    units,
+    unit,
+    unitLabel,
     defaultFolderId,
-    defaultUnit,
     onCreateFolder,
     onSubmit,
     onClose,
@@ -24,17 +25,12 @@ export default function MachineFormModal({
     const [name, setName] = useState(machine?.name || '');
     // null = follow the code suggested for the chosen folder
     const [customCode, setCustomCode] = useState(machine ? machine.code : null);
-    const [unit, setUnit] = useState(() => {
-        const wanted = machine?.unit || defaultUnit;
-        return units.find((u) => unitKey(u) === unitKey(wanted)) || wanted;
-    });
     const [error, setError] = useState('');
     const [folderModalOpen, setFolderModalOpen] = useState(false);
 
     const folder = folders.find((f) => f.id === folderId);
     const suggestedCode = folder ? suggestMachineCode(folder, machines) : '';
     const code = customCode ?? suggestedCode;
-    const unitOptions = units.includes(unit) ? units : [...units, unit];
 
     const duplicate = normalizeCode(code)
         ? machines.find(
@@ -68,7 +64,7 @@ export default function MachineFormModal({
 
     return (
         <>
-            <MachineLabModal
+            <QALabModal
                 title={machine ? 'Edit / Move Machine' : 'Add Machine'}
                 subtitle={machine ? 'Change the folder to move this machine' : 'Add a machine to a QA Machine Lab folder'}
                 onClose={onClose}
@@ -116,32 +112,25 @@ export default function MachineFormModal({
                         />
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                        <div>
-                            <label htmlFor="ml-machine-code" className={fieldLabelClass}>Machine Code</label>
-                            <input
-                                id="ml-machine-code"
-                                type="text"
-                                value={code}
-                                onChange={(e) => setCustomCode(e.target.value)}
-                                placeholder={suggestedCode || 'Select a folder first'}
-                                className={fieldInputClass}
-                            />
-                        </div>
-                        <div>
-                            <label htmlFor="ml-machine-unit" className={fieldLabelClass}>Unit *</label>
-                            <select
-                                id="ml-machine-unit"
-                                value={unit}
-                                onChange={(e) => setUnit(e.target.value)}
-                                className={`${fieldInputClass} cursor-pointer`}
-                            >
-                                {unitOptions.map((u) => (
-                                    <option key={u} value={u}>{u}</option>
-                                ))}
-                            </select>
-                        </div>
+                    <div>
+                        <label htmlFor="ml-machine-code" className={fieldLabelClass}>Machine Code</label>
+                        <input
+                            id="ml-machine-code"
+                            type="text"
+                            value={code}
+                            onChange={(e) => setCustomCode(e.target.value)}
+                            placeholder={suggestedCode || 'Select a folder first'}
+                            className={fieldInputClass}
+                        />
                     </div>
+
+                    <p className="flex items-center gap-1.5 text-xs text-slate-500">
+                        <Building2 className="w-3.5 h-3.5 flex-shrink-0" />
+                        <span>
+                            Unit: <strong className="font-semibold text-slate-800">{unitLabel}</strong>
+                            {machine ? '' : ' (set automatically)'}
+                        </span>
+                    </p>
 
                     {duplicate && (
                         <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
@@ -152,7 +141,7 @@ export default function MachineFormModal({
 
                     <ModalFormActions submitLabel={machine ? 'Save Changes' : 'Add Machine'} onCancel={onClose} />
                 </form>
-            </MachineLabModal>
+            </QALabModal>
 
             {folderModalOpen && (
                 <FolderFormModal

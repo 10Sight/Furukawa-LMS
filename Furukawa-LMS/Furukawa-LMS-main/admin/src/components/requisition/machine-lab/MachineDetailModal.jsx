@@ -1,5 +1,5 @@
 import { Pencil, Trash2 } from 'lucide-react';
-import MachineLabModal from './MachineLabModal';
+import QALabModal from '../QALabModal';
 
 function formatDate(iso) {
     const date = iso ? new Date(iso) : null;
@@ -17,7 +17,7 @@ export default function MachineDetailModal({ machine, folderName, unitLabel, onE
     ].filter(([, value]) => value);
 
     return (
-        <MachineLabModal title={machine.name} subtitle="Machine Lab" onClose={onClose}>
+        <QALabModal title={machine.name} subtitle="Machine Lab" onClose={onClose}>
             <dl className="px-5 py-3 text-sm divide-y divide-slate-100">
                 {rows.map(([label, value]) => (
                     <div key={label} className="flex items-center justify-between gap-4 py-2.5">
@@ -51,6 +51,6 @@ export default function MachineDetailModal({ machine, folderName, unitLabel, onE
                     Close
                 </button>
             </div>
-        </MachineLabModal>
+        </QALabModal>
     );
 }

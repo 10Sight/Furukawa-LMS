@@ -29,6 +29,17 @@ export default function PillTabs({ tabs, activeId, onSelect, ariaLabel, size = '
         return () => observer.disconnect();
     }, [activeId, tabs.length]);
 
+    // Bring the active tab into view when the row is wider than the screen
+    useLayoutEffect(() => {
+        const active = listRef.current.querySelector('[aria-selected="true"]');
+        const scroller = listRef.current.parentElement;
+        if (!active) return;
+        const start = active.offsetLeft;
+        const end = start + active.offsetWidth;
+        if (start < scroller.scrollLeft) scroller.scrollLeft = start - 8;
+        else if (end > scroller.scrollLeft + scroller.clientWidth) scroller.scrollLeft = end - scroller.clientWidth + 8;
+    }, [activeId]);
+
     const handleKeyDown = (e) => {
         const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
         if (!step) return;

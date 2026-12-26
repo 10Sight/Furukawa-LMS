@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { formatDisplayDate, toISODate } from '../../utils/requisition/dateUtils';
 import { getMediaUrl } from '../../utils/mediaUtils';
 import DateRangePicker from './DateRangePicker';
-import QALabUploadModal from './QALabUploadModal';
+import DocumentUploadModal from './DocumentUploadModal';
 import QALabFilePreviewModal from './QALabFilePreviewModal';
 import {
     Building2,
@@ -455,14 +455,14 @@ export default function QALabDocumentTableView({
                 </div>
             </div>
 
-            {/* PDCA-style Choose Upload Type Modal (PDF, Image, Excel, PPT — No Video) */}
-            <QALabUploadModal
-                isOpen={uploadModalOpen}
-                onClose={() => setUploadModalOpen(false)}
-                sectionTitle={sectionTitle}
-                onUploaded={handleUploaded}
-                showToast={showToast}
-            />
+            {uploadModalOpen && (
+                <DocumentUploadModal
+                    title={addButtonLabel}
+                    subtitle={sectionTitle}
+                    onUploaded={handleUploaded}
+                    onClose={() => setUploadModalOpen(false)}
+                />
+            )}
 
             {/* Full Display File Preview Modal */}
             <QALabFilePreviewModal

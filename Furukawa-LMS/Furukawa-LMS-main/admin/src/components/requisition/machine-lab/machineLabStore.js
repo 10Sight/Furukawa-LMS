@@ -119,6 +119,26 @@ export function unitKey(unit) {
     return key === 'gujrat' ? 'gujarat' : key;
 }
 
+/**
+ * Groups the machines that match the unit and search text, in one pass over the list.
+ * Returns every match (`all`) and a Map of folder id -> matches, so opening a tab is a lookup.
+ */
+export function indexMachines(machines, { unit, search }) {
+    const wantedUnit = unit === ALL_UNITS ? '' : unitKey(unit);
+    const text = search.trim().toLowerCase();
+    const all = [];
+    const byFolder = new Map();
+    machines.forEach((m) => {
+        if (wantedUnit && unitKey(m.unit) !== wantedUnit) return;
+        if (text && !`${m.name}\n${m.code || ''}`.toLowerCase().includes(text)) return;
+        all.push(m);
+        const group = byFolder.get(m.folderId);
+        if (group) group.push(m);
+        else byFolder.set(m.folderId, [m]);
+    });
+    return { all, byFolder };
+}
+
 export function normalizeCode(code) {
     return String(code || '').trim().toUpperCase();
 }

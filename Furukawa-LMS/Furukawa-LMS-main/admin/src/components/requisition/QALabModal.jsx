@@ -1,10 +1,14 @@
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
-/** Shared dialog frame for the Machine Lab modals. */
-export default function MachineLabModal({ title, subtitle, onClose, children }) {
-    return (
+/**
+ * Shared dialog frame for the QA-LAB forms. Rendered on the page body so the backdrop covers
+ * the whole screen; inside the CMS layout it would be confined to the content area.
+ */
+export default function QALabModal({ title, subtitle, onClose, children }) {
+    return createPortal(
         <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4"
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4"
             onMouseDown={(e) => {
                 if (e.target === e.currentTarget) onClose();
             }}
@@ -31,7 +35,8 @@ export default function MachineLabModal({ title, subtitle, onClose, children }) 
                 </div>
                 {children}
             </div>
-        </div>
+        </div>,
+        document.body
     );
 }
 
@@ -39,19 +44,21 @@ export const fieldLabelClass = 'block text-xs font-semibold text-slate-700 upper
 export const fieldInputClass =
     'w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500';
 
-export function ModalFormActions({ submitLabel, onCancel }) {
+export function ModalFormActions({ submitLabel, busy = false, onCancel }) {
     return (
         <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
             <button
                 type="button"
                 onClick={onCancel}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-sm font-medium cursor-pointer"
+                disabled={busy}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-sm font-medium cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
                 Cancel
             </button>
             <button
                 type="submit"
-                className="px-5 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-semibold shadow-sm shadow-blue-500/25 cursor-pointer"
+                disabled={busy}
+                className="px-5 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-semibold shadow-sm shadow-blue-500/25 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
                 {submitLabel}
             </button>

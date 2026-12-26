@@ -11,6 +11,7 @@ import {
 
 const EXCLUDED_MACHINES = new Set([13, 21]);
 const CONNECTED_MODELS = new Set(['Alpha_355', 'TRD_301', 'TRD_411F', 'G_448', 'G_253', 'JAM']);
+const INCLUDED_MANUAL_MACHINES = new Set([20, 22]);
 
 const DEFAULT_SHIFT_BREAKUP = {
   A: ['06:00 - 07:00', '07:00 - 08:00', '08:00 - 09:00', '09:00 - 10:00', '10:00 - 11:00', '11:00 - 12:00', '12:00 - 13:00', '13:00 - 14:30'],
@@ -62,7 +63,7 @@ function buildInitialRows() {
         num,
         machineId: `C&C ${String(num).padStart(2, '0')}`,
         model,
-        isConnected: CONNECTED_MODELS.has(model),
+        isConnected: CONNECTED_MODELS.has(model) || INCLUDED_MANUAL_MACHINES.has(num),
         targetJphA: DEFAULT_TARGET_JPH,
         targetJphB: DEFAULT_TARGET_JPH,
         targetJphC: DEFAULT_TARGET_JPH,

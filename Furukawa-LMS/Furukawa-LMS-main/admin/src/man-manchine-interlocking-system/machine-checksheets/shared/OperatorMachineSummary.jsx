@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useSelector } from 'react-redux';
 import { Users, Clock, AlertOctagon, Boxes, Calendar, Settings, Save } from 'lucide-react';
+import { canAccessMmiSettings } from '@/constants/navigation/pageRegistry';
 import ChecksheetHeaderNav from './ChecksheetHeaderNav';
 import {
   extractMachineNumber,
@@ -67,6 +69,8 @@ export default function OperatorMachineSummary({
   activeSession,
   onClose,
 }) {
+  const authUser = useSelector((state) => state.auth?.user);
+  const canSeeSettings = canAccessMmiSettings(authUser);
   const isConnectedModel = CONNECTED_MODELS.has(machine?.model);
   const machineNumber =
     extractMachineNumber(machine?.name) ??
@@ -395,15 +399,17 @@ export default function OperatorMachineSummary({
                 </button>
               </>
             )}
-            <button
-              type="button"
-              onClick={() => navigate('/mmi/Bawal/CNC/settings')}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 py-1.5 px-3 rounded-lg border border-slate-200 cursor-pointer transition-colors"
-              title="Configure Target JPH & Shift Working Hours"
-            >
-              <Settings size={14} className="text-blue-600" />
-              <span>Settings</span>
-            </button>
+            {canSeeSettings && (
+              <button
+                type="button"
+                onClick={() => navigate('/mmi/Bawal/CNC/settings')}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 py-1.5 px-3 rounded-lg border border-slate-200 cursor-pointer transition-colors"
+                title="Configure Target JPH & Shift Working Hours"
+              >
+                <Settings size={14} className="text-blue-600" />
+                <span>Settings</span>
+              </button>
+            )}
             <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-100 py-1.5 px-3 rounded-lg border border-slate-200">
               <Calendar size={14} className="text-blue-600" />
               <span>Date:</span>

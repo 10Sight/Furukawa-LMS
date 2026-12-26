@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useSelector } from 'react-redux';
 import { Cpu, Settings } from 'lucide-react';
+import { canAccessMmiSettings } from '@/constants/navigation/pageRegistry';
 import { getMachineModel } from '../../../../utils/machineModels';
 import {
   buildMachineStatusMap,
@@ -177,6 +179,8 @@ export default function AutoCrimpingView({
   const runningCount = machines.filter((m) => m.statusKey === 'RUNNING').length;
   const stopCount = machines.filter((m) => m.statusKey === 'IDLE').length;
   const shutDownCount = machines.filter((m) => m.statusKey === 'POWER_OFF').length;
+  const authUser = useSelector((state) => state.auth?.user);
+  const canSeeSettings = canAccessMmiSettings(authUser);
 
   return (
     <div className="flex flex-col gap-4 w-full">
@@ -209,15 +213,17 @@ export default function AutoCrimpingView({
             <span className="w-2 h-2 rounded-full bg-slate-500"></span>
             {shutDownCount} Shut Down
           </span>
-          <button
-            type="button"
-            onClick={() => navigate(`/mmi/${selectedUnitLocation}/CNC/settings`)}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 py-1.5 px-3 rounded-xl cursor-pointer transition-colors"
-            title="Configure Target JPH & Shift Working Hours"
-          >
-            <Settings size={14} className="text-blue-600" />
-            <span>Settings</span>
-          </button>
+          {canSeeSettings && (
+            <button
+              type="button"
+              onClick={() => navigate(`/mmi/${selectedUnitLocation}/CNC/settings`)}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 py-1.5 px-3 rounded-xl cursor-pointer transition-colors"
+              title="Configure Target JPH & Shift Working Hours"
+            >
+              <Settings size={14} className="text-blue-600" />
+              <span>Settings</span>
+            </button>
+          )}
         </div>
       </div>
 

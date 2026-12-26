@@ -13,6 +13,9 @@ const MIS_PAGE_KEYS = [MIS_HR_MEETING_KEY, MIS_MORNING_MEETING_KEY, MIS_MONTHLY_
 // The efficiency charts used to live on the admin Dashboard.
 export const MANPOWER_EFFICIENCY_KEY = "manpower-efficiency";
 
+// MMI Portal CNC Machine Settings (Admin by default, or granted explicitly in Roles & Permissions).
+export const MMI_MACHINE_SETTINGS_KEY = "mmi-machine-settings";
+
 // Page registry — single source of truth for all assignable pages.
 // layout: which layout the page belongs to (determines which sidebar it appears in)
 // key: unique identifier used in customRole.allowedPages[]
@@ -68,6 +71,23 @@ const isSuperAdminOnlyKey = (key) => {
 export const canOpenPage = (key, user) => {
     if (isSuperAdminOnlyKey(key)) return isSuperAdminUser(user);
     return key === 'cms-ptm' || !hasRestrictions(user) || normalizeAllowedPages(user).includes(key);
+};
+
+// Only ADMIN / SUPERADMIN / isAdmin users or custom roles explicitly granted `mmi-machine-settings`
+// (or `mmi:machine_settings`) may view or open the CNC Machine Settings option & page.
+export const canAccessMmiSettings = (user) => {
+    if (!user) return false;
+    const roleUpper = String(user.role || "").toUpperCase();
+    if (roleUpper === "SUPERADMIN" || roleUpper === "ADMIN" || user.isAdmin === 1 || user.isAdmin === true) {
+        return true;
+    }
+    if (normalizeAllowedPages(user).includes(MMI_MACHINE_SETTINGS_KEY)) {
+        return true;
+    }
+    if (Array.isArray(user.customRole?.permissions) && user.customRole.permissions.includes("mmi:machine_settings")) {
+        return true;
+    }
+    return false;
 };
 
 export const hasRestrictions = (user) => {
@@ -449,6 +469,9 @@ export const PAGE_REGISTRY = [
     { key: MIS_MORNING_MEETING_KEY, label: "Daily Morning Meeting", labelKey: "misPortal.dailyMorningMeetingTitle", layout: "daily-meeting", link: "/daily-meeting/morning-meeting", icon: "IconCalendar" },
     { key: MIS_MONTHLY_REPORT_KEY, label: "Monthly Meeting Report", labelKey: "misPortal.monthlyMeetingReportTitle", layout: "daily-meeting", link: "/daily-meeting/monthly-report", icon: "IconFileText" },
     { key: MIS_IT_ACCESS_CONTROL_KEY, label: "IT Access Control", labelKey: "misPortal.itAccessControlTitle", layout: "daily-meeting", link: "/daily-meeting/it-access-control", icon: "IconUserShield" },
+
+    // MMI Portal
+    { key: MMI_MACHINE_SETTINGS_KEY, label: "CNC Machine Settings", layout: "mmi", link: "/mmi/Bawal/CNC/settings", icon: "IconSettings" },
 
     { key: "landing-page", label: "Landing Page", labelKey: "nav.landingPage", layout: "custom", link: "/", icon: "IconLayoutGrid" },
 ];

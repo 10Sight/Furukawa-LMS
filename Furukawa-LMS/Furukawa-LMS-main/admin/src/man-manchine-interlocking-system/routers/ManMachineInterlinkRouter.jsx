@@ -1,7 +1,9 @@
 import React, { Suspense, lazy } from "react";
 import { Routes, Route, Navigate, useNavigate } from "react-router-dom";
+import { useSelector } from "react-redux";
 import { ArrowLeft, Cpu } from "lucide-react";
 import { AuthProvider } from "../context/AuthContext.jsx";
+import { canAccessMmiSettings } from "@/constants/navigation/pageRegistry";
 import "../styles/mmi.css";
 
 const UnitSelectionPage = lazy(() => import("../machine-checksheets/UnitSelectionPage.jsx"));
@@ -26,6 +28,8 @@ const SHORTHAND_MACHINES = [
 
 export default function ManMachineInterlinkRouter() {
   const navigate = useNavigate();
+  const authUser = useSelector((state) => state.auth?.user);
+  const canSeeSettings = canAccessMmiSettings(authUser);
   return (
     <AuthProvider>
       <div className="mmi-root min-h-screen bg-slate-50 flex flex-col">
@@ -72,7 +76,10 @@ export default function ManMachineInterlinkRouter() {
           <Route path=":unit/:operationalUnit" element={<OperationalUnitRouter />} />
 
           {/* 3b. CNC Machine Settings Page */}
-          <Route path=":unit/:operationalUnit/settings" element={<CncMachineSettingsPage />} />
+          <Route
+            path=":unit/:operationalUnit/settings"
+            element={canSeeSettings ? <CncMachineSettingsPage /> : <Navigate to="/mmi" replace />}
+          />
 
           {/* 4. Selected Machine Checksheets Menu */}
           <Route path=":unit/:operationalUnit/:machineId" element={<MachineDetailPage />} />

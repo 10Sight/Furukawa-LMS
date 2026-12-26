@@ -352,6 +352,9 @@ const SYSTEM_PERMISSIONS = {
   REQUISITION_READ: "requisition:read",
   REQUISITION_CREATE: "requisition:create",
   REQUISITION_APPROVE: "requisition:approve",
+
+  // MMI Portal
+  MMI_MACHINE_SETTINGS: "mmi:machine_settings",
 };
 
 // Define default role permissions
@@ -561,6 +564,20 @@ const ASSIGNABLE_PORTALS = [
       { key: "cms-requisition", name: "QA-LAB", description: "General Test and Event Test requisition checksheets (Add, Save, Submit & Email)", requires: SYSTEM_PERMISSIONS.REQUISITION_READ },
       { key: "cms-lpa", name: "LPA", description: "Layered Process Audit Sheets and Reports", requires: SYSTEM_PERMISSIONS.LPA_READ },
       { key: "cms-cost-saving-project", name: "Cost Saving Project", description: "Cost Saving Targets, Project Status, Summary, Yearly Cost Saving & Carry Forward", requires: SYSTEM_PERMISSIONS.COST_SAVING_READ }
+    ]
+  },
+  {
+    key: "mmi",
+    name: "MMI Portal",
+    description: "Man Machine Interlink System",
+    pages: [
+      {
+        key: "mmi-machine-settings",
+        name: "CNC Machine Settings",
+        description: "Configure Target JPH, shift working hours, and 8-hour breakup for CNC machines",
+        requires: SYSTEM_PERMISSIONS.MMI_MACHINE_SETTINGS,
+        explicitOnly: true
+      }
     ]
   }
 ];
@@ -926,6 +943,9 @@ export const getRolesAndPermissions = asyncHandler(async (req, res) => {
       "Cost Saving Project": [
         { id: SYSTEM_PERMISSIONS.COST_SAVING_READ, name: "View Cost Saving Project", description: "View Cost Saving targets, yearly plans, and edit own department rows" },
         { id: SYSTEM_PERMISSIONS.COST_SAVING_FULL_ACCESS, name: "Full Page Access (All Departments)", description: "Full access to Cost Saving Project: create/delete plans, add custom-department projects, and edit all departments" }
+      ],
+      "MMI Portal": [
+        { id: SYSTEM_PERMISSIONS.MMI_MACHINE_SETTINGS, name: "CNC Machine Settings", description: "View and configure CNC Machine Settings (Target JPH, shift working hours, 8-hour breakup)" }
       ]
     };
 

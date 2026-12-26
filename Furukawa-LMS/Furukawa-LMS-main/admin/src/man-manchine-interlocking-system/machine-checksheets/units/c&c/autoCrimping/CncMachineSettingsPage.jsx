@@ -461,7 +461,10 @@ export default function CncMachineSettingsPage() {
                 const whA = Number.parseFloat(globalShiftConfig.workingHoursA) || 0;
                 const whB = Number.parseFloat(globalShiftConfig.workingHoursB) || 0;
                 const whC = Number.parseFloat(globalShiftConfig.workingHoursC) || 0;
-                const dailyTarget = Math.round(jphA * whA + jphB * whB + jphC * whC);
+                const targetA = Math.round(jphA * whA);
+                const targetB = Math.round(jphB * whB);
+                const targetC = Math.round(jphC * whC);
+                const dailyTarget = targetA + targetB + targetC;
 
                 return (
                   <tr key={row.num} className={row.dirty ? 'bg-blue-50/40' : 'hover:bg-slate-50/70'}>
@@ -474,34 +477,49 @@ export default function CncMachineSettingsPage() {
                       </span>
                     </td>
                     <td className="p-3">
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        value={row.targetJphA}
-                        onChange={(e) => handleTargetJphChange(row.num, 'targetJphA', e.target.value)}
-                        className="w-28 bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-2.5 text-xs font-bold text-slate-800 outline-none focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                      />
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={row.targetJphA}
+                          onChange={(e) => handleTargetJphChange(row.num, 'targetJphA', e.target.value)}
+                          className="w-24 bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-2.5 text-xs font-bold text-slate-800 outline-none focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                        />
+                        <span className="text-[11px] font-bold text-slate-600 whitespace-nowrap">
+                          {targetA.toLocaleString()} pcs
+                        </span>
+                      </div>
                     </td>
                     <td className="p-3">
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        value={row.targetJphB}
-                        onChange={(e) => handleTargetJphChange(row.num, 'targetJphB', e.target.value)}
-                        className="w-28 bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-2.5 text-xs font-bold text-slate-800 outline-none focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                      />
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={row.targetJphB}
+                          onChange={(e) => handleTargetJphChange(row.num, 'targetJphB', e.target.value)}
+                          className="w-24 bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-2.5 text-xs font-bold text-slate-800 outline-none focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                        />
+                        <span className="text-[11px] font-bold text-slate-600 whitespace-nowrap">
+                          {targetB.toLocaleString()} pcs
+                        </span>
+                      </div>
                     </td>
                     <td className="p-3">
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        value={row.targetJphC}
-                        onChange={(e) => handleTargetJphChange(row.num, 'targetJphC', e.target.value)}
-                        className="w-28 bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-2.5 text-xs font-bold text-slate-800 outline-none focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                      />
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={row.targetJphC}
+                          onChange={(e) => handleTargetJphChange(row.num, 'targetJphC', e.target.value)}
+                          className="w-24 bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-2.5 text-xs font-bold text-slate-800 outline-none focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                        />
+                        <span className="text-[11px] font-bold text-slate-600 whitespace-nowrap">
+                          {targetC.toLocaleString()} pcs
+                        </span>
+                      </div>
                     </td>
                     <td className="p-3 font-extrabold text-emerald-700 whitespace-nowrap">
                       {dailyTarget.toLocaleString()} pcs

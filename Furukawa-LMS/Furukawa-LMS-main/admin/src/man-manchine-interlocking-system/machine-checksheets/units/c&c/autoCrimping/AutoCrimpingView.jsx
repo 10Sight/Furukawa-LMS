@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { Cpu, Settings } from 'lucide-react';
@@ -43,6 +43,14 @@ const CARD_THEMES = {
   },
 };
 
+function formatDurationHms(totalSeconds) {
+  const sec = Math.max(0, Math.floor(Number(totalSeconds || 0)));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  return [h, m, s].map((v) => String(v).padStart(2, '0')).join(':');
+}
+
 export default function AutoCrimpingView({
   selectedUnitLocation = 'Bawal',
   onSelectMachine,
@@ -56,6 +64,15 @@ export default function AutoCrimpingView({
     C: Math.round(1350 * 6.5),
   });
   const [sseConnected, setSseConnected] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const statusSinceRef = useRef(new Map());
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -174,12 +191,29 @@ export default function AutoCrimpingView({
         const targetB = Number(db?.targetB ?? defaultTargets.B);
         const targetC = Number(db?.targetC ?? defaultTargets.C);
 
+        // Track when this machine entered its current status (prefers server status_changed_at, falls back to client transition time)
+        const serverChangedMs = live?.status_changed_at ? Date.parse(live.status_changed_at) : NaN;
+        let statusSinceMs;
+        if (Number.isFinite(serverChangedMs)) {
+          statusSinceMs = serverChangedMs;
+          statusSinceRef.current.set(num, { statusKey, sinceMs: serverChangedMs });
+        } else {
+          const prev = statusSinceRef.current.get(num);
+          if (!prev || prev.statusKey !== statusKey) {
+            statusSinceMs = Date.now();
+            statusSinceRef.current.set(num, { statusKey, sinceMs: statusSinceMs });
+          } else {
+            statusSinceMs = prev.sinceMs;
+          }
+        }
+
         return {
           num,
           name: `C&C ${String(num).padStart(2, '0')}`,
           model,
           isConnectedModel,
           statusKey,
+          statusSinceMs,
           output,
           shiftA,
           shiftB,
@@ -259,9 +293,14 @@ export default function AutoCrimpingView({
             targetB,
             targetC,
             statusKey,
+            statusSinceMs,
             stateName,
           } = machine;
           const theme = CARD_THEMES[statusKey];
+          const showDowntimeTimer = statusKey === 'IDLE' || statusKey === 'POWER_OFF';
+          const downtimeSec = showDowntimeTimer
+            ? Math.max(0, Math.floor((nowMs - (statusSinceMs || nowMs)) / 1000))
+            : 0;
 
           return (
             <div
@@ -338,7 +377,12 @@ export default function AutoCrimpingView({
                   className={`text-[11px] font-bold py-1 px-3 rounded-full flex items-center gap-1.5 shrink-0 ${theme.pill}`}
                 >
                   <span className={`w-2 h-2 rounded-full ${theme.dot}`}></span>
-                  {theme.label}
+                  <span>{theme.label}</span>
+                  {showDowntimeTimer && (
+                    <span className="font-mono tabular-nums text-[10.5px] opacity-90">
+                      · {formatDurationHms(downtimeSec)}
+                    </span>
+                  )}
                 </span>
               </div>
             </div>

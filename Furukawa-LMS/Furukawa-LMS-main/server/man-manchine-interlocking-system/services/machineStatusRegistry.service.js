@@ -304,6 +304,12 @@ class MachineStatusRegistry {
             }
         }
 
+        const prevRecForStatus = this._machines.get(machineId);
+        const statusChangedAtMs =
+            !prevRecForStatus || prevRecForStatus.status !== status
+                ? nowMs
+                : (prevRecForStatus._statusChangedAtMs || nowMs);
+
         const record = {
             machine_id: machineId,
             machine_name: payload.machine_name || machineId,
@@ -328,6 +334,8 @@ class MachineStatusRegistry {
             log_file: payload.log_file ?? null,
             agent_timestamp: payload.timestamp ?? null,
             server_received_at: nowIso,
+            status_changed_at: new Date(statusChangedAtMs).toISOString(),
+            _statusChangedAtMs: statusChangedAtMs,
             _lastSeenMs: nowMs,
         };
 
@@ -351,6 +359,8 @@ class MachineStatusRegistry {
                 rec.state_name = "ConnectionLost";
                 rec.cfm_connected = false;
                 rec.pcs_per_hr = 0;
+                rec._statusChangedAtMs = nowMs;
+                rec.status_changed_at = new Date(nowMs).toISOString();
                 changed = true;
             }
         }
@@ -399,11 +409,17 @@ class MachineStatusRegistry {
 
                 const ageSec = Math.round(((nowMs - rec._lastSeenMs) / 1000) * 10) / 10;
                 const status = nowMs - rec._lastSeenMs > this._offlineTimeoutMs ? "POWER_OFF" : rec.status;
-                const { _lastSeenMs, ...clean } = rec;
+                const statusChangedAtMs =
+                    status === "POWER_OFF" && rec.status !== "POWER_OFF"
+                        ? rec._lastSeenMs + this._offlineTimeoutMs
+                        : (rec._statusChangedAtMs || nowMs);
+                const { _lastSeenMs, _statusChangedAtMs, ...clean } = rec;
                 const isSameProdDay = clean.prod_date === prodDate;
                 return {
                     ...clean,
                     status,
+                    status_changed_at: new Date(statusChangedAtMs).toISOString(),
+                    status_duration_sec: Math.max(0, Math.floor((nowMs - statusChangedAtMs) / 1000)),
                     pcs_per_hr: status === "POWER_OFF" ? 0 : clean.pcs_per_hr,
                     production_count_today: isSameProdDay ? clean.production_count_today : 0,
                     runtime_seconds_today: isSameProdDay ? clean.runtime_seconds_today : 0,

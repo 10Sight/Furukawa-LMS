@@ -386,22 +386,17 @@ export default function CncDailyProductionGraph({
       if (num !== null) dbByNum.set(num, row);
     }
 
-    const getMachineShiftHourlyTarget = (num, sid) => {
+    const shiftSlotsMap = {
+      A: globalShiftConfig?.shiftBreakup?.A || DEFAULT_SHIFT_BREAKUP.A,
+      B: globalShiftConfig?.shiftBreakup?.B || DEFAULT_SHIFT_BREAKUP.B,
+      C: globalShiftConfig?.shiftBreakup?.C || DEFAULT_SHIFT_BREAKUP.C,
+    };
+
+    const getMachineShiftTotalTarget = (num, sid) => {
       const db = dbByNum.get(num);
-      const hasVal = (v) => v !== null && v !== undefined && Number.isFinite(Number(v));
-      if (sid === 'A') {
-        if (hasVal(db?.targetJphA)) return Math.round(Number(db.targetJphA));
-        const hrs = Number(globalShiftConfig?.workingHoursA) || 7.67;
-        return Math.round(Number(db?.targetA ?? defaultTargets.A) / hrs);
-      }
-      if (sid === 'B') {
-        if (hasVal(db?.targetJphB)) return Math.round(Number(db.targetJphB));
-        const hrs = Number(globalShiftConfig?.workingHoursB) || 7.67;
-        return Math.round(Number(db?.targetB ?? defaultTargets.B) / hrs);
-      }
-      if (hasVal(db?.targetJphC)) return Math.round(Number(db.targetJphC));
-      const hrs = Number(globalShiftConfig?.workingHoursC) || 6.5;
-      return Math.round(Number(db?.targetC ?? defaultTargets.C) / hrs);
+      if (sid === 'A') return Number(db?.targetA ?? defaultTargets.A);
+      if (sid === 'B') return Number(db?.targetB ?? defaultTargets.B);
+      return Number(db?.targetC ?? defaultTargets.C);
     };
 
     const getShiftHourlyTargetSum = (sid) => {
@@ -423,19 +418,16 @@ export default function CncDailyProductionGraph({
         }
       }
       const targetNums = activeNums.length > 0 ? activeNums : Array.from(allowedNums);
-      return targetNums.reduce((sum, num) => sum + getMachineShiftHourlyTarget(num, sid), 0);
+      const totalShiftTarget = targetNums.reduce((sum, num) => sum + getMachineShiftTotalTarget(num, sid), 0);
+      const activeSlotCount =
+        (shiftSlotsMap[sid] || []).filter((s) => String(s || '').trim() !== '').length || (sid === 'C' ? 7 : 8);
+      return Math.round(totalShiftTarget / activeSlotCount);
     };
 
     const totalHourlyTargetByShift = {
       A: getShiftHourlyTargetSum('A'),
       B: getShiftHourlyTargetSum('B'),
       C: getShiftHourlyTargetSum('C'),
-    };
-
-    const shiftSlotsMap = {
-      A: globalShiftConfig?.shiftBreakup?.A || DEFAULT_SHIFT_BREAKUP.A,
-      B: globalShiftConfig?.shiftBreakup?.B || DEFAULT_SHIFT_BREAKUP.B,
-      C: globalShiftConfig?.shiftBreakup?.C || DEFAULT_SHIFT_BREAKUP.C,
     };
 
     const allData = HOUR_KEYS.map((hk, idx) => {
@@ -501,12 +493,9 @@ export default function CncDailyProductionGraph({
       const num = extractMachineNumber(row?.machineId);
       if (num !== null) dbByNum.set(num, row);
     }
-    const shiftWorkingHrs =
-      shiftId === 'A'
-        ? Number(globalShiftConfig?.workingHoursA) || 7.67
-        : shiftId === 'B'
-          ? Number(globalShiftConfig?.workingHoursB) || 7.67
-          : Number(globalShiftConfig?.workingHoursC) || 6.5;
+    const shiftSlots = globalShiftConfig?.shiftBreakup?.[shiftId] || DEFAULT_SHIFT_BREAKUP[shiftId] || [];
+    const activeSlotCount =
+      shiftSlots.filter((s) => String(s || '').trim() !== '').length || (shiftId === 'C' ? 7 : 8);
     const sourceMachines = onlyG448
       ? CONNECTED_CNC_MACHINES.filter((m) => m.model === 'G_448')
       : CONNECTED_CNC_MACHINES;
@@ -516,20 +505,13 @@ export default function CncDailyProductionGraph({
         const row = hourlyByMachineIndex.get(`${m.num}|${shiftId}`);
         const val = Number(row?.[hourKey] || 0);
         const db = dbByNum.get(m.num);
-        const directJph =
-          shiftId === 'A'
-            ? db?.targetJphA
-            : shiftId === 'B'
-              ? db?.targetJphB
-              : db?.targetJphC;
         const shiftTarget =
           shiftId === 'A'
             ? Number(db?.targetA ?? defaultTargets.A)
             : shiftId === 'B'
               ? Number(db?.targetB ?? defaultTargets.B)
               : Number(db?.targetC ?? defaultTargets.C);
-        const hasDirectJph = directJph !== null && directJph !== undefined && Number.isFinite(Number(directJph));
-        const hourlyTarget = hasDirectJph ? Math.round(Number(directJph)) : Math.round(shiftTarget / shiftWorkingHrs);
+        const hourlyTarget = Math.round(shiftTarget / activeSlotCount);
         return {
           ...m,
           activeValue: val,

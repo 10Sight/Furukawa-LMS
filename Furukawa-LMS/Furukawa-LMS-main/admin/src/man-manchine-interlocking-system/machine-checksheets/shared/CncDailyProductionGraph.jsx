@@ -16,9 +16,10 @@ import {
 import { NativeBarChart, NativeGroupedBarChart } from './InteractiveBarChart';
 
 const CONNECTED_MODELS = new Set(['Alpha_355', 'TRD_301', 'TRD_411F', 'G_448', 'G_253', 'JAM']);
+const INCLUDED_MANUAL_MACHINES = new Set([20, 22]);
 
 const CONNECTED_CNC_MACHINES = Object.entries(MACHINE_MODEL_MAP)
-  .filter(([, model]) => CONNECTED_MODELS.has(model))
+  .filter(([numStr, model]) => CONNECTED_MODELS.has(model) || INCLUDED_MANUAL_MACHINES.has(Number(numStr)))
   .map(([numStr, model]) => {
     const num = Number(numStr);
     return {
